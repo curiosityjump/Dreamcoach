@@ -144,11 +144,17 @@ function TrendLine({ item, cmp }: { item: SurveyComparison['questions'][number];
           <text x={x(p.i)} y={y(p.avg) - 13} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--ink)">{p.avg}</text>
         </g>
       ))}
-      {cmp.surveys.map((s, i) => (
-        <text key={s.id} x={x(i)} y={H - 14} textAnchor={i === 0 ? 'start' : i === total - 1 ? 'end' : 'middle'} fontSize="11.5" fill={item.points[i] ? 'var(--ink-2)' : 'var(--muted-2)'}>
-          {i + 1} · {s.title.length > 26 ? `${s.title.slice(0, 25)}…` : s.title}{item.points[i] ? '' : ' (not asked)'}
-        </text>
-      ))}
+      {cmp.surveys.map((s, i) => {
+        // Labels share the width evenly, so titles are cut to what fits; the legend above has them in full.
+        const room = Math.max(8, Math.floor(64 / total));
+        const short = s.title.length > room ? `${s.title.slice(0, room - 1)}…` : s.title;
+        return (
+          <g key={s.id}>
+            <text x={x(i)} y={H - 20} textAnchor={i === 0 ? 'start' : i === total - 1 ? 'end' : 'middle'} fontSize="11.5" fill={item.points[i] ? 'var(--ink-2)' : 'var(--muted-2)'}>{i + 1} · {short}</text>
+            {!item.points[i] && <text x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === total - 1 ? 'end' : 'middle'} fontSize="10.5" fill="var(--muted-2)">not asked</text>}
+          </g>
+        );
+      })}
     </svg>
   );
 }
