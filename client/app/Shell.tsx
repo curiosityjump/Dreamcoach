@@ -1,10 +1,11 @@
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar, Dropdown, LoadingPage } from '@/components/ui';
-import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid } from '@/components/icons';
+import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid, IconFlag, IconUser, IconRotate } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { PrivacyControl } from '@/features/shared/PrivacyControl';
 import type { Role } from '@shared/types';
+import { homeFor } from '@/app/routes';
 import type { ReactNode } from 'react';
 
 /** `also`: other pages that belong under this item, so the nav still shows where you are. */
@@ -28,11 +29,21 @@ export function RequireAuth({ roles, children }: { roles?: Role[]; children: Rea
   return <>{children}</>;
 }
 
+const VIEW_NAME: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Dream Coach', director: 'Director' };
+
+/** A quiet nudge when a survey is waiting; dreamers otherwise never need to think about surveys. */
+function SurveyPill() {
+  const { auth } = useAuth();
+  if (!auth?.pendingSurveys) return null;
+  return <Link to="/surveys" className="survey-pill" data-testid="survey-pill"><IconMessage /> <span>{auth.pendingSurveys === 1 ? '1 survey' : `${auth.pendingSurveys} surveys`}</span></Link>;
+}
+
 function UserMenu() {
-  const { auth, logout } = useAuth();
+  const { auth, logout, switchView } = useAuth();
   const { toast } = useToast();
+  const nav = useNavigate();
   if (!auth) return null;
-  const roleLabel = auth.user.role === 'dreamer' ? 'Dreamer' : auth.user.role === 'coach' ? 'Dream Coach' : 'Director';
+  const others = auth.views.filter((v) => v !== auth.user.role);
   return (
     <Dropdown
       trigger={() => (
@@ -44,8 +55,16 @@ function UserMenu() {
     >
       <div className="menu-head">
         <div style={{ fontWeight: 600 }}>{auth.user.name}</div>
-        <div className="muted small">{roleLabel} · {auth.user.email}</div>
+        <div className="muted small">{VIEW_NAME[auth.user.role]} · {auth.user.email}</div>
+        {auth.user.role === 'dreamer' && auth.orgs.length > 0 && <div className="muted small">{auth.orgs.map((o) => o.name).join(' · ')}</div>}
       </div>
+      {others.map((v) => (
+        <button key={v} type="button" className="menu-item" data-testid={`switch-view-${v}`}
+          onClick={() => void switchView(v).then((a) => nav(homeFor(a))).catch(() => toast('Couldn’t switch views — try again.', 'error'))}>
+          <IconRotate /> Switch to {VIEW_NAME[v]} view
+        </button>
+      ))}
+      <Link to="/surveys" className="menu-item" data-testid="menu-surveys"><IconMessage /> Surveys{auth.pendingSurveys ? ` (${auth.pendingSurveys})` : ''}</Link>
       <button type="button" className="menu-item" onClick={() => void logout().catch(() => toast('Couldn’t sign you out — check your connection and try again.', 'error'))} data-testid="sign-out">
         <IconLogout /> Sign out
       </button>
@@ -68,6 +87,7 @@ export function DreamerShell() {
               ))}
             </nav>
             <div className="topbar-right">
+              <SurveyPill />
               <PrivacyControl />
               <UserMenu />
             </div>
@@ -90,7 +110,10 @@ export function StaffShell() {
   const nav: NavItem[] = isDirector
     ? [
         { to: '/director', label: 'Team', icon: <IconChart />, end: true },
-        { to: '/director/dreamers', label: 'All dreamers', icon: <IconUsers /> },
+        { to: '/director/dreamers', label: 'Dreamers', icon: <IconUsers /> },
+        { to: '/director/orgs', label: 'Orgs', icon: <IconFlag /> },
+        { to: '/director/people', label: 'People', icon: <IconUser /> },
+        { to: '/director/surveys', label: 'Surveys', icon: <IconMessage /> },
         ...(auth?.coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconGrid /> }] : []),
       ]
     : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }];
@@ -106,6 +129,8 @@ export function StaffShell() {
               ))}
             </nav>
             <div className="topbar-right">
+              <SurveyPill />
+              {auth?.isDemo && <span className="chip chip-gold hide-mobile" title="Sample data with fictional people">Demo</span>}
               <span className="chip chip-muted hide-mobile">{isDirector ? 'Director' : 'Dream Coach'}</span>
               <UserMenu />
             </div>
@@ -120,6 +145,15 @@ export function StaffShell() {
       </div>
     </RequireAuth>
   );
+}
+
+/** Pages every role can open (surveys): the shell of whichever view is in use. */
+export function AnyShell() {
+  const { auth, loading } = useAuth();
+  const loc = useLocation();
+  if (loading) return <LoadingPage />;
+  if (!auth) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
+  return auth.user.role === 'dreamer' ? <DreamerShell /> : <StaffShell />;
 }
 
 /** Minimal shell for full-screen presentation mode. */

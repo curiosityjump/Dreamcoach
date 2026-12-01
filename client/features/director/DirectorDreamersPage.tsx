@@ -51,13 +51,14 @@ const STATUS_WORD: Record<DreamerStatus, string> = { active: 'active', paused: '
 const LIST_PATH = '/director/dreamers';
 
 /** Search, filters and sort. In the URL, so Back from a dreamer (or a coach's caseload link) opens this list as it was. */
-interface ListView { q: string; coach: string; status: StatusFilter; sort: { key: SortKey; dir: SortDir } }
+interface ListView { q: string; coach: string; org: string; status: StatusFilter; sort: { key: SortKey; dir: SortDir } }
 
 /** A value the menus don't offer reads as the default. */
 function readView(p: URLSearchParams): ListView {
   return {
     q: p.get('q') ?? '',
     coach: p.get('coach') || 'all',
+    org: p.get('org') || 'all',
     status: STATUS_FILTERS.find((k) => k === p.get('status')) ?? 'all',
     sort: SORT_OPTIONS.find((o) => sortValue(o) === p.get('sort')) ?? DEFAULT_SORT,
   };
@@ -68,6 +69,7 @@ function writeView(v: ListView): URLSearchParams {
   const p = new URLSearchParams();
   if (v.q) p.set('q', v.q);
   if (v.coach !== 'all') p.set('coach', v.coach);
+  if (v.org !== 'all') p.set('org', v.org);
   if (v.status !== 'all') p.set('status', v.status);
   if (sortValue(v.sort) !== sortValue(DEFAULT_SORT)) p.set('sort', sortValue(v.sort));
   return p;
@@ -355,7 +357,8 @@ export function DirectorDreamersPage() {
     setView(next);
     setParams(writeView(next), { replace: true });
   };
-  const { q: search, status, sort } = view;
+  const { q: search, status, sort, org: orgFilter } = view;
+  const orgOptions = useMemo(() => { const m = new Map<number, string>(); for (const r of all) for (const o of r.dreamer.orgs) m.set(o.id, o.name); return [...m].sort((a, b) => a[1].localeCompare(b[1])); }, [all]);
 
   // A coach value that names no coach (an old or hand-edited link) is dropped, so the menu always shows the filter in use.
   const staleCoach = view.coach !== 'all' && view.coach !== UNASSIGNED && staffQ.isSuccess && !staff.some((s) => String(s.id) === view.coach);
@@ -373,13 +376,14 @@ export function DirectorDreamersPage() {
     const q = search.trim().toLowerCase();
     const filtered = all.filter((r) => {
       if (status !== 'all' && r.dreamer.status !== status) return false;
+      if (orgFilter !== 'all' && !r.dreamer.orgs.some((o) => String(o.id) === orgFilter)) return false;
       if (coachFilter === UNASSIGNED && r.dreamer.coach) return false;
       if (coachFilter !== 'all' && coachFilter !== UNASSIGNED && String(r.dreamer.coach?.userId ?? '') !== coachFilter) return false;
       if (q && !(r.dreamer.name.toLowerCase().includes(q) || (r.dreamer.about ?? '').toLowerCase().includes(q) || (r.dreamer.coach?.name ?? '').toLowerCase().includes(q))) return false;
       return true;
     });
     return sortRows(filtered, sort.key, sort.dir);
-  }, [all, search, status, coachFilter, sort]);
+  }, [all, search, status, coachFilter, sort, orgFilter]);
 
   const onSort = (key: SortKey) => update({ sort: sort.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' } });
 
@@ -400,8 +404,8 @@ export function DirectorDreamersPage() {
   const openState: DreamerListState = { backTo: `${LIST_PATH}${listSearch ? `?${listSearch}` : ''}` };
   const actions: RowActions = { onOpen: (row) => nav(staffDreamerPath(row.dreamer.id), { state: openState }), openState, onReassign: setReassigning, onToggleStatus: toggleStatus, busyId };
 
-  const filtersActive = search.trim() !== '' || status !== 'all' || coachFilter !== 'all';
-  const clearFilters = () => update({ q: '', status: 'all', coach: 'all' });
+  const filtersActive = search.trim() !== '' || status !== 'all' || coachFilter !== 'all' || orgFilter !== 'all';
+  const clearFilters = () => update({ q: '', status: 'all', coach: 'all', org: 'all' });
   // An empty list says why: the chosen coach (or "No coach assigned") has nobody right now, or the search and filters match no one.
   const coachIsEmpty = coachFilter !== 'all' && !all.some((r) => (coachFilter === UNASSIGNED ? !r.dreamer.coach : String(r.dreamer.coach?.userId ?? '') === coachFilter));
   const filteredCoach = staff.find((s) => String(s.id) === coachFilter);
@@ -445,6 +449,15 @@ export function DirectorDreamersPage() {
               <IconSearch />
               <TextInput type="search" placeholder="Search by name, role or coach" value={search} onChange={(e) => update({ q: e.target.value })} aria-label="Search dreamers" data-testid="director-dreamers-search" />
             </label>
+            {orgOptions.length > 0 && (
+              <label className="dir-filter">
+                <span>Org</span>
+                <select value={orgFilter} onChange={(e) => update({ org: e.target.value })} aria-label="Filter by org" data-testid="director-dreamers-org-filter">
+                  <option value="all">All orgs</option>
+                  {orgOptions.map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}
+                </select>
+              </label>
+            )}
             <label className="dir-filter">
               <span>Coach</span>
               <select value={coachFilter} onChange={(e) => update({ coach: e.target.value })} aria-label="Filter by coach" data-testid="director-dreamers-coach-filter">

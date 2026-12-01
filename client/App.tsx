@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiRequestError } from '@/api/client';
 import { AuthProvider } from '@/auth/AuthContext';
 import { ToastProvider } from '@/components/toast';
-import { BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
+import { AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
 import { AppErrorBoundary, RouteErrorPage } from '@/app/ErrorPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { HomePage } from '@/features/dreamer/HomePage';
@@ -23,6 +23,11 @@ import { DirectorOverviewPage } from '@/features/director/DirectorOverviewPage';
 import { DirectorDreamersPage } from '@/features/director/DirectorDreamersPage';
 import { DirectorCoachPage } from '@/features/director/DirectorCoachPage';
 import { NotFoundPage } from '@/features/shared/NotFoundPage';
+import { JoinPage } from '@/features/auth/JoinPage';
+import { OrgsPage } from '@/features/admin/OrgsPage';
+import { PeoplePage } from '@/features/admin/PeoplePage';
+import { AdminSurveysPage, SurveyBuilderPage, SurveyResultsPage } from '@/features/surveys/AdminSurveysPage';
+import { MySurveysPage, SurveyAnswerPage } from '@/features/surveys/MySurveysPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -38,6 +43,15 @@ const router = createBrowserRouter([
     errorElement: <RouteErrorPage />,
     children: [
       { path: '/login', element: <LoginPage /> },
+      { path: '/demo', element: <LoginPage demo /> },
+      { path: '/join/:token', element: <JoinPage /> },
+      {
+        element: <AnyShell />,
+        children: pages([
+          { path: '/surveys', element: <MySurveysPage /> },
+          { path: '/surveys/:surveyId', element: <SurveyAnswerPage /> },
+        ]),
+      },
       { path: '/', element: <RoleRedirect /> },
       {
         element: <DreamerShell />,
@@ -64,6 +78,13 @@ const router = createBrowserRouter([
           { path: '/director', element: <DirectorOverviewPage /> },
           { path: '/director/dreamers', element: <DirectorDreamersPage /> },
           { path: '/director/coaches/:coachId', element: <DirectorCoachPage /> },
+          { path: '/director/orgs', element: <OrgsPage /> },
+          { path: '/director/orgs/:orgId', element: <OrgsPage /> },
+          { path: '/director/people', element: <PeoplePage /> },
+          { path: '/director/surveys', element: <AdminSurveysPage /> },
+          { path: '/director/surveys/new', element: <SurveyBuilderPage /> },
+          { path: '/director/surveys/:surveyId/edit', element: <SurveyBuilderPage /> },
+          { path: '/director/surveys/:surveyId', element: <SurveyResultsPage /> },
         ]),
       },
       {

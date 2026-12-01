@@ -78,8 +78,8 @@ export const useSession = (id: DreamerRef, sid: number | null, opts?: { refetchI
 export const useGrid = (id: DreamerRef, opts?: { refetchInterval?: number; enabled?: boolean }) => useQuery<SessionGrid>({ queryKey: dk(id, 'grid'), queryFn: () => get(`/dreamers/${id}/grid`), ...opts });
 
 /* ---------- Staff reads ---------- */
-export const useCoachDashboard = () => useQuery<CoachDashboard>({ queryKey: ['coach', 'dashboard'], queryFn: () => get('/coach/dashboard') });
-export const useDirectorOverview = () => useQuery<DirectorOverview>({ queryKey: ['director', 'overview'], queryFn: () => get('/director/overview') });
+export const useCoachDashboard = (orgId: number | null = null) => useQuery<CoachDashboard>({ queryKey: ['coach', 'dashboard', orgId ?? 'all'], queryFn: () => get(`/coach/dashboard${orgId != null ? `?orgId=${orgId}` : ''}`), placeholderData: (prev) => prev });
+export const useDirectorOverview = (orgId: number | null = null) => useQuery<DirectorOverview>({ queryKey: ['director', 'overview', orgId ?? 'all'], queryFn: () => get(`/director/overview${orgId != null ? `?orgId=${orgId}` : ''}`), placeholderData: (prev) => prev });
 export const useDirectorDreamers = () => useQuery<DirectorDreamerRow[]>({ queryKey: ['director', 'dreamers'], queryFn: () => get('/director/dreamers') });
 export const useCoachDetail = (coachId: number | null) => useQuery<CoachDetail>({ queryKey: ['director', 'coach', coachId], queryFn: () => get(`/director/coaches/${coachId}`), enabled: coachId != null });
 export const useStaff = () => useQuery<User[]>({ queryKey: ['director', 'staff'], queryFn: () => get('/director/staff') });

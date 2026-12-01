@@ -299,3 +299,4 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .chart-tip { background: var(--ink); color: #fff; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; box-shadow: var(--shadow-md); }
 .chart-tip b { font-weight: 600; }
 .fade-in { animation: fade-in 0.2s ease-out; }
+.chip-gold { background: var(--gold-soft); color: #8a5e10; }

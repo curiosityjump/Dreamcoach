@@ -3,10 +3,11 @@
  * totals, the CARE picture, month trends, and one row per coach that opens the
  * coach's page. Figures are context for conversations, never a ranking.
  */
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES } from '@shared/care';
 import type { CoachSummary, DirectorOverview } from '@shared/types';
 import { useDirectorOverview } from '@/api/hooks';
+import { useOrgs } from '@/api/adminHooks';
 import { errorMessage } from '@/api/client';
 import { Avatar, Button, Card, CardHead, Chip, EmptyState, LoadingPage, PageHeader } from '@/components/ui';
 import { WheelOfLife } from '@/components/WheelOfLife';
@@ -176,7 +177,10 @@ function CoachCards({ coaches }: { coaches: CoachSummary[] }) {
 /* ---------- Page ---------- */
 
 export function DirectorOverviewPage() {
-  const { data, isLoading, error, refetch, isFetching } = useDirectorOverview();
+  const [params, setParams] = useSearchParams();
+  const orgId = params.get('org') ? Number(params.get('org')) : null;
+  const orgs = useOrgs();
+  const { data, isLoading, error, refetch, isFetching } = useDirectorOverview(orgId);
 
   if (isLoading) return <LoadingPage label="Gathering the team picture…" />;
   if (error || !data) {
@@ -209,8 +213,18 @@ export function DirectorOverviewPage() {
             {program.description}
           </>
         }
-        actions={<Link to="/director/dreamers" className="btn btn-secondary" data-testid="director-all-dreamers-link"><IconUsers /> All dreamers</Link>}
+        actions={<Link to={`/director/dreamers${orgId != null ? `?org=${orgId}` : ''}`} className="btn btn-secondary" data-testid="director-all-dreamers-link"><IconUsers /> All dreamers</Link>}
       />
+
+      {(orgs.data?.length ?? 0) > 0 && (
+        <div className="org-filter" role="group" aria-label="Show one org" data-testid="director-org-filter" style={{ marginBottom: 16 }}>
+          <button type="button" className="chip chip-button" aria-pressed={orgId == null} onClick={() => setParams({}, { replace: true })}>All orgs</button>
+          {orgs.data!.filter((o) => !o.archivedAt || o.id === orgId).map((o) => (
+            <button key={o.id} type="button" className="chip chip-button" aria-pressed={orgId === o.id} onClick={() => setParams({ org: String(o.id) }, { replace: true })} data-testid="director-org-chip">{o.name} · {o.dreamers}</button>
+          ))}
+          {isFetching && <span className="muted small">Updating…</span>}
+        </div>
+      )}
 
       <div className="dir-stat-groups">
         {totalsGroups(totals, coaches).map((g) => <StatGroup key={g.label} label={g.label} items={g.items} testPrefix="director-stat" />)}

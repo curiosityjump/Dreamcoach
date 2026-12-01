@@ -58,10 +58,15 @@ personal information. This document is honest about the gap.
 
 ## Functional limitations of the prototype
 
+- Invite links are bearer links: anyone holding an active link can create an account with the views
+  it grants. Keep coach and director links private, set use limits or expiry dates, and pause links
+  when they are not in use. There is no email verification or password-reset email; a Director sets
+  a new password from People.
+- Anonymous surveys hide names in results and exports, but answers are stored with the account id.
+  True anonymity would need unlinkable storage.
+- Surveys notify people only inside the app (a small prompt in the top bar); nothing is emailed.
+
 - Single program and organization; no multi-tenant separation.
-- No account management UI (users come from the seed). The Director can reassign
-  dreamers between coaches and pause/activate them; adding people requires the
-  seed or SQL.
 - Dreams cannot be marked private (see DECISIONS.md #1); coaches have no private
   notes (#3).
 - No notifications, email, calendar integration or file attachments.

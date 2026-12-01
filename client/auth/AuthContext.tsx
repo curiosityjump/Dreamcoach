@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError, get, holdReads, interactedSinceLastRequest, post, UNAUTHENTICATED_EVENT } from '@/api/client';
 import { useToast } from '@/components/toast';
-import type { AuthState } from '@shared/types';
+import type { AuthState, Role } from '@shared/types';
 
 interface AuthApi {
   auth: AuthState | null;
@@ -14,6 +14,10 @@ interface AuthApi {
   unlockPrivate: (password: string) => Promise<AuthState>;
   lockPrivate: () => Promise<AuthState>;
   refresh: () => Promise<void>;
+  /** Use another of this account's enabled views (dreamer / coach / director). */
+  switchView: (view: Role) => Promise<AuthState>;
+  /** Take over a session the server just started or changed (sign-up or joining through an invite link). */
+  adopt: (a: AuthState) => void;
 }
 
 const Ctx = createContext<AuthApi | null>(null);
@@ -233,6 +237,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return a;
   }, [qc, setAuth, stopHiding]);
 
+  const takeOver = useCallback((a: AuthState) => {
+    epoch.current++;
+    stopHiding();
+    qc.clear();
+    setSessionEnded(false);
+    setAuth(a);
+    broadcast('login');
+  }, [qc, setAuth, stopHiding]);
+
+  const switchView = useCallback(async (view: Role) => {
+    const a = await post<AuthState>('/auth/view', { view });
+    takeOver(a);
+    return a;
+  }, [takeOver]);
+
   const unlockPrivate = useCallback(async (password: string) => {
     epoch.current++;
     const a = await post<AuthState>('/auth/privacy/unlock', { password });
@@ -264,7 +283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     broadcast('logout');
   }, [lockPrivate, qc, setAuth, stopHiding]);
 
-  const value = useMemo(() => ({ auth, loading, sessionEnded, login, logout, unlockPrivate, lockPrivate, refresh }), [auth, loading, sessionEnded, login, logout, unlockPrivate, lockPrivate, refresh]);
+  const value = useMemo(() => ({ auth, loading, sessionEnded, login, logout, unlockPrivate, lockPrivate, refresh, switchView, adopt: takeOver }), [auth, loading, sessionEnded, login, logout, unlockPrivate, lockPrivate, refresh, switchView, takeOver]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

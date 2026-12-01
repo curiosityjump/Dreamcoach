@@ -27,6 +27,26 @@ npm run dev          # API on :3000, client on http://localhost:5173
 
 Reset the demo data at any time with `npm run seed`.
 
+## Signing in: real accounts and the demo
+
+There is one sign-in page (`/login`). A small **Demo** link on it opens `/demo`, which lists the
+sample accounts below. Sample data and real data live side by side but never see each other: a
+demo Director manages only the sample orgs and people, and a real Director only real ones.
+
+To create the first real Director, set two environment variables before starting the server:
+
+```bash
+DC_ADMIN_EMAIL=you@example.org DC_ADMIN_PASSWORD='a-strong-password' npm start
+```
+
+(Optional: `DC_ADMIN_NAME`.) The account is created once; after that, change views and passwords
+from **People** in the app. From there the Director creates **Orgs**, generates **invite links**
+per org (each link grants its own views: dreamer, coach or director), and everyone else creates
+their account through a link. The Director can pause, edit, reroute or re-address any link, enable
+views for anyone, filter metrics by org, and build and send **Surveys**.
+
+`npm run seed` and `DC_RESET_DB=1` reset the sample data only; real people, orgs and surveys are kept.
+
 ## Demo accounts
 
 Every account uses the password **`dream2026`**. The login page lists them all;
@@ -84,7 +104,8 @@ picked up automatically), then in the service settings:
    every deploy.
 2. Add the variable `DC_SECURE_COOKIES=1` so session cookies are marked Secure
    (Railway serves over HTTPS).
-3. Optionally set `DC_RESET_DB=1` once to force a fresh demo dataset, then remove it.
+3. Add `DC_ADMIN_EMAIL` and `DC_ADMIN_PASSWORD` to create your own Director account (see above).
+4. Optionally set `DC_RESET_DB=1` once to refresh the demo dataset, then remove it.
 
 The first request after a deploy may take a second while the demo data is seeded.
 

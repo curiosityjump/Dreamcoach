@@ -237,7 +237,8 @@ function CaseloadCards({ rows }: { rows: CaseloadEntry[] }) {
 
 export function CoachDashboardPage() {
   const { auth } = useAuth();
-  const dash = useCoachDashboard();
+  const [orgId, setOrgId] = useState<number | null>(null);
+  const dash = useCoachDashboard(orgId);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'name', dir: 'asc' });
   const isDirector = auth?.user.role === 'director';
 
@@ -264,6 +265,15 @@ export function CoachDashboardPage() {
   return (
     <div className="page page-wide cv-dash">
       <PageHeader eyebrow="Dream Coach" title="My dreamers" lead={lead} />
+
+      {dash.data.orgs.length > 1 && (
+        <div className="org-filter" role="group" aria-label="Show one org" data-testid="coach-org-filter" style={{ marginBottom: 16 }}>
+          <button type="button" className="chip chip-button" aria-pressed={orgId == null} onClick={() => setOrgId(null)}>All orgs</button>
+          {dash.data.orgs.map((o) => (
+            <button key={o.id} type="button" className="chip chip-button" aria-pressed={orgId === o.id} onClick={() => setOrgId(o.id)} data-testid="coach-org-chip">{o.name} · {o.dreamers}</button>
+          ))}
+        </div>
+      )}
 
       <div className="stat-row cv-stats" data-testid="coach-stats">
         <Stat label="Dreamers" value={stats.dreamers} sub={stats.dreamers === 0 ? 'no dreamers assigned' : stats.activeDreamers === stats.dreamers ? 'all active' : `${stats.activeDreamers} active`} />

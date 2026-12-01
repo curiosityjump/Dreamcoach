@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { get, errorMessage } from '@/api/client';
 import { Button, Field, TextInput, Avatar } from '@/components/ui';
@@ -9,7 +9,11 @@ import { homeFor } from '@/app/routes';
 
 interface DemoAccount extends User { coachName: string | null; caseload: number }
 
-export function LoginPage() {
+/**
+ * One sign-in form for everyone. `/login` shows it on its own; `/demo` adds the sample accounts
+ * beside it so the prototype can be shown without real data.
+ */
+export function LoginPage({ demo = false }: { demo?: boolean }) {
   const { auth, login, sessionEnded } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
@@ -20,7 +24,7 @@ export function LoginPage() {
   const [accounts, setAccounts] = useState<DemoAccount[]>([]);
   const form = useRef<HTMLFormElement>(null);
 
-  useEffect(() => { get<DemoAccount[]>('/auth/demo-accounts').then(setAccounts).catch(() => {}); }, []);
+  useEffect(() => { if (demo) get<DemoAccount[]>('/auth/demo-accounts').then(setAccounts).catch(() => {}); }, [demo]);
 
   if (auth) return <Navigate to={(loc.state as { from?: string } | null)?.from ?? homeFor(auth)} replace />;
 
@@ -50,11 +54,11 @@ export function LoginPage() {
   const groups: { role: User['role']; title: string; blurb: string }[] = [
     { role: 'dreamer', title: 'Dreamers', blurb: 'A personal space for dreams, actions, reflections, and progress.' },
     { role: 'coach', title: 'Dream Coaches', blurb: 'Caseload at a glance and a live one-on-one workspace.' },
-    { role: 'director', title: 'Director', blurb: 'The whole Dream Team: coaches, dreamers, and outcomes.' },
+    { role: 'director', title: 'Director', blurb: 'The whole Dream Team: orgs, coaches, dreamers, surveys and outcomes.' },
   ];
 
   return (
-    <div className="login">
+    <div className={demo ? 'login' : 'login login-solo'}>
       <div className="login-card">
         <div className="login-brand">
           <span className="brand-mark"><IconBrand /></span>
@@ -70,40 +74,49 @@ export function LoginPage() {
         )}
         <form ref={form} onSubmit={submit} className="stack" style={{ marginTop: 24 }}>
           <Field label="Email" htmlFor="email">
-            <TextInput id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@dreamcoach.demo" />
+            <TextInput id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder={demo ? 'you@dreamcoach.demo' : 'you@example.com'} />
           </Field>
           <Field label="Password" htmlFor="password" error={error}>
             <TextInput id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </Field>
           <Button variant="primary" size="lg" type="submit" loading={busy} block>Sign in</Button>
         </form>
-        <p className="muted small" style={{ marginTop: 18 }}>
-          This is a prototype with fictional people. Every demo account uses the password <span className="kbd">dream2026</span>. Pick an account to fill it in.
-        </p>
+        {demo ? (
+          <p className="muted small" style={{ marginTop: 18 }}>
+            Sample data with fictional people. Every demo account uses the password <span className="kbd">dream2026</span>. Pick an account to fill it in. <Link to="/login">Back to sign in</Link>
+          </p>
+        ) : (
+          <>
+            <p className="muted small" style={{ marginTop: 18 }}>New here? Your coach or community will send you an invite link to create your account.</p>
+            <p className="login-demo-link"><Link to="/demo" data-testid="demo-link">Demo</Link></p>
+          </>
+        )}
       </div>
-      <div className="login-side">
-        {groups.map((g) => {
-          const list = accounts.filter((a) => a.role === g.role);
-          if (!list.length) return null;
-          return (
-            <section key={g.role} className="login-group">
-              <h3>{g.title}</h3>
-              <p className="muted small">{g.blurb}</p>
-              <div className="login-accounts">
-                {list.map((a) => (
-                  <button key={a.id} type="button" className="login-account" onClick={() => pick(a)} data-testid={`demo-${a.email}`}>
-                    <Avatar initials={a.initials} size="sm" tone={a.role === 'director' ? 'plum' : a.role === 'coach' ? 'gold' : undefined} />
-                    <span className="grow">
-                      <span className="login-account-name">{a.name}</span>
-                      <span className="login-account-sub">{a.role === 'dreamer' ? `Coached by ${a.coachName ?? '—'}` : a.role === 'coach' ? `${a.caseload} dreamers` : `Director · ${a.caseload} dreamer${a.caseload === 1 ? '' : 's'} coached directly`}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+      {demo && (
+        <div className="login-side">
+          {groups.map((g) => {
+            const list = accounts.filter((a) => a.role === g.role);
+            if (!list.length) return null;
+            return (
+              <section key={g.role} className="login-group">
+                <h3>{g.title}</h3>
+                <p className="muted small">{g.blurb}</p>
+                <div className="login-accounts">
+                  {list.map((a) => (
+                    <button key={a.id} type="button" className="login-account" onClick={() => pick(a)} data-testid={`demo-${a.email}`}>
+                      <Avatar initials={a.initials} size="sm" tone={a.role === 'director' ? 'plum' : a.role === 'coach' ? 'gold' : undefined} />
+                      <span className="grow">
+                        <span className="login-account-name">{a.name}</span>
+                        <span className="login-account-sub">{a.role === 'dreamer' ? `Coached by ${a.coachName ?? '—'}` : a.role === 'coach' ? `${a.caseload} dreamers` : `Director · ${a.caseload} dreamer${a.caseload === 1 ? '' : 's'} coached directly`}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

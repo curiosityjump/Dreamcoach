@@ -217,3 +217,33 @@ why, and what was traded off.
 24. **No future-dated entries.** Check-ins, entries and session dates more than a
     few minutes ahead are rejected; backdating is allowed (people often record
     after the fact).
+
+## Orgs, invites, views and surveys
+
+25. **Sample data and real data are separate realms in one database.** Every user, org, program and
+    survey is either demo or real. Access checks compare realms everywhere (a dreamer in the other
+    realm is a 404), so the public demo Director, whose password is printed on the Demo page, can
+    never reach real people. The first real Director comes from `DC_ADMIN_EMAIL` / `DC_ADMIN_PASSWORD`
+    rather than a claim-it-first setup page, which would be unsafe on a public deployment.
+
+26. **Views are enabled per account; a session uses one at a time.** `users.views` lists the views a
+    person may use and each signed-in session has an active view, which is what every existing
+    permission check reads. Switching views hides private entries again. The privacy rules are
+    unchanged: only the dreamer view of the owner can ever see private entries, so a Director who
+    is also a dreamer does not see their own private entries from the Director view.
+
+27. **People belong to orgs through memberships; dreamers barely notice.** A dreamer sees their org
+    name only in the account menu. Coaches get an org filter when their caseload spans more than
+    one org. Directors filter metrics, dreamers, people and survey results by org.
+
+28. **Invite links carry the org, the views and optionally a coach.** Editing a link changes what the
+    next sign-up gets; it never changes people who already joined. Links can be paused, limited,
+    given an expiry, rerouted to another org, or given a new address. A link that no longer works
+    reveals nothing about the org it led to. A signed-in person who opens a link joins its org and
+    gains its views.
+
+29. **Surveys are snapshots, locked once sent.** Sending records the recipients at that moment
+    (sending again adds only new people). Questions lock after the first send so every answer is to
+    the same question; "Duplicate" makes an editable copy. Anonymous surveys never return names in
+    results or exports. Survey answers are separate from journal entries and are not subject to the
+    private-entry controls; the answering page says so.

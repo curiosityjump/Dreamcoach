@@ -14,6 +14,7 @@ import './styles/features/dreamer-journal.css';
 import './styles/features/coach-session.css';
 import './styles/features/coach-views.css';
 import './styles/features/director.css';
+import './styles/features/admin.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
