@@ -1,0 +1,407 @@
+/**
+ * CSV export and import for Directors.
+ *
+ * Exports read the same shared-only data a Director sees on screen: every query filters
+ * `is_private = 0` (and a note only with a shared parent), and everything is limited to the
+ * Director's realm. Imports validate every row, can be previewed without saving (the whole run
+ * happens in a transaction that is rolled back), and never write private data.
+ */
+import crypto from 'node:crypto';
+import type { DB } from './db.ts';
+import { nowIso } from './db.ts';
+import { HAS_VIEW, hashPassword, parseViews, type Viewer } from './auth.ts';
+import { HttpError } from './commands.ts';
+import { randomId } from './ids.ts';
+import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
+import * as metrics from './metrics.ts';
+import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
+import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowResult, Role } from '../shared/types.ts';
+
+const demo = (v: Viewer) => (v.isDemo ? 1 : 0);
+type Row = Record<string, unknown>;
+export interface ExportFilters { orgId?: number | null; from?: string | null; to?: string | null }
+
+/* ---------- CSV ---------- */
+
+function cell(v: unknown): string {
+  let s = v == null ? '' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && Number.isNaN(Number(s))) s = `'${s}`; // never let a spreadsheet run a value as a formula
+  return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
+}
+export const toCsv = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+
+/* ---------- Export ---------- */
+
+interface Dataset { key: string; label: string; description: string; columns: DataColumn[]; filters: ('org' | 'dates')[]; rows: (db: DB, v: Viewer, f: ExportFilters) => Row[] }
+
+const ORGS_OF = `(SELECT group_concat(o.name, '; ') FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id)`;
+/** FROM/WHERE for rows that belong to a dreamer: realm, org and a date range on `dateCol`. */
+function dreamerScope(v: Viewer, f: ExportFilters, dateCol: string | null): { sql: string; params: unknown[] } {
+  const where = ['u.is_demo = ?'];
+  const params: unknown[] = [demo(v)];
+  if (f.orgId != null) { where.push('EXISTS (SELECT 1 FROM org_members m WHERE m.user_id = u.id AND m.org_id = ?)'); params.push(f.orgId); }
+  if (dateCol && f.from) { where.push(`${dateCol} >= ?`); params.push(f.from); }
+  if (dateCol && f.to) { where.push(`${dateCol} <= ?`); params.push(f.to); }
+  return { sql: where.join(' AND '), params };
+}
+const col = (key: string, label: string): DataColumn => ({ key, label });
+const WHO = [col('dreamer', 'Dreamer'), col('email', 'Email'), col('orgs', 'Orgs')];
+
+const DATASETS: Dataset[] = [
+  {
+    key: 'people', label: 'People', description: 'Everyone with an account: views, orgs and coach.', filters: ['org', 'dates'],
+    columns: [col('name', 'Name'), col('email', 'Email'), col('views', 'Views'), col('landing_view', 'Lands in'), col('orgs', 'Orgs'), col('coach', 'Coach'), col('coach_email', 'Coach email'), col('joined', 'Account created')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'u.created_at');
+      return (db.prepare(`SELECT u.name, u.email, u.views, u.role, ${ORGS_OF} AS orgs, c.name AS coach, c.email AS coach_email, u.created_at AS joined
+        FROM users u LEFT JOIN dreamers d ON d.user_id = u.id LEFT JOIN users c ON c.id = d.coach_user_id WHERE ${s.sql} ORDER BY u.name COLLATE NOCASE`).all(...s.params) as Row[])
+        .map((r) => ({ ...r, views: parseViews(r.views as string, r.role as Role).join('; '), landing_view: r.role }));
+    },
+  },
+  {
+    key: 'dreamers', label: 'Dreamer summary', description: 'One row per dreamer with their latest shared ratings, progress and activity.', filters: ['org'],
+    columns: [...WHO, col('coach', 'Coach'), col('status', 'Status'), col('joined', 'Joined'), col('sessions', 'Sessions completed'), col('last_session', 'Last session'), col('last_self_activity', 'Last self activity'),
+      ...RATING_CATEGORIES.map((c) => col(c, c[0]!.toUpperCase() + c.slice(1))), col('care_average', 'CARE average'), col('care_change', 'CARE change since first session'),
+      col('dream_average', 'Dream progress average'), col('dreams_achieved', 'Dreams achieved'), col('active_actions', 'Active actions'), col('self_checkins_30d', 'Self check-ins (30d)')],
+    rows: (db, v, f) => metrics.directorDreamers(db, v, f.orgId ?? null).map((r) => ({
+      dreamer: r.dreamer.name, email: r.dreamer.email, orgs: r.dreamer.orgs.map((o) => o.name).join('; '), coach: r.dreamer.coach?.name ?? '', status: r.dreamer.status, joined: r.dreamer.joinedOn,
+      sessions: r.sessionsCompleted, last_session: r.snapshot.lastSession?.occurredAt ?? '', last_self_activity: r.snapshot.lastSelfActivity?.at ?? '',
+      ...Object.fromEntries(RATING_CATEGORIES.map((c) => [c, r.snapshot.latest[c]?.value ?? ''])), care_average: r.careAverage ?? '', care_change: r.careChange ?? '',
+      dream_average: r.dreamAverage ?? '', dreams_achieved: r.snapshot.dreams.filter((d) => d.achievedAt).length, active_actions: r.snapshot.activeActions, self_checkins_30d: r.snapshot.selfCheckIns30d,
+    })),
+  },
+  {
+    key: 'dreams', label: 'Dreams', description: 'Each dreamer’s four dreams with current shared progress.', filters: ['org'],
+    columns: [...WHO, col('slot', 'Slot'), col('title', 'Title'), col('description', 'Description'), col('progress', 'Progress %'), col('progress_at', 'Progress updated'), col('achieved_at', 'Achieved')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, null);
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.slot, x.title, x.description, x.achieved_at,
+        (SELECT p.value FROM dream_progress p WHERE p.dream_id = x.id AND p.is_private = 0 ORDER BY p.occurred_at DESC, p.id DESC LIMIT 1) AS progress,
+        (SELECT p.occurred_at FROM dream_progress p WHERE p.dream_id = x.id AND p.is_private = 0 ORDER BY p.occurred_at DESC, p.id DESC LIMIT 1) AS progress_at
+        FROM dreams x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id WHERE ${s.sql} ORDER BY u.name COLLATE NOCASE, x.slot`).all(...s.params) as Row[];
+    },
+  },
+  {
+    key: 'ratings', label: 'Ratings history', description: 'Every shared CARE, commitment and satisfaction rating, with its shared note.', filters: ['org', 'dates'],
+    columns: [...WHO, col('category', 'Category'), col('value', 'Value'), col('occurred_at', 'When'), col('source', 'Source'), col('recorded_by', 'Recorded by'), col('note', 'Note')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'x.occurred_at');
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.category, x.value, x.occurred_at, x.source, rb.name AS recorded_by,
+        (SELECT j.body FROM journal_entries j WHERE j.rating_id = x.id AND j.is_private = 0) AS note
+        FROM ratings x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users rb ON rb.id = x.recorded_by
+        WHERE x.is_private = 0 AND ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as Row[];
+    },
+  },
+  {
+    key: 'progress', label: 'Dream progress history', description: 'Every shared progress update, with its shared note.', filters: ['org', 'dates'],
+    columns: [...WHO, col('dream', 'Dream'), col('slot', 'Slot'), col('value', 'Progress %'), col('occurred_at', 'When'), col('source', 'Source'), col('note', 'Note')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'x.occurred_at');
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, dr.title AS dream, dr.slot, x.value, x.occurred_at, x.source,
+        (SELECT j.body FROM journal_entries j WHERE j.progress_id = x.id AND j.is_private = 0) AS note
+        FROM dream_progress x JOIN dreams dr ON dr.id = x.dream_id JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id
+        WHERE x.is_private = 0 AND ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as Row[];
+    },
+  },
+  {
+    key: 'actions', label: 'Action items', description: 'Shared action items in every state.', filters: ['org', 'dates'],
+    columns: [...WHO, col('title', 'Action'), col('details', 'Details'), col('status', 'Status'), col('dream', 'Dream'), col('category', 'CARE area'), col('created_at', 'Created'), col('created_by', 'Created by'), col('completed_at', 'Completed'), col('archived_at', 'Set aside')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'x.created_at');
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.details, x.status, dr.title AS dream, x.category, x.created_at, cb.name AS created_by, x.completed_at, x.archived_at
+        FROM actions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by LEFT JOIN dreams dr ON dr.id = x.dream_id
+        WHERE x.is_private = 0 AND ${s.sql} ORDER BY x.created_at, u.name`).all(...s.params) as Row[];
+    },
+  },
+  {
+    key: 'reflections', label: 'Shared reflections', description: 'Journal reflections dreamers chose to share (never private ones, and not notes on ratings).', filters: ['org', 'dates'],
+    columns: [...WHO, col('occurred_at', 'When'), col('body', 'Reflection'), col('dream', 'Dream'), col('category', 'CARE area')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'x.occurred_at');
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.occurred_at, x.body, dr.title AS dream, x.category
+        FROM journal_entries x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id LEFT JOIN dreams dr ON dr.id = x.dream_id
+        WHERE x.is_private = 0 AND x.rating_id IS NULL AND x.progress_id IS NULL AND ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as Row[];
+    },
+  },
+  {
+    key: 'sessions', label: 'Coaching sessions', description: 'One row per session with the shared values recorded in it, focus and notes.', filters: ['org', 'dates'],
+    columns: [...WHO, col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, c[0]!.toUpperCase() + c.slice(1))),
+      col('dream_1', 'Dream 1 %'), col('dream_2', 'Dream 2 %'), col('dream_3', 'Dream 3 %'), col('dream_4', 'Dream 4 %'), col('focus', 'Focus'), col('notes', 'Notes')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'x.occurred_at');
+      const rows = db.prepare(`SELECT x.id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, c.name AS coach, x.occurred_at, x.status, x.focus, x.notes
+        FROM coaching_sessions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users c ON c.id = x.coach_user_id WHERE ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as (Row & { id: number })[];
+      const rat = db.prepare('SELECT category, value FROM ratings WHERE session_id = ? AND is_private = 0');
+      const prog = db.prepare('SELECT dr.slot, p.value FROM dream_progress p JOIN dreams dr ON dr.id = p.dream_id WHERE p.session_id = ? AND p.is_private = 0');
+      return rows.map((r) => ({
+        ...r,
+        ...Object.fromEntries((rat.all(r.id) as { category: string; value: number }[]).map((x) => [x.category, x.value])),
+        ...Object.fromEntries((prog.all(r.id) as { slot: number; value: number }[]).map((x) => [`dream_${x.slot}`, x.value])),
+      }));
+    },
+  },
+  {
+    key: 'orgs', label: 'Orgs', description: 'Orgs with member counts.', filters: [],
+    columns: [col('name', 'Org'), col('members', 'Members'), col('dreamers', 'Dreamers'), col('coaches', 'Coaches'), col('created_at', 'Created'), col('archived_at', 'Archived')],
+    rows: (db, v) => db.prepare(`SELECT o.name, o.created_at, o.archived_at,
+      (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS members,
+      (SELECT COUNT(*) FROM org_members m JOIN dreamers d ON d.user_id = m.user_id WHERE m.org_id = o.id) AS dreamers,
+      (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${HAS_VIEW('u', 'coach')}) AS coaches
+      FROM orgs o WHERE o.is_demo = ? ORDER BY o.name COLLATE NOCASE`).all(demo(v)) as Row[],
+  },
+  {
+    key: 'tasks', label: 'Project tasks', description: 'Tasks from the team’s projects.', filters: ['dates'],
+    columns: [col('project', 'Project'), col('title', 'Task'), col('status', 'Status'), col('assignee', 'Assignee'), col('assignee_email', 'Assignee email'), col('due_on', 'Due'), col('priority', 'Priority'), col('labels', 'Labels'), col('description', 'Description'), col('created_at', 'Created'), col('completed_at', 'Completed')],
+    rows: (db, v, f) => {
+      const where = ['p.is_demo = ?']; const params: unknown[] = [demo(v)];
+      if (f.from) { where.push('t.created_at >= ?'); params.push(f.from); }
+      if (f.to) { where.push('t.created_at <= ?'); params.push(f.to); }
+      return (db.prepare(`SELECT p.name AS project, t.title, c.name AS status, a.name AS assignee, a.email AS assignee_email, t.due_on, t.priority, t.labels, t.description, t.created_at, t.completed_at
+        FROM tasks t JOIN projects p ON p.id = t.project_id JOIN project_columns c ON c.id = t.column_id LEFT JOIN users a ON a.id = t.assignee_id WHERE ${where.join(' AND ')} ORDER BY p.name, c.position, t.position`).all(...params) as Row[])
+        .map((r) => ({ ...r, labels: (JSON.parse(r.labels as string) as string[]).join('; ') }));
+    },
+  },
+];
+
+export function exportDatasets(db: DB, viewer: Viewer): ExportDataset[] {
+  return DATASETS.map((d) => ({ key: d.key, label: d.label, description: d.description, columns: d.columns, filters: d.filters, rows: d.rows(db, viewer, {}).length }));
+}
+
+function dataset(key: string): Dataset {
+  const d = DATASETS.find((x) => x.key === key);
+  if (!d) throw new HttpError(404, 'Unknown dataset.', 'not_found');
+  return d;
+}
+function checkOrgFilter(db: DB, viewer: Viewer, f: ExportFilters) {
+  if (f.orgId != null && !db.prepare('SELECT 1 FROM orgs WHERE id = ? AND is_demo = ?').get(f.orgId, demo(viewer))) throw new HttpError(404, 'Org not found.', 'not_found');
+}
+
+/** Rows for the chosen columns, in the chosen order. `limit` is for on-screen previews. */
+export function exportRows(db: DB, viewer: Viewer, key: string, columns: string[] | null, f: ExportFilters, limit?: number): { head: string[]; keys: string[]; rows: unknown[][]; total: number } {
+  const d = dataset(key);
+  checkOrgFilter(db, viewer, f);
+  const cols = columns?.length ? columns.map((k) => d.columns.find((c) => c.key === k)).filter((c): c is DataColumn => !!c) : d.columns;
+  if (!cols.length) throw new HttpError(400, 'Choose at least one column.', 'invalid');
+  const all = d.rows(db, viewer, f);
+  const rows = (limit ? all.slice(0, limit) : all).map((r) => cols.map((c) => r[c.key] ?? ''));
+  return { head: cols.map((c) => c.label), keys: cols.map((c) => c.key), rows, total: all.length };
+}
+
+/* ---------- Import ---------- */
+
+interface Ctx { db: DB; viewer: Viewer; passwords: ImportResult['passwords']; dryRun: boolean }
+interface Importer { key: string; label: string; description: string; columns: DataColumn[]; run: (ctx: Ctx, row: Record<string, string>) => string }
+class Skip extends Error {}
+const need = (row: Record<string, string>, key: string, label: string) => { const v = (row[key] ?? '').trim(); if (!v) throw new Error(`${label} is missing.`); return v; };
+const opt = (row: Record<string, string>, key: string) => (row[key] ?? '').trim();
+
+function orgByName(ctx: Ctx, name: string, create: boolean): number {
+  const o = ctx.db.prepare('SELECT id FROM orgs WHERE name = ? COLLATE NOCASE AND is_demo = ?').get(name, demo(ctx.viewer)) as { id: number } | undefined;
+  if (o) return o.id;
+  if (!create) throw new Error(`There is no org called “${name}”.`);
+  return Number(ctx.db.prepare('INSERT INTO orgs (name, is_demo, created_at) VALUES (?, ?, ?)').run(name, demo(ctx.viewer), nowIso()).lastInsertRowid);
+}
+function userByEmail(ctx: Ctx, email: string) {
+  return ctx.db.prepare('SELECT id, name, role, views FROM users WHERE email = ? AND is_demo = ?').get(email, demo(ctx.viewer)) as { id: number; name: string; role: string; views: string } | undefined;
+}
+function dreamerByEmail(ctx: Ctx, email: string): { id: number; userId: number } {
+  const d = ctx.db.prepare('SELECT d.id, d.user_id AS userId FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.email = ? AND u.is_demo = ?').get(email, demo(ctx.viewer)) as { id: number; userId: number } | undefined;
+  if (!d) throw new Error(`No dreamer has the email ${email}.`);
+  return d;
+}
+function staffByEmail(ctx: Ctx, email: string): number {
+  const u = ctx.db.prepare(`SELECT u.id FROM users u WHERE u.email = ? AND u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(email, demo(ctx.viewer)) as { id: number } | undefined;
+  if (!u) throw new Error(`${email} is not a coach or director.`);
+  return u.id;
+}
+function parseViewList(text: string): Role[] {
+  const parts = text.toLowerCase().split(/[;,|/ ]+/).filter(Boolean);
+  const bad = parts.find((p) => !['dreamer', 'coach', 'director'].includes(p));
+  if (bad) throw new Error(`“${bad}” is not a view (use dreamer, coach or director).`);
+  return (['dreamer', 'coach', 'director'] as Role[]).filter((v) => parts.includes(v));
+}
+function parseDate(text: string, label: string): string {
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T12:00:00` : text);
+  if (Number.isNaN(t)) throw new Error(`${label} “${text}” is not a date (use YYYY-MM-DD).`);
+  if (t > Date.now() + 300000) throw new Error(`${label} is in the future.`);
+  return new Date(t).toISOString();
+}
+function intIn(text: string, lo: number, hi: number, label: string): number {
+  const n = Number(text.replace('%', ''));
+  if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${label} must be a number from ${lo} to ${hi}.`);
+  return Math.round(n);
+}
+
+const IMPORTERS: Importer[] = [
+  {
+    key: 'orgs', label: 'Orgs', description: 'Create orgs by name. Existing names are skipped.',
+    columns: [{ key: 'name', label: 'Org name', required: true }],
+    run: (ctx, row) => {
+      const name = need(row, 'name', 'Org name');
+      if (ctx.db.prepare('SELECT 1 FROM orgs WHERE name = ? COLLATE NOCASE AND is_demo = ?').get(name, demo(ctx.viewer))) throw new Skip('Already exists.');
+      orgByName(ctx, name, true);
+      return `Created ${name}.`;
+    },
+  },
+  {
+    key: 'people', label: 'People', description: 'Create accounts in bulk, or add orgs and views to people who already have one. New accounts without a password get a generated one, shown once after the import.',
+    columns: [
+      { key: 'name', label: 'Name', required: true }, { key: 'email', label: 'Email', required: true },
+      { key: 'org', label: 'Org', hint: 'Created if it does not exist yet.' }, { key: 'views', label: 'Views', hint: 'dreamer, coach, director — separate several with ; (default: dreamer)' },
+      { key: 'coach_email', label: 'Coach email', hint: 'For dreamers.' }, { key: 'password', label: 'Password', hint: 'At least 8 characters. Leave empty to generate one.' },
+    ],
+    run: (ctx, row) => {
+      const name = need(row, 'name', 'Name');
+      const email = need(row, 'email', 'Email').toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error(`“${email}” is not an email address.`);
+      const views = opt(row, 'views') ? parseViewList(opt(row, 'views')) : (['dreamer'] as Role[]);
+      if (!views.length) throw new Error('No views given.');
+      const orgId = opt(row, 'org') ? orgByName(ctx, opt(row, 'org'), true) : null;
+      const coachId = opt(row, 'coach_email') ? staffByEmail(ctx, opt(row, 'coach_email').toLowerCase()) : null;
+      const now = nowIso();
+      const existing = userByEmail(ctx, email);
+      let userId: number; let message: string;
+      if (existing) {
+        const merged = (['dreamer', 'coach', 'director'] as Role[]).filter((v) => views.includes(v) || parseViews(existing.views, existing.role as Role).includes(v));
+        ctx.db.prepare('UPDATE users SET views = ? WHERE id = ?').run(JSON.stringify(merged), existing.id);
+        userId = existing.id; message = `Updated ${existing.name} (already had an account).`;
+      } else {
+        if (ctx.db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new Error('That email is already in use.');
+        let password = opt(row, 'password');
+        if (password && password.length < 8) throw new Error('Password must be at least 8 characters.');
+        const generated = !password;
+        if (generated) password = crypto.randomBytes(8).toString('base64url');
+        const landing: Role = views.includes('dreamer') ? 'dreamer' : views.includes('coach') ? 'coach' : 'director';
+        // Preview runs skip the (deliberately slow) password hashing; nothing is kept from them anyway.
+        userId = Number(ctx.db.prepare('INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, ?, ?, ?, ?)').run(email, ctx.dryRun ? 'preview' : hashPassword(password), name, landing, now, JSON.stringify(views), demo(ctx.viewer)).lastInsertRowid);
+        if (generated) ctx.passwords.push({ name, email, password });
+        message = `Created ${name}${generated ? ' with a generated password' : ''}.`;
+      }
+      if (orgId != null) ctx.db.prepare('INSERT OR IGNORE INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)').run(orgId, userId, now);
+      if (views.includes('dreamer')) {
+        const dreamerId = ensureDreamerProfile(ctx.db, userId, ctx.viewer.isDemo, coachId);
+        if (coachId != null) ctx.db.prepare('UPDATE dreamers SET coach_user_id = ? WHERE id = ?').run(coachId, dreamerId);
+      }
+      enrollInOpenSurveys(ctx.db, userId);
+      return message;
+    },
+  },
+  {
+    key: 'dreams', label: 'Dreams', description: 'Set the title and description of a dreamer’s dreams (slot 1–4).',
+    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'slot', label: 'Slot (1–4)', required: true }, { key: 'title', label: 'Title', required: true }, { key: 'description', label: 'Description' }],
+    run: (ctx, row) => {
+      const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
+      const slot = intIn(need(row, 'slot', 'Slot'), 1, 4, 'Slot');
+      const now = nowIso();
+      ctx.db.prepare('UPDATE dreams SET title = ?, description = CASE WHEN ? = 1 THEN ? ELSE description END, updated_at = ? WHERE dreamer_id = ? AND slot = ?').run(need(row, 'title', 'Title').slice(0, 200), row.description !== undefined ? 1 : 0, opt(row, 'description'), now, d.id, slot);
+      return `Dream ${slot} updated.`;
+    },
+  },
+  {
+    key: 'actions', label: 'Action items', description: 'Add shared action items for dreamers.',
+    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Action', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), completed or archived' }, { key: 'dream_slot', label: 'Dream slot (1–4)' }, { key: 'category', label: 'CARE area' }],
+    run: (ctx, row) => {
+      const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
+      const status = (opt(row, 'status') || 'active').toLowerCase().replace('set aside', 'archived');
+      if (!['active', 'completed', 'archived'].includes(status)) throw new Error(`Status “${status}” is not active, completed or archived.`);
+      const category = opt(row, 'category').toLowerCase();
+      if (category && !(CARE_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area.`);
+      const dream = opt(row, 'dream_slot') ? (ctx.db.prepare('SELECT id FROM dreams WHERE dreamer_id = ? AND slot = ?').get(d.id, intIn(opt(row, 'dream_slot'), 1, 4, 'Dream slot')) as { id: number }) : null;
+      const now = nowIso();
+      ctx.db.prepare('INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?)')
+        .run(randomId(), d.id, need(row, 'title', 'Action').slice(0, 300), opt(row, 'details'), status, dream?.id ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now);
+      return 'Action added.';
+    },
+  },
+  {
+    key: 'sessions', label: 'Coaching session history', description: 'Bring in past sessions, for example from a spreadsheet: one row per session with its ratings and dream progress.',
+    columns: [
+      { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
+      ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${c[0]!.toUpperCase()}${c.slice(1)} (0–10)` })),
+      ...[1, 2, 3, 4].map((n) => ({ key: `dream_${n}`, label: `Dream ${n} progress %` })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
+    ],
+    run: (ctx, row) => {
+      const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
+      const when = parseDate(need(row, 'date', 'Session date'), 'Session date');
+      const coachId = opt(row, 'coach_email') ? staffByEmail(ctx, opt(row, 'coach_email').toLowerCase())
+        : ((ctx.db.prepare('SELECT coach_user_id AS c FROM dreamers WHERE id = ?').get(d.id) as { c: number | null }).c ?? ctx.viewer.user.id);
+      if (ctx.db.prepare('SELECT 1 FROM coaching_sessions WHERE dreamer_id = ? AND substr(occurred_at, 1, 10) = ?').get(d.id, when.slice(0, 10))) throw new Skip('A session on that date already exists.');
+      const sid = Number(ctx.db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?)`).run(d.id, coachId, when, when, opt(row, 'notes'), opt(row, 'focus'), when, nowIso()).lastInsertRowid);
+      let n = 0;
+      for (const c of RATING_CATEGORIES as readonly RatingCategory[]) {
+        if (!opt(row, c)) continue;
+        ctx.db.prepare(`INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, c, intIn(opt(row, c), 0, 10, c), when, sid, coachId, when, when);
+        n++;
+      }
+      for (const slot of [1, 2, 3, 4]) {
+        if (!opt(row, `dream_${slot}`)) continue;
+        const dream = ctx.db.prepare('SELECT id FROM dreams WHERE dreamer_id = ? AND slot = ?').get(d.id, slot) as { id: number };
+        const value = intIn(opt(row, `dream_${slot}`), 0, 100, `Dream ${slot} progress`);
+        ctx.db.prepare(`INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, dream.id, value, when, sid, coachId, when, when);
+        ctx.db.prepare(`UPDATE dreams SET achieved_at = (SELECT MIN(p.occurred_at) FROM dream_progress p WHERE p.dream_id = dreams.id AND p.value >= 100 AND p.is_private = 0) WHERE id = ?`).run(dream.id);
+        n++;
+      }
+      return `Session added with ${n} value${n === 1 ? '' : 's'}.`;
+    },
+  },
+  {
+    key: 'tasks', label: 'Project tasks', description: 'Add tasks to team projects. A project that does not exist yet is created.',
+    columns: [{ key: 'project', label: 'Project', required: true }, { key: 'title', label: 'Task', required: true }, { key: 'status', label: 'Status', hint: 'A column name; default is the first column.' }, { key: 'assignee_email', label: 'Assignee email' }, { key: 'due_on', label: 'Due date', hint: 'YYYY-MM-DD' }, { key: 'priority', label: 'Priority', hint: 'low, normal, high or urgent' }, { key: 'labels', label: 'Labels', hint: 'Separate with ;' }, { key: 'description', label: 'Description' }],
+    run: (ctx, row) => {
+      const name = need(row, 'project', 'Project');
+      let p = ctx.db.prepare('SELECT id FROM projects WHERE name = ? COLLATE NOCASE AND is_demo = ?').get(name, demo(ctx.viewer)) as { id: number } | undefined;
+      if (!p) {
+        const pid = Number(ctx.db.prepare(`INSERT INTO projects (name, is_demo, created_by, created_at) VALUES (?, ?, ?, ?)`).run(name, demo(ctx.viewer), ctx.viewer.user.id, nowIso()).lastInsertRowid);
+        ['To do', 'In progress', 'Done'].forEach((c, i) => ctx.db.prepare('INSERT INTO project_columns (project_id, name, position, is_done) VALUES (?, ?, ?, ?)').run(pid, c, i, i === 2 ? 1 : 0));
+        p = { id: pid };
+      }
+      const cols = ctx.db.prepare('SELECT id, name, is_done FROM project_columns WHERE project_id = ? ORDER BY position').all(p.id) as { id: number; name: string; is_done: number }[];
+      const status = opt(row, 'status');
+      const column = status ? cols.find((c) => c.name.toLowerCase() === status.toLowerCase()) : cols[0];
+      if (!column) throw new Error(`“${status}” is not a column in ${name} (${cols.map((c) => c.name).join(', ')}).`);
+      const priority = (opt(row, 'priority') || 'normal').toLowerCase();
+      if (!['low', 'normal', 'high', 'urgent'].includes(priority)) throw new Error(`Priority “${priority}” is not low, normal, high or urgent.`);
+      const due = opt(row, 'due_on');
+      if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due)))) throw new Error(`Due date “${due}” is not a date (use YYYY-MM-DD).`);
+      const assignee = opt(row, 'assignee_email') ? staffByEmail(ctx, opt(row, 'assignee_email').toLowerCase()) : null;
+      const now = nowIso();
+      const pos = ((ctx.db.prepare('SELECT MAX(position) AS m FROM tasks WHERE column_id = ?').get(column.id) as { m: number | null }).m ?? 0) + 1;
+      ctx.db.prepare('INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, priority, labels, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(p.id, column.id, need(row, 'title', 'Task').slice(0, 300), opt(row, 'description'), assignee, due || null, priority, JSON.stringify(opt(row, 'labels').split(';').map((l) => l.trim()).filter(Boolean).slice(0, 10)), pos, ctx.viewer.user.id, now, now, column.is_done ? now : null);
+      return 'Task added.';
+    },
+  },
+];
+
+export const importDatasets = (): ImportDataset[] => IMPORTERS.map(({ key, label, description, columns }) => ({ key, label, description, columns }));
+
+class Rollback extends Error {}
+
+export function runImport(db: DB, viewer: Viewer, key: string, rows: Record<string, string>[], dryRun: boolean): ImportResult {
+  const imp = IMPORTERS.find((i) => i.key === key);
+  if (!imp) throw new HttpError(404, 'Unknown import.', 'not_found');
+  if (!rows.length) throw new HttpError(400, 'The file has no rows.', 'invalid');
+  if (rows.length > 2000) throw new HttpError(400, 'Import at most 2,000 rows at a time.', 'invalid');
+  const ctx: Ctx = { db, viewer, passwords: [], dryRun };
+  const results: ImportRowResult[] = [];
+  const run = db.transaction(() => {
+    rows.forEach((row, i) => {
+      // Each row stands alone: a failed row is undone without losing the rows before it.
+      db.exec('SAVEPOINT import_row');
+      try {
+        results.push({ row: i + 1, status: 'ok', message: imp.run(ctx, row) });
+        db.exec('RELEASE import_row');
+      } catch (e) {
+        db.exec('ROLLBACK TO import_row; RELEASE import_row');
+        if (e instanceof Skip) results.push({ row: i + 1, status: 'skip', message: e.message });
+        else results.push({ row: i + 1, status: 'error', message: e instanceof Error && !(e as { code?: string }).code ? e.message : 'This row could not be saved.' });
+      }
+    });
+    if (dryRun) throw new Rollback();
+  });
+  try { run(); } catch (e) { if (!(e instanceof Rollback)) throw e; }
+  return {
+    dryRun, ok: results.filter((r) => r.status === 'ok').length, skipped: results.filter((r) => r.status === 'skip').length, errors: results.filter((r) => r.status === 'error').length,
+    rows: results, passwords: dryRun ? [] : ctx.passwords,
+  };
+}

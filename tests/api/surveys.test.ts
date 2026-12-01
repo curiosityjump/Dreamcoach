@@ -176,3 +176,41 @@ test('comparing surveys lines up shared questions and can follow one matched gro
   const coach = await as('maya@dreamcoach.demo');
   assert.equal((await coach.get(`/admin/surveys/compare?ids=${a.id},${b.id}`)).status, 403);
 });
+
+test('comparison and filters never single out people in an anonymous survey; matching is unicode-aware', async () => {
+  const named = (await dir.post('/admin/surveys', { title: 'Named', questions: [{ type: 'scale', prompt: '你今天感觉如何？' }, { type: 'scale', prompt: '你对教练满意吗？' }, { type: 'single_choice', prompt: 'Mood', options: ['Good', 'Bad'] }] })).body;
+  const anon = (await dir.post('/admin/surveys', { title: 'Anon', anonymous: true, questions: [{ type: 'scale', prompt: '你对教练满意吗？' }, { type: 'single_choice', prompt: 'mood!', options: ['good!', 'bad'], allowOther: true }] })).body;
+  for (const x of [named, anon]) await dir.post(`/admin/surveys/${x.id}/send`, { orgIds: 'all', views: ['dreamer'] });
+  const alicia = await as('alicia@dreamcoach.demo');
+  await alicia.post(`/surveys/${named.id}/submit`, { answers: { [named.questions[0].id]: 1, [named.questions[1].id]: 9, [named.questions[2].id]: 'Good' } });
+  for (const who of ['alicia', 'marcus', 'hana']) {
+    const c = await as(`${who}@dreamcoach.demo`);
+    await c.post(`/surveys/${anon.id}/submit`, { answers: { [anon.questions[0].id]: who === 'alicia' ? 2 : 8, [anon.questions[1].id]: who === 'alicia' ? 'Something else' : 'good!' } });
+  }
+  const cmp = (await dir.get(`/admin/surveys/compare?ids=${named.id},${anon.id}&matched=1`)).body;
+  assert.equal(cmp.canMatch, false);
+  assert.equal(cmp.matched, false, 'the matched group is refused when a survey is anonymous');
+  assert.equal(cmp.matchedPeople, 0);
+  assert.equal(cmp.surveys[1].responses, 3);
+  // Non-Latin prompts match only their real counterpart.
+  const satisfied = cmp.questions.find((q: any) => q.question.prompt === '你对教练满意吗？');
+  assert.deepEqual(satisfied.points.map((p: any) => p.average), [9, 6]);
+  assert.ok(!cmp.questions.some((q: any) => q.question.prompt === '你今天感觉如何？'));
+  assert.deepEqual(cmp.notShared[0].prompts, ['你今天感觉如何？']);
+  // Options line up by meaning, with "Other" kept when only one survey offers it.
+  const mood = cmp.questions.find((q: any) => q.question.prompt === 'Mood');
+  assert.deepEqual(mood.options, ['Good', 'Bad', 'Other']);
+  assert.deepEqual(mood.points[1].counts.map((c: any) => [c.option, c.count]), [['Good', 2], ['Bad', 0], ['Other', 1]]);
+  assert.deepEqual(mood.points[0].counts.map((c: any) => c.count), [1, 0, 0]);
+  // Narrowing an anonymous survey to a small group withholds the answers (results and export).
+  const orgs = (await dir.get('/admin/orgs')).body;
+  const oak = orgs.find((o: any) => o.name === 'Oakwood Commons');
+  const small = (await dir.get(`/admin/surveys/${anon.id}/results?orgId=${oak.id}`)).body;
+  assert.equal(small.responses, 2);
+  assert.equal(small.suppressed, true);
+  assert.ok(small.questions.every((q: any) => q.answered === 0));
+  const csvText = await (await fetch(`${s.base}/api/admin/surveys/${anon.id}/export.csv?orgId=${oak.id}`, { headers: { cookie: dir.cookie } })).text();
+  assert.equal(csvText.trim().split('\r\n').length, 1);
+  assert.equal((await dir.get(`/admin/surveys/${anon.id}/results`)).body.suppressed, false);
+  assert.deepEqual((await dir.get(`/admin/surveys/${anon.id}/results?compare=1`)).body.questions[0].groups, [], 'no per-org breakdown of anonymous answers');
+});

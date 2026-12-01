@@ -9,11 +9,13 @@ import { authRouter } from './routes/auth.ts';
 import { dreamersRouter } from './routes/dreamers.ts';
 import { coachRouter, directorRouter } from './routes/staff.ts';
 import { adminRouter, surveysRouter } from './routes/admin.ts';
+import { teamRouter } from './routes/team.ts';
+import { dataRouter } from './routes/data.ts';
 
 export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
   app.use(cookieParser());
   app.use((req, _res, next) => {
     req.db = db;
@@ -32,6 +34,8 @@ export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   app.use('/api/director', directorRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/surveys', surveysRouter);
+  app.use('/api/team', teamRouter);
+  app.use('/api/admin/data', dataRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.', code: 'not_found' }));
 
   // Serve the built client when present (production / demo mode).

@@ -94,7 +94,10 @@
 .svc-legend-item { display: flex; align-items: center; gap: 10px; color: inherit; }
 .svc-swatch { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; flex: none; }
 .svc-swatch.sm { width: 18px; height: 18px; font-size: 10.5px; }
-.svc-line { width: 100%; max-width: 620px; height: auto; display: block; }
+.svc-line { max-width: 100%; height: auto; display: block; }
+.only-mobile-block { display: none; }
+@media (max-width: 640px) { .only-mobile-block { display: block; } }
+@media print { .svc-swatch, .svc-bar-track, .svc-bar-track > span, .adm-dist-bar, .adm-count-track, .adm-count-track > span, .svr-timeline span { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .svc-options { display: grid; gap: 14px; }
 .svc-option { display: grid; grid-template-columns: minmax(110px, 200px) 1fr; gap: 12px; align-items: start; }
 .svc-option-label { font-size: 14px; padding-top: 1px; }

@@ -114,9 +114,11 @@ export function StaffShell() {
         { to: '/director/orgs', label: 'Orgs', icon: <IconFlag /> },
         { to: '/director/people', label: 'People', icon: <IconUser /> },
         { to: '/director/surveys', label: 'Surveys', icon: <IconMessage /> },
+        { to: '/projects', label: 'Projects', icon: <IconList /> },
+        { to: '/director/data', label: 'Data', icon: <IconGrid /> },
         ...(auth?.coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconGrid /> }] : []),
       ]
-    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }];
+    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }, { to: '/projects', label: 'Projects', icon: <IconList /> }];
   return (
     <RequireAuth roles={['coach', 'director']}>
       <div className="shell">

@@ -154,7 +154,7 @@ export function SurveyResultsPage() {
         </label>
         <label>Answered from<input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
         <label>to<input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
-        {orgs.length > 1 && filters.orgId == null && <label className="adm-check" style={{ flexDirection: 'row', fontSize: 14, color: 'var(--ink)' }}><input type="checkbox" checked={filters.compare} onChange={(e) => setFilters({ ...filters, compare: e.target.checked })} data-testid="results-compare" /> Compare orgs</label>}
+        {orgs.length > 1 && filters.orgId == null && !s.anonymous && <label className="adm-check" style={{ flexDirection: 'row', fontSize: 14, color: 'var(--ink)' }}><input type="checkbox" checked={filters.compare} onChange={(e) => setFilters({ ...filters, compare: e.target.checked })} data-testid="results-compare" /> Compare orgs</label>}
         <Button size="sm" variant="secondary" onClick={() => setCustomizing(true)}>Choose questions{hidden.length ? ` (${shown.length} of ${r.questions.length})` : ''}</Button>
         {(filtered || filters.compare) && <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Clear</Button>}
         {results.isFetching && <span className="muted small">Updating…</span>}
@@ -166,6 +166,7 @@ export function SurveyResultsPage() {
         ))}
       </div>
 
+      {r.suppressed && <div className="callout callout-muted" style={{ marginBottom: 16 }} data-testid="results-suppressed"><span>This survey is anonymous and fewer than five people in this view have answered, so their answers are not shown. Widen the filters to see results.</span></div>}
       {tab === 'summary' && (
         <div className="stack">
           {shown.map((q) => <QuestionResult key={q.question.id} n={r.questions.indexOf(q) + 1} r={q} responses={r.responses} />)}

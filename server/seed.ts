@@ -1464,6 +1464,7 @@ export function clearDemoData(db: DB): void {
   const demoDreamers = `(SELECT d.id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = 1)`;
   const demoUsers = `(SELECT id FROM users WHERE is_demo = 1)`;
   db.exec(`
+    DELETE FROM projects WHERE is_demo = 1;
     DELETE FROM survey_answers WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
     DELETE FROM survey_recipients WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
     DELETE FROM survey_questions WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
@@ -1511,6 +1512,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     if (i === 0) db.prepare(`INSERT INTO invite_links (token, org_id, label, views, active, uses, created_by, created_at, updated_at) VALUES (?, ?, ?, '["coach"]', 0, 1, ?, ?, ?)`)
       .run('demo-oakwood-coaches', orgId, 'Coaches (paused)', directorId, created, created);
   }
+  seedProjects(db, directorId);
   // A "start of program" and a "mid-program" survey that ask the same three questions, so they can be compared.
   const everyDreamer = db.prepare(`SELECT u.id FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`).all() as { id: number }[];
   const AGREE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
@@ -1579,4 +1581,40 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
   const summary = resetAndSeed(db);
   console.log('Seeded demo data:', summary);
   return summary;
+}
+
+/** Two sample team projects so the Projects area has something to show. */
+function seedProjects(db: DB, directorId: number): void {
+  const staff = db.prepare(`SELECT id, email FROM users WHERE is_demo = 1 AND role IN ('coach','director')`).all() as { id: number; email: string }[];
+  const who = (first: string) => staff.find((s) => s.email.startsWith(first))?.id ?? null;
+  const now = Date.now();
+  const iso = (days: number) => new Date(now + days * 86400000).toISOString();
+  const day = (days: number) => iso(days).slice(0, 10);
+  const insP = db.prepare('INSERT INTO projects (name, description, color, is_demo, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)');
+  const insC = db.prepare('INSERT INTO project_columns (project_id, name, position, is_done) VALUES (?, ?, ?, ?)');
+  const insT = db.prepare('INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, priority, labels, checklist, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const make = (name: string, description: string, color: string, columns: string[], tasks: [number, string, string | null, number | null, string, string[], [string, boolean][]?][]) => {
+    const pid = Number(insP.run(name, description, color, directorId, iso(-40)).lastInsertRowid);
+    const cols = columns.map((c, i) => Number(insC.run(pid, c, i, i === columns.length - 1 ? 1 : 0).lastInsertRowid));
+    tasks.forEach(([c, title, assignee, due, priority, labels, checklist], i) => {
+      const done = c === columns.length - 1;
+      const id = Number(insT.run(pid, cols[c], title, '', assignee ? who(assignee) : null, due == null ? null : day(due), priority, JSON.stringify(labels), JSON.stringify((checklist ?? []).map(([text, d]) => ({ text, done: d }))), i + 1, directorId, iso(-30 + i), iso(-3), done ? iso(-5) : null).lastInsertRowid);
+      if (i === 1) db.prepare('INSERT INTO task_comments (task_id, author_id, body, created_at) VALUES (?, ?, ?, ?)').run(id, who('maya') ?? directorId, 'Venue confirmed for the 14th. I will send the invitation draft tomorrow.', iso(-2));
+    });
+  };
+  make('Dream Series graduation', 'Plan the end-of-program celebration for this year’s dreamers.', 'gold', ['To do', 'In progress', 'Review', 'Done'], [
+    [0, 'Order certificates', 'priya', 12, 'normal', ['Event']],
+    [1, 'Book the community room', 'maya', 3, 'high', ['Event'], [['Call the venue', true], ['Confirm date', true], ['Pay the deposit', false]]],
+    [1, 'Collect one-line dream stories from each dreamer', 'daniel', 9, 'normal', ['Stories']],
+    [2, 'Draft the program for the evening', 'director', 6, 'normal', ['Event']],
+    [0, 'Invite family members', null, 15, 'low', ['Outreach']],
+    [3, 'Set the date', 'director', -6, 'high', ['Event']],
+    [0, 'Choose a guest speaker', 'director', -2, 'urgent', ['Event']],
+  ]);
+  make('Coach onboarding', 'Everything a new Dream Coach needs in their first month.', 'teal', ['To do', 'In progress', 'Done'], [
+    [0, 'Write the one-on-one session guide', 'director', 20, 'normal', ['Docs']],
+    [1, 'Record a sample session walkthrough', 'maya', 10, 'normal', ['Training']],
+    [2, 'Create accounts for new coaches', 'director', -10, 'normal', ['Admin']],
+    [0, 'Shadowing schedule for week one', 'daniel', 14, 'low', ['Training']],
+  ]);
 }

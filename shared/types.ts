@@ -566,6 +566,8 @@ export interface SurveyResults {
   responses: number;
   /** Started but not sent yet. */
   inProgress: number;
+  /** Anonymous survey narrowed to fewer than five answers: the answers are withheld. */
+  suppressed: boolean;
   questions: SurveyQuestionResult[];
   /** Who has and hasn't answered (empty on anonymous surveys). */
   people: { id: number; name: string; orgName: string | null; submittedAt: string | null; inProgress: boolean }[];
@@ -578,12 +580,14 @@ export interface SurveyComparePoint { surveyId: number; answered: number; averag
 export interface SurveyComparison {
   /** Oldest first. */
   surveys: { id: number; title: string; status: SurveyStatus; sentAt: string | null; anonymous: boolean; recipients: number; responses: number }[];
-  /** People who answered every one of these surveys. */
+  /** False when any of the surveys is anonymous: the same people cannot be followed without identifying them. */
+  canMatch: boolean;
+  /** People who answered every one of these surveys (0 when canMatch is false). */
   matchedPeople: number;
   /** True when the figures cover only those people. */
   matched: boolean;
   /** Questions asked the same way in at least two of the surveys; `points[i]` belongs to `surveys[i]` (null = not asked there). */
-  questions: { question: SurveyQuestion; points: (SurveyComparePoint | null)[]; change: number | null }[];
+  questions: { question: SurveyQuestion; /** The options every point's counts follow, in order. */ options: string[]; points: (SurveyComparePoint | null)[]; change: number | null }[];
   /** Per survey: questions that have no counterpart (or are free text). */
   notShared: { surveyId: number; prompts: string[] }[];
 }
@@ -612,4 +616,64 @@ export interface MySurveyDetail extends MySurvey {
   answers: Record<number, SurveyAnswerValue>;
   onePerPage: boolean;
   thankYou: string;
+}
+
+/* ---------- Team projects ---------- */
+
+export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent';
+export interface TeamMember { id: number; name: string; initials: string }
+export interface ProjectColumn { id: number; name: string; position: number; isDone: boolean }
+export interface ChecklistItem { text: string; done: boolean }
+export interface Task {
+  id: number;
+  projectId: number;
+  columnId: number;
+  title: string;
+  description: string;
+  assignee: TeamMember | null;
+  /** YYYY-MM-DD */
+  dueOn: string | null;
+  priority: TaskPriority;
+  labels: string[];
+  checklist: ChecklistItem[];
+  position: number;
+  comments: number;
+  createdBy: TeamMember;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+export interface ProjectSummary {
+  id: number;
+  name: string;
+  description: string;
+  color: string;
+  org: OrgRef | null;
+  archivedAt: string | null;
+  createdAt: string;
+  taskCount: number;
+  openTasks: number;
+  /** Open tasks past their due date. */
+  overdue: number;
+  myOpenTasks: number;
+}
+export interface ProjectDetail extends ProjectSummary { columns: ProjectColumn[]; tasks: Task[]; labels: string[] }
+export interface TaskComment { id: number; author: TeamMember; body: string; createdAt: string }
+/** A task with where it lives, for "my tasks". */
+export interface MyTask extends Task { projectName: string; projectColor: string; columnName: string; done: boolean }
+
+/* ---------- Data: CSV export and import (Director) ---------- */
+
+export interface DataColumn { key: string; label: string; required?: boolean; hint?: string }
+export interface ExportDataset { key: string; label: string; description: string; columns: DataColumn[]; filters: ('org' | 'dates')[]; rows: number }
+export interface ImportDataset { key: string; label: string; description: string; columns: DataColumn[] }
+export interface ImportRowResult { row: number; status: 'ok' | 'skip' | 'error'; message: string }
+export interface ImportResult {
+  dryRun: boolean;
+  ok: number;
+  skipped: number;
+  errors: number;
+  rows: ImportRowResult[];
+  /** New accounts created without a password in the file get one here, once. */
+  passwords: { name: string; email: string; password: string }[];
 }

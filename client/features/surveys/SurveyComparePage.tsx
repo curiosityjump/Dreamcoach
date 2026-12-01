@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { Button, Card, CardHead, Chip, EmptyState, LoadingPage, PageHeader } from '@/components/ui';
 import { IconArrowLeft, IconInfo } from '@/components/icons';
 import { useOrgs, useSurveyComparison } from '@/api/adminHooks';
+import { errorMessage } from '@/api/client';
 import { fmtDate, plural, signed } from '@/lib/format';
 import { TYPE_LABEL } from './SurveyBuilderPage';
 import type { Role, SurveyComparePoint, SurveyComparison } from '@shared/types';
@@ -22,7 +23,7 @@ export function SurveyComparePage() {
   const cmp = useSurveyComparison(ids, { orgId, view, matched });
   if (ids.length < 2) return <div className="page page-narrow"><EmptyState title="Choose surveys to compare" action={<Link to="/director/surveys"><Button variant="primary">Back to surveys</Button></Link>}>On the Surveys page, choose “Compare surveys” and tick two or more.</EmptyState></div>;
   if (cmp.isLoading) return <LoadingPage />;
-  if (!cmp.data) return <div className="page page-narrow"><EmptyState title="These surveys can’t be compared" action={<Link to="/director/surveys"><Button>Back to surveys</Button></Link>}>Only surveys that have been sent can be compared.</EmptyState></div>;
+  if (!cmp.data) return <div className="page page-narrow"><EmptyState title="These surveys can’t be compared" action={<Link to="/director/surveys"><Button>Back to surveys</Button></Link>}>{cmp.error ? errorMessage(cmp.error) : 'Only surveys that have been sent can be compared.'}</EmptyState></div>;
   const c = cmp.data;
   const n = c.surveys.length;
   return (
@@ -54,17 +55,23 @@ export function SurveyComparePage() {
             <option value="">Everyone</option><option value="dreamer">Dreamers</option><option value="coach">Coaches</option><option value="director">Directors</option>
           </select>
         </label>
-        <label className="adm-check" style={{ flexDirection: 'row', fontSize: 14, color: 'var(--ink)' }} title="Follow the same people through every survey, so a change is not just different people answering.">
-          <input type="checkbox" checked={matched} onChange={(e) => setMatched(e.target.checked)} data-testid="compare-matched" /> Only people who answered all {n} ({c.matchedPeople})
-        </label>
+        {c.canMatch && c.matchedPeople > 0 && (
+          <label className="adm-check" style={{ flexDirection: 'row', fontSize: 14, color: 'var(--ink)' }} title="Follow the same people through every survey, so a change is not just different people answering.">
+            <input type="checkbox" checked={matched} onChange={(e) => setMatched(e.target.checked)} data-testid="compare-matched" /> Only people who answered all {n} ({c.matchedPeople})
+          </label>
+        )}
         {cmp.isFetching && <span className="muted small">Updating…</span>}
       </Card>
 
-      {!matched && (
-        <div className="callout callout-muted no-print" style={{ marginBottom: 16 }}>
-          <IconInfo /><span>Each survey shows everyone who answered it, so the groups can differ. Tick “Only people who answered all” to follow the same {plural(c.matchedPeople, 'person', 'people')} throughout.</span>
-        </div>
-      )}
+      <div className="callout callout-muted no-print" style={{ marginBottom: 16 }}>
+        <IconInfo />
+        <span>
+          {!c.canMatch ? 'One of these surveys is anonymous, so the same people cannot be followed from one survey to the next. Each survey shows everyone who answered it.'
+            : matched ? `Showing only the ${plural(c.matchedPeople, 'person', 'people')} who answered every survey.`
+            : c.matchedPeople > 0 ? `Each survey shows everyone who answered it, so the groups can differ. Tick “Only people who answered all” to follow the same ${plural(c.matchedPeople, 'person', 'people')} throughout.`
+            : 'Each survey shows everyone who answered it. Nobody in this view answered all of them, so the groups differ.'}
+        </span>
+      </div>
 
       {!c.questions.length ? (
         <Card><EmptyState title="No shared questions">These surveys have no question asked the same way (same wording, type and choices or scale). Duplicate a survey to reuse its questions exactly.</EmptyState></Card>
@@ -97,12 +104,12 @@ function CompareCard({ n, item, cmp }: { n: number; item: SurveyComparison['ques
         actions={item.change != null ? <Chip className={item.change > 0 ? 'chip-success' : 'chip-muted'} data-testid="compare-change">{signed(item.change)} from first to last</Chip> : undefined} />
       {numeric ? <TrendLine item={item} cmp={cmp} /> : (
         <div className="svc-options">
-          {asked[0]!.p.counts.map((opt) => (
-            <div key={opt.option} className="svc-option">
-              <div className="svc-option-label">{opt.option}</div>
+          {item.options.map((option, k) => (
+            <div key={option} className="svc-option">
+              <div className="svc-option-label">{option}</div>
               <div className="svc-bars">
                 {asked.map(({ p, i }) => {
-                  const cnt = p.counts.find((x) => x.option === opt.option);
+                  const cnt = p.counts[k];
                   return (
                     <div key={i} className="svc-bar-row" title={`${cmp.surveys[i]!.title}: ${cnt?.count ?? 0} of ${p.answered}`}>
                       <span className="svc-swatch sm" style={{ background: shade(i, total) }}>{i + 1}</span>
@@ -121,40 +128,42 @@ function CompareCard({ n, item, cmp }: { n: number; item: SurveyComparison['ques
   );
 }
 
-/** Averages across the surveys as a labelled line: one axis, every point shows its value. */
+/** Averages across the surveys as a labelled line: one axis, every point shows its value. Drawn at two sizes so text stays readable on a phone. */
 function TrendLine({ item, cmp }: { item: SurveyComparison['questions'][number]; cmp: SurveyComparison }) {
+  return (<><div className="hide-mobile"><Line item={item} cmp={cmp} W={720} H={200} /></div><div className="only-mobile-block"><Line item={item} cmp={cmp} W={330} H={190} /></div></>);
+}
+const compact = (v: number) => (Math.abs(v) >= 10000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v * 10) / 10));
+
+function Line({ item, cmp, W, H }: { item: SurveyComparison['questions'][number]; cmp: SurveyComparison; W: number; H: number }) {
   const q = item.question;
   const total = cmp.surveys.length;
   const pts = item.points.map((p, i) => ({ i, avg: p?.average ?? null })).filter((x): x is { i: number; avg: number } => x.avg != null);
   if (!pts.length) return <p className="muted small">No answers yet.</p>;
   const lo = q.type === 'number' ? Math.min(0, ...pts.map((p) => p.avg)) : q.min;
   const hi = q.type === 'number' ? Math.max(1, ...pts.map((p) => p.avg)) : q.max;
-  const W = 560, H = 190, L = 34, R = 24, T = 26, B = 40;
-  const x = (i: number) => L + (total === 1 ? 0.5 : i / (total - 1)) * (W - L - R);
-  const y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
   const ticks = [lo, (lo + hi) / 2, hi];
+  const L = 14 + Math.max(...ticks.map((t) => compact(t).length)) * 7, R = 26, T = 28, B = 34;
+  const x = (i: number) => L + 14 + (total === 1 ? 0.5 : i / (total - 1)) * (W - L - R - 28);
+  const y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="svc-line" role="img" aria-label={pts.map((p) => `${cmp.surveys[p.i]!.title}: average ${p.avg}`).join('; ')}>
-      {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--grid)" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{Math.round(t * 10) / 10}</text></g>)}
+    <svg viewBox={`0 0 ${W} ${H}`} width={W} className="svc-line" role="img" aria-label={pts.map((p) => `${cmp.surveys[p.i]!.title}: average ${p.avg}`).join('; ')}>
+      {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--grid)" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{compact(t)}</text></g>)}
       <polyline fill="none" stroke="var(--accent)" strokeWidth="2" points={pts.map((p) => `${x(p.i)},${y(p.avg)}`).join(' ')} />
       {pts.map((p) => (
         <g key={p.i}>
           <title>{`${cmp.surveys[p.i]!.title}: average ${p.avg} of ${item.points[p.i]!.answered}`}</title>
           <circle cx={x(p.i)} cy={y(p.avg)} r="7" fill={shade(p.i, total)} stroke="var(--surface)" strokeWidth="2" />
-          <text x={x(p.i)} y={y(p.avg) - 13} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--ink)">{p.avg}</text>
+          <text x={x(p.i)} y={y(p.avg) - 13} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--ink)" stroke="var(--surface)" strokeWidth="4" paintOrder="stroke">{compact(p.avg)}</text>
         </g>
       ))}
-      {cmp.surveys.map((s, i) => {
-        // Labels share the width evenly, so titles are cut to what fits; the legend above has them in full.
-        const room = Math.max(8, Math.floor(64 / total));
-        const short = s.title.length > room ? `${s.title.slice(0, room - 1)}…` : s.title;
-        return (
-          <g key={s.id}>
-            <text x={x(i)} y={H - 20} textAnchor={i === 0 ? 'start' : i === total - 1 ? 'end' : 'middle'} fontSize="11.5" fill={item.points[i] ? 'var(--ink-2)' : 'var(--muted-2)'}>{i + 1} · {short}</text>
-            {!item.points[i] && <text x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === total - 1 ? 'end' : 'middle'} fontSize="10.5" fill="var(--muted-2)">not asked</text>}
-          </g>
-        );
-      })}
+      {/* The axis carries only each survey's number; the legend above the charts has the titles. */}
+      {cmp.surveys.map((s, i) => (
+        <g key={s.id}>
+          <circle cx={x(i)} cy={H - 16} r="9" fill={item.points[i] ? shade(i, total) : 'var(--surface-3)'} />
+          <text x={x(i)} y={H - 12} textAnchor="middle" fontSize="11" fontWeight="700" fill={item.points[i] ? '#fff' : 'var(--muted)'}>{i + 1}</text>
+          {!item.points[i] && <text x={x(i)} y={H - 32} textAnchor="middle" fontSize="10.5" fill="var(--muted)">not asked</text>}
+        </g>
+      ))}
     </svg>
   );
 }

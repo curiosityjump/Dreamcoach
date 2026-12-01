@@ -1,0 +1,170 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer, Client, uniqueMarker, type TestServer } from './helpers.ts';
+import { ensureAdmin } from '../../server/admin.ts';
+
+let s: TestServer;
+let dir: Client;
+before(async () => { s = await startServer(); dir = new Client(s.base); await dir.login('director@dreamcoach.demo'); });
+after(async () => { await s.close(); });
+const as = async (email: string, pw?: string) => { const c = new Client(s.base); await c.login(email, pw); return c; };
+const csv = async (c: Client, path: string) => { const r = await fetch(`${s.base}/api${path}`, { headers: { cookie: c.cookie } }); return { status: r.status, text: await r.text() }; };
+
+test('projects: board, tasks, moves, checklists, comments, my tasks; coaches included, dreamers not', async () => {
+  const maya = await as('maya@dreamcoach.demo');
+  const seeded = (await maya.get('/team/projects')).body;
+  assert.deepEqual(seeded.map((p: any) => p.name), ['Coach onboarding', 'Dream Series graduation']);
+  assert.ok(seeded[1].overdue >= 1);
+  assert.equal((await (await as('alicia@dreamcoach.demo')).get('/team/projects')).status, 403);
+
+  const made = await maya.post('/team/projects', { name: 'Garden day', color: 'green', columns: ['Ideas', 'Doing', 'Done'] });
+  assert.equal(made.status, 201);
+  const p = made.body;
+  assert.deepEqual(p.columns.map((c: any) => [c.name, c.isDone]), [['Ideas', false], ['Doing', false], ['Done', true]]);
+  const [ideas, doing, done] = p.columns;
+  const members = (await maya.get('/team/members')).body;
+  const daniel = members.find((m: any) => m.name === 'Daniel Okafor');
+  assert.equal(members.length, 4);
+
+  const a = (await maya.post(`/team/projects/${p.id}/tasks`, { title: 'Buy seeds', assigneeId: daniel.id, dueOn: '2020-01-01', priority: 'high', labels: ['Supplies', 'supplies ', 'Supplies'], checklist: [{ text: 'Tomatoes', done: false }] })).body;
+  const b = (await maya.post(`/team/projects/${p.id}/tasks`, { title: 'Book the lot' })).body;
+  const c = (await maya.post(`/team/projects/${p.id}/tasks`, { title: 'First', beforeTaskId: a.id })).body;
+  assert.deepEqual(a.labels, ['Supplies', 'supplies']);
+  assert.equal(a.columnId, ideas.id);
+  let board = (await maya.get(`/team/projects/${p.id}`)).body;
+  assert.deepEqual(board.tasks.filter((t: any) => t.columnId === ideas.id).map((t: any) => t.title), ['First', 'Buy seeds', 'Book the lot']);
+  assert.equal(board.overdue, 1);
+  // Move to another column at a position; into Done completes it; back out reopens.
+  await maya.patch(`/team/tasks/${b.id}`, { columnId: doing.id });
+  await maya.patch(`/team/tasks/${a.id}`, { columnId: doing.id, beforeTaskId: b.id });
+  board = (await maya.get(`/team/projects/${p.id}`)).body;
+  assert.deepEqual(board.tasks.filter((t: any) => t.columnId === doing.id).map((t: any) => t.title), ['Buy seeds', 'Book the lot']);
+  const finished = (await maya.patch(`/team/tasks/${a.id}`, { columnId: done.id, checklist: [{ text: 'Tomatoes', done: true }] })).body;
+  assert.ok(finished.completedAt);
+  assert.equal(finished.checklist[0].done, true);
+  assert.equal((await maya.get(`/team/projects/${p.id}`)).body.overdue, 0, 'done tasks are never overdue');
+  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { columnId: doing.id })).body.completedAt, null);
+  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { assigneeId: 99999 })).status, 400);
+  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { dueOn: 'soon' })).status, 400);
+  // Comments.
+  const comments = (await maya.post(`/team/tasks/${a.id}/comments`, { body: 'Ordered online.' })).body;
+  assert.equal(comments.length, 1);
+  const dan = await as('daniel@dreamcoach.demo');
+  assert.equal((await dan.del(`/team/tasks/${a.id}/comments/${comments[0].id}`)).status, 403);
+  assert.equal((await dir.del(`/team/tasks/${a.id}/comments/${comments[0].id}`)).status, 200);
+  // My tasks.
+  const mine = (await dan.get('/team/my-tasks')).body;
+  assert.ok(mine.some((t: any) => t.title === 'Buy seeds' && t.projectName === 'Garden day' && !t.done));
+  // Columns.
+  const withCol = (await maya.post(`/team/projects/${p.id}/columns`, { name: 'Blocked' })).body;
+  assert.deepEqual(withCol.columns.map((x: any) => x.name), ['Ideas', 'Doing', 'Blocked', 'Done']);
+  assert.equal((await maya.del(`/team/projects/${p.id}/columns/${doing.id}`)).status, 400, 'a column with tasks cannot be removed');
+  const blocked = withCol.columns[2];
+  assert.equal((await maya.del(`/team/projects/${p.id}/columns/${blocked.id}`)).status, 200);
+  // Realms.
+  process.env.DC_ADMIN_EMAIL = 'admin@example.org'; process.env.DC_ADMIN_PASSWORD = 'admin-pass-2026';
+  ensureAdmin(s.db);
+  const admin = await as('admin@example.org', 'admin-pass-2026');
+  assert.equal((await admin.get('/team/projects')).body.length, 0);
+  assert.equal((await admin.get(`/team/projects/${p.id}`)).status, 404);
+  assert.equal((await admin.patch(`/team/tasks/${c.id}`, { title: 'x' })).status, 404);
+  assert.equal((await maya.del(`/team/tasks/${c.id}`)).status, 200);
+  assert.equal((await maya.patch(`/team/projects/${p.id}`, { archived: true })).body.archivedAt !== null, true);
+});
+
+test('exports: chosen columns, filters, and never a private entry', async () => {
+  const sets = (await dir.get('/admin/data/exports')).body;
+  assert.ok(sets.length >= 10);
+  assert.equal(sets.find((x: any) => x.key === 'dreamers').rows, 11);
+  // A dreamer writes private and shared things with unique markers.
+  const alicia = await as('alicia@dreamcoach.demo');
+  await alicia.post('/auth/privacy/unlock', { password: 'dream2026' });
+  const [privNote, privRefl, privAction, sharedRefl, sharedNoteOnPrivate] = [uniqueMarker(), uniqueMarker(), uniqueMarker(), uniqueMarker(), uniqueMarker()];
+  await alicia.post('/dreamers/me/check-ins', { ratings: [{ category: 'energy', value: 3, note: privNote, notePrivate: true }, { category: 'alignment', value: 1, isPrivate: true, note: sharedNoteOnPrivate }], reflection: { body: privRefl, isPrivate: true } });
+  await alicia.post('/dreamers/me/journal', { body: sharedRefl });
+  await alicia.post('/dreamers/me/actions', { title: privAction, isPrivate: true });
+  let all = '';
+  for (const d of sets) { const r = await csv(dir, `/admin/data/exports/${d.key}.csv`); assert.equal(r.status, 200, d.key); all += r.text; }
+  for (const m of [privNote, privRefl, privAction, sharedNoteOnPrivate]) assert.ok(!all.includes(m), 'a private entry leaked into an export');
+  assert.ok(all.includes(sharedRefl));
+  // Private rows are not counted either.
+  const ratings = (await csv(dir, '/admin/data/exports/ratings.csv')).text.trim().split('\r\n');
+  const n = (s.db.prepare(`SELECT COUNT(*) AS n FROM ratings r JOIN dreamers d ON d.id = r.dreamer_id JOIN users u ON u.id = d.user_id WHERE r.is_private = 0 AND u.is_demo = 1`).get() as { n: number }).n;
+  assert.equal(ratings.length - 1, n);
+  // Column choice and order; org and date filters.
+  const picked = (await csv(dir, '/admin/data/exports/people.csv?columns=email,name')).text.replace('﻿', '').split('\r\n');
+  assert.equal(picked[0], 'Email,Name');
+  const orgs = (await dir.get('/admin/orgs')).body;
+  const cedar = orgs.find((o: any) => o.name === 'Cedar Court');
+  const prev = (await dir.get(`/admin/data/exports/dreamers/preview?orgId=${cedar.id}&columns=dreamer,energy`)).body;
+  assert.equal(prev.total, 3);
+  assert.deepEqual(prev.head, ['Dreamer', 'Energy']);
+  const future = (await dir.get(`/admin/data/exports/ratings/preview?from=${encodeURIComponent(new Date(Date.now() + 86400000).toISOString())}`)).body;
+  assert.equal(future.total, 0);
+  assert.equal((await dir.get('/admin/data/exports/nope/preview')).status, 404);
+  assert.equal((await (await as('maya@dreamcoach.demo')).get('/admin/data/exports')).status, 403);
+  // Realm: a real director's export has none of the sample people.
+  const admin = await as('admin@example.org', 'admin-pass-2026');
+  assert.ok(!(await csv(admin, '/admin/data/exports/people.csv')).text.includes('dreamcoach.demo'));
+});
+
+test('imports: preview saves nothing; people, session history, actions and tasks import with per-row results', async () => {
+  const rows = [
+    { name: 'Ana Ruiz', email: 'ana@example.org', org: 'Maple Row', views: 'dreamer', coach_email: 'maya@dreamcoach.demo' },
+    { name: 'Ben Cole', email: 'ben@example.org', org: 'Maple Row', views: 'coach; dreamer', password: 'ben-password-1' },
+    { name: '', email: 'bad@example.org' },
+    { name: 'Bad View', email: 'bv@example.org', views: 'wizard' },
+    { name: 'Alicia Again', email: 'alicia@dreamcoach.demo', org: 'Maple Row', views: 'coach' },
+  ];
+  const before = (await dir.get('/admin/people')).body.length;
+  const dry = (await dir.post('/admin/data/imports/people', { rows, dryRun: true })).body;
+  assert.deepEqual([dry.ok, dry.errors, dry.skipped], [3, 2, 0]);
+  assert.deepEqual(dry.passwords, []);
+  assert.equal((await dir.get('/admin/people')).body.length, before, 'a preview creates nobody');
+  assert.ok(!(await dir.get('/admin/orgs')).body.some((o: any) => o.name === 'Maple Row'), 'nor any org');
+  const real = (await dir.post('/admin/data/imports/people', { rows, dryRun: false })).body;
+  assert.equal(real.ok, 3);
+  assert.equal(real.rows[2].status, 'error');
+  assert.match(real.rows[3].message, /wizard/);
+  assert.equal(real.passwords.length, 1);
+  assert.equal(real.passwords[0].email, 'ana@example.org');
+  const ana = await as('ana@example.org', real.passwords[0].password);
+  const ov = (await ana.get('/dreamers/me/overview')).body;
+  assert.equal(ov.dreamer.coach.name, 'Maya Thompson');
+  assert.deepEqual(ov.dreamer.orgs.map((o: any) => o.name), ['Maple Row']);
+  assert.deepEqual((await as('ben@example.org', 'ben-password-1').then((c) => c.get('/auth/me'))).body.views, ['dreamer', 'coach']);
+  const people = (await dir.get('/admin/people')).body;
+  assert.deepEqual(people.find((p: any) => p.email === 'alicia@dreamcoach.demo').views, ['dreamer', 'coach'], 'existing people gain the views and org');
+
+  // Dreams, then session history as from a spreadsheet.
+  assert.equal((await dir.post('/admin/data/imports/dreams', { rows: [{ email: 'ana@example.org', slot: '1', title: 'Open a bakery' }, { email: 'ana@example.org', slot: '9', title: 'x' }], dryRun: false })).body.ok, 1);
+  const sess = (await dir.post('/admin/data/imports/sessions', { dryRun: false, rows: [
+    { email: 'ana@example.org', date: '2026-01-10', contribution: '5', alignment: '6', relationships: '7', energy: '4', commitment: '8', satisfaction: '6', dream_1: '10%', dream_2: '0', notes: 'First session.' },
+    { email: 'ana@example.org', date: '2026-02-12', energy: '7', dream_1: '100' },
+    { email: 'ana@example.org', date: '2026-02-12', energy: '9' },
+    { email: 'ana@example.org', date: '2026-03-01', energy: '11' },
+    { email: 'nobody@example.org', date: '2026-03-01' },
+  ] })).body;
+  assert.deepEqual(sess.rows.map((r: any) => r.status), ['ok', 'ok', 'skip', 'error', 'error']);
+  const grid = (await ana.get('/dreamers/me/grid')).body;
+  assert.equal(grid.sessions.length, 2);
+  assert.equal(grid.sessions[0].ratings.energy, 4);
+  assert.equal(grid.sessions[0].coach.name, 'Maya Thompson');
+  const dreams = (await ana.get('/dreamers/me/dreams')).body;
+  assert.equal(dreams[0].title, 'Open a bakery');
+  assert.equal(dreams[0].progress, 100);
+  assert.ok(dreams[0].achievedAt);
+  // Actions and tasks.
+  assert.equal((await dir.post('/admin/data/imports/actions', { dryRun: false, rows: [{ email: 'ana@example.org', title: 'Visit three bakeries', dream_slot: '1' }, { email: 'ana@example.org', title: 'x', status: 'someday' }] })).body.ok, 1);
+  assert.ok((await ana.get('/dreamers/me/actions?status=active')).body.some((a: any) => a.title === 'Visit three bakeries' && !a.isPrivate));
+  const tasks = (await dir.post('/admin/data/imports/tasks', { dryRun: false, rows: [
+    { project: 'Imported project', title: 'One', status: 'Done', assignee_email: 'maya@dreamcoach.demo', due_on: '2027-01-01', priority: 'high', labels: 'A; B' },
+    { project: 'Imported project', title: 'Two', status: 'Nope' },
+  ] })).body;
+  assert.deepEqual(tasks.rows.map((r: any) => r.status), ['ok', 'error']);
+  const proj = (await dir.get('/team/projects')).body.find((p: any) => p.name === 'Imported project');
+  const board = (await dir.get(`/team/projects/${proj.id}`)).body;
+  assert.deepEqual([board.tasks[0].labels, board.tasks[0].assignee.name, !!board.tasks[0].completedAt], [['A', 'B'], 'Maya Thompson', true]);
+  assert.ok((await csv(dir, '/admin/data/exports/tasks.csv')).text.includes('Imported project,One,Done,Maya Thompson'));
+  assert.equal((await (await as('maya@dreamcoach.demo')).post('/admin/data/imports/orgs', { rows: [{ name: 'X' }], dryRun: false })).status, 403);
+});

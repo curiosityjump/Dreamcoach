@@ -592,6 +592,7 @@ export function enrollInOpenSurveys(db: DB, userId: number): void {
 
 /* ---------- Surveys: results ---------- */
 
+const ANON_FLOOR = 5;
 export interface ResultFilters { orgId?: number | null; view?: Role | null; from?: string | null; to?: string | null; compare?: boolean; /** Only these people (a matched group across surveys). */ userIds?: Set<number> }
 interface RecipientRow { id: number; name: string; email: string; org: string | null; org_id: number | null; submitted_at: string | null; started_at: string | null; views: string; role: string }
 
@@ -651,11 +652,15 @@ export function surveyResults(db: DB, viewer: Viewer, id: number, f: ResultFilte
   const survey = getSurvey(db, viewer, id);
   const recipients = filteredRecipients(db, id, f);
   const who = new Map(recipients.map((r) => [r.id, r]));
-  const answers = loadAnswers(db, id, who);
+  // Anonymous surveys: once the view is narrowed (org, role, dates), a handful of answers could point at
+  // particular people, so groups under five show counts of who answered but none of the answers.
+  const narrowed = f.orgId != null || !!f.view || !!f.from || !!f.to || !!f.userIds;
+  const suppressed = survey.anonymous && narrowed && recipients.filter((r) => r.submitted_at).length < ANON_FLOOR;
+  const answers = suppressed ? [] : loadAnswers(db, id, who);
   const orgNames = [...new Set(recipients.map((r) => r.org ?? 'No org'))].sort();
   const questions: SurveyQuestionResult[] = survey.questions.filter((q) => q.type !== 'section').map((question) => {
     const mine = answers.filter((a) => a.questionId === question.id);
-    const groups = f.compare && orgNames.length > 1
+    const groups = f.compare && orgNames.length > 1 && !survey.anonymous
       ? orgNames.map((label) => { const t = tally(question, mine.filter((m) => (m.user.org ?? 'No org') === label), true); return { label, answered: t.answered, average: t.average, counts: t.counts }; })
       : [];
     return { ...tally(question, mine, survey.anonymous), groups };
@@ -667,6 +672,7 @@ export function surveyResults(db: DB, viewer: Viewer, id: number, f: ResultFilte
     recipients: recipients.length,
     responses: recipients.filter((r) => r.submitted_at).length,
     inProgress: recipients.filter((r) => !r.submitted_at && r.started_at).length,
+    suppressed,
     questions,
     people: survey.anonymous ? [] : recipients.map((r) => ({ id: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at, inProgress: !r.submitted_at && !!r.started_at })),
     timeline: [...days].sort().map(([day, count]) => ({ day, count })),
@@ -687,7 +693,8 @@ export function surveyResponses(db: DB, viewer: Viewer, id: number, f: ResultFil
 
 export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters = {}): string {
   const survey = getSurvey(db, viewer, id);
-  const rows = filteredRecipients(db, id, f).filter((r) => r.submitted_at);
+  let rows = filteredRecipients(db, id, f).filter((r) => r.submitted_at);
+  if (survey.anonymous && (f.orgId != null || !!f.view || !!f.from || !!f.to) && rows.length < ANON_FLOOR) rows = [];
   const who = new Map(rows.map((r) => [r.id, r]));
   const answers = loadAnswers(db, id, who);
   const cell = (v: unknown) => {
@@ -707,7 +714,8 @@ export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters =
 
 /* ---------- Surveys: comparing several (before / middle / after) ---------- */
 
-const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Case, accents-as-written and punctuation aside; any script. Text with no letters or digits is compared as written. */
+const norm = (t: string) => t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || t.trim().toLowerCase();
 /** Two questions are "the same" when they ask the same thing the same way: wording, type, and scale or choices. */
 const signature = (q: SurveyQuestion) => [norm(q.prompt), q.type, q.type === 'scale' || q.type === 'stars' ? `${q.min}-${q.max}` : '', isChoice(q.type) ? q.options.map(norm).join('|') : ''].join('#');
 const COMPARABLE = ['scale', 'stars', 'number', 'single_choice', 'multi_choice', 'yes_no'];
@@ -719,37 +727,54 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
   if (details.some((s) => s.status === 'draft')) throw new HttpError(400, 'Only surveys that have been sent can be compared.', 'invalid');
   details.sort((a, b) => (a.sentAt! < b.sentAt! ? -1 : a.sentAt! > b.sentAt! ? 1 : a.id - b.id));
   const base = { orgId: f.orgId, view: f.view };
-  // The matched group: people who answered every one of the surveys (after the org / role filters).
+  // Following the same people across surveys would tie an anonymous survey's answers to people known from
+  // the others, so the matched group is only offered when none of the surveys is anonymous.
+  const canMatch = !details.some((s) => s.anonymous);
   const answered = details.map((s) => new Set(filteredRecipients(db, s.id, base).filter((r) => r.submitted_at).map((r) => r.id)));
-  const everyone = [...answered[0]!].filter((u) => answered.every((set) => set.has(u)));
-  const userIds = f.matched ? new Set(everyone) : undefined;
-  const results = details.map((s) => surveyResults(db, viewer, s.id, { ...base, userIds }));
+  const everyone = canMatch ? [...answered[0]!].filter((u) => answered.every((set) => set.has(u))) : [];
+  const matched = canMatch && !!f.matched;
+  const results = details.map((s) => surveyResults(db, viewer, s.id, { ...base, userIds: matched ? new Set(everyone) : undefined }));
 
   const order: string[] = [];
-  const bySig = new Map<string, { question: SurveyQuestion; points: (SurveyComparePoint | null)[] }>();
+  const bySig = new Map<string, { question: SurveyQuestion; raw: (SurveyQuestionResult | null)[] }>();
+  const repeated = details.map(() => [] as string[]);
   results.forEach((r, i) => {
     for (const qr of r.questions) {
       const q = qr.question;
       if (!COMPARABLE.includes(q.type)) continue;
       const sig = signature(q);
-      if (!bySig.has(sig)) { bySig.set(sig, { question: q, points: details.map(() => null) }); order.push(sig); }
+      if (!bySig.has(sig)) { bySig.set(sig, { question: q, raw: details.map(() => null) }); order.push(sig); }
       const entry = bySig.get(sig)!;
-      if (entry.points[i]) continue; // the same question twice in one survey: the first one counts
-      entry.points[i] = { surveyId: r.survey.id, answered: qr.answered, average: qr.average, counts: qr.counts.map((c) => ({ ...c, percent: qr.answered ? Math.round((c.count / qr.answered) * 100) : 0 })) };
+      if (entry.raw[i]) { repeated[i]!.push(q.prompt); continue; } // asked twice in one survey: the first one is compared
+      entry.raw[i] = qr;
     }
   });
-  const questions = order.map((sig) => bySig.get(sig)!).filter((e) => e.points.filter(Boolean).length >= 2).map((e) => {
-    const withAvg = e.points.filter((p): p is SurveyComparePoint => !!p && p.average != null);
+  const questions = order.map((sig) => bySig.get(sig)!).filter((e) => e.raw.filter(Boolean).length >= 2).map((e) => {
+    // One list of options for every survey: the first survey's wording, plus "Other" when any of them offered it.
+    const choice = isChoice(e.question.type);
+    const anyOther = e.raw.some((r) => r?.question.allowOther);
+    const options = choice ? [...e.question.options, ...(anyOther ? ['Other'] : [])] : e.question.type === 'yes_no' ? ['Yes', 'No'] : [];
+    const points = e.raw.map((r, i): SurveyComparePoint | null => {
+      if (!r) return null;
+      const counts = options.map((option, k) => {
+        const src = choice ? (k < e.question.options.length ? r.counts[k] : r.question.allowOther ? r.counts[r.counts.length - 1] : undefined) : r.counts[k];
+        const count = src?.count ?? 0;
+        return { option, count, percent: r.answered ? Math.round((count / r.answered) * 100) : 0 };
+      });
+      return { surveyId: results[i]!.survey.id, answered: r.answered, average: r.average, counts };
+    });
+    const withAvg = points.filter((p): p is SurveyComparePoint => !!p && p.average != null);
     const change = withAvg.length >= 2 ? round1(withAvg[withAvg.length - 1]!.average! - withAvg[0]!.average!) : null;
-    return { question: e.question, points: e.points, change };
+    return { question: e.question, options, points, change };
   });
   const shared = new Set(questions.map((x) => signature(x.question)));
   return {
     surveys: results.map((r) => ({ id: r.survey.id, title: r.survey.title, status: r.survey.status, sentAt: r.survey.sentAt, anonymous: r.survey.anonymous, recipients: r.recipients, responses: r.responses })),
+    canMatch,
     matchedPeople: everyone.length,
-    matched: !!f.matched,
+    matched,
     questions,
-    notShared: results.map((r) => ({ surveyId: r.survey.id, prompts: r.questions.filter((x) => !shared.has(signature(x.question))).map((x) => x.question.prompt) })),
+    notShared: results.map((r, i) => ({ surveyId: r.survey.id, prompts: [...r.questions.filter((x) => !shared.has(signature(x.question))).map((x) => x.question.prompt), ...repeated[i]!.map((p) => `${p} (asked twice; the first is compared)`)] })),
   };
 }
 
