@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, patch, post } from './client';
 import { useAuth } from '@/auth/AuthContext';
 import { put } from './client';
-import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
+import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyComparison, SurveyDetail, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
 
 const q = (orgId?: number | null) => (orgId != null ? `?orgId=${orgId}` : '');
 
@@ -73,3 +73,11 @@ export const VIEW_LABEL: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Co
 export const inviteUrl = (token: string) => `${window.location.origin}/join/${token}`;
 
 export const saveSurveyDraft = (id: number, answers: Record<number, SurveyAnswerValue>) => put(`/surveys/${id}/draft`, { answers });
+
+export const useSurveyComparison = (ids: number[], f: { orgId: number | null; view: Role | null; matched: boolean }) => {
+  const p = new URLSearchParams({ ids: ids.join(',') });
+  if (f.orgId != null) p.set('orgId', String(f.orgId));
+  if (f.view) p.set('view', f.view);
+  if (f.matched) p.set('matched', '1');
+  return useQuery<SurveyComparison>({ queryKey: ['admin', 'survey-compare', p.toString()], queryFn: () => get(`/admin/surveys/compare?${p}`), enabled: ids.length >= 2, placeholderData: (prev) => prev });
+};

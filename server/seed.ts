@@ -1511,6 +1511,30 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     if (i === 0) db.prepare(`INSERT INTO invite_links (token, org_id, label, views, active, uses, created_by, created_at, updated_at) VALUES (?, ?, ?, '["coach"]', 0, 1, ?, ?, ?)`)
       .run('demo-oakwood-coaches', orgId, 'Coaches (paused)', directorId, created, created);
   }
+  // A "start of program" and a "mid-program" survey that ask the same three questions, so they can be compared.
+  const everyDreamer = db.prepare(`SELECT u.id FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`).all() as { id: number }[];
+  const AGREE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
+  const pair: [string, number, number, number][] = [['Start of program survey', 240, 0, 1], ['Mid-program survey', 110, 2, 3]]; // title, days ago, lift, skip-every
+  for (const [title, daysAgo, lift, skip] of pair) {
+    const when = new Date(Date.now() - daysAgo * 86400000).toISOString();
+    const sid = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at, closed_at) VALUES (?, ?, 'closed', 0, 1, ?, ?, ?, ?, ?)`)
+      .run(title, 'The same three questions at each stage of the program, so we can see what changes.', directorId, when, when, when, new Date(Date.parse(when) + 21 * 86400000).toISOString()).lastInsertRowid);
+    const mk = db.prepare(`INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required, qkey, config) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`);
+    const q1 = Number(mk.run(sid, 0, 'scale', 'How confident are you that you can reach your dreams?', '[]', 'Not at all', 'Completely', 'confidence', '{"min":0,"max":10}').lastInsertRowid);
+    const q2 = Number(mk.run(sid, 1, 'single_choice', 'I feel supported in pursuing my dreams.', JSON.stringify(AGREE), '', '', 'supported', '{}').lastInsertRowid);
+    const q3 = Number(mk.run(sid, 2, 'yes_no', 'Do you have a clear next step right now?', '[]', '', '', 'nextstep', '{}').lastInsertRowid);
+    const rcpt = db.prepare('INSERT INTO survey_recipients (survey_id, user_id, org_id, sent_at, submitted_at) VALUES (?, ?, ?, ?, ?)');
+    const ans = db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
+    everyDreamer.forEach((u, i) => {
+      const did = (i + skip) % 5 !== 4;
+      rcpt.run(sid, u.id, orgOf.get(u.id) ?? null, when, did ? new Date(Date.parse(when) + (1 + (i % 9)) * 86400000).toISOString() : null);
+      if (!did) return;
+      ans.run(sid, q1, u.id, JSON.stringify(Math.min(10, 3 + (i % 4) + lift + Math.floor(r() * 2))));
+      ans.run(sid, q2, u.id, JSON.stringify(AGREE[Math.min(4, 1 + (i % 3) + (lift ? 1 : 0))]));
+      ans.run(sid, q3, u.id, JSON.stringify(r() < (lift ? 0.8 : 0.4)));
+    });
+  }
+
   // A sample survey: sent three weeks ago to every dreamer, most have answered.
   const sent = new Date(Date.now() - 21 * 86400000).toISOString();
   const surveyId = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at) VALUES (?, ?, 'open', 0, 1, ?, ?, ?, ?)`)

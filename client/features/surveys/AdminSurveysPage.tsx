@@ -20,6 +20,9 @@ const STATUS: Record<SurveySummary['status'], { label: string; cls: string }> = 
 export function AdminSurveysPage() {
   const surveys = useAdminSurveys();
   const [show, setShow] = useState<'all' | SurveySummary['status']>('all');
+  const [comparing, setComparing] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const nav = useNavigate();
   if (surveys.isLoading) return <LoadingPage />;
   const all = surveys.data ?? [];
   const list = all.filter((s) => show === 'all' || s.status === show);
@@ -31,13 +34,21 @@ export function AdminSurveysPage() {
         <Card><EmptyState icon={<IconMessage />} title="No surveys yet" action={<Link to="/director/surveys/new"><Button variant="primary">Build your first survey</Button></Link>}>Start from a template or from scratch, pick who should receive it, and send.</EmptyState></Card>
       ) : (
         <>
-          <div style={{ marginBottom: 12 }}>
+          <div className="spread" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
             <Segmented value={show} onChange={setShow} ariaLabel="Show" options={(['all', 'open', 'draft', 'closed'] as const).map((v) => ({ value: v, label: `${v === 'all' ? 'All' : STATUS[v].label} (${v === 'all' ? all.length : all.filter((s) => s.status === v).length})` }))} />
+            {all.filter((s) => s.status !== 'draft').length >= 2 && (comparing ? (
+              <div className="row">
+                <span className="muted small">{picked.length < 2 ? 'Tick two or more sent surveys' : `${picked.length} chosen`}</span>
+                <Button size="sm" variant="ghost" onClick={() => { setComparing(false); setPicked([]); }}>Cancel</Button>
+                <Button size="sm" variant="primary" disabled={picked.length < 2} onClick={() => nav(`/director/surveys/compare?ids=${picked.join(',')}`)} data-testid="compare-go">Compare</Button>
+              </div>
+            ) : <Button size="sm" variant="secondary" onClick={() => setComparing(true)} data-testid="compare-start">Compare surveys</Button>)}
           </div>
           <div className="stack">
-            {list.map((s) => (
-              <Link key={s.id} to={s.status === 'draft' ? `/director/surveys/${s.id}/edit` : `/director/surveys/${s.id}`} className="card card-pad card-link" data-testid="survey-card">
+            {list.map((s) => {
+              const body = (
                 <div className="spread">
+                  {comparing && <input type="checkbox" className="svc-pick" checked={picked.includes(s.id)} disabled={s.status === 'draft' || (!picked.includes(s.id) && picked.length >= 6)} readOnly aria-label={`Compare ${s.title}`} />}
                   <div className="grow">
                     <div className="row-wrap"><h3>{s.title}</h3><Chip className={STATUS[s.status].cls}>{STATUS[s.status].label}</Chip>{s.anonymous && <Chip>Anonymous</Chip>}</div>
                     <div className="muted small" style={{ marginTop: 4 }}>
@@ -47,8 +58,14 @@ export function AdminSurveysPage() {
                   </div>
                   {s.status !== 'draft' && <div style={{ width: 160 }}><Bar value={s.recipients ? Math.round((s.responses / s.recipients) * 100) : 0} color="var(--accent)" label="Response rate" /></div>}
                 </div>
-              </Link>
-            ))}
+              );
+              return comparing ? (
+                <button key={s.id} type="button" className="card card-pad card-link svc-row" disabled={s.status === 'draft'} aria-pressed={picked.includes(s.id)} data-testid="compare-pick"
+                  onClick={() => setPicked((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : p.length < 6 ? [...p, s.id] : p))}>{body}</button>
+              ) : (
+                <Link key={s.id} to={s.status === 'draft' ? `/director/surveys/${s.id}/edit` : `/director/surveys/${s.id}`} className="card card-pad card-link" data-testid="survey-card">{body}</Link>
+              );
+            })}
             {!list.length && <Card><EmptyState title="Nothing here">No surveys with that status.</EmptyState></Card>}
           </div>
         </>

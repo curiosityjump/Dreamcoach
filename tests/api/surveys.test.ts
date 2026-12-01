@@ -142,3 +142,37 @@ test('reporting: filters by org, role and date; org comparison; filtered export'
   const csv = await (await fetch(`${s.base}/api/admin/surveys/${id}/export.csv?orgId=${cedar.id}`, { headers: { cookie: dir.cookie } })).text();
   assert.equal(csv.trim().split('\r\n').length - 1, one.responses);
 });
+
+test('comparing surveys lines up shared questions and can follow one matched group', async () => {
+  const list = (await dir.get('/admin/surveys')).body;
+  const start = list.find((x: any) => x.title === 'Start of program survey');
+  const mid = list.find((x: any) => x.title === 'Mid-program survey');
+  const pulse = list.find((x: any) => x.title === 'Dream Series check-in');
+  const cmp = (await dir.get(`/admin/surveys/compare?ids=${mid.id},${start.id},${pulse.id}`)).body;
+  assert.deepEqual(cmp.surveys.map((x: any) => x.title), ['Start of program survey', 'Mid-program survey', 'Dream Series check-in'], 'oldest first');
+  assert.equal(cmp.questions.length, 3);
+  const conf = cmp.questions[0];
+  assert.equal(conf.question.prompt, 'How confident are you that you can reach your dreams?');
+  assert.equal(conf.points[2], null, 'not asked in the third survey');
+  assert.ok(conf.points[1].average > conf.points[0].average);
+  assert.equal(conf.change, Math.round((conf.points[1].average - conf.points[0].average) * 10) / 10);
+  const agree = cmp.questions[1];
+  assert.equal(agree.points[0].counts.reduce((n: number, c: any) => n + c.count, 0), agree.points[0].answered);
+  assert.equal(cmp.notShared[2].prompts.length, 5);
+  // Matched group: only people who answered both.
+  const two = (await dir.get(`/admin/surveys/compare?ids=${start.id},${mid.id}&matched=1`)).body;
+  assert.ok(two.matchedPeople > 0 && two.matchedPeople < 11);
+  assert.equal(two.surveys[0].responses, two.matchedPeople);
+  assert.equal(two.surveys[1].responses, two.matchedPeople);
+  assert.equal(two.questions[0].points[0].answered, two.matchedPeople);
+  // Wording that differs only in case or punctuation still matches; a different scale does not.
+  const a = (await dir.post('/admin/surveys', { title: 'A', questions: [{ type: 'scale', prompt: 'How are you?' }, { type: 'scale', prompt: 'Range differs', min: 1, max: 5 }] })).body;
+  const b = (await dir.post('/admin/surveys', { title: 'B', questions: [{ type: 'scale', prompt: 'how are you' }, { type: 'scale', prompt: 'Range differs' }] })).body;
+  assert.equal((await dir.get(`/admin/surveys/compare?ids=${a.id},${b.id}`)).status, 400, 'drafts cannot be compared');
+  for (const x of [a, b]) await dir.post(`/admin/surveys/${x.id}/send`, { orgIds: 'all', views: ['dreamer'] });
+  const ab = (await dir.get(`/admin/surveys/compare?ids=${a.id},${b.id}`)).body;
+  assert.deepEqual(ab.questions.map((x: any) => x.question.prompt), ['How are you?']);
+  assert.equal((await dir.get(`/admin/surveys/compare?ids=${a.id}`)).status, 400);
+  const coach = await as('maya@dreamcoach.demo');
+  assert.equal((await coach.get(`/admin/surveys/compare?ids=${a.id},${b.id}`)).status, 403);
+});

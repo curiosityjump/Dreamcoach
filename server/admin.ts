@@ -12,7 +12,7 @@ import { HAS_VIEW, hashPassword, initials, parseViews, type Viewer } from './aut
 import { HttpError } from './commands.ts';
 import type {
   InviteLink, InvitePreview, MySurvey, MySurveyDetail, OrgRef, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail,
-  SurveyQuestion, SurveyQuestionInput, SurveyQuestionResult, SurveyResponse, SurveyResults, SurveySettings, SurveySummary,
+  SurveyComparePoint, SurveyComparison, SurveyQuestion, SurveyQuestionInput, SurveyQuestionResult, SurveyResponse, SurveyResults, SurveySettings, SurveySummary,
 } from '../shared/types.ts';
 
 const demoFlag = (v: Viewer) => (v.isDemo ? 1 : 0);
@@ -592,7 +592,7 @@ export function enrollInOpenSurveys(db: DB, userId: number): void {
 
 /* ---------- Surveys: results ---------- */
 
-export interface ResultFilters { orgId?: number | null; view?: Role | null; from?: string | null; to?: string | null; compare?: boolean }
+export interface ResultFilters { orgId?: number | null; view?: Role | null; from?: string | null; to?: string | null; compare?: boolean; /** Only these people (a matched group across surveys). */ userIds?: Set<number> }
 interface RecipientRow { id: number; name: string; email: string; org: string | null; org_id: number | null; submitted_at: string | null; started_at: string | null; views: string; role: string }
 
 function filteredRecipients(db: DB, id: number, f: ResultFilters): RecipientRow[] {
@@ -603,6 +603,7 @@ function filteredRecipients(db: DB, id: number, f: ResultFilters): RecipientRow[
     )
     .all(id) as RecipientRow[];
   return rows.filter((r) => {
+    if (f.userIds && !f.userIds.has(r.id)) return false;
     if (f.orgId != null && r.org_id !== f.orgId) return false;
     if (f.view && !parseViews(r.views, r.role as Role).includes(f.view)) return false;
     // A date range narrows the answers; people who have not answered stay listed as waiting.
@@ -702,6 +703,54 @@ export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters =
     ...qs.map((q) => answers.find((x) => x.questionId === q.id && x.user.id === r.id)?.value ?? ''),
   ].map(cell).join(','));
   return [head.map(cell).join(','), ...lines].join('\r\n');
+}
+
+/* ---------- Surveys: comparing several (before / middle / after) ---------- */
+
+const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Two questions are "the same" when they ask the same thing the same way: wording, type, and scale or choices. */
+const signature = (q: SurveyQuestion) => [norm(q.prompt), q.type, q.type === 'scale' || q.type === 'stars' ? `${q.min}-${q.max}` : '', isChoice(q.type) ? q.options.map(norm).join('|') : ''].join('#');
+const COMPARABLE = ['scale', 'stars', 'number', 'single_choice', 'multi_choice', 'yes_no'];
+
+export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultFilters & { matched?: boolean } = {}): SurveyComparison {
+  const unique = [...new Set(ids)];
+  if (unique.length < 2 || unique.length > 6) throw new HttpError(400, 'Choose between two and six surveys to compare.', 'invalid');
+  const details = unique.map((id) => getSurvey(db, viewer, id));
+  if (details.some((s) => s.status === 'draft')) throw new HttpError(400, 'Only surveys that have been sent can be compared.', 'invalid');
+  details.sort((a, b) => (a.sentAt! < b.sentAt! ? -1 : a.sentAt! > b.sentAt! ? 1 : a.id - b.id));
+  const base = { orgId: f.orgId, view: f.view };
+  // The matched group: people who answered every one of the surveys (after the org / role filters).
+  const answered = details.map((s) => new Set(filteredRecipients(db, s.id, base).filter((r) => r.submitted_at).map((r) => r.id)));
+  const everyone = [...answered[0]!].filter((u) => answered.every((set) => set.has(u)));
+  const userIds = f.matched ? new Set(everyone) : undefined;
+  const results = details.map((s) => surveyResults(db, viewer, s.id, { ...base, userIds }));
+
+  const order: string[] = [];
+  const bySig = new Map<string, { question: SurveyQuestion; points: (SurveyComparePoint | null)[] }>();
+  results.forEach((r, i) => {
+    for (const qr of r.questions) {
+      const q = qr.question;
+      if (!COMPARABLE.includes(q.type)) continue;
+      const sig = signature(q);
+      if (!bySig.has(sig)) { bySig.set(sig, { question: q, points: details.map(() => null) }); order.push(sig); }
+      const entry = bySig.get(sig)!;
+      if (entry.points[i]) continue; // the same question twice in one survey: the first one counts
+      entry.points[i] = { surveyId: r.survey.id, answered: qr.answered, average: qr.average, counts: qr.counts.map((c) => ({ ...c, percent: qr.answered ? Math.round((c.count / qr.answered) * 100) : 0 })) };
+    }
+  });
+  const questions = order.map((sig) => bySig.get(sig)!).filter((e) => e.points.filter(Boolean).length >= 2).map((e) => {
+    const withAvg = e.points.filter((p): p is SurveyComparePoint => !!p && p.average != null);
+    const change = withAvg.length >= 2 ? round1(withAvg[withAvg.length - 1]!.average! - withAvg[0]!.average!) : null;
+    return { question: e.question, points: e.points, change };
+  });
+  const shared = new Set(questions.map((x) => signature(x.question)));
+  return {
+    surveys: results.map((r) => ({ id: r.survey.id, title: r.survey.title, status: r.survey.status, sentAt: r.survey.sentAt, anonymous: r.survey.anonymous, recipients: r.recipients, responses: r.responses })),
+    matchedPeople: everyone.length,
+    matched: !!f.matched,
+    questions,
+    notShared: results.map((r) => ({ surveyId: r.survey.id, prompts: r.questions.filter((x) => !shared.has(signature(x.question))).map((x) => x.question.prompt) })),
+  };
 }
 
 /* ---------- Surveys: answering (everyone) ---------- */

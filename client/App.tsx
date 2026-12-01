@@ -27,6 +27,7 @@ import { JoinPage } from '@/features/auth/JoinPage';
 import { OrgsPage } from '@/features/admin/OrgsPage';
 import { PeoplePage } from '@/features/admin/PeoplePage';
 import { AdminSurveysPage, SurveyBuilderPage, SurveyResultsPage } from '@/features/surveys/AdminSurveysPage';
+import { SurveyComparePage } from '@/features/surveys/SurveyComparePage';
 import { MySurveysPage, SurveyAnswerPage } from '@/features/surveys/MySurveysPage';
 
 const queryClient = new QueryClient({
@@ -83,6 +84,7 @@ const router = createBrowserRouter([
           { path: '/director/people', element: <PeoplePage /> },
           { path: '/director/surveys', element: <AdminSurveysPage /> },
           { path: '/director/surveys/new', element: <SurveyBuilderPage /> },
+          { path: '/director/surveys/compare', element: <SurveyComparePage /> },
           { path: '/director/surveys/:surveyId/edit', element: <SurveyBuilderPage /> },
           { path: '/director/surveys/:surveyId', element: <SurveyResultsPage /> },
         ]),

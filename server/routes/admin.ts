@@ -55,6 +55,10 @@ const audience = z.object({ orgIds: z.union([z.literal('all'), z.array(z.number(
 
 adminRouter.get('/surveys', (req, res) => res.json(a.listSurveys(req.db, req.viewer!)));
 adminRouter.post('/surveys', (req, res) => res.status(201).json(a.createSurvey(req.db, req.viewer!, parse(surveyBody, req.body))));
+adminRouter.get('/surveys/compare', (req, res) => {
+  const ids = String(req.query.ids ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  res.json(a.compareSurveys(req.db, req.viewer!, ids, { orgId: orgParam(req), view: role.safeParse(req.query.view).success ? (req.query.view as 'dreamer') : null, matched: req.query.matched === '1' }));
+});
 adminRouter.get('/surveys/:id', (req, res) => res.json(a.getSurvey(req.db, req.viewer!, id(req.params.id))));
 adminRouter.patch('/surveys/:id', (req, res) => res.json(a.updateSurvey(req.db, req.viewer!, id(req.params.id), parse(surveyBody, req.body))));
 adminRouter.delete('/surveys/:id', (req, res) => { a.deleteSurvey(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });

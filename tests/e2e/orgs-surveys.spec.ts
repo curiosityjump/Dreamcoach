@@ -196,3 +196,19 @@ test('template, conditional question, one-at-a-time answering with a saved draft
   await page.getByTestId('results-tab-responses').click();
   await expect(page.getByTestId('responses-table')).toContainText('Alicia Moreno');
 });
+
+test('comparing surveys: shared questions side by side, with a matched group', async ({ page }) => {
+  await login(page, 'director@dreamcoach.demo', 'dream2026');
+  await page.goto('/director/surveys');
+  await page.getByTestId('compare-start').click();
+  await page.getByTestId('compare-pick').filter({ hasText: 'Start of program survey' }).click();
+  await page.getByTestId('compare-pick').filter({ hasText: 'Mid-program survey' }).click();
+  await page.getByTestId('compare-go').click();
+  await expect(page.getByTestId('survey-compare')).toBeVisible();
+  await expect(page.getByTestId('compare-question')).toHaveCount(3);
+  await expect(page.getByTestId('compare-question').first()).toContainText('How confident are you');
+  await expect(page.getByTestId('compare-change').first()).toContainText('+');
+  await expect(page.getByTestId('compare-question').nth(1)).toContainText('Strongly agree');
+  await page.getByTestId('compare-matched').check();
+  await expect(page.getByTestId('compare-legend')).toContainText('in the matched group');
+});

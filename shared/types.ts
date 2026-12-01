@@ -573,6 +573,21 @@ export interface SurveyResults {
   timeline: { day: string; count: number }[];
 }
 
+export interface SurveyComparePoint { surveyId: number; answered: number; average: number | null; counts: { option: string; count: number; percent: number }[] }
+/** Several surveys side by side, lined up on the questions they share. */
+export interface SurveyComparison {
+  /** Oldest first. */
+  surveys: { id: number; title: string; status: SurveyStatus; sentAt: string | null; anonymous: boolean; recipients: number; responses: number }[];
+  /** People who answered every one of these surveys. */
+  matchedPeople: number;
+  /** True when the figures cover only those people. */
+  matched: boolean;
+  /** Questions asked the same way in at least two of the surveys; `points[i]` belongs to `surveys[i]` (null = not asked there). */
+  questions: { question: SurveyQuestion; points: (SurveyComparePoint | null)[]; change: number | null }[];
+  /** Per survey: questions that have no counterpart (or are free text). */
+  notShared: { surveyId: number; prompts: string[] }[];
+}
+
 /** One person's complete response (never available on anonymous surveys). */
 export interface SurveyResponse { userId: number; name: string; orgName: string | null; submittedAt: string; answers: Record<number, SurveyAnswerValue> }
 
