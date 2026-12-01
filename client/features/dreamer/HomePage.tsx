@@ -7,6 +7,7 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { SurveyPrompt } from '@/features/surveys/MySurveysPage';
+import { GroupSessionPrompt } from '@/features/groups/GroupsPages';
 import { useActions, useOverview, useSessions } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { Avatar, Bar, Button, Card, CardHead, Chip, Delta, EmptyState, LoadingPage, PageHeader, PrivateChip, Skeleton, Stat } from '@/components/ui';
@@ -150,6 +151,7 @@ export function HomePage() {
           </>
         }
       />
+      <GroupSessionPrompt />
       <SurveyPrompt />
 
       <KeepDrafts>

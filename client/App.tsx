@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiRequestError } from '@/api/client';
 import { AuthProvider } from '@/auth/AuthContext';
 import { ToastProvider } from '@/components/toast';
+import { GroupPage, GroupsPage } from '@/features/groups/GroupsPages';
+import { GroupSessionPage } from '@/features/groups/GroupSessionPage';
 import { AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
 import { AppErrorBoundary, RouteErrorPage } from '@/app/ErrorPage';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -53,6 +55,9 @@ const router = createBrowserRouter([
         children: pages([
           { path: '/surveys', element: <MySurveysPage /> },
           { path: '/surveys/:surveyId', element: <SurveyAnswerPage /> },
+          { path: '/groups', element: <GroupsPage /> },
+          { path: '/groups/session/:sid', element: <GroupSessionPage /> },
+          { path: '/groups/:groupId', element: <GroupPage /> },
         ]),
       },
       { path: '/', element: <RoleRedirect /> },

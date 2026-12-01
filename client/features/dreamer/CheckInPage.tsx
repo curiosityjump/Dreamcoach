@@ -7,7 +7,8 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { useCreateCheckIn, useDreams, useOverview } from '@/api/hooks';
-import { errorMessage } from '@/api/client';
+import { errorMessage, post } from '@/api/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/toast';
 import { Bar, Button, Card, CategoryChip, LoadingPage, PageHeader, PercentInput, PrivacyToggle, PrivateChip, RatingInput, TextArea } from '@/components/ui';
 import { IconCalendar, IconInfo, IconStar, IconX } from '@/components/icons';
@@ -74,6 +75,7 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
   const nav = useNavigate();
   const [params] = useSearchParams();
   const create = useCreateCheckIn('me');
+  const qc = useQueryClient();
   // While the dreams load again their cards stay, by title; what they hold (progress) waits for the fresh data.
   const dreams = useLastKnown(current) ?? [];
   const refreshing = !latest || !current;
@@ -179,7 +181,10 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
       onSuccess: () => {
         const [msg, kind] = savedToast(auth, anyPrivate, 'Check-in saved.', 'Check-in saved — the private parts are only visible to you.', allPrivate ? undefined : 'Check-in saved — the private parts are hidden right now.');
         toast(msg, kind);
-        nav('/home');
+        // Checking in as the first step of a group session: tell the room it's done (not what was rated) and go back.
+        const sid = Number(params.get('groupSession'));
+        if (sid) void post(`/groups/sessions/${sid}/checked-in`).catch(() => undefined).then(() => { void qc.invalidateQueries({ queryKey: ['groups'] }); nav(`/groups/session/${sid}`); });
+        else nav('/home');
       },
       onError: (err) => setError(errorMessage(err)),
     });
@@ -188,7 +193,7 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
   const cancel = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
     if (idx > 0) nav(-1);
-    else nav('/home');
+    else nav(params.get('groupSession') ? `/groups/session/${params.get('groupSession')}` : '/home');
   };
 
   return (

@@ -17,6 +17,7 @@ import './styles/features/director.css';
 import './styles/features/admin.css';
 import './styles/features/team.css';
 import './styles/features/data.css';
+import './styles/features/groups.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

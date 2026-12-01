@@ -266,3 +266,29 @@ why, and what was traded off.
     date, compared across orgs per question, read person by person (never for anonymous surveys),
     trimmed to the questions that matter (remembered per device), printed, and exported with the
     same filters applied.
+
+33. **Groups: Dream Circles and Dream Accelerators.** A coach starts groups they facilitate; a
+    Director can start one for any coach and limit it to one org. Dreamers find groups under
+    *Groups* in their account menu and apply with an optional note; only the facilitator and
+    Directors see applications, and dreamers never see who else applied or belongs. The
+    facilitator can also add a dreamer directly.
+
+34. **A live session has a door.** The facilitator starts the session; members see "meeting now"
+    on their home page and ask to join; the facilitator lets in the people actually present (and
+    can mark someone present who has no phone out). Until someone is let in they see that a
+    session is on, not its content. One live session per group. Screens follow each other by
+    polling every four seconds; there are no websockets to keep the deployment simple.
+
+35. **The flow is fixed at both ends and free in the middle.** Every session opens with the
+    check-in and closes with the wrap-up; the facilitator adds, removes, reorders and rewrites
+    the content steps. The group keeps a usual flow; each session copies it at the start and can
+    be changed mid-session without touching the group's.
+
+36. **The group check-in is the dreamer's own check-in.** Step one sends the dreamer to the normal
+    check-in page, with the normal privacy choices, then brings them back. The facilitator sees
+    only *that* someone checked in (the dreamer can also say "I've already checked in today"),
+    never what they rated. Anything the dreamer shares there reaches their coach the usual way.
+
+37. **Wrap-up ratings are named, 0 to 10.** The facilitator and Directors see each person's
+    rating and comment, and the session average is kept in the group's history. Members see only
+    their own rating. Ratings can be added or changed for a day after the session ends.

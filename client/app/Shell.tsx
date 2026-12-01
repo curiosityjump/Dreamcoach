@@ -1,7 +1,7 @@
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar, Dropdown, LoadingPage } from '@/components/ui';
-import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid, IconFlag, IconUser, IconRotate } from '@/components/icons';
+import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid, IconFlag, IconUser, IconRotate, IconHeart } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { PrivacyControl } from '@/features/shared/PrivacyControl';
 import type { Role } from '@shared/types';
@@ -17,7 +17,7 @@ const DREAMER_NAV: NavItem[] = [
   { to: '/actions', label: 'Actions', icon: <IconList /> },
   { to: '/care', label: 'CARE', icon: <IconWheel /> },
   { to: '/journal', label: 'Journal', icon: <IconPen /> },
-  { to: '/sessions', label: 'Sessions', icon: <IconMessage /> },
+  { to: '/sessions', label: 'Sessions', icon: <IconMessage />, also: ['/groups'] },
 ];
 
 export function RequireAuth({ roles, children }: { roles?: Role[]; children: ReactNode }) {
@@ -64,6 +64,7 @@ function UserMenu() {
           <IconRotate /> Switch to {VIEW_NAME[v]} view
         </button>
       ))}
+      {auth.user.role === 'dreamer' && <Link to="/groups" className="menu-item" data-testid="menu-groups"><IconUsers /> Groups</Link>}
       <Link to="/surveys" className="menu-item" data-testid="menu-surveys"><IconMessage /> Surveys{auth.pendingSurveys ? ` (${auth.pendingSurveys})` : ''}</Link>
       <button type="button" className="menu-item" onClick={() => void logout().catch(() => toast('Couldn’t sign you out — check your connection and try again.', 'error'))} data-testid="sign-out">
         <IconLogout /> Sign out
@@ -114,11 +115,12 @@ export function StaffShell() {
         { to: '/director/orgs', label: 'Orgs', icon: <IconFlag /> },
         { to: '/director/people', label: 'People', icon: <IconUser /> },
         { to: '/director/surveys', label: 'Surveys', icon: <IconMessage /> },
+        { to: '/groups', label: 'Groups', icon: <IconUsers /> },
         { to: '/projects', label: 'Projects', icon: <IconList /> },
         { to: '/director/data', label: 'Data', icon: <IconGrid /> },
         ...(auth?.coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconGrid /> }] : []),
       ]
-    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }, { to: '/projects', label: 'Projects', icon: <IconList /> }];
+    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }, { to: '/groups', label: 'Groups', icon: <IconHeart /> }, { to: '/projects', label: 'Projects', icon: <IconList /> }];
   return (
     <RequireAuth roles={['coach', 'director']}>
       <div className="shell">
