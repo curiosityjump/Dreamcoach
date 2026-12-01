@@ -114,6 +114,25 @@ to fill the form.
 4. **My coaching** — Jordan's own caseload (Sam Whitaker) with the same live
    workspace coaches use.
 
+## Tour 4 — a group session (two browser windows)
+
+Use two windows (one private/incognito) so the facilitator and a member are signed in together.
+
+1. Sign in as **Maya** → **Groups** → *Thursday Dream Circle*. Lena's application is waiting:
+   accept it. Look at the **Session flow** and try *Edit* — the check-in stays first and the
+   wrap-up last; everything between is yours.
+2. Click **Start a session**. On the right is the door, the room, and members who haven't joined.
+3. In the other window sign in as **Alicia**. Her home page says the circle is meeting now:
+   open it and **Ask to join**. She waits at the door and sees none of the session yet.
+4. As Maya, **Let in** Alicia (and *Mark present* someone who "left their phone at home").
+5. As Alicia, **Do my check-in** — it is her ordinary check-in, private parts included — and she
+   lands back in the session. Maya sees "1 of 2 checked in", never the ratings.
+6. As Maya, step through the flow with **Next**; Alicia's screen follows within a few seconds.
+7. At **Wrap up**, Alicia rates the session 0–10 with a comment. Maya sees it arrive, then
+   **End the session**; attendance and the average stay in the group's history.
+8. Sign in as **Hana** or **Lena** to see how a dreamer finds a group (account menu → *Groups*)
+   and applies.
+
 ## The complete journey (as in the brief)
 
 1. As **Maya**, open Alicia → **Start session**; enter CARE, dream progress,

@@ -47,6 +47,11 @@ per org (each link grants its own views: dreamer, coach or director), and everyo
 their account through a link. The Director can pause, edit, reroute or re-address any link, enable
 views for anyone, filter metrics by org, and build and send **Surveys**.
 
+Coaches and Directors also run **Groups** (Dream Circles and Dream Accelerators): dreamers apply,
+the facilitator starts a live session when the group meets, lets in the members who are present,
+and walks an editable flow that opens with each person's own check-in and closes with a 0–10
+rating of the session.
+
 `npm run seed` and `DC_RESET_DB=1` reset the sample data only; real people, orgs and surveys are kept.
 
 ## Demo accounts
