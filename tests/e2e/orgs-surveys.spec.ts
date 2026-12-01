@@ -104,6 +104,7 @@ test('a director builds and sends a survey; the dreamer answers; results appear'
   await page.goto('/director/surveys');
   await page.getByTestId('survey-new').click();
   await page.getByTestId('survey-title').fill('Welcome survey');
+  await page.getByTestId('question-add').click();
   await page.getByTestId('question-prompt').first().fill('How welcome do you feel?');
   await page.getByTestId('question-add').click();
   const q2 = page.getByTestId('survey-question').nth(1);
@@ -124,7 +125,10 @@ test('a director builds and sends a survey; the dreamer answers; results appear'
   const first = rosa.getByTestId('answer-question').first();
   await first.getByRole('radio', { name: '9' }).click();
   await rosa.getByTestId('answer-question').nth(1).getByRole('radio', { name: 'Evening' }).click();
+  await expect(rosa.getByTestId('answer-progress')).toContainText('2 of 2 answered');
   await rosa.getByTestId('answer-submit').click();
+  await expect(rosa.getByTestId('survey-thanks')).toBeVisible();
+  await rosa.goto('/surveys');
   await expect(rosa.getByTestId('my-survey-done')).toBeVisible();
   await expect(rosa.getByTestId('survey-pill')).toHaveCount(0);
   await ctx.close();
@@ -134,4 +138,61 @@ test('a director builds and sends a survey; the dreamer answers; results appear'
   await expect(results.first()).toContainText('9');
   await expect(results.nth(1)).toContainText('Evening');
   await expect(page.getByTestId('survey-results')).toContainText('100% response rate');
+});
+
+test('template, conditional question, one-at-a-time answering with a saved draft, and compared results', async ({ page, browser }) => {
+  // Sample-data director: three orgs to compare.
+  await login(page, 'director@dreamcoach.demo', 'dream2026');
+  await page.goto('/director/surveys/new');
+  await page.getByTestId('survey-template').filter({ hasText: 'New member welcome' }).click();
+  await expect(page.getByTestId('survey-question')).toHaveCount(8);
+  // The live preview follows the rule: the follow-up appears only after answering Yes.
+  const preview = page.getByTestId('survey-preview');
+  await expect(preview).not.toContainText('What was most helpful');
+  await preview.getByRole('radio', { name: 'Yes' }).click();
+  await expect(preview).toContainText('What was most helpful');
+  await page.getByText('One question at a time').click();
+  await page.getByText('People can change their answers').click();
+  await page.getByTestId('survey-send-open').click();
+  await page.getByTestId('survey-send').click();
+  await expect(page.getByTestId('survey-results')).toContainText('Welcome! A few questions');
+  const surveyUrl = page.url();
+
+  const ctx = await browser.newContext();
+  const alicia = await ctx.newPage();
+  await login(alicia, 'alicia@dreamcoach.demo', 'dream2026');
+  await alicia.getByTestId('survey-prompt').click();
+  // Step 1 is optional; step 2 (required) refuses to advance unanswered.
+  await alicia.getByTestId('answer-next').click();
+  await alicia.getByTestId('answer-next').click();
+  await expect(alicia.getByText('This one needs an answer.')).toBeVisible();
+  await alicia.getByRole('radio', { name: 'No', exact: true }).click();
+  await alicia.getByTestId('answer-next').click();
+  // "No" skips the follow-up: next is the meeting-time question. Leave and come back: the draft is kept.
+  await expect(alicia.getByTestId('answer-question')).toContainText('best time to meet');
+  await expect(alicia.getByTestId('answer-progress')).toContainText('saved');
+  await alicia.goto('/surveys');
+  await expect(alicia.getByTestId('my-survey').first()).toContainText('Continue');
+  await alicia.getByTestId('my-survey').first().click();
+  await expect(alicia.getByTestId('answer-progress')).toContainText('1 of');
+  await alicia.getByTestId('answer-next').click();
+  await alicia.getByTestId('answer-next').click();
+  await alicia.getByLabel('Other answer').fill('Weekends');
+  await alicia.getByTestId('answer-next').click();
+  await alicia.getByRole('radio', { name: '8', exact: true }).click();
+  await alicia.getByTestId('answer-next').click();
+  await alicia.getByTestId('answer-submit').click();
+  await expect(alicia.getByTestId('survey-thanks')).toBeVisible();
+  // She may change her answers afterwards.
+  await alicia.goto('/surveys');
+  await alicia.getByTestId('my-survey-done').first().click();
+  await expect(alicia.getByTestId('answer-edit')).toBeVisible();
+  await ctx.close();
+
+  await page.goto(surveyUrl);
+  await expect(page.getByTestId('survey-results')).toContainText('Weekends');
+  await page.getByTestId('results-compare').check();
+  await expect(page.getByTestId('result-groups').first()).toContainText('Oakwood Commons');
+  await page.getByTestId('results-tab-responses').click();
+  await expect(page.getByTestId('responses-table')).toContainText('Alicia Moreno');
 });

@@ -247,3 +247,22 @@ why, and what was traded off.
     the same question; "Duplicate" makes an editable copy. Anonymous surveys never return names in
     results or exports. Survey answers are separate from journal entries and are not subject to the
     private-entry controls; the answering page says so.
+
+30. **Surveys are built from a small set of parts that combine freely.** Ten item types (number scale
+    with a chosen range, stars, choose one / any with optional "Other", yes/no, short and long text,
+    number, date, section headings), helper text, required flags, and "only ask this if" rules that
+    look back at an earlier choice or yes/no question. Rules are checked on the server too: a
+    question that was not asked is never required and its answer is never stored. Agreement,
+    frequency and satisfaction scales are one-click fills for a choice question rather than separate
+    types, so they stay editable.
+
+31. **Answering saves as you go.** Partial answers are stored as a draft on the server, so people can
+    stop and pick up on any device; drafts never count in results (the Director only sees "in
+    progress"). A survey can be shown on one page or one question at a time, can let people change
+    their answers while it is open, can close itself at a set time, and can keep including people
+    who join its audience later.
+
+32. **Reports are filtered, not re-queried by hand.** Results can be narrowed by org, role and answer
+    date, compared across orgs per question, read person by person (never for anonymous surveys),
+    trimmed to the questions that matter (remembered per device), printed, and exported with the
+    same filters applied.

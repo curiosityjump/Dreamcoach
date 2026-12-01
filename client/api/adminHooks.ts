@@ -2,7 +2,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, patch, post } from './client';
 import { useAuth } from '@/auth/AuthContext';
-import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail, SurveyQuestionInput, SurveyResults, SurveySummary } from '@shared/types';
+import { put } from './client';
+import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
 
 const q = (orgId?: number | null) => (orgId != null ? `?orgId=${orgId}` : '');
 
@@ -35,8 +36,20 @@ export const useDeleteLink = () => useAdminMutation<number, { ok: true }>((id) =
 
 export const useAdminSurveys = () => useQuery<SurveySummary[]>({ queryKey: ['admin', 'surveys'], queryFn: () => get('/admin/surveys') });
 export const useAdminSurvey = (id: number | null) => useQuery<SurveyDetail>({ queryKey: ['admin', 'survey', id], queryFn: () => get(`/admin/surveys/${id}`), enabled: id != null });
-export const useSurveyResults = (id: number, orgId?: number | null) => useQuery<SurveyResults>({ queryKey: ['admin', 'survey', id, 'results', orgId ?? 'all'], queryFn: () => get(`/admin/surveys/${id}/results${q(orgId)}`) });
-export interface SurveyBody { title?: string; description?: string; anonymous?: boolean; questions?: SurveyQuestionInput[]; status?: 'open' | 'closed' }
+export interface ResultFilters { orgId: number | null; view: Role | null; from: string; to: string; compare: boolean }
+export function filterQuery(f: ResultFilters): string {
+  const p = new URLSearchParams();
+  if (f.orgId != null) p.set('orgId', String(f.orgId));
+  if (f.view) p.set('view', f.view);
+  if (f.from) p.set('from', new Date(`${f.from}T00:00:00`).toISOString());
+  if (f.to) p.set('to', new Date(`${f.to}T23:59:59.999`).toISOString());
+  if (f.compare) p.set('compare', '1');
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+export const useSurveyResults = (id: number, f: ResultFilters) => useQuery<SurveyResults>({ queryKey: ['admin', 'survey', id, 'results', filterQuery(f)], queryFn: () => get(`/admin/surveys/${id}/results${filterQuery(f)}`), placeholderData: (prev) => prev });
+export const useSurveyResponses = (id: number, f: ResultFilters, enabled: boolean) => useQuery<SurveyResponse[]>({ queryKey: ['admin', 'survey', id, 'responses', filterQuery(f)], queryFn: () => get(`/admin/surveys/${id}/responses${filterQuery(f)}`), enabled });
+export interface SurveyBody { title?: string; description?: string; anonymous?: boolean; questions?: SurveyQuestionInput[]; status?: 'open' | 'closed'; settings?: Partial<SurveySettings> }
 export const useCreateSurvey = () => useAdminMutation<SurveyBody, SurveyDetail>((b) => post('/admin/surveys', b));
 export const useUpdateSurvey = () => useAdminMutation<SurveyBody & { id: number }, SurveyDetail>(({ id, ...b }) => patch(`/admin/surveys/${id}`, b));
 export const useDeleteSurvey = () => useAdminMutation<number, { ok: true }>((id) => del(`/admin/surveys/${id}`));
@@ -58,3 +71,5 @@ export const useSubmitSurvey = (id: number) => {
 
 export const VIEW_LABEL: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Coach', director: 'Director' };
 export const inviteUrl = (token: string) => `${window.location.origin}/join/${token}`;
+
+export const saveSurveyDraft = (id: number, answers: Record<number, SurveyAnswerValue>) => put(`/surveys/${id}/draft`, { answers });
