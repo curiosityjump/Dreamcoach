@@ -480,22 +480,46 @@ export interface InvitePreview {
 
 /* ---------- Surveys ---------- */
 
-export type SurveyQuestionType = 'short_text' | 'long_text' | 'single_choice' | 'multi_choice' | 'scale' | 'yes_no';
+/** `section` is a heading with optional text between questions; it takes no answer. */
+export type SurveyQuestionType = 'section' | 'short_text' | 'long_text' | 'single_choice' | 'multi_choice' | 'scale' | 'stars' | 'yes_no' | 'number' | 'date';
 export type SurveyStatus = 'draft' | 'open' | 'closed';
 export type SurveyAnswerValue = string | number | boolean | string[];
 
 export interface SurveyQuestion {
   id: number;
+  /** Stable key; "show if" rules refer to it. */
+  key: string;
   type: SurveyQuestionType;
   prompt: string;
+  /** Optional helper text under the question (for a section: its body text). */
+  help: string;
   /** Choices for single_choice / multi_choice. */
   options: string[];
-  /** Optional end labels for a 0–10 scale. */
+  /** Choice questions: also offer "Other" with a free-text answer. */
+  allowOther: boolean;
+  /** Scale range (defaults 0–10). */
+  min: number;
+  max: number;
   lowLabel: string;
   highLabel: string;
   required: boolean;
+  /** Only ask this when an earlier choice / yes-no question was answered with one of `anyOf` ("Yes"/"No" for yes-no). */
+  showIf: { key: string; anyOf: string[] } | null;
 }
-export type SurveyQuestionInput = Omit<SurveyQuestion, 'id'> & { id?: number };
+export type SurveyQuestionInput = Partial<Omit<SurveyQuestion, 'type' | 'prompt'>> & Pick<SurveyQuestion, 'type' | 'prompt'>;
+
+export interface SurveySettings {
+  /** People may change their answers while the survey is open. */
+  allowEdit: boolean;
+  /** Show one question at a time instead of one page. */
+  onePerPage: boolean;
+  /** Shown after someone submits. */
+  thankYou: string;
+  /** The survey closes by itself at this time. */
+  closesAt: string | null;
+  /** People who later join the audience (same orgs and views) receive it too, while it is open. */
+  autoEnroll: boolean;
+}
 
 export interface SurveySummary {
   id: number;
@@ -503,6 +527,7 @@ export interface SurveySummary {
   description: string;
   status: SurveyStatus;
   anonymous: boolean;
+  settings: SurveySettings;
   questionCount: number;
   recipients: number;
   responses: number;
@@ -517,26 +542,39 @@ export interface SurveyDetail extends SurveySummary {
   audience: { org: OrgRef | null; recipients: number; responses: number }[];
 }
 
+export interface SurveyGroupResult { label: string; answered: number; average: number | null; counts: { option: string; count: number }[] }
 export interface SurveyQuestionResult {
   question: SurveyQuestion;
   answered: number;
-  /** Choice / yes-no questions: count per option, in option order. */
+  /** Choice / yes-no questions: count per option, in option order ("Other" last when offered). */
   counts: { option: string; count: number }[];
-  /** Scale questions. */
+  /** Scale, stars and number questions. */
   average: number | null;
-  distribution: number[];
-  /** Text questions (names are null on anonymous surveys). */
+  min: number | null;
+  max: number | null;
+  distribution: { value: number; count: number }[];
+  /** Text and date answers, and what people wrote under "Other" (names are null on anonymous surveys). */
   texts: { text: string; name: string | null; orgName: string | null }[];
+  /** The same figures per org, when a comparison was asked for. */
+  groups: SurveyGroupResult[];
 }
 
 export interface SurveyResults {
   survey: SurveyDetail;
+  /** After filters. */
   recipients: number;
   responses: number;
+  /** Started but not sent yet. */
+  inProgress: number;
   questions: SurveyQuestionResult[];
   /** Who has and hasn't answered (empty on anonymous surveys). */
-  people: { id: number; name: string; orgName: string | null; submittedAt: string | null }[];
+  people: { id: number; name: string; orgName: string | null; submittedAt: string | null; inProgress: boolean }[];
+  /** Responses per day since sending. */
+  timeline: { day: string; count: number }[];
 }
+
+/** One person's complete response (never available on anonymous surveys). */
+export interface SurveyResponse { userId: number; name: string; orgName: string | null; submittedAt: string; answers: Record<number, SurveyAnswerValue> }
 
 /** A survey as its recipient sees it. */
 export interface MySurvey {
@@ -548,8 +586,15 @@ export interface MySurvey {
   questionCount: number;
   sentAt: string;
   submittedAt: string | null;
+  /** Some answers are saved but not sent yet. */
+  inProgress: boolean;
+  closesAt: string | null;
+  allowEdit: boolean;
 }
 export interface MySurveyDetail extends MySurvey {
   questions: SurveyQuestion[];
+  /** Submitted answers, or the saved draft while unanswered. */
   answers: Record<number, SurveyAnswerValue>;
+  onePerPage: boolean;
+  thankYou: string;
 }

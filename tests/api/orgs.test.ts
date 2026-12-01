@@ -223,7 +223,7 @@ test('surveys: build, send by org and view, answer, results, export, close', asy
   assert.equal(res.recipients, 2);
   assert.equal(res.responses, 1);
   assert.equal(res.questions[0].average, 9);
-  assert.equal(res.questions[0].distribution[9], 1);
+  assert.deepEqual(res.questions[0].distribution[9], { value: 9, count: 1 });
   assert.deepEqual(res.questions[1].counts, [{ option: 'Morning', count: 0 }, { option: 'Evening', count: 1 }]);
   assert.deepEqual(res.questions[3].counts, [{ option: 'Yes', count: 0 }, { option: 'No', count: 1 }]);
   assert.equal(res.questions[4].texts[0].name, 'Sol Reyes');

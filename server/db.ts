@@ -222,12 +222,15 @@ CREATE TABLE IF NOT EXISTS survey_questions (
   id INTEGER PRIMARY KEY,
   survey_id INTEGER NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('short_text','long_text','single_choice','multi_choice','scale','yes_no')),
+  type TEXT NOT NULL,             -- validated by the API (see SurveyQuestionType)
   prompt TEXT NOT NULL,
   options TEXT NOT NULL DEFAULT '[]',
   low_label TEXT NOT NULL DEFAULT '',
   high_label TEXT NOT NULL DEFAULT '',
-  required INTEGER NOT NULL DEFAULT 0
+  required INTEGER NOT NULL DEFAULT 0,
+  qkey TEXT NOT NULL DEFAULT '',  -- stable key other questions' "show if" rules point at
+  help TEXT NOT NULL DEFAULT '',
+  config TEXT NOT NULL DEFAULT '{}'  -- JSON: min, max, allowOther, showIf
 );
 CREATE INDEX IF NOT EXISTS idx_survey_questions ON survey_questions(survey_id, position);
 
@@ -264,6 +267,28 @@ export function openDatabase(file: string): DB {
              UPDATE users SET views = '["' || role || '"]', is_demo = 1;`);
   }
   if (!cols('programs').includes('is_demo')) db.exec('ALTER TABLE programs ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0; UPDATE programs SET is_demo = 1;');
+  // Surveys v2: free-form question types (the old table had a CHECK on type), per-question settings,
+  // survey settings, and saved drafts. Rebuilt with foreign keys off so existing answers keep pointing at it.
+  if (!cols('survey_questions').includes('qkey')) {
+    db.pragma('foreign_keys = OFF');
+    db.pragma('legacy_alter_table = ON');
+    db.transaction(() => {
+      db.exec(`ALTER TABLE survey_questions RENAME TO survey_questions_old;
+        CREATE TABLE survey_questions (
+          id INTEGER PRIMARY KEY, survey_id INTEGER NOT NULL REFERENCES surveys(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+          type TEXT NOT NULL, prompt TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]', low_label TEXT NOT NULL DEFAULT '',
+          high_label TEXT NOT NULL DEFAULT '', required INTEGER NOT NULL DEFAULT 0, qkey TEXT NOT NULL DEFAULT '',
+          help TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '{}');
+        INSERT INTO survey_questions (id, survey_id, position, type, prompt, options, low_label, high_label, required, qkey)
+          SELECT id, survey_id, position, type, prompt, options, low_label, high_label, required, 'q' || id FROM survey_questions_old;
+        DROP TABLE survey_questions_old;
+        CREATE INDEX IF NOT EXISTS idx_survey_questions ON survey_questions(survey_id, position);`);
+    })();
+    db.pragma('legacy_alter_table = OFF');
+    db.pragma('foreign_keys = ON');
+  }
+  if (!cols('surveys').includes('settings')) db.exec(`ALTER TABLE surveys ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'; ALTER TABLE surveys ADD COLUMN audience TEXT;`);
+  if (!cols('survey_recipients').includes('draft')) db.exec('ALTER TABLE survey_recipients ADD COLUMN draft TEXT; ALTER TABLE survey_recipients ADD COLUMN started_at TEXT;');
   if (!cols('auth_sessions').includes('active_view')) db.exec('ALTER TABLE auth_sessions ADD COLUMN active_view TEXT');
   // Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves older databases without them.
   const sessionCols = (db.prepare('PRAGMA table_info(coaching_sessions)').all() as { name: string }[]).map((c) => c.name);

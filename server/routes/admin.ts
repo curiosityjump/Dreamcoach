@@ -39,14 +39,17 @@ adminRouter.patch('/invites/:id', (req, res) => res.json(a.updateLink(req.db, re
 adminRouter.delete('/invites/:id', (req, res) => { a.deleteLink(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
 
 const question = z.object({
-  id: z.number().int().optional(),
-  type: z.enum(['short_text', 'long_text', 'single_choice', 'multi_choice', 'scale', 'yes_no']),
-  prompt: z.string().max(500), options: z.array(z.string().max(200)).max(20).default([]),
-  lowLabel: z.string().max(60).default(''), highLabel: z.string().max(60).default(''), required: z.boolean().default(false),
+  id: z.number().int().optional(), key: z.string().max(40).optional(),
+  type: z.enum(a.QUESTION_TYPES as [string, ...string[]]) as z.ZodType<import('../../shared/types.ts').SurveyQuestionType>,
+  prompt: z.string().max(500), help: z.string().max(1000).optional(), options: z.array(z.string().max(200)).max(30).optional(),
+  allowOther: z.boolean().optional(), min: z.number().int().optional(), max: z.number().int().optional(),
+  lowLabel: z.string().max(60).optional(), highLabel: z.string().max(60).optional(), required: z.boolean().optional(),
+  showIf: z.object({ key: z.string().max(40), anyOf: z.array(z.string().max(200)).max(30) }).nullable().optional(),
 });
+const settings = z.object({ allowEdit: z.boolean(), onePerPage: z.boolean(), thankYou: z.string().max(1000), closesAt: z.string().datetime().nullable(), autoEnroll: z.boolean() }).partial();
 const surveyBody = z.object({
   title: z.string().max(200).optional(), description: z.string().max(2000).optional(), anonymous: z.boolean().optional(),
-  questions: z.array(question).max(50).optional(), status: z.enum(['open', 'closed']).optional(),
+  questions: z.array(question).max(80).optional(), status: z.enum(['open', 'closed']).optional(), settings: settings.optional(),
 });
 const audience = z.object({ orgIds: z.union([z.literal('all'), z.array(z.number().int()).min(1)]), views: z.array(role).min(1) });
 
@@ -58,9 +61,17 @@ adminRouter.delete('/surveys/:id', (req, res) => { a.deleteSurvey(req.db, req.vi
 adminRouter.post('/surveys/:id/duplicate', (req, res) => res.status(201).json(a.duplicateSurvey(req.db, req.viewer!, id(req.params.id))));
 adminRouter.post('/surveys/:id/audience', (req, res) => { const b = parse(audience, req.body); res.json(a.previewAudience(req.db, req.viewer!, b.orgIds, b.views)); });
 adminRouter.post('/surveys/:id/send', (req, res) => { const b = parse(audience, req.body); res.json(a.sendSurvey(req.db, req.viewer!, id(req.params.id), b.orgIds, b.views)); });
-adminRouter.get('/surveys/:id/results', (req, res) => res.json(a.surveyResults(req.db, req.viewer!, id(req.params.id), orgParam(req))));
+const filters = (req: Request): a.ResultFilters => ({
+  orgId: orgParam(req),
+  view: role.safeParse(req.query.view).success ? (req.query.view as 'dreamer') : null,
+  from: typeof req.query.from === 'string' && req.query.from ? req.query.from : null,
+  to: typeof req.query.to === 'string' && req.query.to ? req.query.to : null,
+  compare: req.query.compare === '1',
+});
+adminRouter.get('/surveys/:id/results', (req, res) => res.json(a.surveyResults(req.db, req.viewer!, id(req.params.id), filters(req))));
+adminRouter.get('/surveys/:id/responses', (req, res) => res.json(a.surveyResponses(req.db, req.viewer!, id(req.params.id), filters(req))));
 adminRouter.get('/surveys/:id/export.csv', (req, res) => {
-  const csv = a.surveyCsv(req.db, req.viewer!, id(req.params.id));
+  const csv = a.surveyCsv(req.db, req.viewer!, id(req.params.id), filters(req));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="survey-${id(req.params.id)}.csv"`);
   res.send('﻿' + csv);
@@ -71,4 +82,5 @@ export const surveysRouter = Router();
 surveysRouter.use(requireAuth);
 surveysRouter.get('/', (req, res) => res.json(a.mySurveys(req.db, req.viewer!)));
 surveysRouter.get('/:id', (req, res) => res.json(a.mySurvey(req.db, req.viewer!, id(req.params.id))));
+surveysRouter.put('/:id/draft', (req, res) => res.json(a.saveSurveyDraft(req.db, req.viewer!, id(req.params.id), parse(z.object({ answers: z.record(z.unknown()) }), req.body).answers)));
 surveysRouter.post('/:id/submit', (req, res) => res.json(a.submitSurvey(req.db, req.viewer!, id(req.params.id), parse(z.object({ answers: z.record(z.unknown()) }), req.body).answers)));

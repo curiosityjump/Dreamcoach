@@ -12,7 +12,7 @@ import { HAS_VIEW, hashPassword, initials, parseViews, type Viewer } from './aut
 import { HttpError } from './commands.ts';
 import type {
   InviteLink, InvitePreview, MySurvey, MySurveyDetail, OrgRef, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail,
-  SurveyQuestion, SurveyQuestionInput, SurveyQuestionResult, SurveyResults, SurveySummary,
+  SurveyQuestion, SurveyQuestionInput, SurveyQuestionResult, SurveyResponse, SurveyResults, SurveySettings, SurveySummary,
 } from '../shared/types.ts';
 
 const demoFlag = (v: Viewer) => (v.isDemo ? 1 : 0);
@@ -192,6 +192,7 @@ export function updatePerson(
       const ins = db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)');
       for (const id of wanted) ins.run(id, userId, nowIso());
     }
+    enrollInOpenSurveys(db, userId);
   })();
   return toPerson(db, personRow(db, viewer, userId));
 }
@@ -322,6 +323,7 @@ export function acceptInvite(db: DB, token: string, input: { name: string; email
     db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)').run(r.org_id, userId, now);
     if (views.includes('dreamer')) ensureDreamerProfile(db, userId, !!r.is_demo, r.coach_user_id);
     db.prepare('UPDATE invite_links SET uses = uses + 1 WHERE id = ?').run(r.id);
+    enrollInOpenSurveys(db, userId);
     return userId;
   })();
 }
@@ -341,28 +343,58 @@ export function joinWithInvite(db: DB, viewer: Viewer, token: string): void {
       void had;
     }
     if (added.changes) db.prepare('UPDATE invite_links SET uses = uses + 1 WHERE id = ?').run(r.id);
+    enrollInOpenSurveys(db, viewer.user.id);
   })();
 }
 
 /* ---------- Surveys: building and sending (Director) ---------- */
 
-interface SurveyRow { id: number; title: string; description: string; status: SurveySummary['status']; anonymous: number; created_at: string; sent_at: string | null; closed_at: string | null }
-interface QuestionRow { id: number; type: SurveyQuestion['type']; prompt: string; options: string; low_label: string; high_label: string; required: number }
+interface SurveyRow { id: number; title: string; description: string; status: SurveySummary['status']; anonymous: number; created_at: string; sent_at: string | null; closed_at: string | null; settings: string; audience: string | null }
+interface QuestionRow { id: number; type: SurveyQuestion['type']; prompt: string; options: string; low_label: string; high_label: string; required: number; qkey: string; help: string; config: string }
 
-const toQuestion = (q: QuestionRow): SurveyQuestion => ({ id: q.id, type: q.type, prompt: q.prompt, options: JSON.parse(q.options) as string[], lowLabel: q.low_label, highLabel: q.high_label, required: !!q.required });
+export const QUESTION_TYPES: SurveyQuestion['type'][] = ['section', 'short_text', 'long_text', 'single_choice', 'multi_choice', 'scale', 'stars', 'yes_no', 'number', 'date'];
+const isChoice = (t: string) => t === 'single_choice' || t === 'multi_choice';
+
+function parseSettings(json: string | null): SurveySettings {
+  let o: Partial<SurveySettings> = {};
+  try { o = JSON.parse(json || '{}'); } catch { /* defaults */ }
+  return { allowEdit: !!o.allowEdit, onePerPage: !!o.onePerPage, thankYou: typeof o.thankYou === 'string' ? o.thankYou : '', closesAt: typeof o.closesAt === 'string' ? o.closesAt : null, autoEnroll: !!o.autoEnroll };
+}
+
+function toQuestion(q: QuestionRow): SurveyQuestion {
+  let c: { min?: number; max?: number; allowOther?: boolean; showIf?: SurveyQuestion['showIf'] } = {};
+  try { c = JSON.parse(q.config || '{}'); } catch { /* defaults */ }
+  const stars = q.type === 'stars';
+  return {
+    id: q.id, key: q.qkey || `q${q.id}`, type: q.type, prompt: q.prompt, help: q.help, options: JSON.parse(q.options) as string[],
+    allowOther: !!c.allowOther, min: stars ? 1 : (c.min ?? 0), max: stars ? 5 : (c.max ?? 10),
+    lowLabel: q.low_label, highLabel: q.high_label, required: !!q.required, showIf: c.showIf ?? null,
+  };
+}
 const questionsOf = (db: DB, surveyId: number) => (db.prepare('SELECT * FROM survey_questions WHERE survey_id = ? ORDER BY position, id').all(surveyId) as QuestionRow[]).map(toQuestion);
 
-function toSummary(db: DB, s: SurveyRow): SurveySummary {
+/** A survey past its closing time closes itself the next time anyone looks. */
+function autoClose(db: DB, s: SurveyRow): SurveyRow {
+  const closesAt = parseSettings(s.settings).closesAt;
+  if (s.status === 'open' && closesAt && Date.parse(closesAt) <= Date.now()) {
+    db.prepare(`UPDATE surveys SET status = 'closed', closed_at = ? WHERE id = ?`).run(closesAt, s.id);
+    return { ...s, status: 'closed', closed_at: closesAt };
+  }
+  return s;
+}
+
+function toSummary(db: DB, row: SurveyRow): SurveySummary {
+  const s = autoClose(db, row);
   const c = db.prepare(
-    `SELECT (SELECT COUNT(*) FROM survey_questions WHERE survey_id = ?) AS q, COUNT(*) AS r, SUM(CASE WHEN submitted_at IS NOT NULL THEN 1 ELSE 0 END) AS a FROM survey_recipients WHERE survey_id = ?`,
+    `SELECT (SELECT COUNT(*) FROM survey_questions WHERE survey_id = ? AND type <> 'section') AS q, COUNT(*) AS r, SUM(CASE WHEN submitted_at IS NOT NULL THEN 1 ELSE 0 END) AS a FROM survey_recipients WHERE survey_id = ?`,
   ).get(s.id, s.id) as { q: number; r: number; a: number | null };
-  return { id: s.id, title: s.title, description: s.description, status: s.status, anonymous: !!s.anonymous, questionCount: c.q, recipients: c.r, responses: c.a ?? 0, createdAt: s.created_at, sentAt: s.sent_at, closedAt: s.closed_at };
+  return { id: s.id, title: s.title, description: s.description, status: s.status, anonymous: !!s.anonymous, settings: parseSettings(s.settings), questionCount: c.q, recipients: c.r, responses: c.a ?? 0, createdAt: s.created_at, sentAt: s.sent_at, closedAt: s.closed_at };
 }
 
 function surveyRow(db: DB, viewer: Viewer, id: number): SurveyRow {
   const s = db.prepare('SELECT * FROM surveys WHERE id = ? AND is_demo = ?').get(id, demoFlag(viewer)) as SurveyRow | undefined;
   if (!s) throw new HttpError(404, 'Survey not found.', 'not_found');
-  return s;
+  return autoClose(db, s);
 }
 
 export function listSurveys(db: DB, viewer: Viewer): SurveySummary[] {
@@ -380,43 +412,80 @@ export function getSurvey(db: DB, viewer: Viewer, id: number): SurveyDetail {
   return { ...toSummary(db, s), questions: questionsOf(db, id), audience: audience.map((a) => ({ org: a.id != null ? { id: a.id, name: a.name ?? '' } : null, recipients: a.recipients, responses: a.responses ?? 0 })) };
 }
 
-function cleanQuestions(input: SurveyQuestionInput[]): SurveyQuestionInput[] {
-  return input.map((q, i) => {
+type CleanQuestion = Omit<SurveyQuestion, 'id'> & { id?: number };
+function cleanQuestions(input: SurveyQuestionInput[]): CleanQuestion[] {
+  const out: CleanQuestion[] = [];
+  const seen = new Map<string, CleanQuestion>();
+  input.forEach((q, i) => {
+    if (!QUESTION_TYPES.includes(q.type)) throw new HttpError(400, `Question ${i + 1} has an unknown type.`, 'invalid');
     const prompt = q.prompt.trim();
-    if (!prompt) throw new HttpError(400, `Question ${i + 1} needs its wording.`, 'invalid');
-    const choice = q.type === 'single_choice' || q.type === 'multi_choice';
-    const options = choice ? [...new Set(q.options.map((o) => o.trim()).filter(Boolean))] : [];
-    if (choice && options.length < 2) throw new HttpError(400, `Question ${i + 1} needs at least two choices.`, 'invalid');
-    return { ...q, prompt, options, lowLabel: q.type === 'scale' ? q.lowLabel.trim() : '', highLabel: q.type === 'scale' ? q.highLabel.trim() : '' };
+    if (!prompt) throw new HttpError(400, q.type === 'section' ? 'Give each section a heading.' : `Question ${i + 1} needs its wording.`, 'invalid');
+    const choice = isChoice(q.type);
+    const options = choice ? [...new Set((q.options ?? []).map((o) => o.trim()).filter(Boolean))] : [];
+    if (choice && options.length < 2) throw new HttpError(400, `“${prompt}” needs at least two choices.`, 'invalid');
+    let min = 0, max = 10;
+    if (q.type === 'scale') {
+      min = q.min === 1 ? 1 : 0;
+      max = Number.isInteger(q.max) && q.max! >= 3 && q.max! <= 10 ? q.max! : 10;
+    } else if (q.type === 'stars') { min = 1; max = 5; }
+    let key = (q.key ?? '').trim() || crypto.randomBytes(5).toString('hex');
+    if (seen.has(key)) key = crypto.randomBytes(5).toString('hex');
+    // A "show if" rule may only look back at an earlier choice or yes/no question.
+    let showIf: SurveyQuestion['showIf'] = null;
+    const src = q.showIf ? seen.get(q.showIf.key) : undefined;
+    if (q.showIf && src && (isChoice(src.type) || src.type === 'yes_no')) {
+      const allowed = src.type === 'yes_no' ? ['Yes', 'No'] : src.options;
+      const anyOf = q.showIf.anyOf.filter((v) => allowed.includes(v));
+      if (anyOf.length) showIf = { key: src.key, anyOf };
+    }
+    const scaleLike = q.type === 'scale';
+    const clean: CleanQuestion = {
+      id: q.id, key, type: q.type, prompt, help: (q.help ?? '').trim(), options, allowOther: choice && !!q.allowOther, min, max,
+      lowLabel: scaleLike ? (q.lowLabel ?? '').trim() : '', highLabel: scaleLike ? (q.highLabel ?? '').trim() : '',
+      required: q.type !== 'section' && !!q.required, showIf,
+    };
+    seen.set(key, clean);
+    out.push(clean);
   });
+  return out;
 }
 
-function writeQuestions(db: DB, surveyId: number, questions: SurveyQuestionInput[]) {
+function writeQuestions(db: DB, surveyId: number, questions: CleanQuestion[]) {
   const keep = questions.map((q) => q.id).filter((x): x is number => x != null);
   const existing = (db.prepare('SELECT id FROM survey_questions WHERE survey_id = ?').all(surveyId) as { id: number }[]).map((r) => r.id);
   for (const id of existing) if (!keep.includes(id)) db.prepare('DELETE FROM survey_questions WHERE id = ?').run(id);
   questions.forEach((q, i) => {
+    const config = JSON.stringify({ min: q.min, max: q.max, allowOther: q.allowOther, showIf: q.showIf });
     if (q.id != null && existing.includes(q.id)) {
-      db.prepare('UPDATE survey_questions SET position = ?, type = ?, prompt = ?, options = ?, low_label = ?, high_label = ?, required = ? WHERE id = ?')
-        .run(i, q.type, q.prompt, JSON.stringify(q.options), q.lowLabel, q.highLabel, q.required ? 1 : 0, q.id);
+      db.prepare('UPDATE survey_questions SET position = ?, type = ?, prompt = ?, options = ?, low_label = ?, high_label = ?, required = ?, qkey = ?, help = ?, config = ? WHERE id = ?')
+        .run(i, q.type, q.prompt, JSON.stringify(q.options), q.lowLabel, q.highLabel, q.required ? 1 : 0, q.key, q.help, config, q.id);
     } else {
-      db.prepare('INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(surveyId, i, q.type, q.prompt, JSON.stringify(q.options), q.lowLabel, q.highLabel, q.required ? 1 : 0);
+      db.prepare('INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required, qkey, help, config) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(surveyId, i, q.type, q.prompt, JSON.stringify(q.options), q.lowLabel, q.highLabel, q.required ? 1 : 0, q.key, q.help, config);
     }
   });
 }
 
-export interface SurveyInput { title?: string; description?: string; anonymous?: boolean; questions?: SurveyQuestionInput[]; status?: 'open' | 'closed' }
+export interface SurveyInput { title?: string; description?: string; anonymous?: boolean; questions?: SurveyQuestionInput[]; status?: 'open' | 'closed'; settings?: Partial<SurveySettings> }
+
+function mergeSettings(current: SurveySettings, patch: Partial<SurveySettings> | undefined): SurveySettings {
+  if (!patch) return current;
+  const next = { ...current, ...patch };
+  if (next.closesAt && Number.isNaN(Date.parse(next.closesAt))) throw new HttpError(400, 'That closing date is not valid.', 'invalid');
+  next.thankYou = (next.thankYou ?? '').trim().slice(0, 1000);
+  return next;
+}
 
 export function createSurvey(db: DB, viewer: Viewer, input: SurveyInput): SurveyDetail {
   const title = input.title?.trim();
   if (!title) throw new HttpError(400, 'Give the survey a title.', 'invalid');
   const questions = cleanQuestions(input.questions ?? []);
+  const settings = mergeSettings(parseSettings(null), input.settings);
   const now = nowIso();
   const id = db.transaction(() => {
     const sid = Number(
-      db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?)`)
-        .run(title, input.description?.trim() ?? '', input.anonymous ? 1 : 0, demoFlag(viewer), viewer.user.id, now, now).lastInsertRowid,
+      db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, settings) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?)`)
+        .run(title, input.description?.trim() ?? '', input.anonymous ? 1 : 0, demoFlag(viewer), viewer.user.id, now, now, JSON.stringify(settings)).lastInsertRowid,
     );
     writeQuestions(db, sid, questions);
     return sid;
@@ -433,10 +502,13 @@ export function updateSurvey(db: DB, viewer: Viewer, id: number, input: SurveyIn
   }
   if (input.status && s.status === 'draft') throw new HttpError(400, 'Send the survey first.', 'invalid');
   const questions = input.questions ? cleanQuestions(input.questions) : null;
+  const settings = mergeSettings(parseSettings(s.settings), input.settings);
+  // Reopening a survey whose closing time has passed clears that time, or it would close again at once.
+  if (input.status === 'open' && settings.closesAt && Date.parse(settings.closesAt) <= Date.now()) settings.closesAt = null;
   const now = nowIso();
   db.transaction(() => {
-    db.prepare('UPDATE surveys SET title = COALESCE(?, title), description = COALESCE(?, description), anonymous = COALESCE(?, anonymous), status = COALESCE(?, status), closed_at = ?, updated_at = ? WHERE id = ?')
-      .run(title ?? null, input.description?.trim() ?? null, input.anonymous === undefined ? null : input.anonymous ? 1 : 0, input.status ?? null, input.status === 'closed' ? now : input.status === 'open' ? null : s.closed_at, now, id);
+    db.prepare('UPDATE surveys SET title = COALESCE(?, title), description = COALESCE(?, description), anonymous = COALESCE(?, anonymous), status = COALESCE(?, status), closed_at = ?, settings = ?, updated_at = ? WHERE id = ?')
+      .run(title ?? null, input.description?.trim() ?? null, input.anonymous === undefined ? null : input.anonymous ? 1 : 0, input.status ?? null, input.status === 'closed' ? now : input.status === 'open' ? null : s.closed_at, JSON.stringify(settings), now, id);
     if (questions) writeQuestions(db, id, questions);
   })();
   return getSurvey(db, viewer, id);
@@ -449,102 +521,185 @@ export function deleteSurvey(db: DB, viewer: Viewer, id: number): void {
 
 export function duplicateSurvey(db: DB, viewer: Viewer, id: number): SurveyDetail {
   const s = getSurvey(db, viewer, id);
-  return createSurvey(db, viewer, { title: `${s.title} (copy)`, description: s.description, anonymous: s.anonymous, questions: s.questions.map(({ id: _id, ...q }) => q) });
+  return createSurvey(db, viewer, { title: `${s.title} (copy)`, description: s.description, anonymous: s.anonymous, settings: { ...s.settings, closesAt: null }, questions: s.questions.map(({ id: _id, ...q }) => q) });
 }
 
+type AudienceSpec = { orgIds: number[] | 'all'; views: Role[] };
+
 /** Who a send would reach: people in the chosen orgs (or everyone) who have one of the chosen views. */
-function audienceOf(db: DB, viewer: Viewer, orgIds: number[] | 'all', views: Role[]): { userId: number; orgId: number | null }[] {
-  const wanted = cleanViews(views);
+function audienceOf(db: DB, isDemo: boolean, spec: AudienceSpec, onlyUserId?: number): { userId: number; orgId: number | null }[] {
+  const wanted = cleanViews(spec.views);
   if (!wanted.length) throw new HttpError(400, 'Choose who should receive the survey.', 'invalid');
   const viewSql = wanted.map((v) => HAS_VIEW('u', v)).join(' OR ');
-  if (orgIds === 'all') {
-    const rows = db.prepare(`SELECT u.id, (SELECT MIN(m.org_id) FROM org_members m WHERE m.user_id = u.id) AS org FROM users u WHERE u.is_demo = ? AND (${viewSql})`).all(demoFlag(viewer)) as { id: number; org: number | null }[];
+  const only = onlyUserId != null ? 'AND u.id = ?' : '';
+  const extra = onlyUserId != null ? [onlyUserId] : [];
+  if (spec.orgIds === 'all') {
+    const rows = db.prepare(`SELECT u.id, (SELECT MIN(m.org_id) FROM org_members m WHERE m.user_id = u.id) AS org FROM users u WHERE u.is_demo = ? AND (${viewSql}) ${only}`).all(isDemo ? 1 : 0, ...extra) as { id: number; org: number | null }[];
     return rows.map((r) => ({ userId: r.id, orgId: r.org }));
   }
   const out = new Map<number, number>();
-  for (const orgId of [...new Set(orgIds)]) {
-    orgRow(db, viewer, orgId);
-    const rows = db.prepare(`SELECT u.id FROM users u JOIN org_members m ON m.user_id = u.id WHERE m.org_id = ? AND u.is_demo = ? AND (${viewSql})`).all(orgId, demoFlag(viewer)) as { id: number }[];
+  for (const orgId of [...new Set(spec.orgIds)]) {
+    const rows = db.prepare(`SELECT u.id FROM users u JOIN org_members m ON m.user_id = u.id WHERE m.org_id = ? AND u.is_demo = ? AND (${viewSql}) ${only}`).all(orgId, isDemo ? 1 : 0, ...extra) as { id: number }[];
     for (const r of rows) if (!out.has(r.id)) out.set(r.id, orgId);
   }
   return [...out].map(([userId, orgId]) => ({ userId, orgId }));
 }
 
+function checkOrgs(db: DB, viewer: Viewer, orgIds: number[] | 'all') {
+  if (orgIds !== 'all') for (const id of orgIds) orgRow(db, viewer, id);
+}
+
 export function previewAudience(db: DB, viewer: Viewer, orgIds: number[] | 'all', views: Role[]): { people: number } {
-  return { people: audienceOf(db, viewer, orgIds, views).length };
+  checkOrgs(db, viewer, orgIds);
+  return { people: audienceOf(db, viewer.isDemo, { orgIds, views }).length };
 }
 
 /** Send (or send to more people): adds recipients who don't have the survey yet and opens it. */
 export function sendSurvey(db: DB, viewer: Viewer, id: number, orgIds: number[] | 'all', views: Role[]): SurveyDetail & { added: number } {
   const s = surveyRow(db, viewer, id);
-  if (!questionsOf(db, id).length) throw new HttpError(400, 'Add at least one question before sending.', 'invalid');
+  if (!questionsOf(db, id).some((q) => q.type !== 'section')) throw new HttpError(400, 'Add at least one question before sending.', 'invalid');
   if (s.status === 'closed') throw new HttpError(400, 'Reopen the survey before sending it to more people.', 'invalid');
-  const people = audienceOf(db, viewer, orgIds, views);
+  checkOrgs(db, viewer, orgIds);
+  const people = audienceOf(db, viewer.isDemo, { orgIds, views });
   if (!people.length) throw new HttpError(400, 'Nobody matches that audience yet.', 'invalid');
   const now = nowIso();
   let added = 0;
   db.transaction(() => {
     const ins = db.prepare('INSERT OR IGNORE INTO survey_recipients (survey_id, user_id, org_id, sent_at) VALUES (?, ?, ?, ?)');
     for (const p of people) added += ins.run(id, p.userId, p.orgId, now).changes;
-    db.prepare(`UPDATE surveys SET status = 'open', sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?`).run(now, now, id);
+    // Remember every audience this survey was sent to, for people who join later.
+    const prev: AudienceSpec[] = s.audience ? JSON.parse(s.audience) : [];
+    db.prepare(`UPDATE surveys SET status = 'open', sent_at = COALESCE(sent_at, ?), audience = ?, updated_at = ? WHERE id = ?`).run(now, JSON.stringify([...prev, { orgIds, views: cleanViews(views) }]), now, id);
   })();
   return { ...getSurvey(db, viewer, id), added };
 }
 
-export function surveyResults(db: DB, viewer: Viewer, id: number, orgId: number | null = null): SurveyResults {
-  const survey = getSurvey(db, viewer, id);
-  const recipients = db
-    .prepare(
-      `SELECT r.user_id AS id, u.name, o.name AS org, r.submitted_at FROM survey_recipients r JOIN users u ON u.id = r.user_id LEFT JOIN orgs o ON o.id = r.org_id
-       WHERE r.survey_id = ? ${orgId != null ? 'AND r.org_id = ?' : ''} ORDER BY u.name COLLATE NOCASE`,
-    )
-    .all(...(orgId != null ? [id, orgId] : [id])) as { id: number; name: string; org: string | null; submitted_at: string | null }[];
-  const who = new Map(recipients.map((r) => [r.id, r]));
-  const answers = (db.prepare('SELECT question_id, user_id, value FROM survey_answers WHERE survey_id = ?').all(id) as { question_id: number; user_id: number; value: string }[])
-    .filter((a) => who.get(a.user_id)?.submitted_at);
-  const questions: SurveyQuestionResult[] = survey.questions.map((question) => {
-    const mine = answers.filter((a) => a.question_id === question.id).map((a) => ({ user: who.get(a.user_id)!, value: JSON.parse(a.value) as SurveyAnswerValue }));
-    const out: SurveyQuestionResult = { question, answered: mine.length, counts: [], average: null, distribution: [], texts: [] };
-    if (question.type === 'single_choice' || question.type === 'multi_choice') {
-      out.counts = question.options.map((option) => ({ option, count: mine.filter((m) => (Array.isArray(m.value) ? m.value.includes(option) : m.value === option)).length }));
-    } else if (question.type === 'yes_no') {
-      out.counts = [{ option: 'Yes', count: mine.filter((m) => m.value === true).length }, { option: 'No', count: mine.filter((m) => m.value === false).length }];
-    } else if (question.type === 'scale') {
-      const nums = mine.map((m) => Number(m.value)).filter((n) => Number.isFinite(n));
-      out.distribution = Array.from({ length: 11 }, (_, n) => nums.filter((x) => x === n).length);
-      out.average = nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null;
-    } else {
-      out.texts = mine.filter((m) => typeof m.value === 'string' && m.value.trim()).map((m) => ({ text: String(m.value), name: survey.anonymous ? null : m.user.name, orgName: m.user.org }));
-      // Anonymous answers are listed in a stable order unrelated to who wrote them.
-      if (survey.anonymous) out.texts.sort((a, b) => a.text.localeCompare(b.text));
+/** Someone joined an org or gained a view: give them the open surveys that are set to include newcomers. */
+export function enrollInOpenSurveys(db: DB, userId: number): void {
+  const u = db.prepare('SELECT is_demo FROM users WHERE id = ?').get(userId) as { is_demo: number } | undefined;
+  if (!u) return;
+  const rows = db.prepare(`SELECT * FROM surveys WHERE status = 'open' AND is_demo = ? AND audience IS NOT NULL`).all(u.is_demo) as SurveyRow[];
+  const ins = db.prepare('INSERT OR IGNORE INTO survey_recipients (survey_id, user_id, org_id, sent_at) VALUES (?, ?, ?, ?)');
+  for (const row of rows) {
+    const s = autoClose(db, row);
+    if (s.status !== 'open' || !parseSettings(s.settings).autoEnroll) continue;
+    for (const spec of JSON.parse(s.audience!) as AudienceSpec[]) {
+      const hit = audienceOf(db, !!u.is_demo, spec, userId)[0];
+      if (hit) { ins.run(s.id, userId, hit.orgId, nowIso()); break; }
     }
-    return out;
+  }
+}
+
+/* ---------- Surveys: results ---------- */
+
+export interface ResultFilters { orgId?: number | null; view?: Role | null; from?: string | null; to?: string | null; compare?: boolean }
+interface RecipientRow { id: number; name: string; email: string; org: string | null; org_id: number | null; submitted_at: string | null; started_at: string | null; views: string; role: string }
+
+function filteredRecipients(db: DB, id: number, f: ResultFilters): RecipientRow[] {
+  const rows = db
+    .prepare(
+      `SELECT r.user_id AS id, u.name, u.email, o.name AS org, r.org_id, r.submitted_at, r.started_at, u.views, u.role
+       FROM survey_recipients r JOIN users u ON u.id = r.user_id LEFT JOIN orgs o ON o.id = r.org_id WHERE r.survey_id = ? ORDER BY u.name COLLATE NOCASE`,
+    )
+    .all(id) as RecipientRow[];
+  return rows.filter((r) => {
+    if (f.orgId != null && r.org_id !== f.orgId) return false;
+    if (f.view && !parseViews(r.views, r.role as Role).includes(f.view)) return false;
+    // A date range narrows the answers; people who have not answered stay listed as waiting.
+    if (r.submitted_at && f.from && r.submitted_at < f.from) return false;
+    if (r.submitted_at && f.to && r.submitted_at > f.to) return false;
+    return true;
   });
+}
+
+type Answer = { user: RecipientRow; value: SurveyAnswerValue };
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+function tally(question: SurveyQuestion, mine: Answer[], anonymous: boolean): Omit<SurveyQuestionResult, 'groups'> {
+  const out: Omit<SurveyQuestionResult, 'groups'> = { question, answered: mine.length, counts: [], average: null, min: null, max: null, distribution: [], texts: [] };
+  const text = (m: Answer, t: string) => ({ text: t, name: anonymous ? null : m.user.name, orgName: m.user.org });
+  if (isChoice(question.type)) {
+    const picked = (m: Answer) => (Array.isArray(m.value) ? m.value : [String(m.value)]);
+    out.counts = question.options.map((option) => ({ option, count: mine.filter((m) => picked(m).includes(option)).length }));
+    if (question.allowOther) {
+      const others = mine.flatMap((m) => picked(m).filter((v) => !question.options.includes(v)).map((v) => text(m, v)));
+      out.counts.push({ option: 'Other', count: others.length });
+      out.texts = others;
+    }
+  } else if (question.type === 'yes_no') {
+    out.counts = [{ option: 'Yes', count: mine.filter((m) => m.value === true).length }, { option: 'No', count: mine.filter((m) => m.value === false).length }];
+  } else if (question.type === 'scale' || question.type === 'stars' || question.type === 'number') {
+    const nums = mine.map((m) => Number(m.value)).filter((n) => Number.isFinite(n));
+    if (question.type !== 'number') out.distribution = Array.from({ length: question.max - question.min + 1 }, (_, i) => ({ value: question.min + i, count: nums.filter((x) => x === question.min + i).length }));
+    if (nums.length) { out.average = round1(nums.reduce((a, b) => a + b, 0) / nums.length); out.min = Math.min(...nums); out.max = Math.max(...nums); }
+  } else if (question.type !== 'section') {
+    out.texts = mine.filter((m) => typeof m.value === 'string' && m.value.trim()).map((m) => text(m, String(m.value)));
+  }
+  // Anonymous answers are listed in an order unrelated to who wrote them.
+  if (anonymous) out.texts.sort((a, b) => a.text.localeCompare(b.text));
+  return out;
+}
+
+function loadAnswers(db: DB, id: number, who: Map<number, RecipientRow>) {
+  return (db.prepare('SELECT question_id, user_id, value FROM survey_answers WHERE survey_id = ?').all(id) as { question_id: number; user_id: number; value: string }[])
+    .filter((a) => who.get(a.user_id)?.submitted_at)
+    .map((a) => ({ questionId: a.question_id, user: who.get(a.user_id)!, value: JSON.parse(a.value) as SurveyAnswerValue }));
+}
+
+export function surveyResults(db: DB, viewer: Viewer, id: number, f: ResultFilters = {}): SurveyResults {
+  const survey = getSurvey(db, viewer, id);
+  const recipients = filteredRecipients(db, id, f);
+  const who = new Map(recipients.map((r) => [r.id, r]));
+  const answers = loadAnswers(db, id, who);
+  const orgNames = [...new Set(recipients.map((r) => r.org ?? 'No org'))].sort();
+  const questions: SurveyQuestionResult[] = survey.questions.filter((q) => q.type !== 'section').map((question) => {
+    const mine = answers.filter((a) => a.questionId === question.id);
+    const groups = f.compare && orgNames.length > 1
+      ? orgNames.map((label) => { const t = tally(question, mine.filter((m) => (m.user.org ?? 'No org') === label), true); return { label, answered: t.answered, average: t.average, counts: t.counts }; })
+      : [];
+    return { ...tally(question, mine, survey.anonymous), groups };
+  });
+  const days = new Map<string, number>();
+  for (const r of recipients) if (r.submitted_at) days.set(r.submitted_at.slice(0, 10), (days.get(r.submitted_at.slice(0, 10)) ?? 0) + 1);
   return {
     survey,
     recipients: recipients.length,
     responses: recipients.filter((r) => r.submitted_at).length,
+    inProgress: recipients.filter((r) => !r.submitted_at && r.started_at).length,
     questions,
-    people: survey.anonymous ? [] : recipients.map((r) => ({ id: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at })),
+    people: survey.anonymous ? [] : recipients.map((r) => ({ id: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at, inProgress: !r.submitted_at && !!r.started_at })),
+    timeline: [...days].sort().map(([day, count]) => ({ day, count })),
   };
 }
 
-export function surveyCsv(db: DB, viewer: Viewer, id: number): string {
+/** Each person's full response. Refused for anonymous surveys. */
+export function surveyResponses(db: DB, viewer: Viewer, id: number, f: ResultFilters = {}): SurveyResponse[] {
   const survey = getSurvey(db, viewer, id);
-  const rows = db
-    .prepare(`SELECT r.user_id AS id, u.name, u.email, o.name AS org, r.submitted_at FROM survey_recipients r JOIN users u ON u.id = r.user_id LEFT JOIN orgs o ON o.id = r.org_id WHERE r.survey_id = ? AND r.submitted_at IS NOT NULL ORDER BY r.submitted_at`)
-    .all(id) as { id: number; name: string; email: string; org: string | null; submitted_at: string }[];
-  const answers = db.prepare('SELECT question_id, user_id, value FROM survey_answers WHERE survey_id = ?').all(id) as { question_id: number; user_id: number; value: string }[];
+  if (survey.anonymous) throw new HttpError(403, 'This survey is anonymous: individual responses are not available.', 'forbidden');
+  const recipients = filteredRecipients(db, id, f).filter((r) => r.submitted_at);
+  const who = new Map(recipients.map((r) => [r.id, r]));
+  const answers = loadAnswers(db, id, who);
+  return recipients
+    .sort((a, b) => (a.submitted_at! < b.submitted_at! ? 1 : -1))
+    .map((r) => ({ userId: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at!, answers: Object.fromEntries(answers.filter((a) => a.user.id === r.id).map((a) => [a.questionId, a.value])) }));
+}
+
+export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters = {}): string {
+  const survey = getSurvey(db, viewer, id);
+  const rows = filteredRecipients(db, id, f).filter((r) => r.submitted_at);
+  const who = new Map(rows.map((r) => [r.id, r]));
+  const answers = loadAnswers(db, id, who);
   const cell = (v: unknown) => {
     let s = v == null ? '' : Array.isArray(v) ? v.join('; ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // never let a spreadsheet run an answer as a formula
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const head = [...(survey.anonymous ? [] : ['Name', 'Email']), 'Org', ...(survey.anonymous ? [] : ['Submitted']), ...survey.questions.map((q) => q.prompt)];
-  const ordered = survey.anonymous ? [...rows].sort((a, b) => a.id - b.id) : rows;
+  const qs = survey.questions.filter((q) => q.type !== 'section');
+  const head = [...(survey.anonymous ? [] : ['Name', 'Email']), 'Org', ...(survey.anonymous ? [] : ['Submitted']), ...qs.map((q) => q.prompt)];
+  const ordered = survey.anonymous ? [...rows].sort((a, b) => a.id - b.id) : [...rows].sort((a, b) => (a.submitted_at! < b.submitted_at! ? -1 : 1));
   const lines = ordered.map((r) => [
     ...(survey.anonymous ? [] : [r.name, r.email]), r.org ?? '', ...(survey.anonymous ? [] : [r.submitted_at]),
-    ...survey.questions.map((q) => { const a = answers.find((x) => x.question_id === q.id && x.user_id === r.id); return a ? JSON.parse(a.value) : ''; }),
+    ...qs.map((q) => answers.find((x) => x.questionId === q.id && x.user.id === r.id)?.value ?? ''),
   ].map(cell).join(','));
   return [head.map(cell).join(','), ...lines].join('\r\n');
 }
@@ -552,48 +707,106 @@ export function surveyCsv(db: DB, viewer: Viewer, id: number): string {
 /* ---------- Surveys: answering (everyone) ---------- */
 
 export function pendingSurveyCount(db: DB, userId: number): number {
-  return (db.prepare(`SELECT COUNT(*) AS n FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id WHERE r.user_id = ? AND r.submitted_at IS NULL AND s.status = 'open'`).get(userId) as { n: number }).n;
+  return mySurveysFor(db, userId).filter((s) => !s.submittedAt).length;
+}
+
+function mySurveysFor(db: DB, userId: number): (MySurvey & { settings: SurveySettings })[] {
+  const rows = db
+    .prepare(
+      `SELECT s.*, r.sent_at AS r_sent, r.submitted_at, r.started_at, (SELECT COUNT(*) FROM survey_questions q WHERE q.survey_id = s.id AND q.type <> 'section') AS n
+       FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id
+       WHERE r.user_id = ? AND s.status <> 'draft' ORDER BY r.submitted_at IS NOT NULL, r.sent_at DESC`,
+    )
+    .all(userId) as (SurveyRow & { r_sent: string; submitted_at: string | null; started_at: string | null; n: number })[];
+  return rows
+    .map((row) => ({ row, s: autoClose(db, row) }))
+    .filter(({ row, s }) => s.status === 'open' || row.submitted_at)
+    .map(({ row, s }) => {
+      const settings = parseSettings(s.settings);
+      return { id: s.id, title: s.title, description: s.description, anonymous: !!s.anonymous, status: s.status, questionCount: row.n, sentAt: row.r_sent, submittedAt: row.submitted_at, inProgress: !row.submitted_at && !!row.started_at, closesAt: settings.closesAt, allowEdit: settings.allowEdit && s.status === 'open', settings };
+    });
 }
 
 export function mySurveys(db: DB, viewer: Viewer): MySurvey[] {
-  const rows = db
-    .prepare(
-      `SELECT s.id, s.title, s.description, s.anonymous, s.status, r.sent_at, r.submitted_at, (SELECT COUNT(*) FROM survey_questions q WHERE q.survey_id = s.id) AS n
-       FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id
-       WHERE r.user_id = ? AND (s.status = 'open' OR r.submitted_at IS NOT NULL) ORDER BY r.submitted_at IS NOT NULL, r.sent_at DESC`,
-    )
-    .all(viewer.user.id) as { id: number; title: string; description: string; anonymous: number; status: MySurvey['status']; sent_at: string; submitted_at: string | null; n: number }[];
-  return rows.map((r) => ({ id: r.id, title: r.title, description: r.description, anonymous: !!r.anonymous, status: r.status, questionCount: r.n, sentAt: r.sent_at, submittedAt: r.submitted_at }));
+  return mySurveysFor(db, viewer.user.id).map(({ settings: _s, ...rest }) => rest);
 }
 
 export function mySurvey(db: DB, viewer: Viewer, id: number): MySurveyDetail {
-  const base = mySurveys(db, viewer).find((s) => s.id === id);
-  if (!base) throw new HttpError(404, 'Survey not found.', 'not_found');
-  const answers: Record<number, SurveyAnswerValue> = {};
-  for (const a of db.prepare('SELECT question_id, value FROM survey_answers WHERE survey_id = ? AND user_id = ?').all(id, viewer.user.id) as { question_id: number; value: string }[]) answers[a.question_id] = JSON.parse(a.value);
-  return { ...base, questions: questionsOf(db, id), answers };
+  const found = mySurveysFor(db, viewer.user.id).find((s) => s.id === id);
+  if (!found) throw new HttpError(404, 'Survey not found.', 'not_found');
+  const { settings, ...base } = found;
+  let answers: Record<number, SurveyAnswerValue> = {};
+  if (base.submittedAt) {
+    for (const a of db.prepare('SELECT question_id, value FROM survey_answers WHERE survey_id = ? AND user_id = ?').all(id, viewer.user.id) as { question_id: number; value: string }[]) answers[a.question_id] = JSON.parse(a.value);
+  } else {
+    const d = db.prepare('SELECT draft FROM survey_recipients WHERE survey_id = ? AND user_id = ?').get(id, viewer.user.id) as { draft: string | null };
+    try { answers = d.draft ? JSON.parse(d.draft) : {}; } catch { answers = {}; }
+  }
+  return { ...base, questions: questionsOf(db, id), answers, onePerPage: settings.onePerPage, thankYou: settings.thankYou };
+}
+
+function normalize(q: SurveyQuestion, raw: unknown): SurveyAnswerValue | null {
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+  switch (q.type) {
+    case 'short_text': return str(raw, 400);
+    case 'long_text': return str(raw, 4000);
+    case 'single_choice': { const v = str(raw, 300); return v && (q.options.includes(v) || q.allowOther) ? v : null; }
+    case 'multi_choice': {
+      if (!Array.isArray(raw)) return null;
+      const known = q.options.filter((o) => raw.includes(o));
+      const other = q.allowOther ? raw.map((v) => str(v, 300)).find((v) => v && !q.options.includes(v)) : null;
+      const list = other ? [...known, other] : known;
+      return list.length ? list : null;
+    }
+    case 'scale': case 'stars': return typeof raw === 'number' && Number.isInteger(raw) && raw >= q.min && raw <= q.max ? raw : null;
+    case 'number': return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+    case 'yes_no': return typeof raw === 'boolean' ? raw : null;
+    case 'date': return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(raw)) ? raw : null;
+    default: return null;
+  }
+}
+
+/** Is this question asked, given the answers so far? (Used identically by the answering page.) */
+export function isAsked(q: SurveyQuestion, byKey: Map<string, SurveyAnswerValue>): boolean {
+  if (!q.showIf) return true;
+  const v = byKey.get(q.showIf.key);
+  if (v === undefined) return false;
+  const given = Array.isArray(v) ? v : [typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)];
+  return given.some((x) => q.showIf!.anyOf.includes(x));
+}
+
+function collect(s: MySurveyDetail, answers: Record<string, unknown>, strict: boolean) {
+  const clean: { questionId: number; value: SurveyAnswerValue }[] = [];
+  const byKey = new Map<string, SurveyAnswerValue>();
+  for (const q of s.questions) {
+    if (q.type === 'section' || !isAsked(q, byKey)) continue; // answers to questions that are not asked are dropped
+    const value = normalize(q, answers[String(q.id)]);
+    if (value === null && q.required && strict) throw new HttpError(400, `Please answer: “${q.prompt}”`, 'invalid');
+    if (value !== null) { clean.push({ questionId: q.id, value }); byKey.set(q.key, value); }
+  }
+  return clean;
+}
+
+/** Keep what someone has answered so far, so they can come back and finish. */
+export function saveSurveyDraft(db: DB, viewer: Viewer, id: number, answers: Record<string, unknown>): { ok: true } {
+  const s = mySurvey(db, viewer, id);
+  if (s.status !== 'open' || s.submittedAt) return { ok: true };
+  const clean = collect(s, answers, false);
+  db.prepare('UPDATE survey_recipients SET draft = ?, started_at = COALESCE(started_at, ?) WHERE survey_id = ? AND user_id = ?')
+    .run(clean.length ? JSON.stringify(Object.fromEntries(clean.map((a) => [a.questionId, a.value]))) : null, clean.length ? nowIso() : null, id, viewer.user.id);
+  return { ok: true };
 }
 
 export function submitSurvey(db: DB, viewer: Viewer, id: number, answers: Record<string, unknown>): MySurveyDetail {
   const s = mySurvey(db, viewer, id);
   if (s.status !== 'open') throw new HttpError(400, 'This survey is closed.', 'invalid');
-  if (s.submittedAt) throw new HttpError(400, 'You have already answered this survey.', 'invalid');
-  const clean: { questionId: number; value: SurveyAnswerValue }[] = [];
-  for (const q of s.questions) {
-    const raw = answers[String(q.id)];
-    let value: SurveyAnswerValue | null = null;
-    if (q.type === 'short_text' || q.type === 'long_text') value = typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 4000) : null;
-    else if (q.type === 'single_choice') value = typeof raw === 'string' && q.options.includes(raw) ? raw : null;
-    else if (q.type === 'multi_choice') { const list = Array.isArray(raw) ? q.options.filter((o) => raw.includes(o)) : []; value = list.length ? list : null; }
-    else if (q.type === 'scale') value = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= 10 ? raw : null;
-    else if (q.type === 'yes_no') value = typeof raw === 'boolean' ? raw : null;
-    if (value === null && q.required) throw new HttpError(400, `Please answer: “${q.prompt}”`, 'invalid');
-    if (value !== null) clean.push({ questionId: q.id, value });
-  }
+  if (s.submittedAt && !s.allowEdit) throw new HttpError(400, 'You have already answered this survey.', 'invalid');
+  const clean = collect(s, answers, true);
   db.transaction(() => {
-    const ins = db.prepare('INSERT OR REPLACE INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
+    db.prepare('DELETE FROM survey_answers WHERE survey_id = ? AND user_id = ?').run(id, viewer.user.id);
+    const ins = db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
     for (const a of clean) ins.run(id, a.questionId, viewer.user.id, JSON.stringify(a.value));
-    db.prepare('UPDATE survey_recipients SET submitted_at = ? WHERE survey_id = ? AND user_id = ?').run(nowIso(), id, viewer.user.id);
+    db.prepare('UPDATE survey_recipients SET submitted_at = ?, draft = NULL WHERE survey_id = ? AND user_id = ?').run(nowIso(), id, viewer.user.id);
   })();
   return mySurvey(db, viewer, id);
 }

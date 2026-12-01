@@ -1515,7 +1515,8 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
   const sent = new Date(Date.now() - 21 * 86400000).toISOString();
   const surveyId = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at) VALUES (?, ?, 'open', 0, 1, ?, ?, ?, ?)`)
     .run('Dream Series check-in', 'Five quick questions about how the program is going for you. Your answers go to the Dream Team director and help shape the months ahead.', directorId, sent, sent, sent).lastInsertRowid);
-  const insQ = db.prepare('INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const insQ0 = db.prepare(`INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required, qkey) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insQ = { run: (...a: unknown[]) => insQ0.run(...a, `demo${a[1]}`) };
   const qs = [
     Number(insQ.run(surveyId, 0, 'scale', 'How valuable have your one-on-one sessions been so far?', '[]', 'Not valuable', 'Extremely valuable', 1).lastInsertRowid),
     Number(insQ.run(surveyId, 1, 'single_choice', 'How often would you like to meet with your coach?', JSON.stringify(['Every two weeks', 'Monthly', 'Every other month']), '', '', 1).lastInsertRowid),
