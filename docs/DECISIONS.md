@@ -292,3 +292,20 @@ why, and what was traded off.
 37. **Wrap-up ratings are named, 0 to 10.** The facilitator and Directors see each person's
     rating and comment, and the session average is kept in the group's history. Members see only
     their own rating. Ratings can be added or changed for a day after the session ends.
+
+38. **Personal KPIs for the Dream Team.** Every coach and Director sets their own KPIs for their
+    role: name, unit, optional target, whether higher or lower is better, and a weekly, monthly or
+    quarterly rhythm. They log values (back-dating allowed, never the future) and see the latest
+    value, the change, progress against target, a trend, and whether a value is due. "This week"
+    and "this month" follow the viewer's own time zone.
+
+39. **Who sees KPIs.** A person sees their own; Directors see everyone's on the team; coaches never
+    see each other's; dreamers have no access. A Director may add or edit a KPI for someone (shown
+    as set by them) but only the owner logs day-to-day values. Someone who no longer holds a staff
+    view drops out of the KPI screens; their history stays in the CSV exports.
+
+40. **Dream Team KPI review.** A session a Director runs with one coach or another Director (never
+    themselves), one live review per person. For each KPI the Director can record a value and a
+    comment, with shared notes, commitments, and private notes that only Directors receive. The
+    person reviewed reads it and ticks their commitments. A completed review shows the numbers as
+    they stood then, can be reopened, and cannot be deleted.

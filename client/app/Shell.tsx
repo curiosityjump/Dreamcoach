@@ -1,12 +1,12 @@
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar, Dropdown, LoadingPage } from '@/components/ui';
-import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid, IconFlag, IconUser, IconRotate, IconHeart } from '@/components/icons';
+import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid, IconFlag, IconUser, IconRotate, IconHeart, IconTarget } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { PrivacyControl } from '@/features/shared/PrivacyControl';
 import type { Role } from '@shared/types';
 import { homeFor } from '@/app/routes';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 /** `also`: other pages that belong under this item, so the nav still shows where you are. */
 interface NavItem { to: string; label: string; icon: ReactNode; end?: boolean; also?: string[] }
@@ -105,8 +105,33 @@ export function DreamerShell() {
   );
 }
 
+/**
+ * A nav with more items than fit scrolls sideways. This keeps the page you are on in view and marks which
+ * sides still hold more (data-more="left right"), so the styles can fade that edge as a cue.
+ */
+function useNavScroll(ref: RefObject<HTMLElement | null>, key: string) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mark = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      el.dataset.more = max <= 1 ? '' : [el.scrollLeft > 4 ? 'left' : '', el.scrollLeft < max - 4 ? 'right' : ''].join(' ').trim();
+    };
+    const cur = el.querySelector<HTMLElement>('a.active');
+    if (cur && el.scrollWidth > el.clientWidth) {
+      const a = cur.getBoundingClientRect(); const b = el.getBoundingClientRect();
+      el.scrollTo({ left: el.scrollLeft + a.left - b.left - (el.clientWidth - a.width) / 2 });
+    }
+    mark();
+    el.addEventListener('scroll', mark, { passive: true });
+    window.addEventListener('resize', mark);
+    return () => { el.removeEventListener('scroll', mark); window.removeEventListener('resize', mark); };
+  }, [ref, key]);
+}
+
 export function StaffShell() {
   const { auth } = useAuth();
+  const { pathname } = useLocation();
   const isDirector = auth?.user.role === 'director';
   const nav: NavItem[] = isDirector
     ? [
@@ -117,19 +142,27 @@ export function StaffShell() {
         { to: '/director/surveys', label: 'Surveys', icon: <IconMessage /> },
         { to: '/groups', label: 'Groups', icon: <IconUsers /> },
         { to: '/projects', label: 'Projects', icon: <IconList /> },
+        { to: '/kpis/team', label: 'KPIs', icon: <IconTarget />, also: ['/kpis'] },
         { to: '/director/data', label: 'Data', icon: <IconGrid /> },
         ...(auth?.coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconGrid /> }] : []),
       ]
-    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }, { to: '/groups', label: 'Groups', icon: <IconHeart /> }, { to: '/projects', label: 'Projects', icon: <IconList /> }];
+    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }, { to: '/groups', label: 'Groups', icon: <IconHeart /> }, { to: '/projects', label: 'Projects', icon: <IconList /> }, { to: '/kpis', label: 'My KPIs', icon: <IconTarget /> }];
+  const navClass = (n: NavItem) => ({ isActive }: { isActive: boolean }) => (isActive || n.also?.some((p) => pathname.startsWith(p)) ? 'active' : '');
+  // A Director has more nav items than a phone, or a small laptop, is wide: both navs scroll sideways when they must.
+  const crowded = nav.length > 6;
+  const topNav = useRef<HTMLElement>(null);
+  const mobileNav = useRef<HTMLElement>(null);
+  useNavScroll(topNav, `${pathname}:${nav.length}`);
+  useNavScroll(mobileNav, `${pathname}:${nav.length}`);
   return (
     <RequireAuth roles={['coach', 'director']}>
       <div className="shell">
-        <header className="topbar wide">
+        <header className={`topbar wide${crowded ? ' topbar-crowded' : ''}`}>
           <div className="topbar-inner">
             <NavLink to={isDirector ? '/director' : '/coach'} className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile">Dream Coach</span></NavLink>
-            <nav className="nav" aria-label="Main">
+            <nav className="nav" aria-label="Main" ref={topNav}>
               {nav.map((n) => (
-                <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : '')}>{n.label}</NavLink>
+                <NavLink key={n.to} to={n.to} end={n.end} className={navClass(n)}>{n.label}</NavLink>
               ))}
             </nav>
             <div className="topbar-right">
@@ -141,10 +174,12 @@ export function StaffShell() {
           </div>
         </header>
         <main className="grow"><Outlet /></main>
-        <nav className="mobile-nav" aria-label="Main">
+        <nav className={`mobile-nav${crowded ? ' kp-nav-scroll' : ''}`} aria-label="Main" ref={mobileNav}>
+          {crowded && <i className="kp-nav-more kp-nav-more-left" aria-hidden />}
           {nav.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : '')}>{n.icon}<span>{n.label}</span></NavLink>
+            <NavLink key={n.to} to={n.to} end={n.end} className={navClass(n)}>{n.icon}<span>{n.label}</span></NavLink>
           ))}
+          {crowded && <i className="kp-nav-more kp-nav-more-right" aria-hidden />}
         </nav>
       </div>
     </RequireAuth>

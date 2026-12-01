@@ -14,6 +14,7 @@ import { HttpError } from './commands.ts';
 import { randomId } from './ids.ts';
 import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
+import { kpiStatus } from './kpis.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
 import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowResult, Role } from '../shared/types.ts';
 
@@ -159,6 +160,34 @@ const DATASETS: Dataset[] = [
       return (db.prepare(`SELECT p.name AS project, t.title, c.name AS status, a.name AS assignee, a.email AS assignee_email, t.due_on, t.priority, t.labels, t.description, t.created_at, t.completed_at
         FROM tasks t JOIN projects p ON p.id = t.project_id JOIN project_columns c ON c.id = t.column_id LEFT JOIN users a ON a.id = t.assignee_id WHERE ${where.join(' AND ')} ORDER BY p.name, c.position, t.position`).all(...params) as Row[])
         .map((r) => ({ ...r, labels: (JSON.parse(r.labels as string) as string[]).join('; ') }));
+    },
+  },
+  {
+    // The two KPI exports are the full record: they keep people who have since left the Dream Team, whom the KPI pages no longer show.
+    key: 'kpis', label: 'Dream Team KPIs', description: 'The KPIs coaches and Directors have set for their roles, with the latest value against target.', filters: ['dates'],
+    columns: [col('person', 'Person'), col('email', 'Email'), col('role', 'Role'), col('name', 'KPI'), col('description', 'Description'), col('unit', 'Unit'), col('direction', 'Better when'), col('target', 'Target'), col('cadence', 'Cadence'),
+      col('latest_value', 'Latest value'), col('latest_at', 'Latest entry'), col('status', 'Status'), col('entries', 'Entries'), col('set_by', 'Set by'), col('created_at', 'Created'), col('archived_at', 'Archived')],
+    rows: (db, v, f) => {
+      const where = ['u.is_demo = ?']; const params: unknown[] = [demo(v)];
+      if (f.from) { where.push('k.created_at >= ?'); params.push(f.from); }
+      if (f.to) { where.push('k.created_at <= ?'); params.push(f.to); }
+      const latest = (c: string) => `(SELECT e.${c} FROM kpi_entries e WHERE e.kpi_id = k.id ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)`;
+      return (db.prepare(`SELECT u.name AS person, u.email, k.role, k.name, k.description, k.unit, k.direction, k.target, k.cadence, ${latest('value')} AS latest_value, ${latest('occurred_at')} AS latest_at,
+          (SELECT COUNT(*) FROM kpi_entries e WHERE e.kpi_id = k.id) AS entries, c.name AS set_by, k.created_at, k.archived_at
+        FROM kpis k JOIN users u ON u.id = k.user_id LEFT JOIN users c ON c.id = k.created_by WHERE ${where.join(' AND ')} ORDER BY u.name COLLATE NOCASE, k.id`).all(...params) as Row[])
+        .map((r) => ({ ...r, direction: r.direction === 'down' ? 'Lower' : 'Higher', status: { on_target: 'On target', off_target: 'Off target', no_target: 'No target', no_data: 'No entries yet' }[kpiStatus(r.direction as 'up' | 'down', r.target as number | null, r.latest_value as number | null)] }));
+    },
+  },
+  {
+    key: 'kpi_entries', label: 'Dream Team KPI entries', description: 'Every value logged against a Dream Team KPI, including those recorded in a Dream Team KPI review.', filters: ['dates'],
+    columns: [col('person', 'Person'), col('email', 'Email'), col('role', 'Role'), col('kpi', 'KPI'), col('unit', 'Unit'), col('occurred_at', 'When'), col('value', 'Value'), col('note', 'Note'), col('source', 'Recorded'), col('logged_by', 'Logged by')],
+    rows: (db, v, f) => {
+      const where = ['u.is_demo = ?']; const params: unknown[] = [demo(v)];
+      if (f.from) { where.push('e.occurred_at >= ?'); params.push(f.from); }
+      if (f.to) { where.push('e.occurred_at <= ?'); params.push(f.to); }
+      return (db.prepare(`SELECT u.name AS person, u.email, k.role, k.name AS kpi, k.unit, e.occurred_at, e.value, e.note, e.source, b.name AS logged_by
+        FROM kpi_entries e JOIN kpis k ON k.id = e.kpi_id JOIN users u ON u.id = k.user_id LEFT JOIN users b ON b.id = e.created_by WHERE ${where.join(' AND ')} ORDER BY u.name COLLATE NOCASE, k.id, e.occurred_at, e.id`).all(...params) as Row[])
+        .map((r) => ({ ...r, source: r.source === 'review' ? 'In a review' : 'By the person' }));
     },
   },
 ];

@@ -740,3 +740,175 @@ export interface GroupSessionView {
   approvedCount: number;
   averageRating: number | null;
 }
+
+/* ---------- Staff KPIs and the Dream Team KPI review ---------- */
+
+/** 'up' means a higher value is better; 'down' means a lower value is better. */
+export type KpiDirection = 'up' | 'down';
+/** How often a new value is expected. Periods are calendar weeks (Monday start), months and quarters, in UTC. */
+export type KpiCadence = 'weekly' | 'monthly' | 'quarterly';
+/** The role a KPI is for. */
+export type KpiRole = 'coach' | 'director';
+/**
+ * Where the latest value sits against the target:
+ * on_target / off_target (respecting direction), no_target (no target set), no_data (a target but nothing logged yet).
+ */
+export type KpiStatus = 'on_target' | 'off_target' | 'no_target' | 'no_data';
+export type KpiEntrySource = 'self' | 'review';
+/** A coach or Director, as shown on KPI screens. */
+export interface KpiPerson { id: number; name: string; initials: string }
+
+export interface KpiEntry {
+  id: number;
+  kpiId: number;
+  value: number;
+  note: string;
+  /** When the value applies (may be back-dated, never in the future). */
+  occurredAt: string;
+  /** 'review' when a Director recorded it during a Dream Team KPI review. */
+  source: KpiEntrySource;
+  reviewId: number | null;
+  /** Who logged it (null if that account is gone). */
+  by: { id: number; name: string } | null;
+  /** The viewer may change or delete this entry (the owner for their own entries; a Director for review entries, while that review is under way). */
+  canEdit: boolean;
+}
+
+export interface Kpi {
+  id: number;
+  owner: KpiPerson;
+  role: KpiRole;
+  /** False when the owner no longer holds the role this KPI is for: it is kept, but nothing is due and nothing can be logged. */
+  roleHeld: boolean;
+  name: string;
+  description: string;
+  /** Free text, e.g. "sessions", "%", "hours". May be empty. */
+  unit: string;
+  direction: KpiDirection;
+  target: number | null;
+  cadence: KpiCadence;
+  archivedAt: string | null;
+  createdAt: string;
+  /** The Director who set this KPI for the owner; null when the owner set it themselves. */
+  setBy: { id: number; name: string } | null;
+  /** The most recent entry by date. */
+  latest: KpiEntry | null;
+  /** The value of the entry before the latest. */
+  previousValue: number | null;
+  /** Latest value minus the previous one; null with fewer than two entries. */
+  change: number | null;
+  /** Whether that change is good news for this KPI's direction. */
+  trend: 'better' | 'worse' | 'flat' | null;
+  status: KpiStatus;
+  /** 0–100: how far the latest value is toward the target (100 = met). Null without a target or a value. */
+  progress: number | null;
+  /** No entry yet in the current cadence period, counted in the viewer's own days (always false once archived, and inside a completed review). */
+  due: boolean;
+  /** First day (YYYY-MM-DD) of the current cadence period where the viewer is. */
+  periodStart: string;
+  /** Every entry, oldest first (the most recent 200), for the trend chart and the history list. */
+  entries: KpiEntry[];
+  /** The viewer may edit or archive this KPI (its owner, or a Director). */
+  canEdit: boolean;
+  /** The viewer may log entries (the owner only; Directors record values inside a review). */
+  canLog: boolean;
+}
+
+/** Body for POST /api/kpis. Only `name` is required. `userId` is for Directors adding a KPI for someone else. */
+export interface KpiInput {
+  userId?: number;
+  name?: string;
+  description?: string;
+  unit?: string;
+  direction?: KpiDirection;
+  target?: number | null;
+  cadence?: KpiCadence;
+  role?: KpiRole;
+  /** PATCH only. */
+  archived?: boolean;
+}
+/** Body for POST /api/kpis/:id/entries (value required) and PATCH /api/kpis/entries/:entryId (all optional). */
+export interface KpiEntryInput { value?: number; note?: string; /** ISO date-time or YYYY-MM-DD; defaults to now. */ occurredAt?: string }
+
+/** GET /api/kpis: one person's KPIs, active first. */
+export interface KpiBoard {
+  person: KpiPerson;
+  /** The roles this person holds on the Dream Team (choices for a KPI's role). */
+  roles: KpiRole[];
+  /** True when the viewer is looking at their own KPIs. */
+  isMe: boolean;
+  /** The viewer may add KPIs here (their own, or a Director looking at anyone). */
+  canAdd: boolean;
+  kpis: Kpi[];
+}
+
+/** One row of the Director's team view. Counts cover active (not archived) KPIs. */
+export interface KpiTeamMember {
+  person: KpiPerson;
+  roles: KpiRole[];
+  isMe: boolean;
+  kpis: number;
+  onTarget: number;
+  offTarget: number;
+  /** KPIs with no target set. */
+  noTarget: number;
+  /** KPIs with a target but nothing logged yet. */
+  noData: number;
+  /** KPIs with no entry in their current period. */
+  due: number;
+  /** When the last completed review was completed. */
+  lastReviewAt: string | null;
+  lastReviewId: number | null;
+  /** A review under way for this person, if any. */
+  liveReviewId: number | null;
+  /** The viewer may start a review with this person (anyone but themselves). */
+  canReview: boolean;
+}
+
+export type KpiReviewStatus = 'live' | 'completed';
+export interface KpiCommitment { id: string; text: string; done: boolean }
+export interface KpiReviewSummary {
+  id: number;
+  subject: KpiPerson;
+  /** The Director who started it (null if that account is gone). */
+  director: KpiPerson | null;
+  status: KpiReviewStatus;
+  startedAt: string;
+  completedAt: string | null;
+  commitments: number;
+  commitmentsDone: number;
+  /** The viewer runs this review (a Director who is not its subject). */
+  canManage: boolean;
+}
+export interface KpiReviewItem {
+  kpi: Kpi;
+  /** The Director's comment on this KPI. */
+  comment: string;
+  /** The value recorded for this KPI during the review, if any. */
+  entry: KpiEntry | null;
+  /** The last value before the one recorded here (or before the review, when none was recorded). */
+  before: { value: number; occurredAt: string } | null;
+}
+/** A Dream Team KPI review, as its Director or its subject sees it. */
+export interface KpiReview extends Omit<KpiReviewSummary, 'commitments' | 'commitmentsDone'> {
+  /** Shared notes: the subject reads these. */
+  notes: string;
+  /** Director-only notes. The key is absent altogether for the subject. */
+  privateNotes?: string;
+  commitments: KpiCommitment[];
+  /** Live: every active KPI of the subject. Completed: the KPIs that were covered, each as it stood when the review was completed. */
+  items: KpiReviewItem[];
+}
+/**
+ * Body for PATCH /api/kpis/reviews/:id. A Director may send any of it. The subject may send only
+ * `commitments`, and only the `done` flag of existing commitments is applied.
+ */
+export interface KpiReviewPatch {
+  notes?: string;
+  privateNotes?: string;
+  /** The full list in order. Items without an id are new. Leave `done` out to keep the tick a commitment already has. */
+  commitments?: { id?: string; text?: string; done?: boolean }[];
+  /** 'completed' completes the review; 'live' reopens it. */
+  status?: KpiReviewStatus;
+  items?: { kpiId: number; comment: string }[];
+}

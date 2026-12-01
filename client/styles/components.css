@@ -263,6 +263,22 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .topbar-dreamer .brand-name, .topbar-dreamer .user-menu-name { display: none; }
   .topbar-dreamer .nav a { padding: 8px 10px; }
 }
+/* A Director's nav holds up to ten items. On a small laptop the brand name, first name and role chip make way
+   for it, and if it still cannot fit it scrolls sideways with a faded edge instead of pushing the page wide. */
+.topbar-crowded .nav { min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 4px 2px; }
+.topbar-crowded .nav::-webkit-scrollbar { display: none; }
+.topbar-crowded .topbar-right { flex: none; }
+.nav[data-more='right'] { mask-image: linear-gradient(to left, transparent, #000 44px); }
+.nav[data-more='left'] { mask-image: linear-gradient(to right, transparent, #000 44px); }
+.nav[data-more='left right'] { mask-image: linear-gradient(to right, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
+@media (max-width: 1240px) {
+  .topbar-crowded .brand .hide-mobile, .topbar-crowded .user-menu-name { display: none; }
+  .topbar-crowded .nav { margin-left: 0; }
+  .topbar-crowded .nav a { padding: 8px 9px; }
+}
+@media (max-width: 1100px) {
+  .topbar-crowded .topbar-right .chip-muted { display: none; }
+}
 @media (max-width: 760px) {
   .nav { display: none; }
   .mobile-nav { display: flex; }

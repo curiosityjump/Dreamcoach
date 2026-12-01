@@ -11,8 +11,11 @@ import { ApiRequestError, errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { staffDreamerPath } from '@/app/routes';
 import { Avatar, Button, Card, Chip, EmptyState, LoadingPage } from '@/components/ui';
-import { IconArrowLeft, IconArrowRight, IconCalendar, IconCompass, IconGrid, IconInfo, IconUsers } from '@/components/icons';
+import { IconArrowLeft, IconArrowRight, IconCalendar, IconCompass, IconGrid, IconInfo, IconPlay, IconTarget, IconUsers } from '@/components/icons';
 import { plural } from '@/lib/format';
+import { useKpiReviews } from '@/api/kpiHooks';
+import { useStartReviewAndOpen } from '@/features/kpis/KpiPages';
+import { kpiPersonPath, kpiReviewPath, kpisPath } from '@/features/kpis/kpiShared';
 import { CareCell, ComparisonCaveat, DreamsCell, HowCalculated, LastSelfCell, LastSessionCell, PersonCell, StatGroup, TableScroll, achievedCount, summaryStatGroups } from './DirectorMetrics';
 import { DirectorTrendGrid } from './DirectorCharts';
 
@@ -22,6 +25,9 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
   const { coach } = summary;
   const isDirector = coach.role === 'director';
   const hasCaseload = summary.dreamers > 0;
+  // Starts a Dream Team KPI review with this person, or opens the one already under way.
+  const review = useStartReviewAndOpen();
+  const live = useKpiReviews(coach.id, !isSelf).data?.find((r) => r.status === 'live');
   return (
     <div className="dir-coach-head" data-testid="director-coach-header">
       <div className="dir-coach-head-main">
@@ -41,6 +47,10 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
       <div className="dir-coach-head-actions">
         {/* With nobody assigned there is no caseload to filter by; the empty caseload card links to All dreamers instead. */}
         {hasCaseload && <Link to={`/director/dreamers?coach=${coach.id}`} className="btn btn-secondary" data-testid="director-coach-dreamers-link"><IconUsers /> Caseload in All dreamers</Link>}
+        <Link to={isSelf ? kpisPath : kpiPersonPath(coach.id)} className="btn btn-secondary" data-testid="director-coach-kpis-link"><IconTarget /> {isSelf ? 'My KPIs' : 'KPIs'}</Link>
+        {!isSelf && (live
+          ? <Link to={kpiReviewPath(live.id)} className="btn btn-secondary" data-testid="director-coach-open-review"><IconPlay /> Open the review <span className="kp-live"><span className="kp-live-dot" /> Under way</span></Link>
+          : <Button variant="secondary" loading={review.pending} onClick={() => review.begin(coach.id)} data-testid="director-coach-start-review"><IconPlay /> Start KPI review</Button>)}
         {isSelf && hasCaseload && <Link to="/coach" className="btn btn-primary" data-testid="director-coach-my-coaching"><IconGrid /> My coaching</Link>}
       </div>
     </div>

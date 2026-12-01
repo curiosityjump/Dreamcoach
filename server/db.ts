@@ -296,6 +296,55 @@ CREATE TABLE IF NOT EXISTS task_comments (
   created_at TEXT NOT NULL
 );
 
+-- Staff KPIs: coaches and Directors set their own measures and log values over time.
+CREATE TABLE IF NOT EXISTS kpis (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('coach','director')),
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  unit TEXT NOT NULL DEFAULT '',
+  direction TEXT NOT NULL DEFAULT 'up' CHECK (direction IN ('up','down')),
+  target REAL,
+  cadence TEXT NOT NULL DEFAULT 'monthly' CHECK (cadence IN ('weekly','monthly','quarterly')),
+  archived_at TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- the owner, or a Director who set it for them
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kpis_user ON kpis(user_id);
+-- Dream Team KPI review: a session a Director runs with one coach or Director.
+CREATE TABLE IF NOT EXISTS kpi_reviews (
+  id INTEGER PRIMARY KEY,
+  subject_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  director_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live','completed')),
+  notes TEXT NOT NULL DEFAULT '',
+  private_notes TEXT NOT NULL DEFAULT '',  -- Directors only; never sent to the person being reviewed
+  commitments TEXT NOT NULL DEFAULT '[]',  -- JSON: [{ id, text, done }]
+  started_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_kpi_reviews_subject ON kpi_reviews(subject_user_id, started_at);
+CREATE TABLE IF NOT EXISTS kpi_review_items (
+  review_id INTEGER NOT NULL REFERENCES kpi_reviews(id) ON DELETE CASCADE,
+  kpi_id INTEGER NOT NULL REFERENCES kpis(id) ON DELETE CASCADE,
+  comment TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (review_id, kpi_id)
+);
+CREATE TABLE IF NOT EXISTS kpi_entries (
+  id INTEGER PRIMARY KEY,
+  kpi_id INTEGER NOT NULL REFERENCES kpis(id) ON DELETE CASCADE,
+  value REAL NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  occurred_at TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'self' CHECK (source IN ('self','review')),
+  review_id INTEGER REFERENCES kpi_reviews(id) ON DELETE CASCADE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kpi_entries_kpi ON kpi_entries(kpi_id, occurred_at);
+
 CREATE TABLE IF NOT EXISTS surveys (
   id INTEGER PRIMARY KEY,
   title TEXT NOT NULL,

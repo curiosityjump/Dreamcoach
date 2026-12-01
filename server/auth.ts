@@ -132,6 +132,8 @@ export interface Viewer {
   views: Role[];
   /** Sample-data accounts and real accounts never see each other. */
   isDemo: boolean;
+  /** Minutes east of UTC where this request came from, when the browser said (KPI periods and back-dated days use it). */
+  tzOffsetMin?: number;
   token: string;
   /** Dreamer profile id when the user is a dreamer. */
   dreamerId: number | null;

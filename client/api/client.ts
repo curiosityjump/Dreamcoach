@@ -41,7 +41,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   reportedInteraction = lastInteraction;
   const res = await fetch(`/api${path}`, {
     method,
-    headers: { 'x-dc-idle': String(Date.now() - lastInteraction), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    // x-dc-tz-offset: minutes east of UTC here, so "this week" and a back-dated day mean this person's own days.
+    headers: { 'x-dc-idle': String(Date.now() - lastInteraction), 'x-dc-tz-offset': String(-new Date().getTimezoneOffset()), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });

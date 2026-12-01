@@ -52,6 +52,11 @@ the facilitator starts a live session when the group meets, lets in the members 
 and walks an editable flow that opens with each person's own check-in and closes with a 0–10
 rating of the session.
 
+Coaches and Directors each keep **KPIs** for their own role and log them over time. A Director
+sits down with a coach in a **Dream Team KPI review**: values, comments, shared notes and
+commitments, plus private notes only Directors see. The team also has **Projects** (boards and
+tasks), and the Director has **Data** for CSV exports and guided imports.
+
 `npm run seed` and `DC_RESET_DB=1` reset the sample data only; real people, orgs and surveys are kept.
 
 ## Demo accounts

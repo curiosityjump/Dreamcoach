@@ -1466,6 +1466,8 @@ export function clearDemoData(db: DB): void {
   db.exec(`
     DELETE FROM projects WHERE is_demo = 1;
     DELETE FROM groups WHERE is_demo = 1;
+    DELETE FROM kpi_reviews WHERE subject_user_id IN ${demoUsers} OR director_user_id IN ${demoUsers};
+    DELETE FROM kpis WHERE user_id IN ${demoUsers};
     DELETE FROM survey_answers WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
     DELETE FROM survey_recipients WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
     DELETE FROM survey_questions WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
@@ -1515,6 +1517,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
   }
   seedProjects(db, directorId);
   seedGroups(db);
+  seedKpis(db);
   // A "start of program" and a "mid-program" survey that ask the same three questions, so they can be compared.
   const everyDreamer = db.prepare(`SELECT u.id FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`).all() as { id: number }[];
   const AGREE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
@@ -1645,4 +1648,78 @@ function seedGroups(db: DB): void {
   const insA = db.prepare(`INSERT INTO group_session_attendees (session_id, user_id, status, requested_at, decided_at, checked_in_at, rating, rating_comment, rated_at) VALUES (?, ?, 'approved', ?, ?, ?, ?, ?, ?)`);
   ([['alicia', 9, 'The spotlight questions helped more than advice would have.'], ['marcus', 8, ''], ['grace', 10, 'I left with a real next step.']] as [string, number, string][])
     .forEach(([who, r, c]) => insA.run(sid, id(who), ago(14), ago(14), ago(14), r, c, ago(14, 19)));
+}
+
+/**
+ * Dream Team KPIs: about twelve weeks of values for each coach and for the Director, and one completed
+ * Dream Team KPI review of Maya. Values are fixed (no random draws) so the rest of the sample data never shifts.
+ */
+function seedKpis(db: DB): void {
+  const id = (first: string) => (db.prepare('SELECT id FROM users WHERE email = ?').get(`${first}@dreamcoach.demo`) as { id: number }).id;
+  const ago = (days: number, h = 21) => { const d = new Date(Date.now() - days * 86400000); if (days > 0) d.setUTCHours(h, 0, 0, 0); else d.setTime(d.getTime() - 2 * 3600000); return d.toISOString(); };
+  const jordan = id('director');
+  const insK = db.prepare('INSERT INTO kpis (user_id, role, name, description, unit, direction, target, cadence, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insE = db.prepare('INSERT INTO kpi_entries (kpi_id, value, note, occurred_at, source, review_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const reviewAt = 21;
+  const review = Number(db.prepare(`INSERT INTO kpi_reviews (subject_user_id, director_user_id, status, notes, private_notes, commitments, started_at, completed_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?)`).run(
+    id('maya'), jordan,
+    'A strong quarter. Sessions are steady at six or more a week and notes are landing on time. The gap is the first session: new dreamers are still waiting more than a week. We agreed to hold two open slots each week for first sessions.',
+    'Maya is ready to mentor a new coach. Raise it at the next Directors’ meeting before mentioning it to her.',
+    JSON.stringify([
+      { id: 'c1', text: 'Hold two open slots each week for first sessions', done: true },
+      { id: 'c2', text: 'Message dreamers who have not checked in by the 20th', done: false },
+      { id: 'c3', text: 'Share the session notes template with Daniel', done: false },
+    ]),
+    ago(reviewAt, 15), ago(reviewAt, 16),
+  ).lastInsertRowid);
+  const insI = db.prepare('INSERT INTO kpi_review_items (review_id, kpi_id, comment) VALUES (?, ?, ?)');
+
+  type Cadence = 'weekly' | 'monthly' | 'quarterly';
+  /** `days`: how long ago each value was logged, oldest first. `notes`: by index into values. */
+  interface Spec { name: string; description: string; unit: string; direction: 'up' | 'down'; target: number | null; cadence: Cadence; values: number[]; days?: number[]; notes?: Record<number, string>; setBy?: number; comment?: string }
+  const weekly = (latest = 0) => Array.from({ length: 12 }, (_, i) => (11 - i) * 7 + latest);
+  const monthly = [92, 61, 31, 3];
+  const add = (first: string, role: 'coach' | 'director', specs: Spec[]) => {
+    const owner = id(first);
+    specs.forEach((s, n) => {
+      const days = s.days ?? (s.cadence === 'weekly' ? weekly() : monthly);
+      const kpi = Number(insK.run(owner, role, s.name, s.description, s.unit, s.direction, s.target, s.cadence, s.setBy ?? owner, ago(Math.max(96, days[0]! + 1), 9 + n), ago(Math.max(96, days[0]! + 1), 9 + n)).lastInsertRowid);
+      s.values.forEach((value, i) => {
+        // The value for the week of Maya's review was recorded in the review itself.
+        const inReview = first === 'maya' && s.cadence === 'weekly' && days[i] === reviewAt;
+        const when = inReview ? ago(reviewAt, 15) : ago(days[i]!, 21 - (n % 3));
+        insE.run(kpi, value, s.notes?.[i] ?? '', when, inReview ? 'review' : 'self', inReview ? review : null, inReview ? jordan : owner, when);
+      });
+      if (s.comment !== undefined) insI.run(review, kpi, s.comment);
+    });
+  };
+  const sessions = 'One-on-one coaching sessions completed in the week.';
+  const checkedIn = 'Share of my dreamers who have checked in at least once this month.';
+  const firstSession = 'Average days from a dreamer joining to their first session with me.';
+  const notesOnTime = 'Share of sessions with notes written up within a day.';
+
+  add('maya', 'coach', [
+    { name: 'Sessions held per week', description: sessions, unit: 'sessions', direction: 'up', target: 6, cadence: 'weekly', values: [4, 5, 5, 6, 5, 6, 7, 6, 6, 7, 6, 7], notes: { 0: 'Two dreamers away.', 6: 'Caught up on the sessions moved from last week.', 11: 'Full week.' }, comment: 'Six or more for five weeks running. This is the pace to keep.' },
+    { name: 'Dreamers checked in this month', description: checkedIn, unit: '%', direction: 'up', target: 80, cadence: 'monthly', values: [62, 70, 74, 83], notes: { 3: 'The reminder on the 20th helped.' }, comment: 'Up every month. A nudge around the 20th should get it past 80.' },
+    { name: 'Days to first session', description: firstSession, unit: 'days', direction: 'down', target: 7, cadence: 'monthly', values: [12, 10, 9, 8], notes: { 0: 'Three new dreamers started in the same week.' }, comment: 'Still over a week. Two open slots a week for first sessions should close this.' },
+    { name: 'Session notes completed within 24h', description: notesOnTime, unit: '%', direction: 'up', target: 90, cadence: 'weekly', values: [70, 75, 80, 78, 85, 88, 90, 86, 92, 95, 90, 92], comment: 'Much better since she started writing notes straight after each session.' },
+  ]);
+  add('daniel', 'coach', [
+    { name: 'Sessions held per week', description: sessions, unit: 'sessions', direction: 'up', target: 5, cadence: 'weekly', values: [5, 4, 5, 3, 4, 4, 3, 4, 3, 4, 3], days: weekly(9).slice(1), notes: { 3: 'Out sick for two days.', 10: 'Two cancellations I have not rebooked yet.' } },
+    { name: 'Dreamers checked in this month', description: checkedIn, unit: '%', direction: 'up', target: 75, cadence: 'monthly', values: [71, 68, 64, 66] },
+    { name: 'Days to first session', description: firstSession, unit: 'days', direction: 'down', target: 7, cadence: 'monthly', values: [6, 7, 5, 6] },
+    { name: 'Session notes completed within 24h', description: notesOnTime, unit: '%', direction: 'up', target: 90, cadence: 'weekly', values: [82, 80, 76, 70, 74, 72, 68, 75, 71, 73, 70, 74], notes: { 6: 'Notes are piling up on Fridays.' } },
+  ]);
+  add('priya', 'coach', [
+    { name: 'Sessions held per week', description: sessions, unit: 'sessions', direction: 'up', target: 5, cadence: 'weekly', values: [4, 5, 5, 5, 6, 5, 5, 6, 5, 6, 6, 5] },
+    { name: 'Dreamers checked in this month', description: checkedIn, unit: '%', direction: 'up', target: 80, cadence: 'monthly', values: [78, 81, 85, 88] },
+    { name: 'Group sessions facilitated', description: 'Dream Circle and Accelerator sessions I ran this month.', unit: 'sessions', direction: 'up', target: null, cadence: 'monthly', values: [1, 2, 2, 2] },
+    { name: 'Sessions shadowed with new coaches', description: 'Sessions where a new coach sat in with me, or I sat in with them.', unit: 'sessions', direction: 'up', target: 3, cadence: 'quarterly', values: [1, 2], days: [70, 12], setBy: jordan, notes: { 1: 'One more booked for next week.' } },
+  ]);
+  add('director', 'director', [
+    { name: 'Coach 1:1s held', description: 'One-on-one conversations with each coach this month.', unit: '1:1s', direction: 'up', target: 6, cadence: 'monthly', values: [4, 5, 6, 6] },
+    { name: 'Dreamer participation', description: 'Share of dreamers across all orgs with a check-in or a session this month.', unit: '%', direction: 'up', target: 85, cadence: 'monthly', values: [72, 76, 79, 81], notes: { 3: 'Cedar Court is the one lagging.' } },
+    { name: 'New orgs onboarded', description: 'Orgs that started their first dreamers this quarter.', unit: 'orgs', direction: 'up', target: 2, cadence: 'quarterly', values: [1, 1, 2], days: [185, 96, 10], notes: { 2: 'Second org signed this month.' } },
+    { name: 'Dream Team KPI reviews held', description: 'Reviews completed with coaches this quarter.', unit: 'reviews', direction: 'up', target: 3, cadence: 'quarterly', values: [0, 1], days: [80, 20] },
+  ]);
 }

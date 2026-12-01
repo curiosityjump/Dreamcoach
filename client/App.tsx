@@ -30,6 +30,9 @@ import { OrgsPage } from '@/features/admin/OrgsPage';
 import { PeoplePage } from '@/features/admin/PeoplePage';
 import { AdminSurveysPage, SurveyBuilderPage, SurveyResultsPage } from '@/features/surveys/AdminSurveysPage';
 import { ProjectBoardPage, ProjectsPage } from '@/features/team/TeamPages';
+import { MyKpisPage, PersonKpisPage } from '@/features/kpis/KpiPages';
+import { KpiTeamPage } from '@/features/kpis/KpiTeamPage';
+import { KpiReviewPage } from '@/features/kpis/KpiReviewPage';
 import { DataPage } from '@/features/data/DataPage';
 import { SurveyComparePage } from '@/features/surveys/SurveyComparePage';
 import { MySurveysPage, SurveyAnswerPage } from '@/features/surveys/MySurveysPage';
@@ -89,6 +92,10 @@ const router = createBrowserRouter([
           { path: '/projects', element: <ProjectsPage /> },
           { path: '/projects/:projectId', element: <ProjectBoardPage /> },
           { path: '/director/data', element: <DataPage /> },
+          { path: '/kpis', element: <MyKpisPage /> },
+          { path: '/kpis/team', element: <KpiTeamPage /> },
+          { path: '/kpis/people/:userId', element: <PersonKpisPage /> },
+          { path: '/kpis/reviews/:reviewId', element: <KpiReviewPage /> },
           { path: '/director/orgs', element: <OrgsPage /> },
           { path: '/director/orgs/:orgId', element: <OrgsPage /> },
           { path: '/director/people', element: <PeoplePage /> },
