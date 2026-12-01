@@ -74,15 +74,8 @@ test('role boundaries: coach only sees own caseload; director sees all', async (
   assert.equal((await director.get('/director/overview')).status, 200);
 });
 
-test('first-run setup creates the Director once, then closes', async () => {
+test('there is no public way to create a Director account', async () => {
   const c = new Client(s.base);
-  assert.equal((await c.get('/auth/setup')).body.needed, true);
-  assert.equal((await c.post('/auth/setup', { name: 'Dee', email: 'dee@example.org', password: 'short' })).status, 400);
-  const made = await c.post('/auth/setup', { name: 'Dee Rector', email: 'dee@example.org', password: 'a-strong-password' });
-  assert.equal(made.status, 201);
-  assert.equal(made.body.user.role, 'director');
-  assert.equal(made.body.isDemo, false);
-  assert.equal((await c.get('/admin/orgs')).status, 200);
-  assert.equal((await c.get('/auth/setup')).body.needed, false);
-  assert.equal((await new Client(s.base).post('/auth/setup', { name: 'Eve', email: 'eve@example.org', password: 'a-strong-password' })).status, 410);
+  assert.equal((await c.get('/auth/setup')).status, 404);
+  assert.equal((await c.post('/auth/setup', { name: 'Eve', email: 'eve@example.org', password: 'a-strong-password' })).status, 404);
 });

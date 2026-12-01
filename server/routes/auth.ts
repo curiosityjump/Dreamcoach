@@ -10,7 +10,6 @@ import {
   setPrivateUnlocked,
   toUser,
   verifyPassword,
-  hashPassword,
   loadViewer,
   requireAuth,
 } from '../auth.ts';
@@ -81,29 +80,6 @@ authRouter.post('/view', requireAuth, (req, res) => {
   if (!parsed.success || !v.views.includes(parsed.data.view)) return res.status(403).json({ error: 'That view is not enabled for your account.', code: 'forbidden' });
   req.db.prepare('UPDATE auth_sessions SET active_view = ?, private_unlocked_until = NULL WHERE token = ?').run(parsed.data.view, v.token);
   res.json(authState(req.db, loadViewer(req.db, v.token)!));
-});
-
-/** First-run setup: open only while no real Director exists. */
-const needsSetup = (db: DB) => !db.prepare(`SELECT 1 FROM users u WHERE u.is_demo = 0 AND u.views LIKE '%"director"%' LIMIT 1`).get();
-authRouter.get('/setup', (req, res) => res.json({ needed: needsSetup(req.db) }));
-authRouter.post('/setup', (req, res) => {
-  const parsed = z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200), password: z.string().min(8).max(200) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Enter your name, email and a password of at least 8 characters.', code: 'invalid' });
-  const email = parsed.data.email.toLowerCase();
-  // Checked and written in one transaction, so two people cannot both claim the Director account.
-  const userId = req.db.transaction(() => {
-    if (!needsSetup(req.db)) return null;
-    if (req.db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return -1;
-    return Number(req.db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, 'director', ?, '["director"]', 0)`)
-      .run(email, hashPassword(parsed.data.password), parsed.data.name, new Date().toISOString()).lastInsertRowid);
-  })();
-  if (userId === null) return res.status(410).json({ error: 'Dream Coach has already been set up. Sign in instead.', code: 'setup_done' });
-  if (userId === -1) return res.status(409).json({ error: 'That email already has an account.', code: 'email_taken' });
-  admin.ensureProgram(req.db, false);
-  if (req.cookies?.[SESSION_COOKIE]) destroyAuthSession(req.db, req.cookies[SESSION_COOKIE]);
-  const token = createAuthSession(req.db, userId);
-  res.cookie(SESSION_COOKIE, token, cookieOpts);
-  res.status(201).json(authState(req.db, loadViewer(req.db, token)!));
 });
 
 /** What an invite link offers (public: the sign-up page reads it before anyone has an account). */
