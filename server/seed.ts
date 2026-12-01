@@ -1465,6 +1465,7 @@ export function clearDemoData(db: DB): void {
   const demoUsers = `(SELECT id FROM users WHERE is_demo = 1)`;
   db.exec(`
     DELETE FROM projects WHERE is_demo = 1;
+    DELETE FROM groups WHERE is_demo = 1;
     DELETE FROM survey_answers WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
     DELETE FROM survey_recipients WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
     DELETE FROM survey_questions WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
@@ -1513,6 +1514,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
       .run('demo-oakwood-coaches', orgId, 'Coaches (paused)', directorId, created, created);
   }
   seedProjects(db, directorId);
+  seedGroups(db);
   // A "start of program" and a "mid-program" survey that ask the same three questions, so they can be compared.
   const everyDreamer = db.prepare(`SELECT u.id FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`).all() as { id: number }[];
   const AGREE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
@@ -1617,4 +1619,30 @@ function seedProjects(db: DB, directorId: number): void {
     [2, 'Create accounts for new coaches', 'director', -10, 'normal', ['Admin']],
     [0, 'Shadowing schedule for week one', 'daniel', 14, 'low', ['Training']],
   ]);
+}
+
+/** Two sample groups: a Dream Circle with members, a past session and an open application; and an Accelerator taking applications. */
+function seedGroups(db: DB): void {
+  const id = (email: string) => (db.prepare('SELECT id FROM users WHERE email = ?').get(`${email}@dreamcoach.demo`) as { id: number }).id;
+  const flow = (content: [string, string][]) => JSON.stringify([
+    { id: 'checkin', type: 'checkin', title: 'Check in', body: 'Take two quiet minutes to rate where you are today.' },
+    ...content.map(([title, body], i) => ({ id: `c${i}`, type: 'content', title, body })),
+    { id: 'wrapup', type: 'wrapup', title: 'Wrap up', body: 'How valuable was today’s session for you?' },
+  ]);
+  const ago = (days: number, h = 18) => { const d = new Date(Date.now() - days * 86400000); d.setUTCHours(h, 0, 0, 0); return d.toISOString(); };
+  const insG = db.prepare('INSERT INTO groups (name, kind, description, facilitator_user_id, accepting, flow, is_demo, created_at) VALUES (?, ?, ?, ?, 1, ?, 1, ?)');
+  const circle = Number(insG.run('Thursday Dream Circle', 'circle', 'A small circle that meets every other Thursday to share progress, trade ideas, and cheer each other on.', id('maya'),
+    flow([['Wins since last time', 'Go around the circle: one thing that moved, however small.'], ['Spotlight', 'One person shares a dream they are stuck on. The circle asks questions before offering ideas.'], ['One step', 'Each person names one action they will take before the next circle.']]), ago(70)).lastInsertRowid);
+  const accel = Number(insG.run('Dream Accelerator: Spring cohort', 'accelerator', 'Six focused sessions for dreamers ready to push hard on one dream. Expect homework and honest feedback.', id('daniel'),
+    flow([['Where it stands', 'Each person gives a two-minute update on their one dream.'], ['Work session', 'Twenty quiet minutes on the next hard thing, together.'], ['Commitments', 'Say out loud what you will finish by next week.']]), ago(20)).lastInsertRowid);
+  const insM = db.prepare('INSERT INTO group_members (group_id, user_id, status, note, applied_at, decided_at) VALUES (?, ?, ?, ?, ?, ?)');
+  for (const who of ['alicia', 'marcus', 'owen', 'grace']) insM.run(circle, id(who), 'member', '', ago(65), ago(64));
+  insM.run(circle, id('lena'), 'applied', 'I am new this year and would love to hear how others keep going.', ago(3), null);
+  insM.run(accel, id('darnell'), 'member', '', ago(15), ago(14));
+  insM.run(accel, id('hana'), 'applied', 'I want to finally plan my two-week vacation and need the push.', ago(2), null);
+  const sid = Number(db.prepare(`INSERT INTO group_sessions (group_id, title, status, flow, current_step, started_by, started_at, ended_at) VALUES (?, ?, 'ended', (SELECT flow FROM groups WHERE id = ?), 4, ?, ?, ?)`)
+    .run(circle, 'Circle 5', circle, id('maya'), ago(14), ago(14, 19)).lastInsertRowid);
+  const insA = db.prepare(`INSERT INTO group_session_attendees (session_id, user_id, status, requested_at, decided_at, checked_in_at, rating, rating_comment, rated_at) VALUES (?, ?, 'approved', ?, ?, ?, ?, ?, ?)`);
+  ([['alicia', 9, 'The spotlight questions helped more than advice would have.'], ['marcus', 8, ''], ['grace', 10, 'I left with a real next step.']] as [string, number, string][])
+    .forEach(([who, r, c]) => insA.run(sid, id(who), ago(14), ago(14), ago(14), r, c, ago(14, 19)));
 }

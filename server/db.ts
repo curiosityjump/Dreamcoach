@@ -204,6 +204,53 @@ CREATE TABLE IF NOT EXISTS invite_links (
   updated_at TEXT NOT NULL
 );
 
+-- Dream Accelerator / Dream Circle groups and their live sessions.
+CREATE TABLE IF NOT EXISTS groups (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'circle',          -- accelerator | circle
+  description TEXT NOT NULL DEFAULT '',
+  org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL,
+  facilitator_user_id INTEGER NOT NULL REFERENCES users(id),
+  accepting INTEGER NOT NULL DEFAULT 1,          -- open to applications
+  flow TEXT NOT NULL DEFAULT '[]',               -- the group's usual session flow (JSON steps)
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  archived_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'applied',        -- applied | member | declined
+  note TEXT NOT NULL DEFAULT '',
+  applied_at TEXT NOT NULL,
+  decided_at TEXT,
+  PRIMARY KEY (group_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS group_sessions (
+  id INTEGER PRIMARY KEY,
+  group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'live',           -- live | ended
+  flow TEXT NOT NULL DEFAULT '[]',
+  current_step INTEGER NOT NULL DEFAULT 0,
+  started_by INTEGER NOT NULL REFERENCES users(id),
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE TABLE IF NOT EXISTS group_session_attendees (
+  session_id INTEGER NOT NULL REFERENCES group_sessions(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'requested',      -- requested | approved | declined
+  requested_at TEXT NOT NULL,
+  decided_at TEXT,
+  checked_in_at TEXT,                            -- the dreamer says they have done their check-in
+  rating INTEGER,
+  rating_comment TEXT NOT NULL DEFAULT '',
+  rated_at TEXT,
+  PRIMARY KEY (session_id, user_id)
+);
+
 -- Team project management (coaches and directors).
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY,

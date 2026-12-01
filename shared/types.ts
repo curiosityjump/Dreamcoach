@@ -677,3 +677,66 @@ export interface ImportResult {
   /** New accounts created without a password in the file get one here, once. */
   passwords: { name: string; email: string; password: string }[];
 }
+
+/* ---------- Groups and live group sessions ---------- */
+
+export type GroupKind = 'accelerator' | 'circle';
+export type GroupMemberStatus = 'applied' | 'member' | 'declined';
+/** `checkin` opens every session and `wrapup` closes it; the facilitator shapes the content steps in between. */
+export interface FlowStep { id: string; type: 'checkin' | 'content' | 'wrapup'; title: string; body: string }
+export interface GroupSummary {
+  id: number;
+  name: string;
+  kind: GroupKind;
+  description: string;
+  org: OrgRef | null;
+  facilitator: { id: number; name: string; initials: string };
+  accepting: boolean;
+  archivedAt: string | null;
+  members: number;
+  /** Staff only: applications waiting for an answer. */
+  pendingApplications: number;
+  /** The viewer's own standing (dreamers). */
+  myStatus: GroupMemberStatus | null;
+  /** A session happening right now (members and staff only). */
+  liveSessionId: number | null;
+  /** The viewer runs this group (its facilitator, or a Director). */
+  canManage: boolean;
+}
+export interface GroupPerson { userId: number; dreamerId: number | null; name: string; initials: string; status: GroupMemberStatus; note: string; appliedAt: string }
+export interface GroupSessionSummary { id: number; title: string; status: 'live' | 'ended'; startedAt: string; endedAt: string | null; attended: number; averageRating: number | null; ratings: number }
+export interface GroupDetail extends GroupSummary {
+  flow: FlowStep[];
+  /** Staff only (empty for dreamers). */
+  people: GroupPerson[];
+  sessions: GroupSessionSummary[];
+}
+export interface SessionAttendee {
+  userId: number;
+  name: string;
+  initials: string;
+  status: 'requested' | 'approved' | 'declined';
+  checkedIn: boolean;
+  rating: number | null;
+  ratingComment: string;
+}
+export interface GroupSessionView {
+  id: number;
+  group: { id: number; name: string; kind: GroupKind };
+  title: string;
+  status: 'live' | 'ended';
+  startedAt: string;
+  endedAt: string | null;
+  facilitator: { id: number; name: string };
+  canManage: boolean;
+  flow: FlowStep[];
+  currentStep: number;
+  /** The viewer's own attendance (dreamers); null before they ask to join. */
+  me: { status: 'requested' | 'approved' | 'declined'; checkedIn: boolean; rating: number | null; ratingComment: string } | null;
+  /** Facilitator only: everyone who asked to join (plus members who have not, as status null is not listed). */
+  attendees: SessionAttendee[];
+  /** Facilitator only: members who have not asked to join. */
+  notHere: { userId: number; name: string }[];
+  approvedCount: number;
+  averageRating: number | null;
+}
