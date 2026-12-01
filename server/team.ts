@@ -126,7 +126,8 @@ export function addColumn(db: DB, viewer: Viewer, projectId: number, name: strin
   // New columns go just before the first "done" column, so done stays at the end.
   const cols = columnsOf(db, projectId);
   const at = cols.findIndex((c) => c.isDone);
-  const pos = at === -1 ? cols.length : at;
+  // Use the done column's stored position (positions can have gaps after a delete), not its index.
+  const pos = at === -1 ? (cols.length ? cols[cols.length - 1]!.position + 1 : 0) : cols[at]!.position;
   db.transaction(() => {
     db.prepare('UPDATE project_columns SET position = position + 1 WHERE project_id = ? AND position >= ?').run(projectId, pos);
     db.prepare('INSERT INTO project_columns (project_id, name, position, is_done) VALUES (?, ?, ?, 0)').run(projectId, clean, pos);
