@@ -24,6 +24,7 @@ import { DirectorDreamersPage } from '@/features/director/DirectorDreamersPage';
 import { DirectorCoachPage } from '@/features/director/DirectorCoachPage';
 import { NotFoundPage } from '@/features/shared/NotFoundPage';
 import { JoinPage } from '@/features/auth/JoinPage';
+import { SetupPage } from '@/features/auth/SetupPage';
 import { OrgsPage } from '@/features/admin/OrgsPage';
 import { PeoplePage } from '@/features/admin/PeoplePage';
 import { AdminSurveysPage, SurveyBuilderPage, SurveyResultsPage } from '@/features/surveys/AdminSurveysPage';
@@ -45,6 +46,7 @@ const router = createBrowserRouter([
       { path: '/login', element: <LoginPage /> },
       { path: '/demo', element: <LoginPage demo /> },
       { path: '/join/:token', element: <JoinPage /> },
+      { path: '/setup', element: <SetupPage /> },
       {
         element: <AnyShell />,
         children: pages([
