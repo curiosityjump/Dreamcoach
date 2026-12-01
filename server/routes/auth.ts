@@ -16,6 +16,7 @@ import {
 import type { AuthState } from '../../shared/types.ts';
 import type { Viewer } from '../auth.ts';
 import type { DB } from '../db.ts';
+import * as admin from '../admin.ts';
 
 export const authRouter = Router();
 
@@ -29,6 +30,10 @@ function authState(db: DB, v: Viewer): AuthState {
     privateUnlockedForMs: v.privateUnlockedUntil ? Math.max(0, Date.parse(v.privateUnlockedUntil) - Date.now()) : null,
     dreamerId: v.dreamerId,
     coachesDreamers: !!coaches,
+    views: v.views,
+    isDemo: v.isDemo,
+    orgs: admin.orgsOf(db, v.user.id),
+    pendingSurveys: admin.pendingSurveyCount(db, v.user.id),
   };
 }
 
@@ -68,6 +73,46 @@ authRouter.get('/me', requireAuth, (req, res) => {
   res.json(authState(req.db, req.viewer!));
 });
 
+/** Switch this session to another of the person's enabled views. Private entries hide again. */
+authRouter.post('/view', requireAuth, (req, res) => {
+  const v = req.viewer!;
+  const parsed = z.object({ view: z.enum(['dreamer', 'coach', 'director']) }).safeParse(req.body);
+  if (!parsed.success || !v.views.includes(parsed.data.view)) return res.status(403).json({ error: 'That view is not enabled for your account.', code: 'forbidden' });
+  req.db.prepare('UPDATE auth_sessions SET active_view = ?, private_unlocked_until = NULL WHERE token = ?').run(parsed.data.view, v.token);
+  res.json(authState(req.db, loadViewer(req.db, v.token)!));
+});
+
+/** What an invite link offers (public: the sign-up page reads it before anyone has an account). */
+authRouter.get('/invite/:token', (req, res) => {
+  res.json(admin.previewInvite(req.db, String(req.params.token)));
+});
+
+/** Create an account through an invite link and sign in. */
+authRouter.post('/invite/:token/accept', (req, res) => {
+  const parsed = z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Enter your name, email and a password.', code: 'invalid' });
+  const key = `invite:${String(req.params.token)}`;
+  const lock = checkLockout(req.db, key);
+  if (lock.locked) return res.status(429).json({ error: `Too many attempts. Try again in ${lock.retryAfterSec}s.`, code: 'locked' });
+  let userId: number;
+  try {
+    userId = admin.acceptInvite(req.db, String(req.params.token), parsed.data);
+  } catch (e) {
+    recordFailure(req.db, key);
+    throw e;
+  }
+  if (req.cookies?.[SESSION_COOKIE]) destroyAuthSession(req.db, req.cookies[SESSION_COOKIE]);
+  const token = createAuthSession(req.db, userId);
+  res.cookie(SESSION_COOKIE, token, cookieOpts);
+  res.status(201).json(authState(req.db, loadViewer(req.db, token)!));
+});
+
+/** A signed-in person joins the link's org and gains its views. */
+authRouter.post('/invite/:token/join', requireAuth, (req, res) => {
+  admin.joinWithInvite(req.db, req.viewer!, String(req.params.token));
+  res.json(authState(req.db, loadViewer(req.db, req.viewer!.token)!));
+});
+
 /** Reveal private entries for this session — requires the account password again. */
 authRouter.post('/privacy/unlock', requireAuth, (req, res) => {
   const v = req.viewer!;
@@ -101,6 +146,7 @@ authRouter.get('/demo-accounts', (req, res) => {
       `SELECT u.id, u.email, u.name, u.role, c.name AS coach_name,
               (SELECT COUNT(*) FROM dreamers d2 WHERE d2.coach_user_id = u.id) AS caseload
        FROM users u LEFT JOIN dreamers d ON d.user_id = u.id LEFT JOIN users c ON c.id = d.coach_user_id
+       WHERE u.is_demo = 1
        ORDER BY CASE u.role WHEN 'director' THEN 0 WHEN 'coach' THEN 1 ELSE 2 END, u.name`,
     )
     .all() as { id: number; email: string; name: string; role: string; coach_name: string | null; caseload: number }[];

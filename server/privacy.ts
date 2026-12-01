@@ -51,7 +51,9 @@ export function resolveScope(req: Request, res: Response, idParam: string): Scop
     }
   }
   const row = dreamerRow(db, dreamerId);
-  if (!row) {
+  // Sample-data people and real people never reach each other, whatever their role.
+  const sameRealm = row && !!(db.prepare('SELECT is_demo FROM users WHERE id = ?').get(row.user_id) as { is_demo: number }).is_demo === viewer.isDemo;
+  if (!row || !sameRealm) {
     res.status(404).json({ error: 'Dreamer not found.', code: 'not_found' });
     return null;
   }

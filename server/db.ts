@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS programs (
   slot_labels TEXT NOT NULL,      -- JSON array of 4 labels
   slot_guidance TEXT NOT NULL,    -- JSON array of 4 guidance strings
   starts_on TEXT NOT NULL,
-  ends_on TEXT NOT NULL
+  ends_on TEXT NOT NULL,
+  is_demo INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -23,8 +24,11 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
   name TEXT NOT NULL,
+  -- The view a person lands in when they sign in. Which views they MAY use is in "views".
   role TEXT NOT NULL CHECK (role IN ('dreamer','coach','director')),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  views TEXT NOT NULL DEFAULT '[]',     -- JSON array of enabled views: dreamer / coach / director
+  is_demo INTEGER NOT NULL DEFAULT 0    -- sample-data accounts live in their own realm, apart from real people
 );
 
 CREATE TABLE IF NOT EXISTS dreamers (
@@ -156,7 +160,8 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   created_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
-  private_unlocked_until TEXT
+  private_unlocked_until TEXT,
+  active_view TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_auth_user ON auth_sessions(user_id);
 
@@ -164,6 +169,84 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   key TEXT PRIMARY KEY,
   failures INTEGER NOT NULL DEFAULT 0,
   locked_until TEXT
+);
+
+CREATE TABLE IF NOT EXISTS orgs (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  archived_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS org_members (
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (org_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_org_members_user ON org_members(user_id);
+
+-- A link that lets someone create an account straight into an org, with the views it grants.
+CREATE TABLE IF NOT EXISTS invite_links (
+  id INTEGER PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT '',
+  views TEXT NOT NULL DEFAULT '["dreamer"]',
+  coach_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- new dreamers start with this coach
+  active INTEGER NOT NULL DEFAULT 1,
+  max_uses INTEGER,
+  expires_at TEXT,
+  uses INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS surveys (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','open','closed')),
+  anonymous INTEGER NOT NULL DEFAULT 0,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  sent_at TEXT,
+  closed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS survey_questions (
+  id INTEGER PRIMARY KEY,
+  survey_id INTEGER NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('short_text','long_text','single_choice','multi_choice','scale','yes_no')),
+  prompt TEXT NOT NULL,
+  options TEXT NOT NULL DEFAULT '[]',
+  low_label TEXT NOT NULL DEFAULT '',
+  high_label TEXT NOT NULL DEFAULT '',
+  required INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_survey_questions ON survey_questions(survey_id, position);
+
+CREATE TABLE IF NOT EXISTS survey_recipients (
+  survey_id INTEGER NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL,
+  sent_at TEXT NOT NULL,
+  submitted_at TEXT,
+  PRIMARY KEY (survey_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_survey_recipients_user ON survey_recipients(user_id);
+
+CREATE TABLE IF NOT EXISTS survey_answers (
+  survey_id INTEGER NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+  question_id INTEGER NOT NULL REFERENCES survey_questions(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  value TEXT NOT NULL,            -- JSON: string, number, boolean or string[]
+  PRIMARY KEY (question_id, user_id)
 );
 `;
 
@@ -173,6 +256,15 @@ export function openDatabase(file: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  // Orgs release: databases written before it hold only the sample data, so everything in them is "demo".
+  const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+  if (!cols('users').includes('views')) {
+    db.exec(`ALTER TABLE users ADD COLUMN views TEXT NOT NULL DEFAULT '[]';
+             ALTER TABLE users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;
+             UPDATE users SET views = '["' || role || '"]', is_demo = 1;`);
+  }
+  if (!cols('programs').includes('is_demo')) db.exec('ALTER TABLE programs ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0; UPDATE programs SET is_demo = 1;');
+  if (!cols('auth_sessions').includes('active_view')) db.exec('ALTER TABLE auth_sessions ADD COLUMN active_view TEXT');
   // Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves older databases without them.
   const sessionCols = (db.prepare('PRAGMA table_info(coaching_sessions)').all() as { name: string }[]).map((c) => c.name);
   if (!sessionCols.includes('actions_reviewed')) db.exec('ALTER TABLE coaching_sessions ADD COLUMN actions_reviewed INTEGER NOT NULL DEFAULT 0');

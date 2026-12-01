@@ -6,7 +6,7 @@
 import type { DB } from './db.ts';
 import type { Viewer } from './auth.ts';
 import { staffScope } from './privacy.ts';
-import { toUser } from './auth.ts';
+import { toUser, HAS_VIEW } from './auth.ts';
 import * as q from './queries.ts';
 import { JOURNAL_VISIBLE } from './queries.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
@@ -33,19 +33,32 @@ function caseloadEntry(db: DB, viewer: Viewer, dreamerId: number): CaseloadEntry
   return { dreamer, snapshot, careAverage: avg(careVals), dreamAverage: avg(dreamVals), lastActivityAt, lastActivityKind };
 }
 
-function dreamerIdsForCoach(db: DB, coachUserId: number): number[] {
-  return (db.prepare('SELECT id FROM dreamers WHERE coach_user_id = ? ORDER BY id').all(coachUserId) as { id: number }[]).map((r) => r.id);
+/** Dreamers in the viewer's realm (sample data or real), optionally narrowed to one coach and/or one org. */
+function dreamerIds(db: DB, viewer: Viewer, opts: { coachUserId?: number; orgId?: number | null } = {}): number[] {
+  const where = ['u.is_demo = ?'];
+  const params: unknown[] = [viewer.isDemo ? 1 : 0];
+  if (opts.coachUserId != null) { where.push('d.coach_user_id = ?'); params.push(opts.coachUserId); }
+  if (opts.orgId != null) { where.push('EXISTS (SELECT 1 FROM org_members m WHERE m.user_id = d.user_id AND m.org_id = ?)'); params.push(opts.orgId); }
+  return (db.prepare(`SELECT d.id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${where.join(' AND ')} ORDER BY d.id`).all(...params) as { id: number }[]).map((r) => r.id);
 }
 
-function allDreamerIds(db: DB): number[] {
-  return (db.prepare('SELECT id FROM dreamers ORDER BY id').all() as { id: number }[]).map((r) => r.id);
+function realmProgramId(db: DB, viewer: Viewer): number {
+  return (db.prepare('SELECT id FROM programs WHERE is_demo = ? ORDER BY id LIMIT 1').get(viewer.isDemo ? 1 : 0) as { id: number } | undefined)?.id
+    ?? (db.prepare('SELECT id FROM programs ORDER BY id LIMIT 1').get() as { id: number }).id;
 }
 
 /* ---------- Coach dashboard ---------- */
 
-export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number): CoachDashboard {
+export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgId: number | null = null): CoachDashboard {
   const coachRow = db.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(coachUserId) as { id: number; email: string; name: string; role: string };
-  const ids = dreamerIdsForCoach(db, coachUserId);
+  const ids = dreamerIds(db, viewer, { coachUserId, orgId });
+  // The orgs this coach's whole caseload spans, so the dashboard can offer them as a filter.
+  const orgs = db
+    .prepare(
+      `SELECT o.id, o.name, COUNT(*) AS dreamers FROM dreamers d JOIN org_members m ON m.user_id = d.user_id JOIN orgs o ON o.id = m.org_id
+       WHERE d.coach_user_id = ? AND o.archived_at IS NULL GROUP BY o.id ORDER BY o.name`,
+    )
+    .all(coachUserId) as { id: number; name: string; dreamers: number }[];
   const caseload = ids.map((id) => caseloadEntry(db, viewer, id));
   caseload.sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name));
   const now = Date.now();
@@ -59,9 +72,9 @@ export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number): Coa
     .prepare(
       `SELECT SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) AS month,
               SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) AS d30
-       FROM coaching_sessions WHERE status = 'completed' AND coach_user_id = ?`,
+       FROM coaching_sessions WHERE status = 'completed' AND coach_user_id = ?${orgId != null ? ` AND dreamer_id IN (${inList})` : ''}`,
     )
-    .get(monthStart, d30, coachUserId) as { month: number | null; d30: number | null };
+    .get(monthStart, d30, coachUserId, ...(orgId != null ? ids : [])) as { month: number | null; d30: number | null };
   const sessions = db
     .prepare(
       `SELECT SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS open,
@@ -73,6 +86,7 @@ export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number): Coa
   return {
     coach: toUser(coachRow),
     caseload,
+    orgs,
     stats: {
       dreamers: ids.length,
       activeDreamers: activeIds.length,
@@ -104,7 +118,7 @@ function careChangeFor(series: SessionCare[]): number | null {
   return Math.round((withCare[withCare.length - 1]!.careAvg! - withCare[0]!.careAvg!) * 10) / 10;
 }
 
-function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[]): CoachSummary {
+function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[], orgScoped = false): CoachSummary {
   const now = Date.now();
   const d30 = iso(now - 30 * DAY);
   const d45 = iso(now - 45 * DAY);
@@ -119,9 +133,9 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[])
     .prepare(
       `SELECT SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS total,
               SUM(CASE WHEN status = 'completed' AND occurred_at >= ? THEN 1 ELSE 0 END) AS d30
-       FROM coaching_sessions WHERE ${coach ? 'coach_user_id = ?' : `dreamer_id IN (${inList})`}`,
+       FROM coaching_sessions WHERE ${coach ? `coach_user_id = ?${orgScoped ? ` AND dreamer_id IN (${inList})` : ''}` : `dreamer_id IN (${inList})`}`,
     )
-    .get(d30, ...(coach ? [coach.id] : ids)) as { total: number | null; d30: number | null };
+    .get(d30, ...(coach ? [coach.id, ...(orgScoped ? ids : [])] : ids)) as { total: number | null; d30: number | null };
   const seen = db
     .prepare(
       `SELECT COUNT(DISTINCT dreamer_id) AS n FROM coaching_sessions
@@ -232,20 +246,26 @@ function monthSeries(db: DB, viewer: Viewer, ids: number[], startsOn: string, co
 
 /* ---------- Director ---------- */
 
-export function directorOverview(db: DB, viewer: Viewer): DirectorOverview {
-  const program = q.getProgram(db, (db.prepare('SELECT id FROM programs ORDER BY id LIMIT 1').get() as { id: number }).id);
-  const coachRows = db
+export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = null): DirectorOverview {
+  const program = q.getProgram(db, realmProgramId(db, viewer));
+  const demo = viewer.isDemo ? 1 : 0;
+  const ids = dreamerIds(db, viewer, { orgId });
+  const inList = ids.length ? ids.map(() => '?').join(',') : 'NULL';
+  // Coaches: everyone with the coach view, plus a director who coaches or has run sessions. With an org
+  // selected, only those who coach someone in it.
+  const coachRows = (db
     .prepare(
       `SELECT u.id, u.email, u.name, u.role FROM users u
-       WHERE u.role = 'coach' OR (u.role = 'director' AND (EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id)))
-       ORDER BY u.role = 'director', u.name`,
+       WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id))
+       ORDER BY ${HAS_VIEW('u', 'director')}, u.name`,
     )
-    .all() as { id: number; email: string; name: string; role: string }[];
-  const coaches = coachRows.map((c) => groupSummary(db, viewer, toUser(c), dreamerIdsForCoach(db, c.id)));
-  const ids = allDreamerIds(db);
+    .all(demo) as { id: number; email: string; name: string; role: string }[])
+    .map((c) => ({ ...c, role: (db.prepare(`SELECT ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE u.id = ?`).get(c.id) as { d: number }).d ? 'director' : 'coach' }))
+    .filter((c) => orgId == null || dreamerIds(db, viewer, { coachUserId: c.id, orgId }).length > 0);
+  const coaches = coachRows.map((c) => groupSummary(db, viewer, toUser(c), dreamerIds(db, viewer, { coachUserId: c.id, orgId }), orgId != null));
   const all = groupSummary(db, viewer, null, ids);
-  const thisMonth = db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE status = 'completed' AND occurred_at >= ?`).get(utcMonthStart(Date.now())) as { n: number };
-  const unassigned = db.prepare('SELECT COUNT(*) AS n FROM dreamers WHERE coach_user_id IS NULL').get() as { n: number };
+  const thisMonth = db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE status = 'completed' AND occurred_at >= ? AND dreamer_id IN (${inList})`).get(utcMonthStart(Date.now()), ...ids) as { n: number };
+  const unassigned = db.prepare(`SELECT COUNT(*) AS n FROM dreamers WHERE coach_user_id IS NULL AND id IN (${inList})`).get(...ids) as { n: number };
   const careLatest: Partial<Record<RatingCategory, number>> = {};
   const entries = ids.map((id) => q.latestRatings(db, staffScope(viewer, id)));
   for (const cat of RATING_CATEGORIES) {
@@ -278,8 +298,8 @@ export function directorOverview(db: DB, viewer: Viewer): DirectorOverview {
   };
 }
 
-export function directorDreamers(db: DB, viewer: Viewer): DirectorDreamerRow[] {
-  return allDreamerIds(db)
+export function directorDreamers(db: DB, viewer: Viewer, orgId: number | null = null): DirectorDreamerRow[] {
+  return dreamerIds(db, viewer, { orgId })
     .map((id) => {
       const entry = caseloadEntry(db, viewer, id);
       return { ...entry, careChange: careChangeFor(sessionCareSeries(db, viewer, id)), sessionsCompleted: entry.snapshot.sessionsCompleted };
@@ -288,12 +308,13 @@ export function directorDreamers(db: DB, viewer: Viewer): DirectorDreamerRow[] {
 }
 
 export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachDetail | null {
-  const c = db.prepare(`SELECT id, email, name, role FROM users WHERE id = ? AND role IN ('coach','director')`).get(coachUserId) as
-    | { id: number; email: string; name: string; role: string }
+  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
+    | { id: number; email: string; name: string; role: string; is_director: number }
     | undefined;
   if (!c) return null;
-  const ids = dreamerIdsForCoach(db, coachUserId);
-  const program = q.getProgram(db, (db.prepare('SELECT id FROM programs ORDER BY id LIMIT 1').get() as { id: number }).id);
+  c.role = c.is_director ? 'director' : 'coach';
+  const ids = dreamerIds(db, viewer, { coachUserId });
+  const program = q.getProgram(db, realmProgramId(db, viewer));
   return {
     summary: groupSummary(db, viewer, toUser(c), ids),
     caseload: ids.map((id) => caseloadEntry(db, viewer, id)).sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name)),
@@ -301,6 +322,9 @@ export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachD
   };
 }
 
-export function listStaff(db: DB): User[] {
-  return (db.prepare(`SELECT id, email, name, role FROM users WHERE role IN ('coach','director') ORDER BY role = 'director', name`).all() as { id: number; email: string; name: string; role: string }[]).map(toUser);
+/** People who can coach, in the viewer's realm. */
+export function listStaff(db: DB, viewer: Viewer): User[] {
+  return (db
+    .prepare(`SELECT u.id, u.email, u.name, CASE WHEN ${HAS_VIEW('u', 'director')} THEN 'director' ELSE 'coach' END AS role FROM users u WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')}) ORDER BY ${HAS_VIEW('u', 'director')}, u.name`)
+    .all(viewer.isDemo ? 1 : 0) as { id: number; email: string; name: string; role: string }[]).map(toUser);
 }

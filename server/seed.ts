@@ -925,7 +925,7 @@ function insert(stmt: Statement, ...values: unknown[]): number {
   return id;
 }
 function insertUser(db: DB, p: Person, role: 'dreamer' | 'coach' | 'director', hash: string): number {
-  const r = db.prepare('INSERT INTO users (email, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?)').run(p.email, hash, p.name, role, at(monthStartUTC(9)));
+  const r = db.prepare('INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, ?, ?, ?, 1)').run(p.email, hash, p.name, role, at(monthStartUTC(9)), JSON.stringify([role]));
   return Number(r.lastInsertRowid);
 }
 
@@ -935,18 +935,14 @@ export function resetAndSeed(db: DB): SeedSummary {
   rnd = mulberry32(20260216);
   idRnd = mulberry32(48151623);
   wordsRnd = mulberry32(31415926);
-  db.exec(`
-    DELETE FROM journal_entries; DELETE FROM actions; DELETE FROM ratings; DELETE FROM dream_progress;
-    DELETE FROM check_ins; DELETE FROM coaching_sessions; DELETE FROM dreams; DELETE FROM dreamers;
-    DELETE FROM auth_sessions; DELETE FROM login_attempts; DELETE FROM users; DELETE FROM programs;
-  `);
+  clearDemoData(db);
   const hash = hashPassword(DEMO_PASSWORD);
   const seed = db.transaction(() => {
     const programStart = monthStartUTC(8);
     const programEnd = addDays(new Date(Date.UTC(programStart.getUTCFullYear(), programStart.getUTCMonth() + 10, 1)), -1);
     const programId = Number(
       db
-        .prepare('INSERT INTO programs (name, description, slot_labels, slot_guidance, starts_on, ends_on) VALUES (?, ?, ?, ?, ?, ?)')
+        .prepare('INSERT INTO programs (name, description, slot_labels, slot_guidance, starts_on, ends_on, is_demo) VALUES (?, ?, ?, ?, ?, ?, 1)')
         .run(
           `Employee Dream Series ${programStart.getUTCFullYear()}`,
           'A ten-month Dream Coaching program for employees: monthly one-on-ones, four dreams, and the CARE framework.',
@@ -1457,13 +1453,103 @@ export function resetAndSeed(db: DB): SeedSummary {
         counts.ratings++; counts.journal++; counts.private++;
       }
     }
+    seedOrgsAndSurvey(db, directorId);
     return counts;
   });
   return seed();
 }
 
+/** Removes the sample data only; real people, orgs and surveys are never touched. */
+export function clearDemoData(db: DB): void {
+  const demoDreamers = `(SELECT d.id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = 1)`;
+  const demoUsers = `(SELECT id FROM users WHERE is_demo = 1)`;
+  db.exec(`
+    DELETE FROM survey_answers WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
+    DELETE FROM survey_recipients WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
+    DELETE FROM survey_questions WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
+    DELETE FROM surveys WHERE is_demo = 1;
+    DELETE FROM invite_links WHERE org_id IN (SELECT id FROM orgs WHERE is_demo = 1);
+    DELETE FROM org_members WHERE org_id IN (SELECT id FROM orgs WHERE is_demo = 1) OR user_id IN ${demoUsers};
+    DELETE FROM orgs WHERE is_demo = 1;
+    DELETE FROM journal_entries WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM actions WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM ratings WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM dream_progress WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM check_ins WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM coaching_sessions WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM dreams WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM dreamers WHERE user_id IN ${demoUsers};
+    DELETE FROM auth_sessions WHERE user_id IN ${demoUsers};
+    DELETE FROM login_attempts;
+    DELETE FROM users WHERE is_demo = 1;
+    DELETE FROM programs WHERE is_demo = 1;
+  `);
+}
+
+/** Demo orgs (communities the fictional dreamers belong to), one invite link each, and a sample survey. */
+const DEMO_ORGS: { name: string; dreamers: string[] }[] = [
+  { name: 'Oakwood Commons', dreamers: ['alicia', 'marcus', 'tamsin', 'victor'] },
+  { name: 'Cedar Court', dreamers: ['darnell', 'hana', 'sam'] },
+  { name: 'Home Office', dreamers: ['owen', 'lena', 'grace', 'theo'] },
+];
+function seedOrgsAndSurvey(db: DB, directorId: number): void {
+  const r = mulberry32(8675309);
+  const created = at(monthStartUTC(9));
+  const insMember = db.prepare('INSERT OR IGNORE INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)');
+  const orgOf = new Map<number, number>();
+  for (const [i, o] of DEMO_ORGS.entries()) {
+    const orgId = Number(db.prepare('INSERT INTO orgs (name, is_demo, created_at) VALUES (?, 1, ?)').run(o.name, created).lastInsertRowid);
+    for (const first of o.dreamers) {
+      const u = db.prepare(`SELECT u.id, d.coach_user_id AS coach FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.email = ?`).get(`${first}@dreamcoach.demo`) as { id: number; coach: number | null } | undefined;
+      if (!u) continue;
+      insMember.run(orgId, u.id, created);
+      orgOf.set(u.id, orgId);
+      if (u.coach) insMember.run(orgId, u.coach, created); // a coach belongs to every org they coach in
+    }
+    db.prepare(`INSERT INTO invite_links (token, org_id, label, views, active, uses, created_by, created_at, updated_at) VALUES (?, ?, ?, '["dreamer"]', 1, ?, ?, ?, ?)`)
+      .run(`demo-${o.name.toLowerCase().replace(/[^a-z]+/g, '-')}-residents`, orgId, 'Residents', o.dreamers.length, directorId, created, created);
+    if (i === 0) db.prepare(`INSERT INTO invite_links (token, org_id, label, views, active, uses, created_by, created_at, updated_at) VALUES (?, ?, ?, '["coach"]', 0, 1, ?, ?, ?)`)
+      .run('demo-oakwood-coaches', orgId, 'Coaches (paused)', directorId, created, created);
+  }
+  // A sample survey: sent three weeks ago to every dreamer, most have answered.
+  const sent = new Date(Date.now() - 21 * 86400000).toISOString();
+  const surveyId = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at) VALUES (?, ?, 'open', 0, 1, ?, ?, ?, ?)`)
+    .run('Dream Series check-in', 'Five quick questions about how the program is going for you. Your answers go to the Dream Team director and help shape the months ahead.', directorId, sent, sent, sent).lastInsertRowid);
+  const insQ = db.prepare('INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const qs = [
+    Number(insQ.run(surveyId, 0, 'scale', 'How valuable have your one-on-one sessions been so far?', '[]', 'Not valuable', 'Extremely valuable', 1).lastInsertRowid),
+    Number(insQ.run(surveyId, 1, 'single_choice', 'How often would you like to meet with your coach?', JSON.stringify(['Every two weeks', 'Monthly', 'Every other month']), '', '', 1).lastInsertRowid),
+    Number(insQ.run(surveyId, 2, 'multi_choice', 'Which parts of the app do you use between sessions?', JSON.stringify(['Check-ins', 'Journal', 'Actions', 'Dream progress', 'None yet']), '', '', 0).lastInsertRowid),
+    Number(insQ.run(surveyId, 3, 'yes_no', 'Would you recommend the Dream Series to a neighbor or coworker?', '[]', '', '', 1).lastInsertRowid),
+    Number(insQ.run(surveyId, 4, 'long_text', 'What is one thing that would make the program better for you?', '[]', '', '', 0).lastInsertRowid),
+  ];
+  const wishes = [
+    'A reminder the day before my session would help.',
+    'More time in sessions — fifteen minutes goes fast.',
+    'I would love to meet other dreamers once in a while.',
+    'Honestly it is working. Keep the sessions short and focused.',
+    'Ideas for small actions when I feel stuck.',
+    'Evening session times for those of us on early shifts.',
+  ];
+  const dreamers = db.prepare(`SELECT u.id FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`).all() as { id: number }[];
+  const insR = db.prepare('INSERT INTO survey_recipients (survey_id, user_id, org_id, sent_at, submitted_at) VALUES (?, ?, ?, ?, ?)');
+  const insA = db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
+  dreamers.forEach((u, i) => {
+    const answered = i % 4 !== 3; // three in four have answered
+    const when = answered ? new Date(Date.parse(sent) + (1 + Math.floor(r() * 12)) * 86400000).toISOString() : null;
+    insR.run(surveyId, u.id, orgOf.get(u.id) ?? null, sent, when);
+    if (!answered) return;
+    insA.run(surveyId, qs[0], u.id, JSON.stringify(6 + Math.floor(r() * 5)));
+    insA.run(surveyId, qs[1], u.id, JSON.stringify(pick(['Every two weeks', 'Monthly', 'Monthly', 'Monthly', 'Every other month'], r)));
+    const used = ['Check-ins', 'Journal', 'Actions', 'Dream progress'].filter(() => r() < 0.5);
+    insA.run(surveyId, qs[2], u.id, JSON.stringify(used.length ? used : ['None yet']));
+    insA.run(surveyId, qs[3], u.id, JSON.stringify(r() < 0.9));
+    if (r() < 0.75) insA.run(surveyId, qs[4], u.id, JSON.stringify(wishes[i % wishes.length]));
+  });
+}
+
 export function seedIfEmpty(db: DB): SeedSummary | null {
-  const n = (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
+  const n = (db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_demo = 1').get() as { n: number }).n;
   if (n > 0) return null;
   const summary = resetAndSeed(db);
   console.log('Seeded demo data:', summary);

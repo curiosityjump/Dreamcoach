@@ -1,0 +1,74 @@
+import { Router, type Request } from 'express';
+import { z } from 'zod';
+import { requireAuth, requireRole } from '../auth.ts';
+import * as a from '../admin.ts';
+import { HttpError } from '../commands.ts';
+
+const role = z.enum(['dreamer', 'coach', 'director']);
+const id = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n)) throw new HttpError(404, 'Not found.', 'not_found'); return n; };
+const orgParam = (req: Request) => (req.query.orgId ? Number(req.query.orgId) : null);
+const parse = <S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> => {
+  const r = schema.safeParse(body);
+  if (!r.success) throw new HttpError(400, r.error.issues[0]?.message ?? 'Invalid input.', 'invalid');
+  return r.data;
+};
+
+/* ---------- Director: orgs, people, invite links, surveys ---------- */
+export const adminRouter = Router();
+adminRouter.use(requireRole('director'));
+
+adminRouter.get('/orgs', (req, res) => res.json(a.listOrgs(req.db, req.viewer!)));
+adminRouter.post('/orgs', (req, res) => res.status(201).json(a.createOrg(req.db, req.viewer!, parse(z.object({ name: z.string().max(120) }), req.body).name)));
+adminRouter.patch('/orgs/:id', (req, res) => res.json(a.updateOrg(req.db, req.viewer!, id(req.params.id), parse(z.object({ name: z.string().max(120).optional(), archived: z.boolean().optional() }), req.body))));
+
+adminRouter.get('/people', (req, res) => res.json(a.listPeople(req.db, req.viewer!, orgParam(req))));
+adminRouter.patch('/people/:id', (req, res) =>
+  res.json(a.updatePerson(req.db, req.viewer!, id(req.params.id), parse(z.object({
+    name: z.string().max(120).optional(), views: z.array(role).optional(), landingView: role.optional(),
+    orgIds: z.array(z.number().int()).optional(), password: z.string().max(200).optional(),
+  }), req.body))));
+
+const linkBody = z.object({
+  orgId: z.number().int().optional(), label: z.string().max(120).optional(), views: z.array(role).optional(),
+  coachUserId: z.number().int().nullable().optional(), active: z.boolean().optional(),
+  maxUses: z.number().int().min(1).max(100000).nullable().optional(), expiresAt: z.string().datetime().nullable().optional(), regenerate: z.boolean().optional(),
+});
+adminRouter.get('/invites', (req, res) => res.json(a.listLinks(req.db, req.viewer!, orgParam(req))));
+adminRouter.post('/invites', (req, res) => res.status(201).json(a.createLink(req.db, req.viewer!, parse(linkBody, req.body))));
+adminRouter.patch('/invites/:id', (req, res) => res.json(a.updateLink(req.db, req.viewer!, id(req.params.id), parse(linkBody, req.body))));
+adminRouter.delete('/invites/:id', (req, res) => { a.deleteLink(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
+
+const question = z.object({
+  id: z.number().int().optional(),
+  type: z.enum(['short_text', 'long_text', 'single_choice', 'multi_choice', 'scale', 'yes_no']),
+  prompt: z.string().max(500), options: z.array(z.string().max(200)).max(20).default([]),
+  lowLabel: z.string().max(60).default(''), highLabel: z.string().max(60).default(''), required: z.boolean().default(false),
+});
+const surveyBody = z.object({
+  title: z.string().max(200).optional(), description: z.string().max(2000).optional(), anonymous: z.boolean().optional(),
+  questions: z.array(question).max(50).optional(), status: z.enum(['open', 'closed']).optional(),
+});
+const audience = z.object({ orgIds: z.union([z.literal('all'), z.array(z.number().int()).min(1)]), views: z.array(role).min(1) });
+
+adminRouter.get('/surveys', (req, res) => res.json(a.listSurveys(req.db, req.viewer!)));
+adminRouter.post('/surveys', (req, res) => res.status(201).json(a.createSurvey(req.db, req.viewer!, parse(surveyBody, req.body))));
+adminRouter.get('/surveys/:id', (req, res) => res.json(a.getSurvey(req.db, req.viewer!, id(req.params.id))));
+adminRouter.patch('/surveys/:id', (req, res) => res.json(a.updateSurvey(req.db, req.viewer!, id(req.params.id), parse(surveyBody, req.body))));
+adminRouter.delete('/surveys/:id', (req, res) => { a.deleteSurvey(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
+adminRouter.post('/surveys/:id/duplicate', (req, res) => res.status(201).json(a.duplicateSurvey(req.db, req.viewer!, id(req.params.id))));
+adminRouter.post('/surveys/:id/audience', (req, res) => { const b = parse(audience, req.body); res.json(a.previewAudience(req.db, req.viewer!, b.orgIds, b.views)); });
+adminRouter.post('/surveys/:id/send', (req, res) => { const b = parse(audience, req.body); res.json(a.sendSurvey(req.db, req.viewer!, id(req.params.id), b.orgIds, b.views)); });
+adminRouter.get('/surveys/:id/results', (req, res) => res.json(a.surveyResults(req.db, req.viewer!, id(req.params.id), orgParam(req))));
+adminRouter.get('/surveys/:id/export.csv', (req, res) => {
+  const csv = a.surveyCsv(req.db, req.viewer!, id(req.params.id));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="survey-${id(req.params.id)}.csv"`);
+  res.send('﻿' + csv);
+});
+
+/* ---------- Everyone: surveys sent to me ---------- */
+export const surveysRouter = Router();
+surveysRouter.use(requireAuth);
+surveysRouter.get('/', (req, res) => res.json(a.mySurveys(req.db, req.viewer!)));
+surveysRouter.get('/:id', (req, res) => res.json(a.mySurvey(req.db, req.viewer!, id(req.params.id))));
+surveysRouter.post('/:id/submit', (req, res) => res.json(a.submitSurvey(req.db, req.viewer!, id(req.params.id), parse(z.object({ answers: z.record(z.unknown()) }), req.body).answers)));

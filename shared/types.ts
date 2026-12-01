@@ -44,7 +44,16 @@ export interface AuthState {
   dreamerId: number | null;
   /** True when a coach/director has at least one dreamer assigned (director may coach). */
   coachesDreamers: boolean;
+  /** Every view this account may use; `user.role` is the one in use now. */
+  views: Role[];
+  /** A sample-data account (reached from the Demo page). */
+  isDemo: boolean;
+  orgs: OrgRef[];
+  /** Surveys sent to this person that they have not answered yet. */
+  pendingSurveys: number;
 }
+
+export interface OrgRef { id: number; name: string }
 
 export interface Program {
   id: number;
@@ -68,6 +77,7 @@ export interface DreamerProfile {
   /** Short free-text context the dreamer chose to share (department, pronouns, etc.). */
   about: string | null;
   coach: { id: number; userId: number; name: string; initials: string } | null;
+  orgs: OrgRef[];
   program: Program;
 }
 
@@ -311,6 +321,8 @@ export interface CaseloadEntry {
 export interface CoachDashboard {
   coach: User;
   caseload: CaseloadEntry[];
+  /** Orgs the coach's whole caseload spans (for filtering); empty when dreamers have no org. */
+  orgs: (OrgRef & { dreamers: number })[];
   stats: {
     /** Everyone in the caseload, paused and completed dreamers included. */
     dreamers: number;
@@ -413,4 +425,131 @@ export interface ApiError {
   error: string;
   code?: string;
   details?: unknown;
+}
+
+/* ---------- Orgs, people and invite links (Director) ---------- */
+
+export interface OrgSummary extends OrgRef {
+  archivedAt: string | null;
+  createdAt: string;
+  members: number;
+  dreamers: number;
+  coaches: number;
+  activeLinks: number;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  email: string;
+  initials: string;
+  views: Role[];
+  /** The view this person lands in when they sign in. */
+  landingView: Role;
+  orgs: OrgRef[];
+  dreamerId: number | null;
+  coachName: string | null;
+  createdAt: string;
+}
+
+export interface InviteLink {
+  id: number;
+  token: string;
+  org: OrgRef;
+  label: string;
+  /** Views an account created through this link starts with. */
+  views: Role[];
+  /** New dreamers are assigned to this coach, if set. */
+  coach: { id: number; name: string } | null;
+  active: boolean;
+  maxUses: number | null;
+  expiresAt: string | null;
+  uses: number;
+  createdAt: string;
+  /** Why the link currently refuses sign-ups, or null when it works. */
+  blockedReason: 'inactive' | 'expired' | 'used_up' | 'org_archived' | null;
+}
+
+/** What the sign-up page learns from an invite token. */
+export interface InvitePreview {
+  valid: boolean;
+  reason: InviteLink['blockedReason'] | 'not_found';
+  orgName: string | null;
+  views: Role[];
+}
+
+/* ---------- Surveys ---------- */
+
+export type SurveyQuestionType = 'short_text' | 'long_text' | 'single_choice' | 'multi_choice' | 'scale' | 'yes_no';
+export type SurveyStatus = 'draft' | 'open' | 'closed';
+export type SurveyAnswerValue = string | number | boolean | string[];
+
+export interface SurveyQuestion {
+  id: number;
+  type: SurveyQuestionType;
+  prompt: string;
+  /** Choices for single_choice / multi_choice. */
+  options: string[];
+  /** Optional end labels for a 0–10 scale. */
+  lowLabel: string;
+  highLabel: string;
+  required: boolean;
+}
+export type SurveyQuestionInput = Omit<SurveyQuestion, 'id'> & { id?: number };
+
+export interface SurveySummary {
+  id: number;
+  title: string;
+  description: string;
+  status: SurveyStatus;
+  anonymous: boolean;
+  questionCount: number;
+  recipients: number;
+  responses: number;
+  createdAt: string;
+  sentAt: string | null;
+  closedAt: string | null;
+}
+
+export interface SurveyDetail extends SurveySummary {
+  questions: SurveyQuestion[];
+  /** Recipients by org (org null = people in no org). */
+  audience: { org: OrgRef | null; recipients: number; responses: number }[];
+}
+
+export interface SurveyQuestionResult {
+  question: SurveyQuestion;
+  answered: number;
+  /** Choice / yes-no questions: count per option, in option order. */
+  counts: { option: string; count: number }[];
+  /** Scale questions. */
+  average: number | null;
+  distribution: number[];
+  /** Text questions (names are null on anonymous surveys). */
+  texts: { text: string; name: string | null; orgName: string | null }[];
+}
+
+export interface SurveyResults {
+  survey: SurveyDetail;
+  recipients: number;
+  responses: number;
+  questions: SurveyQuestionResult[];
+  /** Who has and hasn't answered (empty on anonymous surveys). */
+  people: { id: number; name: string; orgName: string | null; submittedAt: string | null }[];
+}
+
+/** A survey as its recipient sees it. */
+export interface MySurvey {
+  id: number;
+  title: string;
+  description: string;
+  anonymous: boolean;
+  status: SurveyStatus;
+  questionCount: number;
+  sentAt: string;
+  submittedAt: string | null;
+}
+export interface MySurveyDetail extends MySurvey {
+  questions: SurveyQuestion[];
+  answers: Record<number, SurveyAnswerValue>;
 }

@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
 import { seedIfEmpty, resetAndSeed } from './seed.ts';
+import { ensureAdmin } from './admin.ts';
 
 const port = Number(process.env.DC_PORT ?? process.env.PORT ?? 3000);
 const dbFile = path.resolve(process.cwd(), process.env.DC_DB ?? 'data/dreamcoach.db');
 
-if (process.env.DC_RESET_DB === '1') {
+// DC_WIPE_DB=1 deletes the whole database file (tests only). DC_RESET_DB=1 reseeds the sample data and
+// leaves real accounts, orgs and surveys alone.
+if (process.env.DC_WIPE_DB === '1') {
   for (const suffix of ['', '-wal', '-shm']) {
     try { fs.unlinkSync(dbFile + suffix); } catch { /* ignore */ }
   }
@@ -16,6 +19,8 @@ if (process.env.DC_RESET_DB === '1') {
 const db = openDatabase(dbFile);
 if (process.env.DC_RESET_DB === '1') resetAndSeed(db);
 else seedIfEmpty(db);
+const admin = ensureAdmin(db);
+if (admin) console.log(`Director account ready: ${admin}`);
 
 const app = createApp(db);
 app.listen(port, () => {

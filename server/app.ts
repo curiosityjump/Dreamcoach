@@ -8,6 +8,7 @@ import { HttpError } from './commands.ts';
 import { authRouter } from './routes/auth.ts';
 import { dreamersRouter } from './routes/dreamers.ts';
 import { coachRouter, directorRouter } from './routes/staff.ts';
+import { adminRouter, surveysRouter } from './routes/admin.ts';
 
 export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   const app = express();
@@ -29,6 +30,8 @@ export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   app.use('/api/dreamers', dreamersRouter);
   app.use('/api/coach', coachRouter);
   app.use('/api/director', directorRouter);
+  app.use('/api/admin', adminRouter);
+  app.use('/api/surveys', surveysRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.', code: 'not_found' }));
 
   // Serve the built client when present (production / demo mode).

@@ -66,6 +66,7 @@ export interface AuthSessionRow {
   last_seen_at: string;
   expires_at: string;
   private_unlocked_until: string | null;
+  active_view: string | null;
 }
 
 export function createAuthSession(db: DB, userId: number): string {
@@ -125,7 +126,12 @@ export function setPrivateUnlocked(db: DB, token: string, unlocked: boolean): st
 /* ---------- Request context ---------- */
 
 export interface Viewer {
+  /** `user.role` is the view this session is using right now (one of `views`). */
   user: User;
+  /** Every view this person may use. */
+  views: Role[];
+  /** Sample-data accounts and real accounts never see each other. */
+  isDemo: boolean;
   token: string;
   /** Dreamer profile id when the user is a dreamer. */
   dreamerId: number | null;
@@ -142,6 +148,16 @@ declare global {
     }
   }
 }
+
+const ALL_VIEWS: Role[] = ['dreamer', 'coach', 'director'];
+export function parseViews(json: string | null | undefined, fallback: Role): Role[] {
+  let list: unknown = [];
+  try { list = JSON.parse(json ?? '[]'); } catch { /* fall through */ }
+  const views = ALL_VIEWS.filter((v) => Array.isArray(list) && list.includes(v));
+  return views.length ? views : [fallback];
+}
+/** SQL: does this user row have the view enabled? */
+export const HAS_VIEW = (alias: string, view: Role) => `(${alias}.views LIKE '%"${view}"%')`;
 
 export function initials(name: string): string {
   return name
@@ -160,14 +176,20 @@ export function loadViewer(db: DB, token: string | undefined, idleMs?: number): 
   if (!token) return null;
   const sess = touchAuthSession(db, token, idleMs);
   if (!sess) return null;
-  const user = db.prepare('SELECT id, email, name, role, created_at FROM users WHERE id = ?').get(sess.user_id) as
-    | { id: number; email: string; name: string; role: string; created_at: string }
+  const user = db.prepare('SELECT id, email, name, role, created_at, views, is_demo FROM users WHERE id = ?').get(sess.user_id) as
+    | { id: number; email: string; name: string; role: string; created_at: string; views: string; is_demo: number }
     | undefined;
   if (!user) return null;
+  const views = parseViews(user.views, user.role as Role);
+  // The view in use: the one this session switched to, if still enabled; otherwise the person's landing view.
+  const active = sess.active_view && views.includes(sess.active_view as Role) ? (sess.active_view as Role) : views.includes(user.role as Role) ? (user.role as Role) : views[0]!;
+  user.role = active;
   const dreamer = db.prepare('SELECT id FROM dreamers WHERE user_id = ?').get(user.id) as { id: number } | undefined;
   const unlocked = user.role === 'dreamer' && !!sess.private_unlocked_until;
   return {
     user: toUser(user),
+    views,
+    isDemo: !!user.is_demo,
     token,
     dreamerId: dreamer?.id ?? null,
     privateUnlocked: unlocked,
