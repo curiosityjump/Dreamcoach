@@ -90,8 +90,9 @@ test('CARE: rate from the wheel and save; privatise a self entry from history', 
   const box = (await wheel.boundingBox())!;
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
-  // The wheel is drawn with ~58px label padding on each side of the viewBox; the data radius is the rest.
-  const r = (Math.min(box.width, box.height) / 2) * ((Math.min(box.width, box.height) / 2 - 58 * (box.width / 380)) / (Math.min(box.width, box.height) / 2));
+  // The wheel's viewBox is 380 wide with 58 of label padding on each side (the empty bands above and below are
+  // cropped, so the picture is wider than it is tall); the data radius is the rest of the half-width.
+  const r = (box.width / 380) * (380 / 2 - 58);
   // Top-left quadrant = Energy. Pick a value different from the current one so a change is pending:
   // 0.35·r on each axis → distance ≈ 0.49r → 5; if the current value is already 5, use 0.6 → ≈ 0.85r → 8/9.
   const current = (await api(ctx, 'get', '/dreamers/me/overview')).snapshot.latest.energy?.value;
@@ -181,7 +182,20 @@ test('phone layout: no horizontal overflow on the main dreamer pages', async ({ 
   for (const path of ['/home', '/dreams', '/actions', '/care', '/care/energy', '/journal', '/check-in', '/sessions']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const overflow = await page.evaluate(() => {
+      // The page clips sideways overflow, so scrollWidth cannot see it: measure the boxes instead.
+      const vw = document.documentElement.clientWidth;
+      let worst = 0;
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('svg') || el.classList.contains('sr-only') || el.classList.contains('skip-link')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2 || getComputedStyle(el).visibility === 'hidden') continue;
+        let clipped = false;
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') { clipped = true; break; }
+        if (!clipped) worst = Math.max(worst, r.right - vw, -r.left);
+      }
+      return Math.round(worst);
+    });
     expect(overflow, `${path} overflows horizontally by ${overflow}px`).toBeLessThanOrEqual(1);
   }
   await ctx.close();

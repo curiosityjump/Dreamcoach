@@ -8,8 +8,9 @@ import { Link, useParams } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { useCreateJournal, useDeleteProgress, useDreamHistory, useDreams, useOverview, useSessions, useUpdateProgress } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
-import { Bar, Button, Card, CardHead, ConfirmDialog, Delta, Dropdown, EmptyState, Field, LoadingPage, Modal, PercentInput, PrivacyToggle, PrivateChip, Segmented, Skeleton, SourceChip, TextArea } from '@/components/ui';
+import { Bar, Button, Card, CardHead, ConfirmDialog, Delta, Dropdown, EmptyState, Field, LoadingPage, Modal, PercentInput, PrivateChip, Segmented, Skeleton, SourceChip, TextArea } from '@/components/ui';
 import { IconArrowLeft, IconChevronLeft, IconChevronRight, IconCompass, IconEdit, IconInfo, IconLock, IconMore, IconPen, IconPlus, IconTarget, IconTrash, IconUnlock } from '@/components/icons';
+import { ShareChoice } from './CareShared';
 import { SourceLegend, TrendChart, type TrendPoint } from '@/components/charts';
 import { useToast } from '@/components/toast';
 import { fmtDate, fmtDateTime, firstName, plural, relativeTime } from '@/lib/format';
@@ -124,10 +125,8 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
           </Card>
         ) : (
           <div className="dd-head-text">
-            <button type="button" className="dd-head-title-btn" onClick={() => setEditing(true)} title="Click to edit" data-testid="dream-title">
-              <h1 className="dd-head-title">{dream.title}</h1>
-              <span className="dd-head-pencil" aria-hidden><IconEdit /></span>
-            </button>
+            {/* A plain heading (a heading inside a button is read as neither); Edit is the button below. */}
+            <h1 className="dd-head-title" data-testid="dream-title">{dream.title || 'Untitled dream'}</h1>
             <p className={`dd-head-desc${dream.description ? '' : ' muted'}`}>{dream.description || 'Add a line or two about what this dream looks like when it’s real.'}</p>
             <div className="row-wrap dd-head-actions">
               <Button variant="ghost" size="sm" onClick={() => setEditing(true)} data-testid="dream-edit-inline"><IconEdit /> Edit title or description</Button>
@@ -149,7 +148,7 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
                   {dream.progress == null ? (
                     <span className="muted small">Nothing recorded yet</span>
                   ) : base ? (
-                    <SessionDelta value={dream.progress} base={base} suffix=" pts" />
+                    <SessionDelta value={dream.progress} base={base} suffix=" points" />
                   ) : entries.length === 1 ? (
                     <span className="muted small">First update</span>
                   ) : null}
@@ -305,6 +304,7 @@ function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; pre
   const update = useUpdateProgress('me');
   const remove = useDeleteProgress('me');
   const [confirmHide, setConfirmHide] = useState(false);
+  const [confirmShare, setConfirmShare] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { draft, setDraft, patchDraft, covered: keptCovered } = useKeptDraft<EditDraft>(`progress-${entry.id}`, editDraftPrivate);
   const [unlocking, setUnlocking] = useState(false);
@@ -375,7 +375,7 @@ function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; pre
     <div className={`list-item dd-entry${entry.isPrivate ? ' dd-entry-private' : ''}`} data-testid="progress-entry" data-entry-id={entry.id} data-source={entry.source}>
       <div className="dd-entry-value">
         <span className="dd-entry-pct tnum">{entry.value}%</span>
-        {delta != null ? <Delta value={delta} digits={0} suffix=" pts" /> : <span className="muted tiny">first</span>}
+        {delta != null ? <Delta value={delta} digits={0} suffix=" points" /> : <span className="muted tiny">first</span>}
       </div>
       <div className="grow dd-entry-body">
         <div className="row-wrap dd-entry-meta">
@@ -393,11 +393,11 @@ function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; pre
       </div>
       <Dropdown
         trigger={(open) => (
-          <Button variant="ghost" icon size="sm" aria-label="Options for this update" aria-expanded={open} data-testid="progress-entry-menu" loading={update.isPending && !editingNote}><IconMore /></Button>
+          <Button variant="ghost" icon size="sm" aria-label={`Options for the ${entry.value}% update of ${fmtDate(entry.occurredAt)}`} aria-expanded={open} data-testid="progress-entry-menu" loading={update.isPending && !editingNote}><IconMore /></Button>
         )}
       >
         {!detached && !shareBlocked && (
-          <button type="button" className="menu-item" onClick={() => (entry.isPrivate ? void setPrivacy(false) : isSession ? setConfirmHide(true) : void setPrivacy(true))} data-testid="progress-entry-privacy">
+          <button type="button" className="menu-item" onClick={() => (entry.isPrivate ? setConfirmShare(true) : isSession ? setConfirmHide(true) : void setPrivacy(true))} data-testid="progress-entry-privacy">
             {entry.isPrivate ? <><IconUnlock /> Share update with coach</> : <><IconLock /> Make update private</>}
           </button>
         )}
@@ -426,6 +426,15 @@ function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; pre
         )}
       </Dropdown>
 
+      <ConfirmDialog
+        open={confirmShare}
+        onClose={() => setConfirmShare(false)}
+        onConfirm={() => { setConfirmShare(false); void setPrivacy(false); }}
+        title="Share this update with your coach?"
+        body={`Your coach and the Director will be able to see this ${entry.value}%${entry.note ? ' and its note, unless the note is private' : ''}. You can make it private again later.`}
+        confirmLabel="Share"
+        loading={update.isPending}
+      />
       <ConfirmDialog
         open={confirmHide}
         onClose={() => setConfirmHide(false)}
@@ -536,10 +545,7 @@ function EntryEditDialog({ entry, draft, onChange, covered, onClose, onShowPriva
         )}
         {merged && !covered && <div className="muted tiny" data-testid="entry-edit-kept">Your private note is back, with what you typed below it.</div>}
         {hasNote && !covered && !entry.isPrivate && (
-          <div className="spread dd-privacy-row">
-            <span className="small">Your note</span>
-            <span data-testid="entry-edit-note-private"><PrivacyToggle value={notePrivate} onChange={setNotePrivate} /></span>
-          </div>
+          <ShareChoice caption="Your note" testId="entry-edit-note-private" value={notePrivate} onChange={setNotePrivate} labels={['Note shared with coach', 'Note private']} />
         )}
         {hasNote && entry.isPrivate && <div className="muted tiny">This update is private, so its note is private too.</div>}
         {hiddenNote && !unlocked && (
@@ -607,7 +613,7 @@ function ReflectionComposer({ dreamId }: { dreamId: number }) {
       {expanded && (
         // Pressing a control here keeps focus in the text box (some browsers never focus a pressed button).
         <div className="spread dd-reflect-foot fade-in" onMouseDown={(e) => e.preventDefault()}>
-          {covered ? <span /> : <span data-testid="reflection-private"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" /></span>}
+          {covered ? <span /> : <ShareChoice testId="reflection-private" value={isPrivate} onChange={setIsPrivate} labels={['Reflection shared with coach', 'Reflection private']} />}
           <div className="row">
             <Button variant="ghost" size="sm" onClick={reset} disabled={create.isPending}>Cancel</Button>
             <Button variant="primary" size="sm" onClick={() => void save()} disabled={!hasText} loading={create.isPending} data-testid="reflection-save">Save reflection</Button>

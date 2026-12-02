@@ -143,3 +143,34 @@ export function useKeptDraft<T>(key: string, isPrivate: (draft: T) => boolean): 
   const patchDraft = useCallback((patch: Partial<T>) => update((prev) => (prev === null ? null : { ...prev, ...patch })), [update]);
   return { draft: rec?.draft ?? null, setDraft, patchDraft, covered: !!rec && !unlocked && rec.shownPrivate && isPrivate(rec.draft) };
 }
+
+/**
+ * A draft kept in this browser tab (sessionStorage) so a reload, or a phone clearing the page while it sat in the
+ * background, does not lose it. Returns what was stored when the form opened, and `store` to keep it up to date
+ * (null clears it). Callers leave private parts out: nothing private is written to storage. Kept per person, and
+ * gone when the tab closes. Never throws: no storage just means no memory.
+ */
+export function useStoredDraft<T>(name: string): [T | null, (draft: T | null) => void] {
+  const userId = useAuth().auth?.user.id ?? 0;
+  const key = `dc:draft:${userId}:${name}`;
+  const [initial] = useState<T | null>(() => {
+    try { const raw = window.sessionStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
+  });
+  const store = useCallback((draft: T | null) => {
+    try {
+      if (draft === null) window.sessionStorage.removeItem(key);
+      else window.sessionStorage.setItem(key, JSON.stringify(draft));
+    } catch { /* not kept */ }
+  }, [key]);
+  return [initial, store];
+}
+
+/** Said above a form that opened with a stored draft in it; "Start over" empties the form. */
+export function DraftRestored({ onDiscard, testId = 'draft-restored' }: { onDiscard: () => void; testId?: string }) {
+  return (
+    <div className="dc-restored" role="status" data-testid={testId}>
+      <span>We kept what you were writing.</span>
+      <button type="button" className="dc-text-btn hit" onClick={onDiscard} data-testid={`${testId}-discard`}>Start over</button>
+    </div>
+  );
+}

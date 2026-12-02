@@ -61,6 +61,10 @@ export function WheelOfLife({
   const cx = size / 2;
   const cy = size / 2;
   const R = size / 2 - pad;
+  // The names sit on the diagonals, so the bands above and below the circle are empty: crop them out of the viewBox.
+  const hasFoot = !!(valueLabel || (compare && compareLabel));
+  const vbY = Math.max(0, pad - 14);
+  const vbH = size - 2 * vbY + (hasFoot ? 16 : 0);
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<CareCategory | null>(null);
   // The press in progress. A mouse or pen rates as it drags. A touch starts as a tap and becomes a drag only
@@ -73,7 +77,7 @@ export function WheelOfLife({
     const svg = ref.current!;
     const rect = svg.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * size - cx;
-    const y = ((e.clientY - rect.top) / rect.height) * size - cy;
+    const y = ((e.clientY - rect.top) / rect.height) * vbH + vbY - cy;
     const dist = Math.sqrt(x * x + y * y);
     let deg = (Math.atan2(y, x) * 180) / Math.PI + 90;
     if (deg < 0) deg += 360;
@@ -106,7 +110,7 @@ export function WheelOfLife({
   return (
     <svg
       ref={ref}
-      viewBox={`0 0 ${size} ${size}`}
+      viewBox={`0 ${vbY} ${size} ${vbH}`}
       width="100%"
       style={{ maxWidth: size, display: 'block', margin: '0 auto', overflow: 'visible', touchAction: interactive ? 'pan-y pinch-zoom' : undefined, cursor: interactive ? (hover && locked.includes(hover) ? 'not-allowed' : 'crosshair') : undefined, userSelect: 'none' }}
       role={interactive ? 'group' : 'img'}
@@ -212,8 +216,8 @@ export function WheelOfLife({
         ))}
       {(valueLabel || (compare && compareLabel)) && (
         <g fontSize={11} fontFamily="var(--font-body)" fill="var(--muted)">
-          {valueLabel && <text x={8} y={size - 8}>{valueLabel}</text>}
-          {compare && compareLabel && <text x={size - 8} y={size - 8} textAnchor="end">- - {compareLabel}</text>}
+          {valueLabel && <text x={8} y={vbY + vbH - 6}>{valueLabel}</text>}
+          {compare && compareLabel && <text x={size - 8} y={vbY + vbH - 6} textAnchor="end">- - {compareLabel}</text>}
         </g>
       )}
     </svg>

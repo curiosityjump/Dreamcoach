@@ -124,7 +124,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
           {dreams.map((d) => (
             <Card key={d.id} pad="sm" className={`cv-dream${d.achievedAt ? ' is-achieved' : ''}`} data-testid="overview-dream-card" data-dream-id={d.id}>
               <div className="cv-eyebrow">{d.slotLabel}</div>
-              <h3 className="cv-dream-title">{d.title}</h3>
+              <h2 className="cv-dream-title">{d.title}</h2>
               <div className="cv-dream-progress">
                 <span className="cv-dream-pct tnum">{d.progress == null ? '—' : `${d.progress}%`}</span>
                 {d.progress != null && d.progressAt != null && (
@@ -153,7 +153,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
         <Card>
           <CardHead
             title="CARE wheel"
-            sub={latest ? `Session ${latest.number} · ${fmtDate(latest.occurredAt)}${compare && previous ? ` — dashed outline: session ${previous.number}` : ''}` : 'Latest ratings from any source'}
+            sub={latest ? `As of session ${latest.number} · ${fmtDate(latest.occurredAt)}${compare && previous ? `. Dashed outline: session ${previous.number}.` : ''}` : 'Most recent ratings, including self check-ins'}
           />
           {sessions.isPending ? (
             <Skeleton h={300} />
@@ -173,7 +173,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
         </Card>
 
         <Card className="cv-ratings-card">
-          <CardHead title="Latest ratings" sub="The most recent value for each area, whichever way it was recorded. Changes are measured against a coaching session." />
+          <CardHead title="Latest ratings" sub={`Most recent value for each area, including self check-ins${latest ? ', so a number here can be newer than the wheel’s' : ''}. Changes are measured against a coaching session.`} />
           <ul className="cv-ratings" data-testid="overview-latest-ratings">
             {RATING_CATEGORIES.map((c) => {
               const r = snapshot.latest[c];
@@ -215,7 +215,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
         <Card>
           <CardHead
             title="Recent shared activity"
-            sub="Ratings, progress updates, reflections, actions and sessions"
+            sub="Ratings, progress updates, reflections, actions and sessions. You see only what the dreamer chose to share."
             actions={<Link to={staffDreamerPath(id, 'reflections')} state={listState} className="cv-link" data-testid="overview-all-reflections">All reflections</Link>}
           />
           <div data-testid="overview-activity">
@@ -248,15 +248,15 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
       />
       <div className="cv-detail-grid">
         <section className="cv-detail-section cv-detail-focus">
-          <h4>Focus</h4>
+          <h3>Focus</h3>
           {s.focus ? <p className="cv-focus">{s.focus}</p> : <p className="muted small">No focus recorded.</p>}
         </section>
         <section className="cv-detail-section cv-detail-notes">
-          <h4>Notes</h4>
+          <h3>Notes</h3>
           {s.notes ? <div className="cv-notes" data-testid="session-notes">{s.notes}</div> : <p className="muted small">No notes recorded.</p>}
         </section>
         <section className="cv-detail-section cv-detail-ratings">
-          <h4>Ratings</h4>
+          <h3>Ratings</h3>
           <ul className="cv-rating-chips">
             {RATING_CATEGORIES.map((c) => {
               const v = s.ratings[c];
@@ -273,7 +273,7 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
           </ul>
         </section>
         <section className="cv-detail-section cv-detail-progress">
-          <h4>Dream progress</h4>
+          <h3>Dream progress</h3>
           <ul className="cv-progress-list">
             {bySlot(dreams).map((d) => {
               const v = s.progress[d.id];
@@ -290,7 +290,7 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
         </section>
       </div>
       <section className="cv-detail-section cv-detail-actions">
-        <h4>Actions from this session</h4>
+        <h3>Actions from this session</h3>
         <ActionList dreamerRef={id} actions={own} dreams={dreams} mode="staff" compact filter="all" emptyTitle="No actions were chosen in this session" emptyBody="Actions chosen together in the workspace show up here." />
       </section>
     </Card>
@@ -460,7 +460,7 @@ function Reflections({ id, entries, dreams, title }: { id: number; entries: Jour
   if (entries.length === 0) return null;
   return (
     <section className="cv-history-reflections" data-testid="history-reflections">
-      <h4>{title}</h4>
+      <h3>{title}</h3>
       <div className="cv-cards-list">
         {newestFirst(entries).map((e) => <JournalEntryCard key={e.id} entry={e} dreamerRef={id} mode="staff" dreams={dreams} />)}
       </div>
@@ -484,7 +484,7 @@ function CareHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
         ))}
       </div>
       <div className="cv-history-title" style={catStyle(cat)}>
-        <h3>{m.label}</h3>
+        <h2>{m.label}</h2>
         <p className="muted small">{m.areas.length ? m.areas.join(' · ') : m.prompt}</p>
       </div>
       {hist.isPending ? (
@@ -498,7 +498,7 @@ function CareHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
             <SourceLegend color={m.color} />
             {hist.data.entries.length > 0 && <span className="muted small tnum">{plural(sessionCount, 'session rating')} · {plural(selfCount, 'self check-in')}</span>}
           </div>
-          <h4 className="cv-list-head">Entries</h4>
+          <h3 className="cv-list-head">Entries</h3>
           <EntryList key={cat} entries={hist.data.entries} color={m.color} tint={m.tint} noun="ratings" />
           <Reflections id={id} entries={hist.data.reflections} dreams={dreams} title="Reflections written at check-in" />
         </>
@@ -525,7 +525,7 @@ function DreamsHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
       </div>
       <div className="cv-history-title">
         <div className="cv-eyebrow">{dream.slotLabel}{dream.achievedAt && <> · <span className="cv-achieved">Achieved {fmtDate(dream.achievedAt)}</span></>}</div>
-        <h3>{dream.title}</h3>
+        <h2>{dream.title}</h2>
         {dream.description && <p className="muted small cv-dream-desc">{dream.description}</p>}
       </div>
       {hist.isPending ? (
@@ -536,7 +536,7 @@ function DreamsHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
         <>
           <TrendChart points={progressPoints(hist.data.entries)} max={100} unit="%" color="var(--gold)" height={240} emptyLabel="No progress recorded yet" />
           <div className="cv-chart-foot"><SourceLegend color={color} /></div>
-          <h4 className="cv-list-head">Progress updates</h4>
+          <h3 className="cv-list-head">Progress updates</h3>
           <EntryList key={dream.id} entries={hist.data.entries} color="var(--gold)" tint="var(--gold-soft)" unit="%" noun="updates" />
           <Reflections id={id} entries={hist.data.reflections} dreams={dreams} title="Reflections about this dream" />
         </>
@@ -598,7 +598,7 @@ function ReflectionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
 
   return (
     <Card>
-      <CardHead title="Reflections" sub={entries.length ? `${plural(entries.length, 'entry', 'entries')} · reflections, plus notes written alongside ratings and progress updates` : undefined} />
+      <CardHead title="Reflections" sub={<>{entries.length ? `${plural(entries.length, 'entry', 'entries')} · reflections, plus notes written alongside ratings and progress updates. ` : null}<span data-testid="reflections-shared-note">You see only what the dreamer chose to share.</span></>} />
       {(dreamsWith.length > 0 || catsWith.length > 0) && (
         <div className="cv-filters" data-testid="reflections-filters">
           {chip(filter.kind === 'all', () => setFilter({ kind: 'all' }), 'All', 'reflections-filter-all')}
@@ -619,7 +619,7 @@ function ReflectionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
           <div className="cv-days">
             {days.map((day) => (
               <section key={day.key} className="cv-day" data-testid="reflections-day">
-                <h4 className="cv-day-head">{dayHeading(day.at)}</h4>
+                <h3 className="cv-day-head">{dayHeading(day.at)}</h3>
                 <div className="cv-cards-list">
                   {day.items.map((e) => <JournalEntryCard key={e.id} entry={e} dreamerRef={id} mode="staff" dreams={dreams} dateFormat="time" />)}
                 </div>

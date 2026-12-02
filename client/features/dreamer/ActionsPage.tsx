@@ -90,7 +90,7 @@ export function ActionsPage() {
           </div>
 
           {(dreamList.length > 0 || all.length > 0) && (
-            <div className="da-filters" role="group" aria-label="Filter actions" data-testid="actions-filters">
+            <div className="da-filters scroll-cue" role="group" aria-label="Filter actions" data-testid="actions-filters">
               <span className="da-filter-label">Show</span>
               {dreamList.map((d) => (
                 <button

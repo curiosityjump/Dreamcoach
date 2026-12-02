@@ -7,10 +7,11 @@ import { useState } from 'react';
 import { useAuth } from '@/auth/AuthContext';
 import { useCreateCheckIn } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
-import { Button, Delta, Field, Modal, PercentInput, PrivacyToggle, TextArea } from '@/components/ui';
+import { Button, Delta, Field, Modal, ModalCancel, PercentInput, TextArea } from '@/components/ui';
 import { IconLock, IconSparkle } from '@/components/icons';
-import { useToast } from '@/components/toast';
-import { UnlockDialog } from '@/features/shared/PrivacyControl';
+import { useToast, type ToastOptions } from '@/components/toast';
+import { PRIVATE_HIDDEN_MSG, UnlockDialog, askShowPrivate } from '@/features/shared/PrivacyControl';
+import { ShareChoice, WhoCanSee, markHiddenPrivate, privacyDefault, rememberPrivacy } from './CareShared';
 import type { Dream } from '@shared/types';
 import { CoveredDraft, useCoveredParts } from './drafts';
 
@@ -20,9 +21,10 @@ export const DREAM_COLOR = 'var(--gold)';
  * Toast copy after saving something, respecting the privacy rules in the client guide. `partlyHidden` is for a save
  * that is only partly private (a shared update with a private note) while private entries are hidden.
  */
-export function privacyToast(toast: (m: string, k?: 'success' | 'error' | 'info' | 'private') => void, savedPrivate: boolean, unlocked: boolean, sharedMessage: string, privateMessage = 'Saved as private.', partlyHidden?: string) {
-  if (!savedPrivate) return toast(sharedMessage, 'success');
-  toast(unlocked ? privateMessage : partlyHidden ?? 'Saved as private — private entries are currently hidden.', 'private');
+export function privacyToast(toast: (m: string, k?: 'success' | 'error' | 'info' | 'private', o?: ToastOptions) => unknown, savedPrivate: boolean, unlocked: boolean, sharedMessage: string, privateMessage = 'Saved as private.', partlyHidden?: string) {
+  if (!savedPrivate) { toast(sharedMessage, 'success'); return; }
+  // Saved out of sight: say it is saved, and offer to show it.
+  toast(unlocked ? privateMessage : partlyHidden ?? PRIVATE_HIDDEN_MSG, 'private', unlocked ? undefined : { action: { label: 'Show', onClick: askShowPrivate } });
 }
 
 /** `refreshing`: the dream is loading again (private entries were just hidden), so what it last held isn't shown. */
@@ -40,7 +42,8 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
   const [chosen, setValue] = useState<number | null>(null);
   const value = chosen ?? (refreshing ? null : dream.progress ?? 0);
   const [note, setNote] = useState('');
-  const [isPrivate, setIsPrivate] = useState(false);
+  // Starts with the sharing choice last saved for a progress update on this device.
+  const [isPrivate, setIsPrivate] = useState(() => privacyDefault('progress'));
   const [notePrivate, setNotePrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -67,6 +70,8 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
           ? 'Saved as private — a 100% only you can see. Your dream is marked achieved when a shared update reaches 100%.'
           : 'Saved — your note is private, and this dream is achieved. Celebrate it.';
       privacyToast(toast, anyPrivate, !!auth?.privateUnlocked, shared, privateMessage, isPrivate ? undefined : `${shared} Your private note is hidden right now.`);
+      rememberPrivacy('progress', isPrivate);
+      if (isPrivate) markHiddenPrivate(auth, [`dream:${dream.id}`]);
       onSaved?.(value);
       onClose();
     } catch (e) {
@@ -82,9 +87,10 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
       open
       onClose={onClose}
       title="Update progress"
+      dirty={(chosen != null || hasNote) && !create.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={create.isPending} data-testid="progress-cancel">Cancel</Button>
+          <ModalCancel disabled={create.isPending} data-testid="progress-cancel" />
           <Button variant="primary" onClick={() => void save()} disabled={value == null || mustChoose} loading={create.isPending} data-testid="progress-save">Save update</Button>
         </>
       }
@@ -102,7 +108,7 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
               </div>
               <div className="row dd-pct-summary">
                 <span className="dd-pct-big tnum" data-testid="progress-dialog-value">{value == null ? '…' : `${value}%`}</span>
-                {delta != null && delta !== 0 && <Delta value={delta} digits={0} suffix=" pts" />}
+                {delta != null && delta !== 0 && <Delta value={delta} digits={0} suffix=" points" />}
                 {delta === 0 && !mustChoose && <span className="muted small">Same as last time — that’s fine too.</span>}
               </div>
               {mustChoose && <div className="muted small" data-testid="progress-dialog-choose">Your latest update is private. Choose the number to share — or make this update private.</div>}
@@ -124,17 +130,12 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
               </Field>
             )}
             <div className="dd-privacy-rows">
-              <div className="spread dd-privacy-row">
-                <span className="small">This progress update</span>
-                <span data-testid="progress-private"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} /></span>
-              </div>
+              <ShareChoice caption="This progress update" testId="progress-private" value={isPrivate} onChange={setIsPrivate} labels={['Progress update shared with coach', 'Progress update private']} />
               {hasNote && !isPrivate && !covered.has('note') && (
-                <div className="spread dd-privacy-row fade-in">
-                  <span className="small">Your note</span>
-                  <span data-testid="progress-note-private"><PrivacyToggle value={notePrivate} onChange={setNotePrivate} /></span>
-                </div>
+                <ShareChoice caption="Your note" testId="progress-note-private" value={notePrivate} onChange={setNotePrivate} labels={['Note shared with coach', 'Note private']} />
               )}
               {isPrivate && <div className="muted tiny">Private updates stay out of your coach’s views entirely.{hasNote ? ' Your note travels with the update, so it is private too.' : ''}</div>}
+              <WhoCanSee />
             </div>
           </>
         )}

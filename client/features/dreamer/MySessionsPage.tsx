@@ -4,13 +4,14 @@
  * detail view per session with the coach's notes, the ratings and dream progress
  * recorded, and the actions chosen (which the dreamer can complete right there).
  */
+import { MyGroupsCard } from '@/features/groups/GroupsPages';
 import { useMemo, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useActions, useDreams, useGrid, useOverview, useSession, useSessions } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
-import { Avatar, Bar, Card, CardHead, Chip, Delta, EmptyState, LoadingPage, PageHeader, Skeleton } from '@/components/ui';
+import { Avatar, Bar, Card, CardHead, CareKey, Chip, Delta, EmptyState, LoadingPage, PageHeader, Skeleton } from '@/components/ui';
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
-import { IconArrowLeft, IconChevronLeft, IconChevronRight, IconInfo, IconLock, IconMessage } from '@/components/icons';
+import { IconArrowLeft, IconArrowRight, IconChevronLeft, IconChevronRight, IconCircleGroup, IconInfo, IconLock, IconMessage } from '@/components/icons';
 import { ActionList } from '@/features/shared/ActionItems';
 import { SessionGridView } from '@/features/coach/SessionGridView';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
@@ -74,7 +75,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
         eyebrow="Coaching"
         title="My coaching sessions"
         lead={sessions.length
-          ? `Your conversations with ${withWhom}, side by side: the ratings and dream progress you recorded together, the notes and focus from each one, and the actions you chose.`
+          ? `Your one-on-one conversations with ${withWhom}: the notes and focus from each one, what you rated together, and the actions you chose.`
           : `Your conversations with ${who} will live here.`}
       />
 
@@ -91,8 +92,29 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
         </Card>
       ) : (
         <div className="stack dh-sessions-stack">
+          {/* What people come for is first: the latest conversation, with its notes in full view. */}
+          <Card data-testid="sessions-latest">
+            <CardHead title={sorted[0]!.status === 'in_progress' ? 'In progress now' : 'Your latest session'} sub={`Session ${sorted[0]!.number} · ${fmtDateLong(sorted[0]!.occurredAt)} · with ${sorted[0]!.coach.name}`} />
+            {sorted[0]!.focus && (
+              <div className="dh-focus">
+                <span className="dh-eyebrow">Focus for the coming period</span>
+                <div className="dh-focus-text">{sorted[0]!.focus}</div>
+              </div>
+            )}
+            {sorted[0]!.notes.trim() ? <div className="dh-notes dh-notes-clamp">{sorted[0]!.notes}</div> : <p className="muted small">{sorted[0]!.status === 'in_progress' ? 'No notes yet.' : 'No notes were written for this session.'}</p>}
+            <Link to={`/sessions/${sorted[0]!.id}`} className="dh-more" data-testid="sessions-latest-open">Open session {sorted[0]!.number} <IconArrowRight /></Link>
+          </Card>
+
+          <Card data-testid="sessions-list">
+            <CardHead title="All sessions" sub={`${plural(completed, 'session')} completed${sessions.length > completed ? ' · one in progress' : ''} · newest first`} />
+            <div className="dh-srows">
+              {sorted.map((s) => <SessionRow key={s.id} session={s} dreams={dreams} />)}
+            </div>
+          </Card>
+
           <Card data-testid="sessions-grid">
-            <CardHead title="Months side by side" sub={`CARE ratings, dream progress, commitment and satisfaction as recorded in each session. ${touch ? 'Tap' : 'Click'} a session to open it.`} />
+            <CardHead title="Months side by side" sub={`Scroll sideways to compare sessions. CARE ratings, dream progress, commitment and satisfaction as recorded in each session. ${touch ? 'Tap' : 'Click'} a session to open it.`} />
+            <CareKey program className="dh-care-key-top" />
             {grid.isLoading ? (
               <div className="stack" aria-busy><Skeleton h={28} /><Skeleton h={28} /><Skeleton h={28} w="90%" /></div>
             ) : grid.error || !grid.data ? (
@@ -102,12 +124,8 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
             )}
           </Card>
 
-          <Card data-testid="sessions-list">
-            <CardHead title="All sessions" sub={`${plural(completed, 'session')} completed${sessions.length > completed ? ' · one in progress' : ''} · newest first`} />
-            <div className="dh-srows">
-              {sorted.map((s) => <SessionRow key={s.id} session={s} dreams={dreams} />)}
-            </div>
-          </Card>
+
+          <MyGroupsCard fallback={<Link to="/groups" className="dh-also-link" data-testid="sessions-groups"><IconCircleGroup /><span>Group sessions are under Groups</span><IconChevronRight /></Link>} />
         </div>
       )}
     </div>
@@ -161,7 +179,7 @@ function ValuePill({ category, value, delta, isPrivate }: { category: RatingCate
   return (
     <span className="dh-pill" style={{ '--dh-color': m.color, '--dh-tint': m.tint, '--dh-ink': textShade(m.color) } as CSSProperties} title={`${m.label}${value != null ? `: ${value}${isPrivate ? ' (private)' : ''}` : ' (not recorded)'}`}>
       {isPrivate && <><IconLock className="dh-lock" /><span className="sr-only">Private</span></>}
-      <span className="dh-pill-k">{m.short}</span>
+      <span className="dh-pill-k">{m.label}</span>
       <span className="dh-pill-v tnum">{value ?? '–'}</span>
       {delta != null && delta !== 0 && <span className="dh-pill-d tnum">{delta > 0 ? `+${delta}` : `−${Math.abs(delta)}`}</span>}
     </span>
@@ -321,7 +339,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
                       </div>
                       <Bar value={v ?? null} label={`${d.title || d.slotLabel} progress`} />
                       <div className="dh-progress-meta">
-                        {v == null ? 'Not recorded in this session' : delta != null ? <Delta value={delta} digits={0} suffix=" pts" /> : previous ? 'First time recorded' : 'Starting point'}
+                        {v == null ? 'Not recorded in this session' : delta != null ? <Delta value={delta} digits={0} suffix=" points" /> : previous ? 'First time recorded' : 'Starting point'}
                       </div>
                     </Link>
                   );

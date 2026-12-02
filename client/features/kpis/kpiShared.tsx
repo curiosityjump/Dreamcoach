@@ -38,12 +38,19 @@ export function targetText(k: Pick<Kpi, 'target' | 'direction' | 'unit'>): strin
   return k.target == null ? 'No target set' : `Target: ${k.direction === 'up' ? 'at least' : 'at most'} ${fmtValue(k.target, k.unit)}`;
 }
 
-/** Where the KPI stands. Always an icon or mark plus words, never colour by itself. */
-export function KpiStatusBadge({ kpi }: { kpi: Pick<Kpi, 'status' | 'archivedAt'> }) {
+/** The viewer's own calendar day of a moment, as YYYY-MM-DD (the form a KPI's `periodStart` takes). */
+export const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/**
+ * Where the KPI stands. Always an icon or mark plus words, never colour by itself.
+ * `asOf` dates the badge when it describes a past moment (a completed review), so it is not read as today's standing.
+ */
+export function KpiStatusBadge({ kpi, asOf }: { kpi: Pick<Kpi, 'status' | 'archivedAt'>; asOf?: string | null }) {
+  const when = asOf ? ` on ${fmtDate(asOf)}` : '';
   if (kpi.archivedAt) return <span className="kp-badge kp-badge-none">Archived</span>;
-  if (kpi.status === 'on_target') return <span className="kp-badge kp-badge-on" data-testid="kpi-status"><IconCheck /> On target</span>;
-  if (kpi.status === 'off_target') return <span className="kp-badge kp-badge-off" data-testid="kpi-status"><IconTarget /> Off target</span>;
-  return <span className="kp-badge kp-badge-none" data-testid="kpi-status">{kpi.status === 'no_target' ? 'No target' : 'Nothing logged yet'}</span>;
+  if (kpi.status === 'on_target') return <span className="kp-badge kp-badge-on" data-testid="kpi-status"><IconCheck /> On target{when}</span>;
+  if (kpi.status === 'off_target') return <span className="kp-badge kp-badge-off" data-testid="kpi-status"><IconTarget /> Off target{when}</span>;
+  return <span className="kp-badge kp-badge-none" data-testid="kpi-status">{kpi.status === 'no_target' ? 'No target' : asOf ? `Nothing logged by ${fmtDate(asOf)}` : 'Nothing logged yet'}</span>;
 }
 export function KpiDueBadge({ kpi }: { kpi: Pick<Kpi, 'due' | 'cadence'> }) {
   if (!kpi.due) return null;
@@ -64,7 +71,9 @@ export function KpiChange({ kpi }: { kpi: Pick<Kpi, 'change' | 'trend' | 'unit'>
 
 /**
  * The trend of one KPI: a single line over its entries, with the target as a dashed line.
- * Hover or touch a point to read its value and date; screen readers get a one-line summary.
+ * Under the plot: the first and the latest value with their dates, and what the dashed line is. Nothing is printed
+ * inside the plot, so no label can sit on top of the line. Hover or touch a point to read its value and date;
+ * screen readers get a one-line summary.
  */
 export function KpiTrend({ entries, target, unit, direction, height = 72, max = 24 }: { entries: KpiEntry[]; target: number | null; unit: string; direction: KpiDirection; height?: number; max?: number }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -86,14 +95,13 @@ export function KpiTrend({ entries, target, unit, direction, height = 72, max = 
   };
   const h = hover != null ? pts[hover] : null;
   return (
+    <div className="kp-trend-wrap">
     <div className="kp-trend" style={{ height }}>
       <svg viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" role="img" aria-label={summary} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHover(null)}>
         {target != null && <line className="kp-trend-target" x1={0} x2={W} y1={y(target)} y2={y(target)} vectorEffect="non-scaling-stroke" />}
         <polyline className="kp-trend-line" points={pts.map((p, i) => `${x(i)},${y(p.value)}`).join(' ')} vectorEffect="non-scaling-stroke" />
         {h && <line className="kp-trend-cross" x1={x(hover!)} x2={x(hover!)} y1={0} y2={height} vectorEffect="non-scaling-stroke" />}
       </svg>
-      {/* Near the top of the chart the label sits under its line, so it never crowds the text above the chart. */}
-      {target != null && <span className={`kp-trend-target-label${y(target) < 20 ? ' is-below' : ''}`} style={{ top: y(target) }} aria-hidden>Target</span>}
       {/* Dots are HTML so they stay round while the line stretches to the card's width. */}
       <span className="kp-trend-dot" style={{ left: `${(x(pts.length - 1) / W) * 100}%`, top: y(last.value) }} aria-hidden />
       {h && <span className="kp-trend-dot is-hover" style={{ left: `${(x(hover!) / W) * 100}%`, top: y(h.value) }} aria-hidden />}
@@ -102,6 +110,12 @@ export function KpiTrend({ entries, target, unit, direction, height = 72, max = 
           <b>{fmtValue(h.value, unit)}</b> · {fmtDate(h.occurredAt)}{h.source === 'review' ? ' · in a review' : ''}
         </span>
       )}
+    </div>
+      <div className="kp-trend-axis" aria-hidden>
+        <span><b className="tnum">{fmtValue(first.value, unit)}</b> {fmtDate(first.occurredAt)}</span>
+        {target != null && <span className="kp-trend-key"><i /> Target {fmtValue(target, unit)}</span>}
+        <span><b className="tnum">{fmtValue(last.value, unit)}</b> {fmtDate(last.occurredAt)}</span>
+      </div>
     </div>
   );
 }

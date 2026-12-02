@@ -129,7 +129,7 @@ function DirectorReview({ r }: { r: KpiReview }) {
       <ReviewHead r={r} actions={live
         ? <Button variant="primary" onClick={() => setCompleting(true)} data-testid="complete-review"><IconCheck /> Complete review</Button>
         : <Button variant="secondary" loading={update.isPending && update.variables?.status === 'live'} onClick={() => update.mutate({ status: 'live' }, { onSuccess: () => toast('Review reopened.'), onError: fail })} data-testid="reopen-review">Reopen</Button>} />
-      {!live && <div className="callout callout-muted kp-callout"><IconInfo /><span>This review is completed. You can still tidy the notes and commitments. Reopen it to record more values.</span></div>}
+      {!live && <div className="callout callout-muted kp-callout"><IconInfo /><span>This review is completed. Each KPI is shown as it stood then. You can still tidy the notes and commitments. Reopen it to record more values.</span></div>}
       <div className="kp-review">
         <section className="stack" aria-label="KPIs">
           <div className="spread"><h2 className="kp-h2">{first}’s KPIs</h2><span className="muted small">{r.items.length ? `${recorded} of ${r.items.length} recorded` : ''}</span></div>
@@ -192,7 +192,7 @@ function ItemEditor({ review, item, save }: { review: KpiReview; item: KpiReview
           <h3 className="kp-card-name">{k.name}</h3>
           <div className="muted small">{CADENCE_LABEL[k.cadence]} · {targetText(k)}</div>
         </div>
-        <div className="kp-badges"><KpiStatusBadge kpi={k} />{!item.entry && <KpiDueBadge kpi={k} />}</div>
+        <div className="kp-badges"><KpiStatusBadge kpi={k} asOf={live ? null : review.completedAt} />{!item.entry && <KpiDueBadge kpi={k} />}</div>
       </div>
       <div className="kp-item-body">
         <div className="kp-item-now">
@@ -346,8 +346,8 @@ function CommitmentsEditor({ review, save }: { review: KpiReview; save: Save }) 
         {rows.map((row) => (
           <li key={row.key} className={row.done ? 'is-done' : ''} data-testid="commitment">
             <Check checked={row.done} label={`${row.text || 'Commitment'}: done`} onChange={(done) => change(ref.current.rows.map((x) => (x.key === row.key ? { ...x, done, ticked: true } : x)), true)} />
-            <GrowingText value={row.text} maxLength={300} aria-label="Commitment" onChange={(e) => change(ref.current.rows.map((x) => (x.key === row.key ? { ...x, text: e.target.value.replace(/\n/g, ' ') } : x)), false)} data-testid="commitment-text" />
-            <Button variant="ghost" icon aria-label={`Remove: ${row.text}`} onClick={() => remove((x) => x.key === row.key)} data-testid="remove-commitment"><IconTrash /></Button>
+            <GrowingText value={row.text} maxLength={300} aria-label={`Commitment ${rows.indexOf(row) + 1}`} onChange={(e) => change(ref.current.rows.map((x) => (x.key === row.key ? { ...x, text: e.target.value.replace(/\n/g, ' ') } : x)), false)} data-testid="commitment-text" />
+            <Button variant="ghost" icon aria-label={`Remove: ${row.text || 'commitment'}`} onClick={() => remove((x) => x.key === row.key)} data-testid="remove-commitment"><IconTrash /></Button>
           </li>
         ))}
       </ul>
@@ -400,12 +400,13 @@ function SubjectReview({ r }: { r: KpiReview }) {
         </Card>
         <section className="stack" aria-label="KPIs">
           <h2 className="kp-h2">Your KPIs in this review</h2>
+          {!live && r.items.length > 0 && <p className="muted small kp-asof" data-testid="review-asof">Each KPI is shown as it stood when the review was completed{r.completedAt ? ` on ${fmtDate(r.completedAt)}` : ''}. <Link to={kpisPath}>My KPIs</Link> shows where they stand today.</p>}
           {!r.items.length && <Card soft><p className="muted" style={{ margin: 0 }}>No KPIs were part of this review. <Link to={kpisPath}>Set one on My KPIs.</Link></p></Card>}
           {r.items.map((i) => (
             <Card key={i.kpi.id} className="kp-item" data-testid="review-item">
               <div className="kp-item-top">
                 <div className="grow"><h3 className="kp-card-name">{i.kpi.name}</h3><div className="muted small">{CADENCE_LABEL[i.kpi.cadence]} · {targetText(i.kpi)}</div></div>
-                <div className="kp-badges"><KpiStatusBadge kpi={i.kpi} /></div>
+                <div className="kp-badges"><KpiStatusBadge kpi={i.kpi} asOf={live ? null : r.completedAt} /></div>
               </div>
               <div className="kp-item-recorded">{i.entry ? <>Recorded in this review: <b className="tnum" data-testid="review-recorded">{fmtValue(i.entry.value, i.kpi.unit)}</b></> : <span className="muted">{live ? 'No value recorded yet.' : 'No value recorded in this review.'}</span>}</div>
               <KpiTrend entries={i.kpi.entries} target={i.kpi.target} unit={i.kpi.unit} direction={i.kpi.direction} height={56} />

@@ -1,6 +1,6 @@
 /** Small pieces the team project pages share: colours, due-date helpers, inline text editing and the project form. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Field, Modal, TextArea, TextInput } from '@/components/ui';
+import { Button, Field, Modal, ModalCancel, TextArea, TextInput } from '@/components/ui';
 import { IconCheck } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
@@ -108,6 +108,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
   const customColumns = [...new Set(custom.split(',').map((c) => c.trim()).filter(Boolean))];
   const columnsOk = preset !== 'custom' || customColumns.length >= 2;
   const busy = create.isPending || update.isPending;
+  const dirty = !busy && (name.trim() !== (project?.name ?? '') || description.trim() !== (project?.description ?? '') || !!custom.trim());
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const body: ProjectBody = { name, description, color, ...(isDirector ? { orgId } : {}) };
@@ -121,7 +122,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
   };
   const orgOptions = (orgs.data ?? []).filter((o) => !o.archivedAt || o.id === orgId);
   return (
-    <Modal open onClose={onClose} title={project ? 'Edit project' : 'New project'}>
+    <Modal open onClose={onClose} title={project ? 'Edit project' : 'New project'} dirty={dirty}>
       <form onSubmit={submit} className="stack" data-testid="project-form">
         <Field label="Name" htmlFor="tm-project-name">
           <TextInput id="tm-project-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} placeholder="For example: Spring graduation" data-testid="project-name" />
@@ -165,12 +166,12 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
               <TextInput value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Ideas, Planning, Doing, Done" aria-label="Column names, separated by commas" autoFocus data-testid="project-columns-input" />
             )}
             <div className="hint">
-              {preset === 'custom' ? 'Separate names with commas. The last column is where finished tasks go.' : 'You can rename, add and reorder columns at any time.'}
+              {preset === 'custom' ? 'Separate names with commas. The last column is where finished tasks go.' : 'Columns are the stages a task moves through, from first to last. You can rename, add and reorder them at any time.'}
             </div>
           </div>
         )}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <ModalCancel />
           <Button variant="primary" type="submit" loading={busy} disabled={!name.trim() || !columnsOk} data-testid="project-save">{project ? 'Save changes' : 'Create project'}</Button>
         </div>
       </form>

@@ -15,12 +15,19 @@ import { HAS_VIEW, initials, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import type { FlowStep, GroupDetail, GroupKind, GroupMemberStatus, GroupPerson, GroupSessionSummary, GroupSessionView, GroupSummary, SessionAttendee } from '../shared/types.ts';
 
+export type GroupDetailView = GroupDetail;
+export type GroupSessionRoom = GroupSessionView & { ratingOpen: boolean };
+
+/** People who attended can add or change their rating until this long after the session ends. */
+export const RATING_WINDOW_DAYS = 3;
+const ratingOpen = (s: { status: string; ended_at: string | null }) => !(s.status === 'ended' && s.ended_at && Date.parse(s.ended_at) < Date.now() - RATING_WINDOW_DAYS * 86400000);
+
 const demo = (v: Viewer) => (v.isDemo ? 1 : 0);
 const isStaff = (v: Viewer) => v.user.role !== 'dreamer';
 
 export function defaultFlow(kind: GroupKind): FlowStep[] {
   const content: [string, string][] = kind === 'accelerator'
-    ? [['Where it stands', 'Each person gives a short update on the dream they are working on.'], ['Work session', 'Focused time on the next hard thing.'], ['Commitments', 'Say out loud what you will finish before next time.']]
+    ? [['Progress update', 'Each person gives a short update on the dream they are working on.'], ['Work session', 'Quiet, focused time on your hardest next step.'], ['Commitments', 'Say out loud what you will finish before next time.']]
     : [['Wins since last time', 'Go around the circle: one thing that moved, however small.'], ['Conversation', 'Today’s topic or spotlight.'], ['One step', 'Each person names one action for the days ahead.']];
   return [
     { id: 'checkin', type: 'checkin', title: 'Check in', body: 'Take a couple of quiet minutes to rate where you are today.' },
@@ -96,16 +103,24 @@ function sessionSummaries(db: DB, groupId: number): GroupSessionSummary[] {
     .map((s) => ({ id: s.id, title: s.title, status: s.status, startedAt: s.started_at, endedAt: s.ended_at, attended: s.attended, averageRating: s.avg == null ? null : Math.round(s.avg * 10) / 10, ratings: s.ratings }));
 }
 
-export function getGroup(db: DB, v: Viewer, id: number): GroupDetail {
+export function getGroup(db: DB, v: Viewer, id: number): GroupDetailView {
   const g = groupRow(db, v, id);
   const summary = toSummary(db, v, g);
   const people = summary.canManage
     ? (db.prepare(`SELECT m.user_id, m.status, m.note, m.applied_at, u.name, d.id AS dreamer_id FROM group_members m JOIN users u ON u.id = m.user_id LEFT JOIN dreamers d ON d.user_id = u.id WHERE m.group_id = ? ORDER BY m.status = 'applied' DESC, u.name COLLATE NOCASE`).all(id) as { user_id: number; status: GroupMemberStatus; note: string; applied_at: string; name: string; dreamer_id: number | null }[])
       .map((p): GroupPerson => ({ userId: p.user_id, dreamerId: p.dreamer_id, name: p.name, initials: initials(p.name), status: p.status, note: p.note, appliedAt: p.applied_at }))
     : [];
-  // Dreamers see when their group met, but not the ratings of past sessions.
-  const sessions = summary.canManage ? sessionSummaries(db, id) : summary.myStatus === 'member' ? sessionSummaries(db, id).map((s) => ({ ...s, averageRating: null, ratings: 0, attended: 0 })) : [];
-  return { ...summary, flow: parseFlow(g.flow, g.kind), people, sessions };
+  // Dreamers see when their group met and their own part in it (attended, their rating), never other people's ratings.
+  const mine = new Map((summary.myStatus === 'member'
+    ? db.prepare(`SELECT a.session_id, a.status, a.rating FROM group_session_attendees a JOIN group_sessions s ON s.id = a.session_id WHERE s.group_id = ? AND a.user_id = ?`).all(id, v.user.id) as { session_id: number; status: string; rating: number | null }[]
+    : []).map((a) => [a.session_id, a]));
+  const sessions = summary.canManage ? sessionSummaries(db, id) : summary.myStatus === 'member'
+    ? sessionSummaries(db, id).map((s) => {
+      const a = mine.get(s.id); const attended = a?.status === 'approved';
+      return { ...s, averageRating: null, ratings: 0, attended: 0, mine: { attended, rating: attended ? a!.rating : null, canRate: attended && s.status === 'ended' && ratingOpen({ status: s.status, ended_at: s.endedAt }) } };
+    }) : [];
+  const application = summary.canManage || isStaff(v) ? undefined : db.prepare('SELECT note, applied_at FROM group_members WHERE group_id = ? AND user_id = ?').get(id, v.user.id) as { note: string; applied_at: string } | undefined;
+  return { ...summary, flow: parseFlow(g.flow, g.kind), people, sessions, ...(isStaff(v) ? {} : { myApplication: application ? { note: application.note, appliedAt: application.applied_at } : null }) };
 }
 
 export interface GroupInput { name?: string; kind?: GroupKind; description?: string; orgId?: number | null; facilitatorUserId?: number; accepting?: boolean; archived?: boolean; flow?: FlowStep[] }
@@ -117,7 +132,7 @@ function checkOrg(db: DB, v: Viewer, orgId: number | null | undefined) {
   if (orgId != null && !db.prepare('SELECT 1 FROM orgs WHERE id = ? AND is_demo = ?').get(orgId, demo(v))) throw new HttpError(400, 'Unknown org.', 'invalid');
 }
 
-export function createGroup(db: DB, v: Viewer, input: GroupInput): GroupDetail {
+export function createGroup(db: DB, v: Viewer, input: GroupInput): GroupDetailView {
   if (!isStaff(v)) throw new HttpError(403, 'Only coaches and Directors can start a group.', 'forbidden');
   const name = input.name?.trim();
   if (!name) throw new HttpError(400, 'Give the group a name.', 'invalid');
@@ -131,7 +146,7 @@ export function createGroup(db: DB, v: Viewer, input: GroupInput): GroupDetail {
   return getGroup(db, v, id);
 }
 
-export function updateGroup(db: DB, v: Viewer, id: number, input: GroupInput): GroupDetail {
+export function updateGroup(db: DB, v: Viewer, id: number, input: GroupInput): GroupDetailView {
   const g = managed(db, v, id);
   const name = input.name?.trim();
   if (input.name !== undefined && !name) throw new HttpError(400, 'Give the group a name.', 'invalid');
@@ -153,7 +168,7 @@ export function updateGroup(db: DB, v: Viewer, id: number, input: GroupInput): G
 
 /* ---------- Applying and membership ---------- */
 
-export function applyToGroup(db: DB, v: Viewer, id: number, note: string): GroupDetail {
+export function applyToGroup(db: DB, v: Viewer, id: number, note: string): GroupDetailView {
   if (v.user.role !== 'dreamer') throw new HttpError(403, 'Groups are joined from the dreamer view.', 'forbidden');
   const g = groupRow(db, v, id);
   const current = myStatus(db, v, id);
@@ -171,7 +186,7 @@ export function leaveGroup(db: DB, v: Viewer, id: number): { ok: true } {
   return { ok: true };
 }
 
-export function decideMember(db: DB, v: Viewer, id: number, userId: number, status: 'member' | 'declined' | 'removed'): GroupDetail {
+export function decideMember(db: DB, v: Viewer, id: number, userId: number, status: 'member' | 'declined' | 'removed'): GroupDetailView {
   managed(db, v, id);
   const row = db.prepare('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?').get(id, userId);
   if (!row) throw new HttpError(404, 'That person has not applied to this group.', 'not_found');
@@ -181,7 +196,7 @@ export function decideMember(db: DB, v: Viewer, id: number, userId: number, stat
 }
 
 /** Add a dreamer directly (the facilitator invites someone without an application). */
-export function addMember(db: DB, v: Viewer, id: number, userId: number): GroupDetail {
+export function addMember(db: DB, v: Viewer, id: number, userId: number): GroupDetailView {
   managed(db, v, id);
   if (!db.prepare('SELECT 1 FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.id = ? AND u.is_demo = ?').get(userId, demo(v))) throw new HttpError(400, 'Choose a dreamer.', 'invalid');
   db.prepare(`INSERT INTO group_members (group_id, user_id, status, note, applied_at, decided_at) VALUES (?, ?, 'member', '', ?, ?)
@@ -189,14 +204,18 @@ export function addMember(db: DB, v: Viewer, id: number, userId: number): GroupD
   return getGroup(db, v, id);
 }
 
-/** Dreamers a facilitator could add: everyone in the realm (in the group's org, when it has one) not already in it. */
-export function candidates(db: DB, v: Viewer, id: number): { userId: number; name: string }[] {
+/**
+ * Dreamers a facilitator could add: everyone in the realm (in the group's org, when it has one) not already in it.
+ * `mine` marks the dreamers the viewer coaches, so the list can put them first.
+ */
+export function candidates(db: DB, v: Viewer, id: number): { userId: number; name: string; mine: boolean }[] {
   const g = managed(db, v, id);
-  return db.prepare(
-    `SELECT u.id AS userId, u.name FROM users u JOIN dreamers d ON d.user_id = u.id
+  return (db.prepare(
+    `SELECT u.id AS userId, u.name, d.coach_user_id AS coach FROM users u JOIN dreamers d ON d.user_id = u.id
      WHERE u.is_demo = ? AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = ? AND m.user_id = u.id AND m.status = 'member')
        ${g.org_id != null ? 'AND EXISTS (SELECT 1 FROM org_members om WHERE om.user_id = u.id AND om.org_id = ?)' : ''} ORDER BY u.name COLLATE NOCASE`,
-  ).all(...(g.org_id != null ? [demo(v), id, g.org_id] : [demo(v), id])) as { userId: number; name: string }[];
+  ).all(...(g.org_id != null ? [demo(v), id, g.org_id] : [demo(v), id])) as { userId: number; name: string; coach: number | null }[])
+    .map((c) => ({ userId: c.userId, name: c.name, mine: c.coach === v.user.id }));
 }
 
 /* ---------- Live sessions ---------- */
@@ -213,7 +232,7 @@ function sessionAccess(db: DB, v: Viewer, sessionId: number): { s: SessionRow; g
   return { s, g, manage };
 }
 
-export function startSession(db: DB, v: Viewer, groupId: number, title?: string): GroupSessionView {
+export function startSession(db: DB, v: Viewer, groupId: number, title?: string): GroupSessionRoom {
   const g = managed(db, v, groupId);
   if (g.archived_at) throw new HttpError(400, 'Restore the group before starting a session.', 'invalid');
   const live = db.prepare(`SELECT id FROM group_sessions WHERE group_id = ? AND status = 'live'`).get(groupId) as { id: number } | undefined;
@@ -224,7 +243,7 @@ export function startSession(db: DB, v: Viewer, groupId: number, title?: string)
   return getSession(db, v, id);
 }
 
-export function getSession(db: DB, v: Viewer, sessionId: number): GroupSessionView {
+export function getSession(db: DB, v: Viewer, sessionId: number): GroupSessionRoom {
   const { s, g, manage } = sessionAccess(db, v, sessionId);
   const rows = db.prepare(`SELECT a.*, u.name FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = ? ORDER BY a.status = 'requested' DESC, u.name COLLATE NOCASE`).all(sessionId) as
     { user_id: number; name: string; status: 'requested' | 'approved' | 'declined'; checked_in_at: string | null; rating: number | null; rating_comment: string }[];
@@ -242,12 +261,13 @@ export function getSession(db: DB, v: Viewer, sessionId: number): GroupSessionVi
     attendees: manage ? rows.map((r): SessionAttendee => ({ userId: r.user_id, name: r.name, initials: initials(r.name), status: r.status, checkedIn: !!r.checked_in_at, rating: r.rating, ratingComment: r.rating_comment })) : [],
     notHere: manage ? (db.prepare(`SELECT u.id AS userId, u.name FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.status = 'member' AND NOT EXISTS (SELECT 1 FROM group_session_attendees a WHERE a.session_id = ? AND a.user_id = u.id) ORDER BY u.name COLLATE NOCASE`).all(g.id, sessionId) as { userId: number; name: string }[]) : [],
     approvedCount: approved.length,
+    ratingOpen: mine?.status === 'approved' && ratingOpen(s),
     averageRating: manage && rated.length ? Math.round((rated.reduce((n, r) => n + r.rating!, 0) / rated.length) * 10) / 10 : null,
   };
 }
 
 /** A member asks to join the session that is on. */
-export function requestJoin(db: DB, v: Viewer, sessionId: number): GroupSessionView {
+export function requestJoin(db: DB, v: Viewer, sessionId: number): GroupSessionRoom {
   const { s, manage } = sessionAccess(db, v, sessionId);
   if (manage) throw new HttpError(400, 'You are running this session.', 'invalid');
   if (s.status !== 'live') throw new HttpError(400, 'This session has ended.', 'invalid');
@@ -256,7 +276,7 @@ export function requestJoin(db: DB, v: Viewer, sessionId: number): GroupSessionV
   return getSession(db, v, sessionId);
 }
 
-export function decideAttendee(db: DB, v: Viewer, sessionId: number, userId: number, status: 'approved' | 'declined'): GroupSessionView {
+export function decideAttendee(db: DB, v: Viewer, sessionId: number, userId: number, status: 'approved' | 'declined'): GroupSessionRoom {
   const { s, g, manage } = sessionAccess(db, v, sessionId);
   if (!manage) throw new HttpError(403, 'Only the facilitator admits people.', 'forbidden');
   if (s.status !== 'live') throw new HttpError(400, 'This session has ended.', 'invalid');
@@ -267,7 +287,7 @@ export function decideAttendee(db: DB, v: Viewer, sessionId: number, userId: num
   return getSession(db, v, sessionId);
 }
 
-export function updateSession(db: DB, v: Viewer, sessionId: number, patch: { title?: string; currentStep?: number; flow?: FlowStep[]; status?: 'ended' | 'live' }): GroupSessionView {
+export function updateSession(db: DB, v: Viewer, sessionId: number, patch: { title?: string; currentStep?: number; flow?: FlowStep[]; status?: 'ended' | 'live' }): GroupSessionRoom {
   const { s, g, manage } = sessionAccess(db, v, sessionId);
   if (!manage) throw new HttpError(403, 'Only the facilitator runs the session.', 'forbidden');
   const flow = cleanFlow(patch.flow, parseFlow(s.flow, g.kind));
@@ -287,17 +307,17 @@ function myAttendance(db: DB, v: Viewer, sessionId: number) {
 }
 
 /** The dreamer tells the room they have done their check-in. What they rated stays in their own record. */
-export function markCheckedIn(db: DB, v: Viewer, sessionId: number): GroupSessionView {
+export function markCheckedIn(db: DB, v: Viewer, sessionId: number): GroupSessionRoom {
   myAttendance(db, v, sessionId);
   db.prepare('UPDATE group_session_attendees SET checked_in_at = COALESCE(checked_in_at, ?) WHERE session_id = ? AND user_id = ?').run(nowIso(), sessionId, v.user.id);
   return getSession(db, v, sessionId);
 }
 
-/** Wrap-up: how valuable was the session, 0–10. Can be changed until a day after the session ends. */
-export function rateSession(db: DB, v: Viewer, sessionId: number, value: number, comment: string): GroupSessionView {
+/** Wrap-up: how valuable was the session, 0–10. Can be added or changed until a few days after the session ends. */
+export function rateSession(db: DB, v: Viewer, sessionId: number, value: number, comment: string): GroupSessionRoom {
   const s = myAttendance(db, v, sessionId);
   if (!Number.isInteger(value) || value < 0 || value > 10) throw new HttpError(400, 'Choose a number from 0 to 10.', 'invalid');
-  if (s.status === 'ended' && s.ended_at && Date.parse(s.ended_at) < Date.now() - 86400000) throw new HttpError(400, 'Ratings for this session are closed.', 'invalid');
+  if (!ratingOpen(s)) throw new HttpError(400, 'Ratings for this session are closed.', 'invalid');
   db.prepare('UPDATE group_session_attendees SET rating = ?, rating_comment = ?, rated_at = ? WHERE session_id = ? AND user_id = ?').run(value, comment.trim().slice(0, 1000), nowIso(), sessionId, v.user.id);
   return getSession(db, v, sessionId);
 }

@@ -13,11 +13,13 @@ import type { ActionItem, ActionStatus, Dream } from '@shared/types';
 import { useCreateAction, useDeleteAction, useDreams, useUpdateAction, type DreamerRef } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
-import { useToast } from '@/components/toast';
+import { useToast, type ToastOptions } from '@/components/toast';
 import { Button, CategoryChip, Check, Chip, ConfirmDialog, Dropdown, EmptyState, Field, PrivacyToggle, PrivateChip, TextArea } from '@/components/ui';
 import { IconArchive, IconEdit, IconInfo, IconList, IconLock, IconMore, IconPlus, IconRotate, IconStar, IconTrash, IconUnlock } from '@/components/icons';
 import { firstName, fmtDate } from '@/lib/format';
 import { CoveredDraft, useCovered, useKeptDraft } from '@/features/dreamer/drafts';
+import { privacyDefault, rememberPrivacy } from '@/features/dreamer/CareShared';
+import { PRIVATE_HIDDEN_MSG, showPrivateOption } from './PrivacyControl';
 
 export type ActionMode = 'dreamer' | 'staff';
 type DreamRef = Pick<Dream, 'id' | 'title' | 'slot'>;
@@ -94,7 +96,6 @@ export interface ActionComposerHandle {
 /* ---------- Shared helpers ---------- */
 
 const STATUS_LABEL: Record<ActionStatus, string> = { active: 'Active', completed: 'Completed', archived: 'Set aside' };
-const PRIVATE_HIDDEN_MSG = 'Saved as private — private entries are currently hidden.';
 
 interface DreamLabel { title: string; slotLabel: string }
 
@@ -192,7 +193,9 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
   const [showDetails, setShowDetails] = useState(false);
   const [dreamId, setDreamId] = useState<number | null>(defaultDreamId ?? null);
   const [category, setCategory] = useState<CareCategory | null>(defaultCategory ?? null);
-  const [isPrivate, setIsPrivate] = useState(false);
+  // A dreamer's new action starts with the sharing choice last saved on this device.
+  const startPrivate = () => mode === 'dreamer' && privacyDefault('action');
+  const [isPrivate, setIsPrivate] = useState(startPrivate);
   // Saves still on their way: several can be, since the next action can be typed straight away.
   const [saving, setSaving] = useState(0);
   const inflight = useRef(new Set<Promise<boolean>>());
@@ -237,7 +240,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
   };
 
   // The draft is gone (added, or discarded), so whatever is typed next is written in view.
-  const clear = () => { fill({ title: '', details: '', showDetails: false, dreamId: defaultDreamId ?? null, category: defaultCategory ?? null, isPrivate: false }); uncover(); };
+  const clear = () => { fill({ title: '', details: '', showDetails: false, dreamId: defaultDreamId ?? null, category: defaultCategory ?? null, isPrivate: startPrivate() }); uncover(); };
 
   /** Saves one action; resolves whether it went through. If not, it's kept as not added. */
   const send = (draft: ComposerDraft): Promise<boolean> => {
@@ -254,7 +257,8 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
       })
       .then(
         (action) => {
-          if (mode === 'dreamer' && draft.isPrivate) toast(auth?.privateUnlocked ? 'Added as a private action — only you can see it.' : PRIVATE_HIDDEN_MSG, 'private');
+          if (mode === 'dreamer') rememberPrivacy('action', draft.isPrivate);
+          if (mode === 'dreamer' && draft.isPrivate) toast(auth?.privateUnlocked ? 'Added as a private action — only you can see it.' : PRIVATE_HIDDEN_MSG, 'private', showPrivateOption(auth));
           else if (quiet) setAnnounce(`Added “${name}”.`);
           else toast('Action added.');
           onDone?.(action, typingRef.current);
@@ -317,7 +321,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape' && onCancel) onCancel(); }}
-          placeholder={mode === 'dreamer' ? 'What’s one small step you could take?' : 'A next step chosen together…'}
+          placeholder={mode === 'dreamer' ? 'One small step' : 'A next step'}
           aria-label="Action title"
           maxLength={300}
           autoFocus={autoFocus}
@@ -351,7 +355,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
         )}
         {!covered && <LinkSelects dreams={sorted} labels={labels} dreamId={dreamId} category={category} onDreamId={setDreamId} onCategory={setCategory} compact idPrefix={`${id}-link`} />}
         {mode === 'dreamer' && !covered && (
-          <span data-testid="action-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" /></span>
+          <span data-testid="action-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" labels={['Action shared with coach', 'Action private']} /></span>
         )}
         {onCancel && (
           <Button type="button" variant="ghost" size="sm" className="da-composer-cancel" onClick={onCancel} disabled={saving > 0} data-testid="action-cancel">
@@ -467,6 +471,7 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
   // Opened from this row's menu (not found again after the list reloaded): only then does the form take the focus.
   const [opened, setOpened] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmShare, setConfirmShare] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   // Reflect the server's latest answer (or the in-flight change) immediately, before the list refetches.
@@ -488,11 +493,16 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
   const showDetails = hasDetails && (!compact || expanded);
   const addedBySomeoneElse = shown.sessionId == null && auth != null && shown.createdBy.id !== auth.user.id;
 
-  const patch = (body: Omit<Parameters<typeof update.mutate>[0], 'actionId'>, message: string, kind: 'success' | 'info' | 'private' = 'success', after?: () => void) =>
+  type PatchBody = Omit<Parameters<typeof update.mutate>[0], 'actionId'>;
+  const patch = (body: PatchBody, message: string, kind: 'success' | 'info' | 'private' = 'success', after?: () => void, options?: ToastOptions) =>
     update.mutate({ actionId: action.id, ...body }, {
-      onSuccess: () => { toast(message, kind); after?.(); },
+      onSuccess: () => { toast(message, kind, options); after?.(); },
       onError: (e) => toast(errorMessage(e), 'error'),
     });
+  /** An Undo button for the toast: puts back what the change replaced, even if this row has left the list by then. */
+  const undo = (body: PatchBody, message: string): ToastOptions => ({
+    action: { label: 'Undo', onClick: () => { void update.mutateAsync({ actionId: action.id, ...body }).then(() => toast(message), (e: unknown) => toast(errorMessage(e), 'error')); } },
+  });
 
   const saveEdit = (body: EditBody) =>
     update.mutateAsync({ actionId: action.id, ...body }).then(
@@ -502,16 +512,17 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
   // The page hears about an edit with changes not yet saved, under this action's id.
   const onEditOpen = useCallback((edit: OpenActionEdit | null) => onEditChange?.(action.id, edit), [onEditChange, action.id]);
 
-  const setStatus = (status: ActionStatus, message: string, kind: 'success' | 'info', control: RowControl) =>
-    patch({ status }, message, kind, () => onStatusChanged(action.id, control));
+  const setStatus = (status: ActionStatus, message: string, kind: 'success' | 'info', control: RowControl, options?: ToastOptions) =>
+    patch({ status }, message, kind, () => onStatusChanged(action.id, control), options);
   const onCheck = (checked: boolean, control: RowControl = 'check') => {
-    if (checked) setStatus('completed', 'Done — nicely.', 'success', control);
+    if (checked) setStatus('completed', 'Done — nicely.', 'success', control, undo({ status: 'active' }, 'Back on your list.'));
     else setStatus('active', isDreamer ? 'Reopened — back on your list.' : 'Reopened.', 'success', control);
   };
-  const setAside = () => setStatus('archived', isDreamer ? 'Set aside — you can bring it back any time.' : 'Set aside.', 'info', 'menu');
+  const setAside = () => setStatus('archived', isDreamer ? 'Set aside — you can bring it back any time.' : 'Set aside.', 'info', 'menu', undo({ status: 'active' }, isDreamer ? 'Back on your list.' : 'Restored.'));
   const restore = () => setStatus('active', isDreamer ? 'Back on your list.' : 'Restored.', 'success', 'menu');
-  const makePrivate = () => patch({ isPrivate: true }, auth?.privateUnlocked ? 'Now private — only you can see this.' : PRIVATE_HIDDEN_MSG, 'private');
-  const share = () => patch({ isPrivate: false }, 'Shared with your coach.');
+  const makePrivate = () => patch({ isPrivate: true }, auth?.privateUnlocked ? 'Made private — only you can see this.' : 'Made private. It’s hidden on this screen until you enter your password.', 'private', undefined, undo({ isPrivate: false }, 'Shared with your coach again.'));
+  // Sharing shows a private action to the coach at once, so it asks first and can be undone.
+  const share = () => patch({ isPrivate: false }, 'Shared with your coach.', 'success', () => setConfirmShare(false), undo({ isPrivate: true }, 'Private again — only you can see this.'));
   const confirmRemove = () =>
     remove.mutate(action.id, {
       onSuccess: () => { setConfirmDelete(false); toast('Action deleted.', 'info'); },
@@ -598,7 +609,7 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
             {shown.status === 'completed' && <button type="button" className="menu-item" onClick={() => onCheck(false, 'menu')} data-testid="action-reopen"><IconRotate /> Reopen</button>}
             {shown.status === 'archived' && <button type="button" className="menu-item" onClick={restore} data-testid="action-restore"><IconRotate /> Restore</button>}
             {isDreamer && (shown.isPrivate
-              ? <button type="button" className="menu-item" onClick={share} data-testid="action-share"><IconUnlock /> Share with coach</button>
+              ? <button type="button" className="menu-item" onClick={() => setConfirmShare(true)} data-testid="action-share"><IconUnlock /> Share with coach</button>
               : <button type="button" className="menu-item" onClick={makePrivate} data-testid="action-make-private"><IconLock /> Make private</button>)}
             {isDreamer && (
               <>
@@ -610,6 +621,17 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
         </div>
       )}
 
+      {isDreamer && (
+        <ConfirmDialog
+          open={confirmShare}
+          onClose={() => setConfirmShare(false)}
+          onConfirm={share}
+          title="Share this action with your coach?"
+          body={<>Your coach and the Director will be able to see “{shown.title}”. You can make it private again at any time.</>}
+          confirmLabel="Share"
+          loading={update.isPending}
+        />
+      )}
       {isDreamer && (
         <ConfirmDialog
           open={confirmDelete}

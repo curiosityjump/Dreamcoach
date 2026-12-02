@@ -44,6 +44,8 @@ test('a coach sets and logs a KPI; a Dream Team KPI review is run, completed and
   await director.getByRole('navigation', { name: 'Main' }).first().getByRole('link', { name: 'KPIs', exact: true }).click();
   await expect(director.getByTestId('kpi-team-page')).toBeVisible();
   await director.getByTestId('kpi-team-row').filter({ hasText: 'Priya' }).getByTestId('start-kpi-review').click();
+  // Starting a review asks first: the other person sees it straight away.
+  await director.getByRole('button', { name: 'Start review', exact: true }).click();
   await expect(director.getByRole('heading', { name: 'Dream Team KPI review' })).toBeVisible();
   await expect(director.getByTestId('review-status')).toContainText('Under way');
 
@@ -132,7 +134,7 @@ test('a Director’s own reviews are their own, and a past review reads as it st
   await expect(director.getByTestId('discard-review')).toHaveCount(0);
 });
 
-test('the Director’s nav fits a small laptop, and on a phone shows there is more to scroll to', async ({ browser }) => {
+test('the Director’s nav fits a small laptop, and on a phone keeps everything in the bar or under More', async ({ browser }) => {
   for (const width of [1024, 1180]) {
     const page = await signedIn(browser, 'director', { width, height: 800 });
     await page.goto('/kpis/team');
@@ -143,15 +145,20 @@ test('the Director’s nav fits a small laptop, and on a phone shows there is mo
     await expect(page.getByRole('navigation', { name: 'Main' }).first().getByRole('link', { name: 'My coaching' })).toBeInViewport();
     await page.context().close();
   }
+  // On a phone nothing scrolls sideways: four places in the bar, the rest one tap away under More,
+  // which is marked when the page you are on lives inside it.
   const phone = await signedIn(browser, 'director', { width: 390, height: 844 });
   const nav = phone.getByRole('navigation', { name: 'Main' }).last();
-  await expect(nav).toHaveAttribute('data-more', 'right');
-  await expect(nav.locator('.kp-nav-more-right')).toHaveCSS('opacity', '1');
-  await expect(nav.getByRole('link', { name: 'KPIs', exact: true })).not.toBeInViewport();
-  await phone.goto('/kpis/team');
   await expect(nav.getByRole('link', { name: 'KPIs', exact: true })).toBeInViewport();
-  await expect(nav).toHaveAttribute('data-more', /left/);
-  await expect(nav.locator('.kp-nav-more-left')).toHaveCSS('opacity', '1');
+  await nav.getByRole('link', { name: 'KPIs', exact: true }).click();
+  await expect(phone.getByTestId('kpi-team-page')).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'KPIs', exact: true })).toHaveAttribute('aria-current', 'page');
+  await phone.getByTestId('nav-more').click();
+  await phone.getByTestId('more-sheet').getByRole('link', { name: /^Data/ }).click();
+  await expect(phone).toHaveURL(/\/director\/data$/);
+  await expect(phone.getByTestId('nav-more')).toHaveClass(/active/);
+  // Sideways overflow is clipped by the page, so scrollWidth cannot see it; tests/e2e/mobile-layout.spec.ts measures the boxes.
+  expect(await phone.getByTestId('nav-more').evaluate((el) => el.getBoundingClientRect().right), 'the bottom bar ends inside the screen').toBeLessThanOrEqual(390);
 });
 
 test('logging far from UTC: an empty field, a back-dated day that stays that day, and Escape that cancels only the edit', async ({ browser }) => {
@@ -199,6 +206,8 @@ test('commitments in a review: long ones read in full, removing can be undone, a
   const coach = await signedIn(browser, 'daniel');
   await director.goto('/kpis/team');
   await director.getByTestId('kpi-team-row').filter({ hasText: 'Daniel' }).getByTestId('start-kpi-review').click();
+  // Starting a review asks first: the other person sees it straight away.
+  await director.getByRole('button', { name: 'Start review', exact: true }).click();
   await expect(director.getByTestId('review-status')).toContainText('Under way');
   const long = 'Write notes the same day, even when it is a long day and the last session runs late into the evening';
   for (const text of [long, 'Offer two evening slots']) {

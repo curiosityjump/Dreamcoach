@@ -106,7 +106,7 @@ series. Use `MultiTrendChart` when showing all four CARE lines together.
   aside", "Reopen", "Celebrate".
 - Clear hierarchy: `PageHeader` with an eyebrow, then cards. Keep text concise.
 - Responsive: phones (≥360px) and laptops. Use the grid utilities; tables wrap in
-  `.table-wrap`. Touch targets ≥ 40px.
+  `.table-wrap`. Touch targets ≥ 44px.
 - Loading: use `LoadingPage` or `Skeleton`; errors: a `.callout` with
   `errorMessage(error)`.
 - Dates: `fmtDate`, `relativeTime`, `dayHeading` from `lib/format`.

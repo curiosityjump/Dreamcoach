@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Avatar, Button, Card, Chip, EmptyState, Field, LoadingPage, Modal, PageHeader, TextInput } from '@/components/ui';
+import { Avatar, Button, Card, Chip, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, TextInput } from '@/components/ui';
 import { IconEdit, IconSearch } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
@@ -38,20 +38,20 @@ export function PeoplePage() {
           <option value="">Any view</option>
           {VIEWS.map((v) => <option key={v} value={v}>{VIEW_LABEL[v]} view</option>)}
         </select>
-        <span className="muted small">{shown.length} of {people.data?.length ?? 0}</span>
+        <span className="muted small" role="status">Showing {shown.length} of {people.data?.length ?? 0}</span>
       </Card>
       <Card pad={false} style={{ marginTop: 12 }}>
         {!shown.length ? <EmptyState title="Nobody matches">Try a different search or filter. New people join through an org’s invite link.</EmptyState> : (
-          <div className="table-wrap"><table className="table">
-            <thead><tr><th>Person</th><th>Views</th><th>Orgs</th><th>Coach</th><th>Joined</th><th /></tr></thead>
+          <div className="table-wrap adm-stack-pad"><table className="table table-stack">
+            <thead><tr><th>Person</th><th>Views</th><th>Orgs</th><th>Coach</th><th>Joined</th><th><span className="sr-only">Edit</span></th></tr></thead>
             <tbody>{shown.map((p) => (
               <tr key={p.id} data-testid="person-row">
-                <td><div className="row"><Avatar initials={p.initials} size="sm" /><div>{p.dreamerId ? <Link to={`/dreamers/${p.dreamerId}`}><b>{p.name}</b></Link> : <b>{p.name}</b>}<div className="muted small">{p.email}</div></div></div></td>
-                <td><div className="row-wrap">{p.views.map((v) => <Chip key={v} className={v === p.landingView && p.views.length > 1 ? 'chip-session' : ''} title={v === p.landingView && p.views.length > 1 ? 'Lands here when signing in' : undefined}>{VIEW_LABEL[v]}</Chip>)}</div></td>
-                <td>{p.orgs.length ? <div className="row-wrap">{p.orgs.map((o) => <Link key={o.id} to={`/director/orgs/${o.id}`} className="chip chip-muted">{o.name}</Link>)}</div> : <span className="muted">—</span>}</td>
-                <td>{p.coachName ?? <span className="muted">—</span>}</td>
-                <td className="muted">{fmtDate(p.createdAt)}</td>
-                <td><Button size="sm" variant="secondary" onClick={() => setEditing(p)} data-testid="person-edit"><IconEdit /> Edit</Button></td>
+                <td className="stack-title"><div className="row" style={{ minWidth: 0 }}><Avatar initials={p.initials} size="sm" /><div style={{ minWidth: 0 }}>{p.dreamerId ? <Link to={`/dreamers/${p.dreamerId}`} className="hit"><b>{p.name}</b></Link> : <b>{p.name}</b>}<div className="muted small" style={{ fontWeight: 400, overflowWrap: 'anywhere' }}>{p.email}</div></div></div></td>
+                <td data-label="Views"><div className="row-wrap">{p.views.map((v) => <Chip key={v} className={v === p.landingView && p.views.length > 1 ? 'chip-session' : ''} title={v === p.landingView && p.views.length > 1 ? 'Lands here when signing in' : undefined}>{VIEW_LABEL[v]}{v === p.landingView && p.views.length > 1 && <span className="sr-only"> (lands here)</span>}</Chip>)}</div></td>
+                <td data-label="Orgs">{p.orgs.length ? <div className="row-wrap">{p.orgs.map((o) => <Link key={o.id} to={`/director/orgs/${o.id}`} className="chip chip-muted">{o.name}</Link>)}</div> : <span className="muted">None</span>}</td>
+                <td data-label="Coach">{p.coachName ?? <span className="muted">{p.views.includes('dreamer') ? 'No coach yet' : '—'}</span>}</td>
+                <td data-label="Joined" className="muted">{fmtDate(p.createdAt)}</td>
+                <td className="stack-actions"><Button size="sm" variant="secondary" onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`} data-testid="person-edit"><IconEdit /> Edit</Button></td>
               </tr>
             ))}</tbody>
           </table></div>
@@ -72,6 +72,7 @@ function PersonDialog({ person, orgs, onClose }: { person: Person; orgs: OrgSumm
   const [orgIds, setOrgIds] = useState<number[]>(person.orgs.map((o) => o.id));
   const [password, setPassword] = useState('');
   const isMe = auth?.user.id === person.id;
+  const dirty = name !== person.name || !!password || landing !== person.landingView || views.join() !== person.views.join() || [...orgIds].sort().join() !== person.orgs.map((o) => o.id).sort().join();
   const toggleView = (v: Role) => setViews((cur) => { const next = cur.includes(v) ? cur.filter((x) => x !== v) : VIEWS.filter((x) => cur.includes(x) || x === v); if (!next.includes(landing) && next[0]) setLanding(next[0]); return next; });
   const toggleOrg = (id: number) => setOrgIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const submit = (e: FormEvent) => {
@@ -82,7 +83,7 @@ function PersonDialog({ person, orgs, onClose }: { person: Person; orgs: OrgSumm
     });
   };
   return (
-    <Modal open onClose={onClose} title={`Edit ${person.name}`}>
+    <Modal open onClose={onClose} title={`Edit ${person.name}`} dirty={dirty && !update.isPending} discardTitle="Discard your changes?">
       <form onSubmit={submit} className="stack" data-testid="person-form">
         <Field label="Name" htmlFor="person-name"><TextInput id="person-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} /></Field>
         <div className="field">
@@ -94,6 +95,7 @@ function PersonDialog({ person, orgs, onClose }: { person: Person; orgs: OrgSumm
               </label>
             ))}
           </div>
+          {!views.length && <div className="error" role="alert">Choose at least one view to save.</div>}
           <div className="hint">Dreamer: their own dreams, actions and journal. Coach: a caseload and live sessions. Director: everything, including this page.</div>
         </div>
         {views.length > 1 && (
@@ -107,11 +109,11 @@ function PersonDialog({ person, orgs, onClose }: { person: Person; orgs: OrgSumm
             <label key={o.id} className="adm-check"><input type="checkbox" checked={orgIds.includes(o.id)} onChange={() => toggleOrg(o.id)} /> {o.name}</label>
           ))}</div> : <span className="muted small">No orgs yet.</span>}
         </div>
-        <Field label="Set a new password" htmlFor="person-password" hint="Optional. Use this when someone is locked out; it signs them out everywhere. At least 8 characters.">
+        <Field label="Set a new password" htmlFor="person-password" hint="Optional, for when someone is locked out. It signs them out everywhere, and you will need to tell them the new password yourself. At least 8 characters.">
           <TextInput id="person-password" type="text" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
         </Field>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <ModalCancel />
           <Button variant="primary" type="submit" loading={update.isPending} disabled={!views.length} data-testid="person-save">Save</Button>
         </div>
       </form>

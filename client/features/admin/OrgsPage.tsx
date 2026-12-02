@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, PageHeader, TextInput } from '@/components/ui';
+import { Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, TextInput } from '@/components/ui';
 import { IconArchive, IconArrowLeft, IconEdit, IconPlus, IconRefresh, IconTrash, IconUsers } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
@@ -43,7 +43,7 @@ function OrgList() {
         <div className="grid grid-3">
           {list.map((o) => (
             <Link key={o.id} to={`/director/orgs/${o.id}`} className="card card-pad card-link adm-org" data-testid="org-card">
-              <div className="spread"><h3>{o.name}</h3>{o.archivedAt && <Chip className="chip-muted">Archived</Chip>}</div>
+              <div className="row-wrap" style={{ justifyContent: 'space-between' }}><h2 className="sva-h">{o.name}</h2>{o.archivedAt && <Chip className="chip-muted">Archived</Chip>}</div>
               <div className="adm-org-stats">
                 <span><b className="tnum">{o.dreamers}</b> {o.dreamers === 1 ? 'dreamer' : 'dreamers'}</span>
                 <span><b className="tnum">{o.coaches}</b> {o.coaches === 1 ? 'coach' : 'coaches'}</span>
@@ -54,13 +54,13 @@ function OrgList() {
           ))}
         </div>
       )}
-      <Modal open={adding} onClose={() => setAdding(false)} title="New org">
+      <Modal open={adding} onClose={() => setAdding(false)} title="New org" dirty={!!name.trim() && !create.isPending} discardTitle="Discard this org?">
         <form onSubmit={submit} className="stack">
           <Field label="Name" htmlFor="org-name" hint="For example, the name of a community: Union at 16th.">
             <TextInput id="org-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} data-testid="org-name-input" />
           </Field>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <Button variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
+            <ModalCancel />
             <Button variant="primary" type="submit" loading={create.isPending} disabled={!name.trim()} data-testid="org-create">Create org</Button>
           </div>
         </form>
@@ -80,18 +80,23 @@ function OrgDetail({ orgId }: { orgId: number }) {
   const [editing, setEditing] = useState<InviteLink | 'new' | null>(null);
   if (orgs.isLoading) return <LoadingPage />;
   const org = orgs.data?.find((o) => o.id === orgId);
-  if (!org) return <div className="page page-narrow"><EmptyState title="We couldn’t find that org" action={<Link to="/director/orgs"><Button>All orgs</Button></Link>} /></div>;
+  if (!org) return <div className="page page-narrow"><EmptyState title="We couldn’t find that org" action={<Link to="/director/orgs" className="btn">All orgs</Link>} /></div>;
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
+  // Archiving switches every invite link off, so it comes with a way straight back.
+  const archive = (on: boolean, undo = true) => updateOrg.mutate({ id: org.id, archived: on }, {
+    onSuccess: () => toast(on ? 'Org archived. Its invite links stop working until it is restored.' : 'Org restored.', on ? 'info' : 'success', on && undo ? { action: { label: 'Undo', onClick: () => archive(false, false) } } : undefined),
+    onError: fail,
+  });
   return (
     <div className="page" data-testid="org-detail">
-      <Link to="/director/orgs" className="row small" style={{ marginBottom: 12 }}><IconArrowLeft /> All orgs</Link>
+      <Link to="/director/orgs" className="row small hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All orgs</Link>
       <PageHeader eyebrow="Org" title={<>{org.name} {org.archivedAt && <Chip className="chip-muted">Archived</Chip>}</>}
         lead={`${plural(org.dreamers, 'dreamer')} · ${plural(org.coaches, 'coach', 'coaches')} · ${plural(org.members, 'member')}`}
         actions={<>
-          <Link to={`/director?org=${org.id}`}><Button variant="secondary">Metrics</Button></Link>
-          <Link to={`/director/dreamers?org=${org.id}`}><Button variant="secondary">Dreamers</Button></Link>
+          <Link to={`/director?org=${org.id}`} className="btn btn-secondary">Metrics</Link>
+          <Link to={`/director/dreamers?org=${org.id}`} className="btn btn-secondary">Dreamers</Link>
           <Button variant="secondary" onClick={() => { setName(org.name); setRenaming(true); }} data-testid="org-rename"><IconEdit /> Rename</Button>
-          <Button variant="ghost" onClick={() => updateOrg.mutate({ id: org.id, archived: !org.archivedAt }, { onSuccess: () => toast(org.archivedAt ? 'Org restored.' : 'Org archived. Its invite links stop working until it is restored.'), onError: fail })}>
+          <Button variant="ghost" onClick={() => archive(!org.archivedAt)}>
             <IconArchive /> {org.archivedAt ? 'Restore' : 'Archive'}
           </Button>
         </>} />
@@ -107,26 +112,26 @@ function OrgDetail({ orgId }: { orgId: number }) {
       </Card>
 
       <Card style={{ marginTop: 16 }}>
-        <CardHead title="People" sub="Everyone in this org" actions={<Link to={`/director/people?org=${org.id}`}><Button size="sm" variant="secondary">Manage people</Button></Link>} />
+        <CardHead title="People" sub="Everyone in this org" actions={<Link to={`/director/people?org=${org.id}`} className="btn btn-secondary btn-sm">Manage people</Link>} />
         {!people.data?.length ? <EmptyState title="Nobody here yet">Share an invite link and people will appear as they sign up.</EmptyState> : (
-          <div className="table-wrap"><table className="table">
+          <div className="table-wrap"><table className="table table-stack">
             <thead><tr><th>Name</th><th>Views</th><th>Coach</th><th>Joined</th></tr></thead>
             <tbody>{people.data.map((p) => (
               <tr key={p.id}>
-                <td>{p.dreamerId ? <Link to={`/dreamers/${p.dreamerId}`}>{p.name}</Link> : p.name}<div className="muted small">{p.email}</div></td>
-                <td><div className="row-wrap">{p.views.map((v) => <Chip key={v}>{VIEW_LABEL[v]}</Chip>)}</div></td>
-                <td>{p.coachName ?? <span className="muted">—</span>}</td>
-                <td className="muted">{fmtDate(p.createdAt)}</td>
+                <td className="stack-title"><div style={{ minWidth: 0 }}>{p.dreamerId ? <Link to={`/dreamers/${p.dreamerId}`} className="hit">{p.name}</Link> : p.name}<div className="muted small" style={{ fontWeight: 400, overflowWrap: 'anywhere' }}>{p.email}</div></div></td>
+                <td data-label="Views"><div className="row-wrap">{p.views.map((v) => <Chip key={v}>{VIEW_LABEL[v]}</Chip>)}</div></td>
+                <td data-label="Coach">{p.coachName ?? <span className="muted">{p.views.includes('dreamer') ? 'No coach yet' : '—'}</span>}</td>
+                <td data-label="Joined" className="muted">{fmtDate(p.createdAt)}</td>
               </tr>
             ))}</tbody>
           </table></div>
         )}
       </Card>
 
-      <Modal open={renaming} onClose={() => setRenaming(false)} title="Rename org">
+      <Modal open={renaming} onClose={() => setRenaming(false)} title="Rename org" dirty={name !== org.name && !updateOrg.isPending} discardTitle="Discard the new name?">
         <form className="stack" onSubmit={(e) => { e.preventDefault(); updateOrg.mutate({ id: org.id, name }, { onSuccess: () => { toast('Org renamed.'); setRenaming(false); }, onError: fail }); }}>
           <Field label="Name" htmlFor="org-rename-input"><TextInput id="org-rename-input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} /></Field>
-          <div className="row" style={{ justifyContent: 'flex-end' }}><Button variant="secondary" onClick={() => setRenaming(false)}>Cancel</Button><Button variant="primary" type="submit" loading={updateOrg.isPending}>Save</Button></div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><ModalCancel /><Button variant="primary" type="submit" loading={updateOrg.isPending} disabled={!name.trim()}>Save</Button></div>
         </form>
       </Modal>
       {editing && <LinkDialog org={org} orgs={orgs.data ?? []} link={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
@@ -140,6 +145,7 @@ function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
   const { toast } = useToast();
   const [confirm, setConfirm] = useState<'delete' | 'regenerate' | null>(null);
   const url = inviteUrl(link.token);
+  const name = link.label || 'Invite link';
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Select the link and copy it.', 'info'); }
@@ -152,7 +158,7 @@ function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
           {link.views.map((v) => <Chip key={v} className={v === 'dreamer' ? 'chip-self' : 'chip-session'}>{VIEW_LABEL[v]} view</Chip>)}
           {link.blockedReason ? <Chip className="chip-muted" data-testid="link-status">{BLOCKED[link.blockedReason]}</Chip> : <Chip className="chip-success" data-testid="link-status">Active</Chip>}
         </div>
-        <input className="adm-link-url" readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Invite link address" data-testid="link-url" />
+        <input className="adm-link-url" readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label={`${name} address`} data-testid="link-url" />
         <div className="muted small">
           {plural(link.uses, 'sign-up')}{link.maxUses != null ? ` of ${link.maxUses}` : ''}
           {link.coach ? ` · new dreamers start with ${link.coach.name}` : ''}
@@ -160,14 +166,14 @@ function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
         </div>
       </div>
       <div className="row-wrap adm-link-actions">
-        <Button size="sm" variant="secondary" onClick={copy} disabled={!!link.blockedReason} data-testid="link-copy">Copy</Button>
-        <Button size="sm" variant="secondary" onClick={onEdit} data-testid="link-edit"><IconEdit /> Edit</Button>
-        <Button size="sm" variant="secondary" loading={update.isPending} data-testid="link-toggle"
+        <Button size="sm" variant="secondary" onClick={copy} disabled={!!link.blockedReason} aria-label={`Copy ${name} address`} title={link.blockedReason ? 'This link is not accepting sign-ups, so there is nothing to share.' : undefined} data-testid="link-copy">Copy</Button>
+        <Button size="sm" variant="secondary" onClick={onEdit} aria-label={`Edit ${name}`} data-testid="link-edit"><IconEdit /> Edit</Button>
+        <Button size="sm" variant="secondary" loading={update.isPending} aria-label={`${link.active ? 'Pause' : 'Activate'} ${name}`} data-testid="link-toggle"
           onClick={() => update.mutate({ id: link.id, active: !link.active }, { onSuccess: () => toast(link.active ? 'Link paused. It no longer accepts sign-ups.' : 'Link active again.'), onError: fail })}>
           {link.active ? 'Pause' : 'Activate'}
         </Button>
-        <Button size="sm" variant="ghost" icon aria-label="New address for this link" title="Give this link a new address" onClick={() => setConfirm('regenerate')}><IconRefresh /></Button>
-        <Button size="sm" variant="ghost" icon aria-label="Delete link" onClick={() => setConfirm('delete')}><IconTrash /></Button>
+        <Button size="sm" variant="ghost" icon aria-label={`New address for ${name}`} title="Give this link a new address" onClick={() => setConfirm('regenerate')}><IconRefresh /></Button>
+        <Button size="sm" variant="ghost" icon className="danger-gap" aria-label={`Delete ${name}`} onClick={() => setConfirm('delete')}><IconTrash /></Button>
       </div>
       <ConfirmDialog open={confirm === 'delete'} onClose={() => setConfirm(null)} danger title="Delete this invite link?" confirmLabel="Delete link" loading={remove.isPending}
         body="The address stops working right away. People who already joined through it keep their accounts."
@@ -190,6 +196,8 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
   const [coachId, setCoachId] = useState<number | null>(link?.coach?.id ?? null);
   const [maxUses, setMaxUses] = useState(link?.maxUses != null ? String(link.maxUses) : '');
   const [expires, setExpires] = useState(link?.expiresAt ? link.expiresAt.slice(0, 10) : '');
+  const nav = useNavigate();
+  const dirty = label !== (link?.label ?? '') || maxUses !== (link?.maxUses != null ? String(link.maxUses) : '') || expires !== (link?.expiresAt ? link.expiresAt.slice(0, 10) : '') || orgId !== (link?.org.id ?? org.id) || coachId !== (link?.coach?.id ?? null) || views.join() !== (link?.views ?? ['dreamer']).join();
   const toggle = (v: Role) => setViews((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
   const busy = create.isPending || update.isPending;
   const submit = (e: FormEvent) => {
@@ -199,11 +207,20 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
       maxUses: maxUses.trim() ? Math.max(1, Number(maxUses)) : null,
       expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
     };
-    const done = { onSuccess: () => { toast(link ? 'Link updated.' : 'Invite link created.'); onClose(); }, onError: (err: unknown) => toast(errorMessage(err), 'error') };
+    const moved = link && orgId !== link.org.id ? orgs.find((o) => o.id === orgId) : undefined;
+    const done = {
+      onSuccess: () => {
+        // A rerouted link leaves this org's list: say where it went and offer the way there.
+        if (moved) toast(`Link moved to ${moved.name}. New sign-ups join there.`, 'success', { action: { label: `Go to ${moved.name}`, onClick: () => nav(`/director/orgs/${moved.id}`) }, duration: 9000 });
+        else toast(link ? 'Link updated.' : 'Invite link created.');
+        onClose();
+      },
+      onError: (err: unknown) => toast(errorMessage(err), 'error'),
+    };
     if (link) update.mutate({ id: link.id, ...body }, done); else create.mutate(body, done);
   };
   return (
-    <Modal open onClose={onClose} title={link ? 'Edit invite link' : 'New invite link'}>
+    <Modal open onClose={onClose} title={link ? 'Edit invite link' : 'New invite link'} dirty={dirty && !busy} discardTitle="Discard your changes?">
       <form onSubmit={submit} className="stack" data-testid="link-form">
         <Field label="Label" htmlFor="link-label" hint="Only you see this. For example: Residents, Coaches.">
           <TextInput id="link-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} data-testid="link-label" />
@@ -217,6 +234,7 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
               </label>
             ))}
           </div>
+          {!views.length && <div className="error" role="alert">Choose at least one view.</div>}
           {views.includes('director') && <div className="hint">Director view gives full admin access. Share this link carefully.</div>}
         </div>
         <Field label="Org" htmlFor="link-org" hint={link ? 'Change this to reroute the link: new sign-ups join the org you pick.' : undefined}>
@@ -232,12 +250,12 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
             </select>
           </Field>
         )}
-        <div className="field-row">
-          <Field label="Limit sign-ups" htmlFor="link-max" hint="Leave empty for no limit."><TextInput id="link-max" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} /></Field>
+        <div className="field-row svb-pair">
+          <Field label="Limit sign-ups" htmlFor="link-max" hint="Leave empty for no limit."><TextInput id="link-max" type="number" inputMode="numeric" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} /></Field>
           <Field label="Expires on" htmlFor="link-exp" hint="Leave empty to keep it open."><TextInput id="link-exp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} /></Field>
         </div>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <ModalCancel />
           <Button variant="primary" type="submit" loading={busy} disabled={!views.length} data-testid="link-save">{link ? 'Save changes' : 'Create link'}</Button>
         </div>
       </form>

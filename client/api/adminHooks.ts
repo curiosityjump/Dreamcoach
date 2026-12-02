@@ -1,9 +1,10 @@
 /** Hooks for orgs, people, invite links and surveys. */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, patch, post } from './client';
 import { useAuth } from '@/auth/AuthContext';
 import { put } from './client';
-import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyComparison, SurveyDetail, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
+import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyComparison, SurveyDetail, SurveyQuestion, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
 
 const q = (orgId?: number | null) => (orgId != null ? `?orgId=${orgId}` : '');
 
@@ -81,3 +82,33 @@ export const useSurveyComparison = (ids: number[], f: { orgId: number | null; vi
   if (f.matched) p.set('matched', '1');
   return useQuery<SurveyComparison>({ queryKey: ['admin', 'survey-compare', p.toString()], queryFn: () => get(`/admin/surveys/compare?${p}`), enabled: ids.length >= 2, placeholderData: (prev) => prev });
 };
+
+/* ---------- Which surveys can be compared with which ---------- */
+/** Mirrors the server's compareSurveys: two questions match when wording, type and scale or choices are the same. */
+const norm = (t: string) => t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || t.trim().toLowerCase();
+const COMPARABLE = ['scale', 'stars', 'number', 'single_choice', 'multi_choice', 'yes_no'];
+const signature = (q: SurveyQuestion) => [norm(q.prompt), q.type, q.type === 'scale' || q.type === 'stars' ? `${q.min}-${q.max}` : '', q.type === 'single_choice' || q.type === 'multi_choice' ? q.options.map(norm).join('|') : ''].join('#');
+
+/**
+ * For the surveys given (sent ones), how many questions each pair has in common. `shared(a, b)` is null while
+ * the questions are still loading, so callers can avoid saying "nothing in common" too early.
+ */
+export function useSharedQuestions(ids: number[], enabled = true) {
+  const results = useQueries({
+    queries: ids.map((id) => ({ queryKey: ['admin', 'survey', id], queryFn: () => get<SurveyDetail>(`/admin/surveys/${id}`), enabled, staleTime: 60_000 })),
+  });
+  const stamp = results.map((r) => r.dataUpdatedAt).join(',');
+  return useMemo(() => {
+    const sigs = new Map<number, Set<string>>();
+    results.forEach((r, i) => { if (r.data) sigs.set(ids[i]!, new Set(r.data.questions.filter((x) => COMPARABLE.includes(x.type)).map(signature))); });
+    const shared = (a: number, b: number): number | null => {
+      const x = sigs.get(a), y = sigs.get(b);
+      if (!x || !y) return null;
+      let n = 0;
+      for (const s of x) if (y.has(s)) n++;
+      return n;
+    };
+    return { shared, ready: ids.every((id) => sigs.has(id)) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stamp, ids.join(',')]);
+}

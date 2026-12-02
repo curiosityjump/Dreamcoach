@@ -51,7 +51,7 @@ const WHO = [col('dreamer', 'Dreamer'), col('email', 'Email'), col('orgs', 'Orgs
 const DATASETS: Dataset[] = [
   {
     key: 'people', label: 'People', description: 'Everyone with an account: views, orgs and coach.', filters: ['org', 'dates'],
-    columns: [col('name', 'Name'), col('email', 'Email'), col('views', 'Views'), col('landing_view', 'Lands in'), col('orgs', 'Orgs'), col('coach', 'Coach'), col('coach_email', 'Coach email'), col('joined', 'Account created')],
+    columns: [col('name', 'Name'), col('email', 'Email'), col('views', 'Views'), col('landing_view', 'Opens on'), col('orgs', 'Orgs'), col('coach', 'Coach'), col('coach_email', 'Coach email'), col('joined', 'Account created')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'u.created_at');
       return (db.prepare(`SELECT u.name, u.email, u.views, u.role, ${ORGS_OF} AS orgs, c.name AS coach, c.email AS coach_email, u.created_at AS joined
@@ -212,7 +212,9 @@ export function exportRows(db: DB, viewer: Viewer, key: string, columns: string[
   const cols = columns?.length ? columns.map((k) => d.columns.find((c) => c.key === k)).filter((c): c is DataColumn => !!c) : d.columns;
   if (!cols.length) throw new HttpError(400, 'Choose at least one column.', 'invalid');
   const all = d.rows(db, viewer, f);
-  const rows = (limit ? all.slice(0, limit) : all).map((r) => cols.map((c) => r[c.key] ?? ''));
+  // Timestamps leave as plain days (YYYY-MM-DD): a spreadsheet reads them as dates, and nobody needs the milliseconds.
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? v.slice(0, 10) : v);
+  const rows = (limit ? all.slice(0, limit) : all).map((r) => cols.map((c) => day(r[c.key] ?? '')));
   return { head: cols.map((c) => c.label), keys: cols.map((c) => c.key), rows, total: all.length };
 }
 

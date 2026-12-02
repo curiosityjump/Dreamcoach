@@ -11,8 +11,8 @@ import { Link, useParams } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { useCategoryHistory, useCreateCheckIn, useDeleteRating, useDreams, useSessions, useUpdateRating } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
-import { useToast } from '@/components/toast';
-import { Button, Card, CardHead, CategoryChip, ConfirmDialog, Dropdown, EmptyState, LoadingPage, PageHeader, PrivacyToggle, PrivateChip, RatingInput, Skeleton, SourceChip, TextArea } from '@/components/ui';
+import { useToast, type ToastOptions } from '@/components/toast';
+import { Button, Card, CardHead, CategoryChip, ConfirmDialog, Dropdown, EmptyState, LoadingPage, PageHeader, PrivateChip, RatingInput, Skeleton, SourceChip, TextArea } from '@/components/ui';
 import { SourceLegend, TrendChart } from '@/components/charts';
 import { IconArrowLeft, IconArrowRight, IconChart, IconCompass, IconEdit, IconInfo, IconLock, IconMore, IconPen, IconSparkle, IconTrash, IconUnlock } from '@/components/icons';
 import { JournalEntryCard } from '@/features/shared/Timeline';
@@ -20,7 +20,7 @@ import { UnlockDialog } from '@/features/shared/PrivacyControl';
 import { CATEGORY_META, RATING_CATEGORIES, isRatingCategory, type RatingCategory } from '@shared/care';
 import type { CategoryHistory, CoachingSession, JournalEntry, RatingEntry } from '@shared/types';
 import { dayKey, fmtDate, fmtDateTime, fmtMonthLong, plural } from '@/lib/format';
-import { NotePrivateWith, PRIVATE_HIDDEN_MSG, SessionDelta, ValueBadge, byTimeAsc, catVars, coachNameFor, rangeInsight, savedToast, toTrendPoint, useTouch } from './CareShared';
+import { HiddenPrivateLine, NotePrivateWith, ShareChoice, SessionDelta, markHiddenPrivate, privacyDefault, rememberPrivacy, ValueBadge, byTimeAsc, catVars, coachNameFor, rangeInsight, savedToast, toTrendPoint, useTouch } from './CareShared';
 import { CoveredDraft, KeepDrafts, useCoveredParts, useKeptDraft, useLoadedOnce } from './drafts';
 
 type Item = { kind: 'rating'; at: string; entry: RatingEntry } | { kind: 'reflection'; at: string; entry: JournalEntry };
@@ -141,6 +141,7 @@ function HistoryBody({ category, history, dreams, sessions }: { category: Rating
             {latest && <SessionDelta entry={latest} sessions={sessions} />}
           </div>
           <div className="dc-hero-meta">
+            <HiddenPrivateLine keys={[`rating:${category}`]} what="rating" testId="category-hidden" />
             {latest ? (
               <>
                 <div className="row-wrap">
@@ -224,7 +225,7 @@ function RateNow({ category, latest, onDone }: { category: RatingCategory; lates
   const m = CATEGORY_META[category];
   const [value, setValue] = useState<number | null>(null);
   const [note, setNote] = useState('');
-  const [priv, setPriv] = useState(false);
+  const [priv, setPriv] = useState(() => privacyDefault(`rating:${category}`));
   const [notePriv, setNotePriv] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const text = note.trim();
@@ -236,8 +237,10 @@ function RateNow({ category, latest, onDone }: { category: RatingCategory; lates
     const anyPrivate = priv || (!!text && notePriv);
     create.mutate({ ratings: [{ category, value, isPrivate: priv, ...(text ? { note: text, notePrivate: notePriv || priv } : {}) }] }, {
       onSuccess: () => {
-        const [msg, kind] = savedToast(auth, anyPrivate, `${m.label} saved: ${value}.`, priv ? `${m.label} saved as private — only you can see it.` : `${m.label} saved: ${value}. Your note is private — only you can see it.`, priv ? undefined : `${m.label} saved: ${value}. Your private note is hidden right now.`);
-        toast(msg, kind);
+        const [msg, kind, opts] = savedToast(auth, anyPrivate, `${m.label} saved: ${value}.`, priv ? `${m.label} saved as private — only you can see it.` : `${m.label} saved: ${value}. Your note is private — only you can see it.`, priv ? undefined : `${m.label} saved: ${value}. Your private note is hidden right now.`);
+        toast(msg, kind, opts);
+        rememberPrivacy(`rating:${category}`, priv);
+        if (priv) markHiddenPrivate(auth, [`rating:${category}`]);
         onDone();
       },
       onError: (e) => setError(errorMessage(e)),
@@ -257,8 +260,8 @@ function RateNow({ category, latest, onDone }: { category: RatingCategory; lates
           <RatingInput value={value} onChange={setValue} category={category} label={`${m.label} rating`} />
           {covered.has('note') ? <CoveredDraft testId="category-ratenow-covered-note" /> : <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What’s behind this number? (optional)" aria-label="Note" rows={2} maxLength={4000} disabled={create.isPending} data-testid="category-ratenow-note" />}
           <div className="row-wrap dc-privacy-row">
-            <span data-testid="category-ratenow-privacy"><PrivacyToggle size="sm" value={priv} onChange={setPriv} labels={['Rating shared with coach', 'Rating private']} /></span>
-            {text && !covered.has('note') && <span data-testid="category-ratenow-note-privacy">{priv ? <NotePrivateWith parent="rating" /> : <PrivacyToggle size="sm" value={notePriv} onChange={setNotePriv} labels={['Note shared with coach', 'Note private']} />}</span>}
+            <ShareChoice caption="Rating" testId="category-ratenow-privacy" value={priv} onChange={setPriv} labels={[`${m.label} rating shared with coach`, `${m.label} rating private`]} />
+            {text && !covered.has('note') && (priv ? <span data-testid="category-ratenow-note-privacy"><NotePrivateWith parent="rating" /></span> : <ShareChoice caption="Note" testId="category-ratenow-note-privacy" value={notePriv} onChange={setNotePriv} labels={[`${m.label} note shared with coach`, `${m.label} note private`]} />)}
           </div>
         </>
       )}
@@ -307,6 +310,7 @@ function EntryRow({ entry, cellTaken }: { entry: RatingEntry; cellTaken: boolean
   const [unlocking, setUnlocking] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmHide, setConfirmHide] = useState(false);
+  const [confirmShare, setConfirmShare] = useState(false);
 
   const own = entry.source === 'self';
   const orphan = entry.source === 'session' && entry.sessionId == null;
@@ -321,9 +325,10 @@ function EntryRow({ entry, cellTaken }: { entry: RatingEntry; cellTaken: boolean
   // Once private entries are showing, the hidden note is in the editor and the message no longer applies.
   const shownError = editError && !(editError.hiddenNote && auth?.privateUnlocked) ? editError : null;
 
-  const patch = (body: Omit<Parameters<typeof update.mutate>[0], 'ratingId'>, message: string, kind: 'success' | 'info' | 'private' = 'success', after?: () => void) =>
+  type PatchBody = Omit<Parameters<typeof update.mutate>[0], 'ratingId'>;
+  const patch = (body: PatchBody, message: string, kind: 'success' | 'info' | 'private' = 'success', after?: () => void, options?: ToastOptions) =>
     update.mutate({ ratingId: entry.id, ...body }, {
-      onSuccess: () => { toast(message, kind); after?.(); },
+      onSuccess: () => { toast(message, kind, options); after?.(); },
       onError: (e) => toast(errorMessage(e), isConflict(e) ? 'info' : 'error'),
     });
 
@@ -334,8 +339,8 @@ function EntryRow({ entry, cellTaken }: { entry: RatingEntry; cellTaken: boolean
         // Judged from the request, never the response: whatever was just made private disappears while private
         // entries are hidden, so the toast says why.
         const nowPrivate = body.isPrivate === true || body.notePrivate === true;
-        const [msg, kind] = savedToast(auth, nowPrivate, 'Entry updated.', 'Entry updated — the private parts are only visible to you.');
-        toast(msg, kind);
+        const [msg, kind, opts] = savedToast(auth, nowPrivate, 'Entry updated.', 'Entry updated — the private parts are only visible to you.');
+        toast(msg, kind, opts);
         setDraft(null);
       },
       // Shown in the editor, which keeps what was typed; a note hidden right now can be shown from there.
@@ -343,9 +348,15 @@ function EntryRow({ entry, cellTaken }: { entry: RatingEntry; cellTaken: boolean
     });
   };
   const startEdit = () => { setEditError(null); setDraft(draftOf(entry)); };
-  const makePrivate = () => patch({ isPrivate: true }, auth?.privateUnlocked ? 'Now private — only you can see this rating.' : PRIVATE_HIDDEN_MSG, 'private', () => setConfirmHide(false));
-  const share = () => patch({ isPrivate: false }, 'Rating shared with your coach.');
-  const noteMakePrivate = () => patch({ notePrivate: true }, auth?.privateUnlocked ? 'Note is now private — the rating stays as it was.' : PRIVATE_HIDDEN_MSG, 'private');
+  /** An Undo button for the toast: works even when the entry has left the list by then (made private while hidden). */
+  const undo = (body: PatchBody, message: string): ToastOptions => ({
+    action: { label: 'Undo', onClick: () => { void update.mutateAsync({ ratingId: entry.id, ...body }).then(() => toast(message), (e: unknown) => toast(errorMessage(e), isConflict(e) ? 'info' : 'error')); } },
+  });
+  const HIDDEN = 'It’s hidden on this screen until you enter your password.';
+  const makePrivate = () => patch({ isPrivate: true }, auth?.privateUnlocked ? 'Made private — only you can see this rating.' : `Rating made private. ${HIDDEN}`, 'private', () => setConfirmHide(false), undo({ isPrivate: false }, 'Rating shared with your coach again.'));
+  // Sharing shows a private rating to the coach at once, so it asks first and can be undone.
+  const share = () => patch({ isPrivate: false }, 'Rating shared with your coach.', 'success', () => setConfirmShare(false), undo({ isPrivate: true }, 'Private again — only you can see this rating.'));
+  const noteMakePrivate = () => patch({ notePrivate: true }, auth?.privateUnlocked ? 'Note made private — the rating stays as it was.' : `Note made private. ${HIDDEN}`, 'private', undefined, undo({ notePrivate: false }, 'Note shared with your coach again.'));
   const noteShare = () => patch({ notePrivate: false }, 'Note shared with your coach.');
   const confirmRemove = () =>
     remove.mutate(entry.id, {
@@ -394,7 +405,7 @@ function EntryRow({ entry, cellTaken }: { entry: RatingEntry; cellTaken: boolean
           >
             <button type="button" className="menu-item" onClick={startEdit} data-testid="category-entry-edit"><IconEdit /> {own ? 'Edit value or note' : entry.note ? 'Edit note' : 'Add a note'}</button>
             {entry.isPrivate
-              ? !shareBlocked && <button type="button" className="menu-item" onClick={share} data-testid="category-entry-share"><IconUnlock /> Share rating with coach</button>
+              ? !shareBlocked && <button type="button" className="menu-item" onClick={() => setConfirmShare(true)} data-testid="category-entry-share"><IconUnlock /> Share rating with coach</button>
               : <button type="button" className="menu-item" onClick={() => (own ? makePrivate() : setConfirmHide(true))} data-testid="category-entry-make-private"><IconLock /> Make rating private</button>}
             {entry.note && !entry.isPrivate && (entry.note.isPrivate
               ? <button type="button" className="menu-item" onClick={noteShare} data-testid="category-entry-note-share"><IconUnlock /> Share note with coach</button>
@@ -429,6 +440,15 @@ function EntryRow({ entry, cellTaken }: { entry: RatingEntry; cellTaken: boolean
         confirmLabel="Delete"
         danger
         loading={remove.isPending}
+      />
+      <ConfirmDialog
+        open={confirmShare}
+        onClose={() => setConfirmShare(false)}
+        onConfirm={share}
+        title="Share this rating with your coach?"
+        body={<>Your coach and the Director will be able to see this {m.label} rating of <b>{entry.value}</b>. You can make it private again later.</>}
+        confirmLabel="Share"
+        loading={update.isPending}
       />
       <ConfirmDialog
         open={confirmHide}
@@ -499,8 +519,8 @@ function EntryEditor({ entry, draft, onChange, covered, pending, error, onShowPr
           <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="A note for this rating (optional)" aria-label="Note" rows={2} maxLength={4000} disabled={pending} data-testid="category-entry-edit-note" />
           {(own || text) && (
             <div className="row-wrap dc-privacy-row">
-              {own && <span data-testid="category-entry-edit-privacy"><PrivacyToggle size="sm" value={priv} onChange={setPriv} labels={['Rating shared with coach', 'Rating private']} /></span>}
-              {text && <span data-testid="category-entry-edit-note-privacy">{priv ? <NotePrivateWith parent="rating" /> : <PrivacyToggle size="sm" value={notePriv} onChange={setNotePriv} labels={['Note shared with coach', 'Note private']} />}</span>}
+              {own && <ShareChoice caption="Rating" testId="category-entry-edit-privacy" value={priv} onChange={setPriv} labels={["Rating shared with coach", "Rating private"]} />}
+              {text && (priv ? <span data-testid="category-entry-edit-note-privacy"><NotePrivateWith parent="rating" /></span> : <ShareChoice caption="Note" testId="category-entry-edit-note-privacy" value={notePriv} onChange={setNotePriv} labels={["Note shared with coach", "Note private"]} />)}
             </div>
           )}
         </>

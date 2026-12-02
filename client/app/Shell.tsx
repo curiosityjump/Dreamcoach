@@ -1,24 +1,66 @@
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
-import { Avatar, Dropdown, LoadingPage } from '@/components/ui';
-import { IconBrand, IconHome, IconList, IconLogout, IconMessage, IconPen, IconStar, IconUsers, IconWheel, IconChart, IconGrid, IconFlag, IconUser, IconRotate, IconHeart, IconTarget } from '@/components/icons';
+import { Avatar, Dropdown, LoadingPage, Modal } from '@/components/ui';
+import { IconBoard, IconBrand, IconBuilding, IconChart, IconChevronDown, IconChevronRight, IconCircleGroup, IconClipboard, IconCompass, IconDatabase, IconEye, IconHome, IconList, IconLogout, IconMessage, IconMore, IconPen, IconRotate, IconStar, IconTarget, IconUser, IconUsers, IconWheel } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { PrivacyControl } from '@/features/shared/PrivacyControl';
 import type { Role } from '@shared/types';
-import { homeFor } from '@/app/routes';
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { WHO_CAN_SEE_PATH, homeFor } from '@/app/routes';
+import { SkipLink } from '@/app/RouteEffects';
+import { useScrollCue } from '@/lib/page';
+import { useRef, useState, type ReactNode } from 'react';
 
-/** `also`: other pages that belong under this item, so the nav still shows where you are. */
-interface NavItem { to: string; label: string; icon: ReactNode; end?: boolean; also?: string[] }
+/**
+ * One destination in the navigation.
+ * `also`: other paths that belong under this item, so the nav still shows where you are.
+ * `phone`: where it lives on a phone: in the bottom bar ('bar', the default) or in the More sheet ('more').
+ * `desktop: false` keeps it out of the top nav (it is reached from the account menu there).
+ */
+interface NavItem { to: string; label: string; /** A shorter name for the phone's bar. */ short?: string; icon: ReactNode; end?: boolean; also?: string[]; phone?: 'bar' | 'more'; desktop?: boolean; note?: string; badge?: number }
 
-const DREAMER_NAV: NavItem[] = [
-  { to: '/home', label: 'Home', icon: <IconHome />, also: ['/check-in'] },
-  { to: '/dreams', label: 'Dreams', icon: <IconStar /> },
-  { to: '/actions', label: 'Actions', icon: <IconList /> },
-  { to: '/care', label: 'CARE', icon: <IconWheel /> },
-  { to: '/journal', label: 'Journal', icon: <IconPen /> },
-  { to: '/sessions', label: 'Sessions', icon: <IconMessage />, also: ['/groups'] },
-];
+const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
+const isHere = (n: NavItem, path: string) => (n.end ? path === n.to : under(path, n.to)) || !!n.also?.some((p) => under(path, p));
+/** The one item the current page belongs to (the first that claims it), or null: never two at once. */
+const currentItem = (items: NavItem[], path: string) => items.find((n) => isHere(n, path)) ?? null;
+
+function dreamerNav(pendingSurveys: number): NavItem[] {
+  return [
+    { to: '/home', label: 'Home', icon: <IconHome /> },
+    { to: '/dreams', label: 'Dreams', icon: <IconStar /> },
+    { to: '/actions', label: 'Actions', icon: <IconList /> },
+    { to: '/care', label: 'CARE', icon: <IconWheel /> },
+    { to: '/journal', label: 'Journal', icon: <IconPen /> },
+    { to: '/sessions', label: 'Sessions', icon: <IconMessage />, phone: 'more', note: 'What you and your coach covered' },
+    { to: '/groups', label: 'Groups', icon: <IconCircleGroup />, phone: 'more', note: 'Group circles you belong to or can join' },
+    { to: '/surveys', label: 'Surveys', icon: <IconClipboard />, phone: 'more', desktop: false, note: pendingSurveys ? `${pendingSurveys} waiting for you` : 'Nothing waiting right now', badge: pendingSurveys },
+  ];
+}
+
+function staffNav(isDirector: boolean, coachesDreamers: boolean, pendingSurveys: number): NavItem[] {
+  const surveyNote = pendingSurveys ? `${pendingSurveys} waiting for you` : 'Nothing waiting right now';
+  if (!isDirector) {
+    return [
+      { to: '/coach', label: 'My dreamers', short: 'Dreamers', icon: <IconUsers />, also: ['/dreamers'] },
+      { to: '/groups', label: 'Groups', icon: <IconCircleGroup /> },
+      { to: '/projects', label: 'Projects', icon: <IconBoard /> },
+      { to: '/kpis', label: 'My KPIs', icon: <IconTarget /> },
+      { to: '/surveys', label: 'Surveys', icon: <IconClipboard />, badge: pendingSurveys },
+    ];
+  }
+  return [
+    { to: '/director', label: 'Team', icon: <IconChart />, end: true, also: ['/director/coaches'] },
+    { to: '/director/dreamers', label: 'Dreamers', icon: <IconUsers />, also: ['/dreamers'] },
+    { to: '/director/orgs', label: 'Orgs', icon: <IconBuilding />, phone: 'more', note: 'Organisations and their invite links' },
+    { to: '/director/people', label: 'People', icon: <IconUser />, phone: 'more', note: 'Everyone with an account' },
+    { to: '/director/surveys', label: 'Surveys', icon: <IconClipboard /> },
+    { to: '/groups', label: 'Groups', icon: <IconCircleGroup />, phone: 'more', note: 'Group circles and their sessions' },
+    { to: '/projects', label: 'Projects', icon: <IconBoard />, phone: 'more', note: 'Team task boards' },
+    { to: '/kpis/team', label: 'KPIs', icon: <IconTarget />, also: ['/kpis'] },
+    { to: '/director/data', label: 'Data', icon: <IconDatabase />, phone: 'more', note: 'Import and export' },
+    ...(coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconCompass />, phone: 'more' as const, note: 'The dreamers you coach yourself' }] : []),
+    { to: '/surveys', label: 'Surveys for me to answer', icon: <IconMessage />, phone: 'more', desktop: false, note: surveyNote, badge: pendingSurveys },
+  ];
+}
 
 export function RequireAuth({ roles, children }: { roles?: Role[]; children: ReactNode }) {
   const { auth, loading } = useAuth();
@@ -35,7 +77,7 @@ const VIEW_NAME: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Dream Coac
 function SurveyPill() {
   const { auth } = useAuth();
   if (!auth?.pendingSurveys) return null;
-  return <Link to="/surveys" className="survey-pill" data-testid="survey-pill"><IconMessage /> <span>{auth.pendingSurveys === 1 ? '1 survey' : `${auth.pendingSurveys} surveys`}</span></Link>;
+  return <Link to="/surveys" className="survey-pill" data-testid="survey-pill"><IconClipboard /> <span>{auth.pendingSurveys === 1 ? '1 survey' : `${auth.pendingSurveys} surveys`}</span></Link>;
 }
 
 function UserMenu() {
@@ -47,9 +89,11 @@ function UserMenu() {
   return (
     <Dropdown
       trigger={() => (
-        <button type="button" className="user-menu-btn" aria-label="Account menu" data-testid="user-menu">
+        <button type="button" className="user-menu-btn" aria-label={`Account menu for ${auth.user.name}`} data-testid="user-menu">
           <Avatar initials={auth.user.initials} tone={auth.user.role === 'director' ? 'plum' : auth.user.role === 'coach' ? 'gold' : undefined} />
-          <span className="hide-mobile user-menu-name" style={{ fontWeight: 500, fontSize: 14 }}>{auth.user.name.split(' ')[0]}</span>
+          <span className="hide-mobile user-menu-name">{auth.user.name.split(' ')[0]}</span>
+          {/* The small arrow says "this opens": bare initials read as a name badge. */}
+          <IconChevronDown className="user-menu-caret" />
         </button>
       )}
     >
@@ -64,8 +108,9 @@ function UserMenu() {
           <IconRotate /> Switch to {VIEW_NAME[v]} view
         </button>
       ))}
-      {auth.user.role === 'dreamer' && <Link to="/groups" className="menu-item" data-testid="menu-groups"><IconUsers /> Groups</Link>}
-      <Link to="/surveys" className="menu-item" data-testid="menu-surveys"><IconMessage /> Surveys{auth.pendingSurveys ? ` (${auth.pendingSurveys})` : ''}</Link>
+      {auth.user.role === 'dreamer' && <Link to="/groups" className="menu-item" data-testid="menu-groups"><IconCircleGroup /> Groups</Link>}
+      <Link to="/surveys" className="menu-item" data-testid="menu-surveys"><IconClipboard /> {auth.user.role === 'director' ? 'Surveys for me to answer' : 'Surveys'}{auth.pendingSurveys ? ` (${auth.pendingSurveys})` : ''}</Link>
+      <Link to={WHO_CAN_SEE_PATH} className="menu-item" data-testid="menu-who-can-see"><IconEye /> {auth.user.role === 'dreamer' ? 'Who can see my entries?' : 'What dreamers share with you'}</Link>
       <button type="button" className="menu-item" onClick={() => void logout().catch(() => toast('Couldn’t sign you out — check your connection and try again.', 'error'))} data-testid="sign-out">
         <IconLogout /> Sign out
       </button>
@@ -73,20 +118,77 @@ function UserMenu() {
   );
 }
 
+/** The top bar's links (wider screens). */
+function TopNav({ items, path, navRef }: { items: NavItem[]; path: string; navRef?: React.Ref<HTMLElement> }) {
+  const here = currentItem(items, path);
+  return (
+    <nav className="nav" aria-label="Main" ref={navRef}>
+      {items.filter((n) => n.desktop !== false).map((n) => (
+        <Link key={n.to} to={n.to} className={n === here ? 'active' : ''} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined}>{n.label}</Link>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * The phone's bottom bar: up to five places, and "More" for the rest. Nothing scrolls sideways and nothing is
+ * hidden behind the account circle; More is marked when the page you are on lives inside it.
+ */
+function MobileNav({ items, path }: { items: NavItem[]; path: string }) {
+  const [open, setOpen] = useState(false);
+  const here = currentItem(items, path);
+  const bar = items.filter((n) => n.phone !== 'more');
+  const more = items.filter((n) => n.phone === 'more');
+  const inMore = !!here && more.includes(here);
+  const waiting = more.reduce((sum, n) => sum + (n.badge ?? 0), 0);
+  return (
+    <nav className="mobile-nav" aria-label="Main" data-testid="mobile-nav">
+      {bar.map((n) => (
+        <Link key={n.to} to={n.to} className={n === here ? 'active' : ''} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined}>{n.icon}<span aria-hidden={n.short ? true : undefined}>{n.short ?? n.label}</span>{n.short && <span className="sr-only">{n.label}</span>}</Link>
+      ))}
+      {more.length > 0 && (
+        <button type="button" className={inMore ? 'active' : ''} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} data-testid="nav-more">
+          <span className="mobile-nav-icon"><IconMore />{waiting > 0 && <i className="nav-dot" aria-hidden />}</span>
+          <span>More</span>
+          {inMore && here && <span className="sr-only">, current page: {here.label}</span>}
+          {waiting > 0 && <span className="sr-only">, {waiting === 1 ? '1 survey waiting' : `${waiting} surveys waiting`}</span>}
+        </button>
+      )}
+      <Modal open={open} onClose={() => setOpen(false)} title="More">
+        <ul className="more-list" data-testid="more-sheet">
+          {more.map((n) => (
+            <li key={n.to}>
+              <Link to={n.to} className={`more-item${n === here ? ' active' : ''}`} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined} onClick={() => setOpen(false)}>
+                <span className="more-icon">{n.icon}</span>
+                <span className="more-text">
+                  <span className="more-label">{n.label}{n === here && <span className="more-here"> · you are here</span>}</span>
+                  {n.note && <span className="more-note">{n.note}</span>}
+                </span>
+                {n.badge ? <span className="chip chip-warning">{n.badge}</span> : null}
+                <IconChevronRight className="more-chev" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    </nav>
+  );
+}
+
 export function DreamerShell() {
   const { pathname } = useLocation();
-  const navClass = (n: NavItem) => ({ isActive }: { isActive: boolean }) => (isActive || n.also?.some((p) => pathname.startsWith(p)) ? 'active' : '');
+  const { auth } = useAuth();
+  const nav = dreamerNav(auth?.pendingSurveys ?? 0);
+  const topNav = useRef<HTMLElement>(null);
+  useScrollCue(topNav, pathname, 'a.active');
   return (
     <RequireAuth roles={['dreamer']}>
       <div className="shell">
+        <SkipLink />
         <header className="topbar topbar-dreamer">
           <div className="topbar-inner">
-            <NavLink to="/home" className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile brand-name">Dream Coach</span></NavLink>
-            <nav className="nav" aria-label="Main">
-              {DREAMER_NAV.map((n) => (
-                <NavLink key={n.to} to={n.to} className={navClass(n)}>{n.label}</NavLink>
-              ))}
-            </nav>
+            <Link to="/home" className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile brand-name">Dream Coach</span></Link>
+            <TopNav items={nav} path={pathname} navRef={topNav} />
             <div className="topbar-right">
               <SurveyPill />
               <PrivacyControl />
@@ -94,77 +196,31 @@ export function DreamerShell() {
             </div>
           </div>
         </header>
-        <main className="grow"><Outlet /></main>
-        <nav className="mobile-nav" aria-label="Main">
-          {DREAMER_NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} className={navClass(n)}>{n.icon}<span>{n.label}</span></NavLink>
-          ))}
-        </nav>
+        <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
+        <MobileNav items={nav} path={pathname} />
       </div>
     </RequireAuth>
   );
-}
-
-/**
- * A nav with more items than fit scrolls sideways. This keeps the page you are on in view and marks which
- * sides still hold more (data-more="left right"), so the styles can fade that edge as a cue.
- */
-function useNavScroll(ref: RefObject<HTMLElement | null>, key: string) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const mark = () => {
-      const max = el.scrollWidth - el.clientWidth;
-      el.dataset.more = max <= 1 ? '' : [el.scrollLeft > 4 ? 'left' : '', el.scrollLeft < max - 4 ? 'right' : ''].join(' ').trim();
-    };
-    const cur = el.querySelector<HTMLElement>('a.active');
-    if (cur && el.scrollWidth > el.clientWidth) {
-      const a = cur.getBoundingClientRect(); const b = el.getBoundingClientRect();
-      el.scrollTo({ left: el.scrollLeft + a.left - b.left - (el.clientWidth - a.width) / 2 });
-    }
-    mark();
-    el.addEventListener('scroll', mark, { passive: true });
-    window.addEventListener('resize', mark);
-    return () => { el.removeEventListener('scroll', mark); window.removeEventListener('resize', mark); };
-  }, [ref, key]);
 }
 
 export function StaffShell() {
   const { auth } = useAuth();
   const { pathname } = useLocation();
   const isDirector = auth?.user.role === 'director';
-  const nav: NavItem[] = isDirector
-    ? [
-        { to: '/director', label: 'Team', icon: <IconChart />, end: true },
-        { to: '/director/dreamers', label: 'Dreamers', icon: <IconUsers /> },
-        { to: '/director/orgs', label: 'Orgs', icon: <IconFlag /> },
-        { to: '/director/people', label: 'People', icon: <IconUser /> },
-        { to: '/director/surveys', label: 'Surveys', icon: <IconMessage /> },
-        { to: '/groups', label: 'Groups', icon: <IconUsers /> },
-        { to: '/projects', label: 'Projects', icon: <IconList /> },
-        { to: '/kpis/team', label: 'KPIs', icon: <IconTarget />, also: ['/kpis'] },
-        { to: '/director/data', label: 'Data', icon: <IconGrid /> },
-        ...(auth?.coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconGrid /> }] : []),
-      ]
-    : [{ to: '/coach', label: 'My dreamers', icon: <IconUsers /> }, { to: '/groups', label: 'Groups', icon: <IconHeart /> }, { to: '/projects', label: 'Projects', icon: <IconList /> }, { to: '/kpis', label: 'My KPIs', icon: <IconTarget /> }];
-  const navClass = (n: NavItem) => ({ isActive }: { isActive: boolean }) => (isActive || n.also?.some((p) => pathname.startsWith(p)) ? 'active' : '');
-  // A Director has more nav items than a phone, or a small laptop, is wide: both navs scroll sideways when they must.
-  const crowded = nav.length > 6;
+  const nav = staffNav(isDirector, !!auth?.coachesDreamers, auth?.pendingSurveys ?? 0);
+  // A Director has more nav items than a small laptop is wide: the top nav scrolls sideways when it must,
+  // keeping the current page in view and fading the edge that hides more.
+  const crowded = nav.length > 7;
   const topNav = useRef<HTMLElement>(null);
-  const mobileNav = useRef<HTMLElement>(null);
-  useNavScroll(topNav, `${pathname}:${nav.length}`);
-  useNavScroll(mobileNav, `${pathname}:${nav.length}`);
+  useScrollCue(topNav, `${pathname}:${nav.length}`, 'a.active');
   return (
     <RequireAuth roles={['coach', 'director']}>
       <div className="shell">
+        <SkipLink />
         <header className={`topbar wide${crowded ? ' topbar-crowded' : ''}`}>
           <div className="topbar-inner">
-            <NavLink to={isDirector ? '/director' : '/coach'} className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile">Dream Coach</span></NavLink>
-            <nav className="nav" aria-label="Main" ref={topNav}>
-              {nav.map((n) => (
-                <NavLink key={n.to} to={n.to} end={n.end} className={navClass(n)}>{n.label}</NavLink>
-              ))}
-            </nav>
+            <Link to={isDirector ? '/director' : '/coach'} className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile">Dream Coach</span></Link>
+            <TopNav items={nav} path={pathname} navRef={topNav} />
             <div className="topbar-right">
               <SurveyPill />
               {auth?.isDemo && <span className="chip chip-gold hide-mobile" title="Sample data with fictional people">Demo</span>}
@@ -173,14 +229,8 @@ export function StaffShell() {
             </div>
           </div>
         </header>
-        <main className="grow"><Outlet /></main>
-        <nav className={`mobile-nav${crowded ? ' kp-nav-scroll' : ''}`} aria-label="Main" ref={mobileNav}>
-          {crowded && <i className="kp-nav-more kp-nav-more-left" aria-hidden />}
-          {nav.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={navClass(n)}>{n.icon}<span>{n.label}</span></NavLink>
-          ))}
-          {crowded && <i className="kp-nav-more kp-nav-more-right" aria-hidden />}
-        </nav>
+        <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
+        <MobileNav items={nav} path={pathname} />
       </div>
     </RequireAuth>
   );

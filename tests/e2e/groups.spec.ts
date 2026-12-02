@@ -77,7 +77,7 @@ test('a group session: apply, accept, start, join, check in, flow, wrap-up ratin
   await expect(dreamer.getByTestId('member-rating')).toHaveCount(0);
   for (let i = 0; i < 4; i++) await coach.getByTestId('next-step').click();
   await expect(coach.getByTestId('current-step')).toContainText('Wrap up');
-  await dreamer.getByTestId('rate-9').click();
+  await dreamer.getByTestId('member-rating').getByRole('radio', { name: '9', exact: true }).click();
   await dreamer.getByTestId('rating-comment').fill('Glad I came.');
   await dreamer.getByTestId('submit-rating').click();
   await expect(dreamer.getByTestId('member-rated')).toContainText('9/10');

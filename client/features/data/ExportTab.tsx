@@ -107,11 +107,11 @@ function DatasetExport({ dataset, active }: { dataset: ExportDataset; active: bo
         <div className="dx-setup">
           <section aria-labelledby="dx-cols-h">
             <div className="dx-sec-head">
-              <h4 id="dx-cols-h">Columns <span className="muted tnum" data-testid="export-column-count">{chosen.length} of {dataset.columns.length}</span></h4>
+              <h3 id="dx-cols-h">Columns <span className="muted tnum" data-testid="export-column-count">{chosen.length} of {dataset.columns.length}</span></h3>
               <div className="row">
-                <Button size="sm" variant="ghost" onClick={() => setLayout((l) => ({ ...l, off: [] }))} disabled={!layout.off.length} data-testid="export-cols-all">All</Button>
-                <Button size="sm" variant="ghost" onClick={() => setLayout((l) => ({ ...l, off: [...l.order] }))} disabled={!chosen.length} data-testid="export-cols-none">None</Button>
-                <Button size="sm" variant="ghost" onClick={() => { setLayout({ order: dataset.columns.map((c) => c.key), off: [] }); toast('Back to the standard columns and order.', 'info'); }} disabled={isDefault} data-testid="export-cols-reset">Reset</Button>
+                <Button size="sm" variant="ghost" onClick={() => setLayout((l) => ({ ...l, off: [] }))} disabled={!layout.off.length} aria-label="All columns" data-testid="export-cols-all">All</Button>
+                <Button size="sm" variant="ghost" onClick={() => setLayout((l) => ({ ...l, off: [...l.order] }))} disabled={!chosen.length} aria-label="None of the columns" data-testid="export-cols-none">None</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setLayout({ order: dataset.columns.map((c) => c.key), off: [] }); toast('Back to the standard columns and order.', 'info'); }} disabled={isDefault} aria-label="Reset columns and order" data-testid="export-cols-reset">Reset</Button>
               </div>
             </div>
             <ol className="dx-cols" data-testid="export-columns">
@@ -136,7 +136,7 @@ function DatasetExport({ dataset, active }: { dataset: ExportDataset; active: bo
           </section>
 
           <section aria-labelledby="dx-filters-h" className="dx-filters">
-            <h4 id="dx-filters-h">Filters</h4>
+            <h3 id="dx-filters-h">Filters</h3>
             {!hasOrg && !hasDates && <p className="muted small">This export always contains every row.</p>}
             {hasOrg && (
               <Field label="Org" htmlFor="dx-org">
@@ -162,10 +162,10 @@ function DatasetExport({ dataset, active }: { dataset: ExportDataset; active: bo
       <Card>
         <div className="dx-preview-head">
           <div>
-            <h3>Preview</h3>
+            <h2 className="card-title">Preview</h2>
             <div className="card-sub" data-testid="export-preview-count" aria-live="polite">
               {!chosen.length ? 'Choose at least one column to see a preview.'
-                : preview.data ? (preview.data.total ? `Showing ${Math.min(preview.data.rows.length, preview.data.total).toLocaleString()} of ${preview.data.total.toLocaleString()} ${word(preview.data.total, 'row')}` : 'No rows match these filters.')
+                : preview.data ? (preview.data.total ? `Showing ${Math.min(preview.data.rows.length, preview.data.total).toLocaleString()} of ${preview.data.total.toLocaleString()} ${word(preview.data.total, 'row')}, ${chosen.length} ${word(chosen.length, 'column')} wide` : 'No rows match these filters.')
                 : preview.isError ? 'The preview could not be loaded.' : 'Loading…'}
             </div>
           </div>

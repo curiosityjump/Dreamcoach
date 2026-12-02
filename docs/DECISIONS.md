@@ -291,7 +291,7 @@ why, and what was traded off.
 
 37. **Wrap-up ratings are named, 0 to 10.** The facilitator and Directors see each person's
     rating and comment, and the session average is kept in the group's history. Members see only
-    their own rating. Ratings can be added or changed for a day after the session ends.
+    their own rating. Ratings can be added or changed for three days after the session ends.
 
 38. **Personal KPIs for the Dream Team.** Every coach and Director sets their own KPIs for their
     role: name, unit, optional target, whether higher or lower is better, and a weekly, monthly or

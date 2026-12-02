@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Avatar, Button, Card, Chip, ConfirmDialog, Dropdown, EmptyState, Field, LoadingPage, Modal, Segmented, TextInput } from '@/components/ui';
+import { Avatar, Button, Card, Chip, Check, ConfirmDialog, Dropdown, EmptyState, Field, LoadingPage, Modal, ModalCancel, Segmented, TextInput } from '@/components/ui';
 import { IconArchive, IconArrowLeft, IconCalendar, IconCheck, IconChevronDown, IconEdit, IconFlag, IconInfo, IconList, IconMessage, IconMore, IconPlus, IconSearch, IconTrash, IconX } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { ApiRequestError, errorMessage } from '@/api/client';
@@ -16,6 +16,15 @@ type View = 'board' | 'list';
 interface Filters { assignee: string; labels: string[]; hideDone: boolean; search: string }
 const NO_FILTERS: Filters = { assignee: 'all', labels: [], hideDone: false, search: '' };
 const byPosition = (a: Task, b: Task) => a.position - b.position || a.id - b.id;
+
+/* The view somebody last chose is remembered on this device. Until they choose, a phone starts with the list
+   (one column, grouped by status) and a wider screen with the board. */
+const VIEW_KEY = 'dc.projects.view';
+function defaultView(): View {
+  try { const v = localStorage.getItem(VIEW_KEY); if (v === 'board' || v === 'list') return v; } catch { /* nothing remembered */ }
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches ? 'list' : 'board';
+}
+const smooth = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
 /** The position the server will give a task placed before `beforeId` (null = at the end) among `others`. */
 function positionBefore(others: Task[], beforeId: number | null): number {
@@ -62,7 +71,10 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
 
-  const view: View = params.get('view') === 'list' ? 'list' : 'board';
+  const [fallbackView] = useState(defaultView);
+  const viewParam = params.get('view');
+  const view: View = viewParam === 'list' || viewParam === 'board' ? viewParam : fallbackView;
+  const setView = (v: View) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* not remembered */ } setParam('view', v); };
   const setParam = (key: string, value: string | null) => setParams((cur) => { const next = new URLSearchParams(cur); if (value == null) next.delete(key); else next.set(key, value); return next; }, { replace: true });
 
   const columns = useMemo(() => [...project.columns].sort((a, b) => a.position - b.position || a.id - b.id), [project.columns]);
@@ -104,6 +116,23 @@ function ProjectView({ project }: { project: ProjectDetail }) {
     }
     void save(task, { columnId, beforeTaskId: beforeId }, { columnId, position: positionBefore(others, beforeId) });
   };
+
+  /** The tick on a card or row: move the task to the done column (or back to the first open one), with an Undo. */
+  const doneColumn = columns.find((c) => c.isDone);
+  const openColumn = columns.find((c) => !c.isDone);
+  const setDone = (task: Task, done: boolean) => {
+    const target = done ? doneColumn : openColumn;
+    if (!target || target.id === task.columnId) return;
+    const from = task.columnId;
+    const end = (columnId: number) => positionBefore(tasks.filter((t) => t.columnId === columnId && t.id !== task.id), null);
+    void save(task, { columnId: target.id, beforeTaskId: null }, { columnId: target.id, position: end(target.id) }).then((ok) => {
+      if (!ok) return;
+      toast(done ? `Done: ${task.title}` : `Back in ${target.name}: ${task.title}`, 'success', {
+        action: { label: 'Undo', onClick: () => void save({ ...task, columnId: target.id }, { columnId: from, beforeTaskId: null }, { columnId: from, position: task.position }) },
+      });
+    });
+  };
+  const onDone = doneColumn && openColumn ? setDone : undefined;
 
   /* ---------- Filters ---------- */
   const matches = (t: Task) => {
@@ -170,12 +199,12 @@ function ProjectView({ project }: { project: ProjectDetail }) {
           {project.description && <p className="lead tm-desc">{project.description}</p>}
         </div>
         <div className="page-actions">
-          <Segmented<View> ariaLabel="View" value={view} onChange={(v) => setParam('view', v === 'list' ? 'list' : null)} options={[{ value: 'board', label: <span data-testid="view-board">Board</span> }, { value: 'list', label: <span data-testid="view-list">List</span> }]} />
+          <Segmented<View> ariaLabel="View" value={view} onChange={setView} options={[{ value: 'board', label: <span data-testid="view-board">Board</span> }, { value: 'list', label: <span data-testid="view-list">List</span> }]} />
           <Dropdown trigger={() => <Button variant="secondary" icon aria-label="Project menu" data-testid="project-menu"><IconMore /></Button>}>
             <button type="button" className="menu-item" onClick={() => setDialog('edit')} data-testid="project-edit"><IconEdit /> Edit details</button>
             <button type="button" className="menu-item" onClick={() => setDialog('column')} data-testid="project-add-column"><IconPlus /> Add column</button>
             <button type="button" className="menu-item" onClick={toggleArchive} data-testid="project-archive"><IconArchive /> {project.archivedAt ? 'Restore project' : 'Archive project'}</button>
-            <button type="button" className="menu-item" onClick={() => setDialog('delete')} data-testid="project-delete"><IconTrash /> Delete project</button>
+            <button type="button" className="menu-item menu-item-danger" onClick={() => setDialog('delete')} data-testid="project-delete"><IconTrash /> Delete project</button>
           </Dropdown>
         </div>
       </div>
@@ -213,21 +242,21 @@ function ProjectView({ project }: { project: ProjectDetail }) {
       )}
 
       {view === 'board'
-        ? <Board project={project} columns={columns} tasks={tasks} matches={matches} filters={filters} onOpen={openTaskId} onMove={move} />
-        : <TaskList columns={columns} tasks={visible} total={tasks.length} onOpen={openTaskId} onClear={() => setFilters(NO_FILTERS)} />}
+        ? <Board project={project} columns={columns} tasks={tasks} matches={matches} filters={filters} onOpen={openTaskId} onMove={move} onDone={onDone} />
+        : <TaskList project={project} columns={columns} tasks={visible} total={tasks.length} matches={matches} onOpen={openTaskId} onDone={onDone} onClear={() => setFilters(NO_FILTERS)} />}
 
       {openTask && (
         <TaskDialog key={openTask.id} project={project} task={openTask} members={members.data ?? []} saveState={saveState} save={save}
           onMove={moveOpen} canMoveUp={at > 0} canMoveDown={at >= 0 && at < siblings.length - 1} onClose={() => openTaskId(null)} />
       )}
       {dialog === 'edit' && <ProjectDialog project={project} onClose={() => setDialog(null)} />}
-      <Modal open={dialog === 'column'} onClose={() => setDialog(null)} title="Add a column">
+      <Modal open={dialog === 'column'} onClose={() => { setDialog(null); setColumnName(''); }} title="Add a column" dirty={!!columnName.trim() && !addColumn.isPending}>
         <form className="stack" onSubmit={submitColumn}>
           <Field label="Name" htmlFor="tm-column-name" hint="It is placed just before the done column. You can move it afterwards.">
             <TextInput id="tm-column-name" value={columnName} onChange={(e) => setColumnName(e.target.value)} required maxLength={60} placeholder="For example: Waiting on someone" data-testid="column-name-input" />
           </Field>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <Button variant="secondary" onClick={() => setDialog(null)}>Cancel</Button>
+            <ModalCancel />
             <Button variant="primary" type="submit" loading={addColumn.isPending} disabled={!columnName.trim()} data-testid="column-create">Add column</Button>
           </div>
         </form>
@@ -243,9 +272,11 @@ function ProjectView({ project }: { project: ProjectDetail }) {
 
 interface DropAt { columnId: number; beforeId: number | null }
 
-function Board({ project, columns, tasks, matches, filters, onOpen, onMove }: {
+type SetDone = (task: Task, done: boolean) => void;
+
+function Board({ project, columns, tasks, matches, filters, onOpen, onMove, onDone }: {
   project: ProjectDetail; columns: ProjectColumn[]; tasks: Task[]; matches: (t: Task) => boolean; filters: Filters;
-  onOpen: (id: number) => void; onMove: (task: Task, columnId: number, beforeId: number | null) => void;
+  onOpen: (id: number) => void; onMove: (task: Task, columnId: number, beforeId: number | null) => void; onDone?: SetDone;
 }) {
   const [dragId, setDragId] = useState<number | null>(null);
   const [drop, setDrop] = useState<DropAt | null>(null);
@@ -262,15 +293,15 @@ function Board({ project, columns, tasks, matches, filters, onOpen, onMove }: {
           dragId={dragId} drop={drop?.columnId === c.id ? drop : null}
           onDragStart={setDragId} onDropAt={setDrop}
           onDrop={(at) => { const t = tasks.find((x) => x.id === dragId); endDrag(); if (t) onMove(t, at.columnId, at.beforeId); }}
-          onOpen={onOpen} />
+          onOpen={onOpen} onDone={onDone} />
       ))}
     </div>
   );
 }
 
-function BoardColumn({ project, column, index, count, tasks, matches, filters, dragId, drop, onDragStart, onDropAt, onDrop, onOpen }: {
+function BoardColumn({ project, column, index, count, tasks, matches, filters, dragId, drop, onDragStart, onDropAt, onDrop, onOpen, onDone }: {
   project: ProjectDetail; column: ProjectColumn; index: number; count: number; tasks: Task[]; matches: (t: Task) => boolean; filters: Filters;
-  dragId: number | null; drop: DropAt | null; onDragStart: (id: number) => void; onDropAt: (at: DropAt | null) => void; onDrop: (at: DropAt) => void; onOpen: (id: number) => void;
+  dragId: number | null; drop: DropAt | null; onDragStart: (id: number) => void; onDropAt: (at: DropAt | null) => void; onDrop: (at: DropAt) => void; onOpen: (id: number) => void; onDone?: SetDone;
 }) {
   const { toast } = useToast();
   const update = useUpdateColumn(project.id);
@@ -279,7 +310,11 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
   const list = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
+  // Each added card pushes the open box down; keep it on screen, clear of the bottom bar (html has scroll-padding).
+  useEffect(() => { if (adding) form.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [adding, tasks.length]);
   const hiddenDone = filters.hideDone && column.isDone;
   const shown = tasks.filter(matches);
 
@@ -303,7 +338,7 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
     if (!text || create.isPending) return;
     create.mutate({ title: text, columnId: column.id }, {
       // The new card is its own confirmation; a toast per task would pile up while several are typed in a row.
-      onSuccess: (t) => { setTitle(''); if (!matches(t)) toast('Task added. Your filters are hiding it for now.', 'info'); },
+      onSuccess: (t) => { setTitle(''); input.current?.focus({ preventScroll: true }); if (!matches(t)) toast('Task added. Your filters are hiding it for now.', 'info'); },
       onError: fail, // the title stays in the box
     });
   };
@@ -325,7 +360,7 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
           </button>
           <button type="button" className="menu-item" disabled={index === 0} data-testid="column-left" onClick={() => update.mutate({ columnId: column.id, position: index - 1 }, { onError: fail })}><IconArrowLeft /> Move left</button>
           <button type="button" className="menu-item" disabled={index === count - 1} data-testid="column-right" onClick={() => update.mutate({ columnId: column.id, position: index + 1 }, { onError: fail })}><IconArrowLeft style={{ transform: 'scaleX(-1)' }} /> Move right</button>
-          <button type="button" className="menu-item" data-testid="column-delete" onClick={() => remove.mutate(column.id, { onSuccess: () => toast('Column deleted.'), onError: fail })}><IconTrash /> Delete column</button>
+          <button type="button" className="menu-item menu-item-danger" data-testid="column-delete" onClick={() => remove.mutate(column.id, { onSuccess: () => toast('Column deleted.'), onError: fail })}><IconTrash /> Delete column</button>
         </Dropdown>
       </header>
 
@@ -337,7 +372,7 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
             {shown.map((t) => (
               <div key={t.id} className="tm-slot">
                 {drop && drop.beforeId === t.id && <div className="tm-drop" data-testid="drop-indicator" />}
-                <TaskCard task={t} done={column.isDone} dragging={dragId === t.id} onOpen={() => onOpen(t.id)} onDragStart={() => onDragStart(t.id)} />
+                <TaskCard task={t} done={column.isDone} dragging={dragId === t.id} onOpen={() => onOpen(t.id)} onDone={onDone} onDragStart={() => onDragStart(t.id)} />
               </div>
             ))}
             {drop && drop.beforeId == null && shown.length > 0 && <div className="tm-drop" data-testid="drop-indicator" />}
@@ -348,13 +383,13 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
       </div>
 
       {adding ? (
-        <form className="tm-add-form" onSubmit={submit}>
-          <TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What needs doing?" aria-label={`New task in ${column.name}`} data-testid="add-task-input"
+        <form className="tm-add-form" onSubmit={submit} ref={form}>
+          <TextInput autoFocus ref={input} enterKeyHint="done" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What needs doing?" aria-label={`New task in ${column.name}`} data-testid="add-task-input"
             onKeyDown={(e) => { if (e.key === 'Escape') { setAdding(false); setTitle(''); } }}
             onBlur={() => { if (!title.trim()) setAdding(false); }} />
           <div className="row">
             <Button type="submit" variant="primary" size="sm" loading={create.isPending} disabled={!title.trim()} data-testid="add-task-save">Add task</Button>
-            <Button variant="ghost" size="sm" icon aria-label="Cancel" onMouseDown={(e) => e.preventDefault()} onClick={() => { setAdding(false); setTitle(''); }}><IconX /></Button>
+            <Button variant="ghost" size="sm" icon aria-label="Close the new task box" onMouseDown={(e) => e.preventDefault()} onClick={() => { setAdding(false); setTitle(''); }}><IconX /></Button>
           </div>
         </form>
       ) : (
@@ -364,22 +399,25 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
   );
 }
 
-function TaskCard({ task: t, done, dragging, onOpen, onDragStart }: { task: Task; done: boolean; dragging: boolean; onOpen: () => void; onDragStart: () => void }) {
+function TaskCard({ task: t, done, dragging, onOpen, onDone, onDragStart }: { task: Task; done: boolean; dragging: boolean; onOpen: () => void; onDone?: SetDone; onDragStart: () => void }) {
   const ticked = t.checklist.filter((c) => c.done).length;
   const pastDue = !done && isPastDue(t.dueOn);
   const flagged = t.priority === 'high' || t.priority === 'urgent';
   return (
-    <div className={`tm-card${dragging ? ' is-dragging' : ''}${done ? ' is-done' : ''}`} role="button" tabIndex={0} draggable data-task-id={t.id} data-testid="task-card"
+    // The whole card opens the task for a mouse or finger; the title is the real button for keyboards and screen readers.
+    <div className={`tm-card${dragging ? ' is-dragging' : ''}${done ? ' is-done' : ''}`} draggable data-task-id={t.id} data-testid="task-card"
       onClick={onOpen}
-      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(); } }}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(t.id)); onDragStart(); }}>
       {t.labels.length > 0 && <div className="tm-card-labels">{t.labels.map((l) => <Chip key={l} className="tm-label">{l}</Chip>)}</div>}
-      <div className="tm-card-title">{t.title}</div>
+      <div className="tm-card-top">
+        {onDone && <span className="tm-tick" onClick={(e) => e.stopPropagation()} data-testid="task-tick"><Check checked={done} label={`Mark “${t.title}” as done`} onChange={(v) => onDone(t, v)} /></span>}
+        <button type="button" className="tm-card-title" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{t.title}</button>
+      </div>
       <div className="tm-card-meta">
-        {flagged && <span className={`tm-meta tm-priority tm-priority-${t.priority}`} title={`${PRIORITY_LABEL[t.priority]} priority`}><IconFlag /> {PRIORITY_LABEL[t.priority]}</span>}
-        {t.dueOn && <span className={`tm-meta tm-due${pastDue ? ' tm-pastdue' : ''}`} data-testid="task-card-due"><IconCalendar /> {fmtDue(t.dueOn)}{pastDue && <span className="sr-only"> (past due)</span>}</span>}
-        {t.checklist.length > 0 && <span className="tm-meta tnum" title="Checklist"><IconCheck /> {ticked}/{t.checklist.length}</span>}
-        {t.comments > 0 && <span className="tm-meta tnum" title={plural(t.comments, 'comment')}><IconMessage /> {t.comments}</span>}
+        {flagged && <span className={`tm-meta tm-priority tm-priority-${t.priority}`} title={`${PRIORITY_LABEL[t.priority]} priority`}><IconFlag /> {PRIORITY_LABEL[t.priority]}<span className="sr-only"> priority</span></span>}
+        {t.dueOn && <span className={`tm-meta tm-due${pastDue ? ' tm-pastdue' : ''}`} data-testid="task-card-due"><IconCalendar /> <span className="sr-only">Due </span>{fmtDue(t.dueOn)}{pastDue && <span className="sr-only"> (past due)</span>}</span>}
+        {t.checklist.length > 0 && <span className="tm-meta tnum" title="Checklist"><IconCheck /> {ticked}/{t.checklist.length}<span className="sr-only"> checklist steps done</span></span>}
+        {t.comments > 0 && <span className="tm-meta tnum" title={plural(t.comments, 'comment')}><IconMessage /> {t.comments}<span className="sr-only"> {t.comments === 1 ? 'comment' : 'comments'}</span></span>}
         <span className="grow" />
         {t.assignee && <span title={t.assignee.name}><Avatar initials={t.assignee.initials} size="sm" /><span className="sr-only">Assigned to {t.assignee.name}</span></span>}
       </div>
@@ -391,10 +429,19 @@ function TaskCard({ task: t, done, dragging, onOpen, onDragStart }: { task: Task
 
 type SortKey = 'status' | 'due' | 'priority';
 
-function TaskList({ columns, tasks, total, onOpen, onClear }: { columns: ProjectColumn[]; tasks: Task[]; total: number; onOpen: (id: number) => void; onClear: () => void }) {
+const SORT_LABEL: Record<SortKey, string> = { status: 'Status', due: 'Due date', priority: 'Priority' };
+
+function TaskList({ project, columns, tasks, total, matches, onOpen, onDone, onClear }: {
+  project: ProjectDetail; columns: ProjectColumn[]; tasks: Task[]; total: number; matches: (t: Task) => boolean;
+  onOpen: (id: number) => void; onDone?: SetDone; onClear: () => void;
+}) {
+  const { toast } = useToast();
+  const create = useCreateTask(project.id);
+  const [title, setTitle] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'status', desc: false });
   const order = new Map(columns.map((c, i) => [c.id, i]));
   const column = new Map(columns.map((c) => [c.id, c]));
+  const first = columns[0];
   const rows = [...tasks].sort((a, b) => {
     const status = (order.get(a.columnId) ?? 0) - (order.get(b.columnId) ?? 0) || byPosition(a, b);
     let d = status;
@@ -404,6 +451,11 @@ function TaskList({ columns, tasks, total, onOpen, onClear }: { columns: Project
     if (sort.key === 'due' && !(a.dueOn && b.dueOn)) return d || status;
     return (sort.desc ? -d : d) || status;
   });
+  // Sorted by status, the rows fall into one group per column; a phone shows each group's name as a heading.
+  const grouped = sort.key === 'status';
+  const groups: { column: ProjectColumn | null; rows: Task[] }[] = grouped
+    ? (sort.desc ? [...columns].reverse() : columns).map((c) => ({ column: c, rows: rows.filter((t) => t.columnId === c.id) })).filter((g) => g.rows.length)
+    : [{ column: null, rows }];
   const head = (key: SortKey, label: string) => (
     <th aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
       <button type="button" className={`tm-sort${sort.key === key ? ' is-on' : ''}`} onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : false })} data-testid={`sort-${key}`}>
@@ -411,35 +463,73 @@ function TaskList({ columns, tasks, total, onOpen, onClear }: { columns: Project
       </button>
     </th>
   );
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const text = title.trim();
+    if (!text || !first || create.isPending) return;
+    create.mutate({ title: text, columnId: first.id }, {
+      onSuccess: (t) => { setTitle(''); toast(matches(t) ? `Added to ${first.name}.` : 'Task added. Your filters are hiding it for now.', matches(t) ? 'success' : 'info'); },
+      onError: (err) => toast(errorMessage(err), 'error'),
+    });
+  };
+  const add = first && (
+    <form className="tm-list-add" onSubmit={submit}>
+      <TextInput value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="Add a task" aria-label={`New task in ${first.name}`} enterKeyHint="done" data-testid="list-add-input" />
+      <Button type="submit" variant="primary" loading={create.isPending} disabled={!title.trim()} data-testid="list-add-save"><IconPlus /> Add</Button>
+    </form>
+  );
   if (!tasks.length) {
     return (
       <Card data-testid="task-list">
         {total ? <EmptyState title="No tasks match your filters" action={<Button onClick={onClear}>Clear filters</Button>} />
-          : <EmptyState icon={<IconList />} title="No tasks yet">Switch to the board to add the first task to a column.</EmptyState>}
+          : <EmptyState icon={<IconList />} title="No tasks yet">{first ? `Type the first one below. It starts in ${first.name}.` : 'Add a column from the project menu, then add the first task.'}</EmptyState>}
+        {!total && add}
       </Card>
     );
   }
   return (
     <Card pad={false} data-testid="task-list">
+      <div className="tm-list-top">
+        {add}
+        <label className="tm-list-sort">
+          <span>Sort by</span>
+          <select value={sort.key} onChange={(e) => setSort({ key: e.target.value as SortKey, desc: false })} data-testid="sort-select">
+            {(Object.keys(SORT_LABEL) as SortKey[]).map((k) => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
+          </select>
+        </label>
+      </div>
       <div className="table-wrap">
-        <table className="table tm-table">
+        <table className={`table tm-table table-stack${grouped ? ' is-grouped' : ''}`}>
           <thead><tr><th>Task</th>{head('status', 'Status')}<th>Assignee</th>{head('due', 'Due')}{head('priority', 'Priority')}<th>Labels</th></tr></thead>
-          <tbody>
-            {rows.map((t) => {
-              const col = column.get(t.columnId);
-              const pastDue = !col?.isDone && isPastDue(t.dueOn);
-              return (
-                <tr key={t.id} className="clickable" onClick={() => onOpen(t.id)} data-testid="task-row">
-                  <td className="tm-table-title"><button type="button" className={`tm-rowbtn${col?.isDone ? ' is-done' : ''}`} onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.title}</button></td>
-                  <td><Chip className={col?.isDone ? 'chip-success' : undefined}>{col?.isDone && <IconCheck />}{col?.name ?? '—'}</Chip></td>
-                  <td>{t.assignee ? <span className="row tm-nowrap"><Avatar initials={t.assignee.initials} size="sm" /> {t.assignee.name}</span> : <span className="muted">Unassigned</span>}</td>
-                  <td className="tm-nowrap">{t.dueOn ? <span className={pastDue ? 'tm-pastdue' : undefined}>{fmtDue(t.dueOn)}{pastDue && ' · past due'}</span> : <span className="muted">—</span>}</td>
-                  <td className="tm-nowrap">{t.priority === 'high' || t.priority === 'urgent' ? <span className={`tm-meta tm-priority tm-priority-${t.priority}`}><IconFlag /> {PRIORITY_LABEL[t.priority]}</span> : <span className="muted">{PRIORITY_LABEL[t.priority]}</span>}</td>
-                  <td><div className="row-wrap">{t.labels.map((l) => <Chip key={l} className="tm-label">{l}</Chip>)}</div></td>
+          {groups.map((g) => (
+            <tbody key={g.column?.id ?? 'all'}>
+              {g.column && (
+                <tr className="tm-group-row" data-testid="list-group">
+                  <th colSpan={6} scope="rowgroup">{g.column.isDone && <span className="tm-done-mark" aria-hidden><IconCheck /></span>}{g.column.name} <span className="tm-count tnum">{g.rows.length}</span></th>
                 </tr>
-              );
-            })}
-          </tbody>
+              )}
+              {g.rows.map((t) => {
+                const col = column.get(t.columnId);
+                const pastDue = !col?.isDone && isPastDue(t.dueOn);
+                const flagged = t.priority === 'high' || t.priority === 'urgent';
+                return (
+                  <tr key={t.id} className="clickable" onClick={() => onOpen(t.id)} data-testid="task-row">
+                    <td className="tm-table-title stack-title">
+                      <span className="tm-title-cell">
+                        {onDone && <span className="tm-tick" onClick={(e) => e.stopPropagation()} data-testid="task-tick"><Check checked={!!col?.isDone} label={`Mark “${t.title}” as done`} onChange={(v) => onDone(t, v)} /></span>}
+                        <button type="button" className={`tm-rowbtn${col?.isDone ? ' is-done' : ''}`} onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.title}</button>
+                      </span>
+                    </td>
+                    <td className="tm-cell-status"><Chip className={col?.isDone ? 'chip-success' : undefined}>{col?.isDone && <IconCheck />}{col?.name ?? '—'}</Chip></td>
+                    <td className={t.assignee ? undefined : 'tm-cell-quiet'}>{t.assignee ? <span className="row tm-nowrap"><Avatar initials={t.assignee.initials} size="sm" /> {t.assignee.name}</span> : <span className="muted">Unassigned</span>}</td>
+                    <td className={`tm-nowrap${t.dueOn ? '' : ' tm-cell-quiet'}`}>{t.dueOn ? <span className={pastDue ? 'tm-pastdue' : undefined}><span className="tm-phone-only">Due </span>{fmtDue(t.dueOn)}{pastDue && ' · past due'}</span> : <span className="muted">—</span>}</td>
+                    <td className={`tm-nowrap${flagged ? '' : ' tm-cell-quiet'}`}>{flagged ? <span className={`tm-meta tm-priority tm-priority-${t.priority}`}><IconFlag /> {PRIORITY_LABEL[t.priority]}</span> : <span className="muted">{PRIORITY_LABEL[t.priority]}</span>}</td>
+                    <td className={t.labels.length ? undefined : 'tm-cell-quiet'}><div className="row-wrap">{t.labels.map((l) => <Chip key={l} className="tm-label">{l}</Chip>)}</div></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
       </div>
     </Card>

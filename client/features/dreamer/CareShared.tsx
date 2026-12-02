@@ -3,25 +3,32 @@
  * CheckInPage). Everything here is the dreamer's own data (`'me'`), so privacy
  * controls are allowed; the server already decides what the viewer may see.
  */
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { CATEGORY_META, type RatingCategory } from '@shared/care';
 import type { AuthState, CoachingSession, LatestRating, RatingEntry } from '@shared/types';
 import type { TrendPoint } from '@/components/charts';
-import { Chip, Delta } from '@/components/ui';
+import { Chip, Delta, PrivacyToggle } from '@/components/ui';
+import { useOverview } from '@/api/hooks';
+import { WHO_CAN_SEE_PATH } from '@/app/routes';
+import type { ToastOptions } from '@/components/toast';
+import { PRIVATE_HIDDEN_MSG, askShowPrivate, showPrivateOption } from '@/features/shared/PrivacyControl';
+import { useAuth } from '@/auth/AuthContext';
 import { IconLock } from '@/components/icons';
 import { fmtDate } from '@/lib/format';
 import { sessionBaseline } from '@/lib/sessionDelta';
 
-export const PRIVATE_HIDDEN_MSG = 'Saved as private — private entries are currently hidden.';
+export { PRIVATE_HIDDEN_MSG };
 
 /**
  * The toast to show after something was saved, depending on whether any part of it is private. `partlyHidden` is
  * for a save that is only partly private, while private entries are hidden: it says the shared parts went through
- * rather than that everything was saved as private.
+ * rather than that everything was saved as private. The third item goes to `toast` as its options: a "Show"
+ * button when what was saved is out of sight.
  */
-export function savedToast(auth: AuthState | null, anyPrivate: boolean, sharedMessage: string, privateMessage: string, partlyHidden?: string): [string, 'success' | 'private'] {
-  if (!anyPrivate) return [sharedMessage, 'success'];
-  return [auth?.privateUnlocked ? privateMessage : partlyHidden ?? PRIVATE_HIDDEN_MSG, 'private'];
+export function savedToast(auth: AuthState | null, anyPrivate: boolean, sharedMessage: string, privateMessage: string, partlyHidden?: string): [string, 'success' | 'private', ToastOptions | undefined] {
+  if (!anyPrivate) return [sharedMessage, 'success', undefined];
+  return [auth?.privateUnlocked ? privateMessage : partlyHidden ?? PRIVATE_HIDDEN_MSG, 'private', showPrivateOption(auth)];
 }
 
 /** CSS variables for a category's color + tint, for use on `style`. */
@@ -53,6 +60,67 @@ export function SessionDelta({ entry, sessions }: { entry: Pick<LatestRating, 'c
     <span className="dc-cat-delta" data-testid="care-delta">
       <Delta value={entry.value - base.value} digits={0} /> <span className="muted tiny">{base.label}</span>
     </span>
+  );
+}
+
+export { privacyDefault, rememberPrivacy } from '@/lib/prefs';
+
+/** The dreamer's coach, by first name, for sharing controls ("Maya can see"). Undefined until known. */
+export function useCoachFirstName(): string | undefined {
+  return useOverview('me').data?.dreamer.coach?.name.split(' ')[0] || undefined;
+}
+
+/**
+ * A sharing switch with a caption saying what it is for ("Rating", "Note"): two of them often sit side by side and
+ * would otherwise read the same. `testId` goes on a wrapper that holds only the switch.
+ */
+export function ShareChoice({ caption, value, onChange, labels, testId, disabled, explain }: { caption?: string; value: boolean; onChange: (v: boolean) => void; labels?: [string, string]; testId?: string; disabled?: boolean; explain?: ReactNode | ((isPrivate: boolean) => ReactNode) }) {
+  const coach = useCoachFirstName();
+  return (
+    <span className="dc-share">
+      {caption && <span className="dc-share-cap" aria-hidden>{caption}</span>}
+      <span data-testid={testId}><PrivacyToggle size="sm" value={value} onChange={onChange} labels={labels} coachName={coach} disabled={disabled} explain={explain} /></span>
+    </span>
+  );
+}
+
+/** One line under a form's sharing switches, with the way to the full explanation. */
+export function WhoCanSee({ children }: { children?: ReactNode }) {
+  const coach = useCoachFirstName();
+  return (
+    <p className="dc-who muted">
+      {children ?? <>{coach ?? 'Your coach'} and the Director can read what you share. “Only me” stays with you.</>}{' '}
+      <Link to={WHO_CAN_SEE_PATH} className="dc-who-link">Who can see what?</Link>
+    </p>
+  );
+}
+
+/*
+ * Private saves made while private entries are hidden. The server (rightly) says nothing about hidden entries, so
+ * a card would keep showing the older shared value and the save would look as if it had failed. The page that
+ * saved remembers it here (in memory only, per person, until the tab reloads) and the card says so.
+ * Keys: "rating:energy", "dream:12".
+ */
+const hiddenSaves = new Set<string>();
+const hiddenListeners = new Set<() => void>();
+let hiddenVersion = 0;
+const subscribeHidden = (fn: () => void) => { hiddenListeners.add(fn); return () => { hiddenListeners.delete(fn); }; };
+export function markHiddenPrivate(auth: AuthState | null, keys: string[]) {
+  if (!auth || auth.privateUnlocked || !keys.length) return;
+  for (const k of keys) hiddenSaves.add(`${auth.user.id}:${k}`);
+  hiddenVersion++;
+  hiddenListeners.forEach((fn) => fn());
+}
+/** "A newer private update is hidden · Show", when one of `keys` was saved privately out of sight. */
+export function HiddenPrivateLine({ keys, what = 'update', testId = 'hidden-private-line' }: { keys: string[]; what?: string; testId?: string }) {
+  const { auth } = useAuth();
+  useSyncExternalStore(subscribeHidden, () => hiddenVersion);
+  if (!auth || auth.privateUnlocked || !keys.some((k) => hiddenSaves.has(`${auth.user.id}:${k}`))) return null;
+  return (
+    <p className="dc-hidden-line" data-testid={testId}>
+      <IconLock /><span>A newer private {what} is hidden.</span>
+      <button type="button" className="dc-text-btn hit" onClick={askShowPrivate}>Show</button>
+    </p>
   );
 }
 

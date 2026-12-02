@@ -81,6 +81,9 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
     if (!ok) setItem((cur) => cur || text);
   };
   const ticked = task.checklist.filter((i) => i.done).length;
+  // Everything else saves as it changes; only a half-typed comment, label or step could be lost by closing.
+  const [commentDraft, setCommentDraft] = useState(false);
+  const dirty = commentDraft || !!label.trim() || !!item.trim();
 
   const del = () => remove.mutate(task.id, {
     onSuccess: () => { toast('Task deleted.'); setConfirmDelete(false); onClose(); },
@@ -91,6 +94,7 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
     <span className="tm-dialog-head" style={colorStyle(project.color)}>
       <span className="tm-dot" aria-hidden /> <span className="truncate">{project.name}</span>
       <span className={`tm-save tm-save-${saveState}`} role="status" data-testid="task-save-state">
+        {saveState === 'idle' && <span className="tm-save-hint">Saves as you go</span>}
         {saveState === 'saving' && 'Saving…'}
         {saveState === 'saved' && <><IconCheck /> Saved</>}
         {saveState === 'error' && 'Not saved'}
@@ -99,7 +103,7 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
   );
 
   return (
-    <Modal open onClose={onClose} title={head} size="lg">
+    <Modal open onClose={onClose} title={head} size="lg" dirty={dirty} discardTitle="Close without adding what you typed?" discardBody="A comment, label or checklist step you started has not been added yet. Everything else is saved.">
       <div className="tm-task" data-testid="task-dialog">
         <div className="tm-task-title">
           <InlineText value={task.title} label="Edit title" maxLength={300} className="tm-task-title-text" testId="task-title"
@@ -187,7 +191,7 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
 
           <section className="tm-block">
             <div className="spread">
-              <span className="tm-block-title">Checklist</span>
+              <h3 className="tm-block-title">Checklist</h3>
               {task.checklist.length > 0 && <span className="muted small tnum" data-testid="task-checklist-progress">{ticked}/{task.checklist.length}</span>}
             </div>
             {task.checklist.length > 0 && (
@@ -210,11 +214,11 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
             </form>
           </section>
 
-          <Comments taskId={task.id} />
+          <Comments taskId={task.id} onDraft={setCommentDraft} />
 
           <div className="tm-task-foot">
             <span className="muted tiny">Added by {task.createdBy.name} on {fmtDate(task.createdAt)} · updated {relativeTime(task.updatedAt)}</span>
-            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} data-testid="task-delete"><IconTrash /> Delete task</Button>
+            <Button variant="ghost" size="sm" className="tm-danger-link" onClick={() => setConfirmDelete(true)} data-testid="task-delete"><IconTrash /> Delete task</Button>
           </div>
         </div>
       </div>
@@ -224,7 +228,7 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
   );
 }
 
-function Comments({ taskId }: { taskId: number }) {
+function Comments({ taskId, onDraft }: { taskId: number; onDraft: (hasText: boolean) => void }) {
   const { user } = useUser();
   const { toast } = useToast();
   const comments = useTaskComments(taskId);
@@ -232,6 +236,8 @@ function Comments({ taskId }: { taskId: number }) {
   const remove = useDeleteComment(taskId);
   const [body, setBody] = useState('');
   const list = comments.data ?? [];
+  const hasText = !!body.trim();
+  useEffect(() => { onDraft(hasText); }, [hasText]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const text = body.trim();
@@ -241,7 +247,7 @@ function Comments({ taskId }: { taskId: number }) {
   };
   return (
     <section className="tm-block" data-testid="task-comments">
-      <span className="tm-block-title">Comments{list.length > 0 && <span className="muted tnum"> {list.length}</span>}</span>
+      <h3 className="tm-block-title">Comments{list.length > 0 && <span className="muted tnum"> {list.length}</span>}</h3>
       {comments.isLoading ? <div className="muted small">Loading comments…</div>
         : comments.isError ? <div className="callout callout-muted" role="alert"><IconInfo /> {errorMessage(comments.error)}</div>
         : !list.length ? <div className="muted small">No comments yet. Leave a note for the team.</div>
@@ -254,7 +260,7 @@ function Comments({ taskId }: { taskId: number }) {
                   <div className="tm-comment-meta">
                     <b>{c.author.name}</b> <span className="muted">{relativeTime(c.createdAt)}</span>
                     {(c.author.id === user.id || user.role === 'director') && (
-                      <button type="button" className="tm-linkbtn" disabled={remove.isPending} data-testid="comment-delete"
+                      <button type="button" className="tm-linkbtn" disabled={remove.isPending} aria-label={`Delete comment by ${c.author.name}, ${relativeTime(c.createdAt)}`} data-testid="comment-delete"
                         onClick={() => remove.mutate(c.id, { onSuccess: () => toast('Comment deleted.'), onError: (err) => toast(errorMessage(err), 'error') })}>Delete</button>
                     )}
                   </div>

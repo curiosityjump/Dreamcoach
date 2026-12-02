@@ -4,19 +4,20 @@
  * per dreamer that opens the dreamer's staff page. Figures are context for a
  * conversation with the coach, never a ranking.
  */
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { CaseloadEntry, CoachSummary } from '@shared/types';
 import { useCoachDetail } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { staffDreamerPath } from '@/app/routes';
-import { Avatar, Button, Card, Chip, EmptyState, LoadingPage } from '@/components/ui';
+import { Avatar, Button, Card, CareKey, Chip, ConfirmDialog, EmptyState, LoadingPage } from '@/components/ui';
 import { IconArrowLeft, IconArrowRight, IconCalendar, IconCompass, IconGrid, IconInfo, IconPlay, IconTarget, IconUsers } from '@/components/icons';
-import { plural } from '@/lib/format';
+import { num, pct, plural, relativeTime } from '@/lib/format';
 import { useKpiReviews } from '@/api/kpiHooks';
 import { useStartReviewAndOpen } from '@/features/kpis/KpiPages';
 import { kpiPersonPath, kpiReviewPath, kpisPath } from '@/features/kpis/kpiShared';
-import { CareCell, ComparisonCaveat, DreamsCell, HowCalculated, LastSelfCell, LastSessionCell, PersonCell, StatGroup, TableScroll, achievedCount, summaryStatGroups } from './DirectorMetrics';
+import { CareCell, ComparisonCaveat, DreamsCell, HowCalculated, KeyFigures, LastSelfCell, LastSessionCell, MoreFacts, PersonCell, StatGroup, TableScroll, achievedCount, summaryStatGroups } from './DirectorMetrics';
 import { DirectorTrendGrid } from './DirectorCharts';
 
 /* ---------- Header ---------- */
@@ -28,6 +29,9 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
   // Starts a Dream Team KPI review with this person, or opens the one already under way.
   const review = useStartReviewAndOpen();
   const live = useKpiReviews(coach.id, !isSelf).data?.find((r) => r.status === 'live');
+  // Starting a review creates a record the coach can see, so one question comes first.
+  const [askReview, setAskReview] = useState(false);
+  const first = coach.name.split(' ')[0] ?? coach.name;
   return (
     <div className="dir-coach-head" data-testid="director-coach-header">
       <div className="dir-coach-head-main">
@@ -50,9 +54,19 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
         <Link to={isSelf ? kpisPath : kpiPersonPath(coach.id)} className="btn btn-secondary" data-testid="director-coach-kpis-link"><IconTarget /> {isSelf ? 'My KPIs' : 'KPIs'}</Link>
         {!isSelf && (live
           ? <Link to={kpiReviewPath(live.id)} className="btn btn-secondary" data-testid="director-coach-open-review"><IconPlay /> Open the review <span className="kp-live"><span className="kp-live-dot" /> Under way</span></Link>
-          : <Button variant="secondary" loading={review.pending} onClick={() => review.begin(coach.id)} data-testid="director-coach-start-review"><IconPlay /> Start KPI review</Button>)}
+          : <Button variant="secondary" loading={review.pending} onClick={() => setAskReview(true)} data-testid="director-coach-start-review"><IconPlay /> Start KPI review</Button>)}
         {isSelf && hasCaseload && <Link to="/coach" className="btn btn-primary" data-testid="director-coach-my-coaching"><IconGrid /> My coaching</Link>}
       </div>
+      <ConfirmDialog
+        open={askReview}
+        onClose={() => setAskReview(false)}
+        onConfirm={() => { setAskReview(false); review.begin(coach.id); }}
+        title={`Start a KPI review with ${first} now?`}
+        body={`This opens a new review that ${first} can see straight away. If you started it by mistake you can discard it from the review page.`}
+        confirmLabel="Start review"
+        cancelLabel="Not now"
+        loading={review.pending}
+      />
     </div>
   );
 }
@@ -108,25 +122,37 @@ function CaseloadCards({ rows }: { rows: CaseloadEntry[] }) {
       {rows.map((e) => (
         <Card
           key={e.dreamer.id}
-          className="dir-card"
+          className="dir-card dir-card-compact"
           pad="sm"
-          tabIndex={0}
           onClick={() => nav(staffDreamerPath(e.dreamer.id))}
-          onKeyDown={(ev) => { if (ev.key === 'Enter') nav(staffDreamerPath(e.dreamer.id)); }}
           data-testid="director-caseload-card"
           data-dreamer-id={e.dreamer.id}
         >
           <div className="row" style={{ alignItems: 'flex-start' }}>
-            <div className="grow"><PersonCell initials={e.dreamer.initials} name={e.dreamer.name} about={e.dreamer.about} status={e.dreamer.status} /></div>
+            <div className="grow">
+              <PersonCell
+                initials={e.dreamer.initials}
+                name={<Link to={staffDreamerPath(e.dreamer.id)} className="dir-person-link" onClick={(ev) => ev.stopPropagation()}>{e.dreamer.name}</Link>}
+                about={e.dreamer.about}
+                status={e.dreamer.status}
+              />
+            </div>
             <IconArrowRight className="dir-card-arrow" />
           </div>
-          <dl className="dir-card-facts">
-            <div><dt>Last session</dt><dd><LastSessionCell snapshot={e.snapshot} /></dd></div>
-            <div><dt>Last self activity</dt><dd><LastSelfCell snapshot={e.snapshot} /></dd></div>
-            <div><dt>CARE</dt><dd><CareCell careAverage={e.careAverage} latest={e.snapshot.latest} /></dd></div>
-            <div><dt>Dreams</dt><dd><DreamsCell dreamAverage={e.dreamAverage} achieved={achievedCount(e.snapshot)} /></dd></div>
-            <div><dt>Active actions</dt><dd className="tnum">{e.snapshot.activeActions}</dd></div>
-          </dl>
+          <KeyFigures items={[
+            { label: 'Last session', value: e.snapshot.openSession ? 'In progress' : e.snapshot.lastSession ? relativeTime(e.snapshot.lastSession.occurredAt) : 'None yet' },
+            { label: 'CARE', value: <span className="tnum">{e.careAverage == null ? '—' : num(e.careAverage)}</span> },
+            { label: 'Dreams', value: <span className="tnum">{pct(e.dreamAverage)}</span> },
+          ]} />
+          <MoreFacts who={e.dreamer.name}>
+            <dl className="dir-card-facts">
+              <div><dt>Last session</dt><dd><LastSessionCell snapshot={e.snapshot} /></dd></div>
+              <div><dt>Last self activity</dt><dd><LastSelfCell snapshot={e.snapshot} /></dd></div>
+              <div><dt>CARE</dt><dd><CareCell careAverage={e.careAverage} latest={e.snapshot.latest} /></dd></div>
+              <div><dt>Dreams</dt><dd><DreamsCell dreamAverage={e.dreamAverage} achieved={achievedCount(e.snapshot)} /></dd></div>
+              <div><dt>Active actions</dt><dd className="tnum">{e.snapshot.activeActions}</dd></div>
+            </dl>
+          </MoreFacts>
         </Card>
       ))}
     </div>
@@ -225,6 +251,7 @@ export function DirectorCoachPage() {
             </>
           )}
           <div className="dir-table-foot">
+            {caseload.length > 0 && <CareKey />}
             <ComparisonCaveat />
             <HowCalculated />
           </div>

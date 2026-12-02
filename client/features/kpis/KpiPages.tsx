@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Avatar, Bar, Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, PageHeader, Segmented, TextArea, TextInput } from '@/components/ui';
+import { Avatar, Bar, Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Segmented, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconArrowRight, IconChevronRight, IconEdit, IconPlay, IconPlus, IconTarget, IconTrash, IconUsers } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useAddKpiEntry, useCreateKpi, useDeleteKpiEntry, useKpiBoard, useKpiReviews, useStartKpiReview, useUpdateKpi, useUpdateKpiEntry } from '@/api/kpiHooks';
 import { fmtDate, fmtDateLong, firstName, plural } from '@/lib/format';
-import { CADENCE_LABEL, KPI_TEMPLATES, KpiChange, KpiDueBadge, KpiStatusBadge, KpiTrend, PERIOD_WORD, REVIEW_NAME, ROLE_LABEL, fmtValue, kpiReviewPath, kpiTeamPath, kpisPath, parseNumber, targetText, todayInput, type KpiTemplate } from './kpiShared';
+import { CADENCE_LABEL, KPI_TEMPLATES, KpiChange, KpiDueBadge, KpiStatusBadge, KpiTrend, PERIOD_WORD, REVIEW_NAME, ROLE_LABEL, fmtValue, kpiReviewPath, kpiTeamPath, kpisPath, localDay, parseNumber, targetText, todayInput, type KpiTemplate } from './kpiShared';
 import type { Kpi, KpiBoard, KpiCadence, KpiDirection, KpiEntry, KpiInput, KpiReviewSummary, KpiRole } from '@shared/types';
 
 /** Start a review with someone (or open the one already under way) and go to it. */
@@ -15,7 +15,21 @@ export function useStartReviewAndOpen() {
   const start = useStartKpiReview();
   const nav = useNavigate();
   const { toast } = useToast();
-  return { pending: start.isPending, pendingFor: start.isPending ? start.variables : null, begin: (userId: number) => start.mutate(userId, { onSuccess: (r) => nav(kpiReviewPath(r.id)), onError: (err) => toast(errorMessage(err), 'error') }) };
+  const begin = (userId: number) => start.mutate(userId, { onSuccess: (r) => nav(kpiReviewPath(r.id)), onError: (err) => toast(errorMessage(err), 'error') });
+  // A review is visible to the other person as soon as it starts, so starting one asks first: `ask`, with `confirm` rendered on the page.
+  const [asking, setAsking] = useState<{ userId: number; first: string } | null>(null);
+  const confirm = (
+    <ConfirmDialog
+      open={!!asking}
+      onClose={() => setAsking(null)}
+      onConfirm={() => { if (asking) begin(asking.userId); setAsking(null); }}
+      title={asking ? `Start a KPI review with ${asking.first} now?` : ''}
+      body={asking ? `This opens a new review that ${asking.first} can see straight away. If you started it by mistake you can discard it from the review page.` : ''}
+      confirmLabel="Start review"
+      cancelLabel="Not now"
+    />
+  );
+  return { pending: start.isPending, pendingFor: start.isPending ? start.variables : null, begin, ask: (userId: number, first: string) => setAsking({ userId, first }), confirm };
 }
 
 /** The role a new KPI starts with: my active view for my own, otherwise coach if they coach. */
@@ -79,7 +93,8 @@ export function PersonKpisPage() {
           {b.canAdd && <Button variant="secondary" onClick={() => setAdding(true)} data-testid="add-kpi"><IconPlus /> {b.isMe ? 'Add a KPI' : `Add a KPI for ${first}`}</Button>}
           {isDirector && !b.isMe && (live
             ? <Link to={kpiReviewPath(live.id)} className="btn btn-primary" data-testid="open-kpi-review"><IconPlay /> Open the review</Link>
-            : <Button variant="primary" loading={review.pending} onClick={() => review.begin(b.person.id)} data-testid="start-kpi-review"><IconPlay /> Start KPI review</Button>)}
+            : <Button variant="primary" loading={review.pending} onClick={() => review.ask(b.person.id, first)} data-testid="start-kpi-review"><IconPlay /> Start KPI review</Button>)}
+          {review.confirm}
         </div>
       </div>
       {!b.isMe && <p className="muted kp-person-note">{first} logs their own values. You can add or adjust a KPI here, and record values together in a {REVIEW_NAME}.</p>}
@@ -108,6 +123,7 @@ function BoardView({ board, onAdd }: { board: KpiBoard; onAdd: () => void }) {
             <span>{active.filter((k) => k.status === 'on_target').length} on target</span>
             <span>{active.filter((k) => k.status === 'off_target').length} off target</span>
             <span>{due ? `${due} due for a new value` : 'all up to date'}</span>
+            <button type="button" className="kp-text-btn kp-jump" onClick={() => { const el = document.getElementById('kp-reviews-title'); el?.scrollIntoView({ block: 'start' }); el?.focus({ preventScroll: true }); }}>Go to reviews</button>
           </p>
           <div className="kp-grid">
             {active.map((k) => <KpiCard key={k.id} kpi={k} showRole={board.roles.length > 1 || !k.roleHeld} onEdit={() => setEditing(k)} onHistory={() => setHistoryOf(k.id)} />)}
@@ -122,7 +138,7 @@ function BoardView({ board, onAdd }: { board: KpiBoard; onAdd: () => void }) {
             {archived.map((k) => (
               <li key={k.id}>
                 <div className="grow"><div className="kp-row-name">{k.name}</div><div className="muted small">Last value {fmtValue(k.latest?.value, k.unit)}{k.latest ? ` on ${fmtDate(k.latest.occurredAt)}` : ''} · {plural(k.entries.length, 'value')}</div></div>
-                <Button size="sm" variant="ghost" onClick={() => setHistoryOf(k.id)}>History</Button>
+                <Button size="sm" variant="ghost" onClick={() => setHistoryOf(k.id)}>History<span className="sr-only"> of {k.name}</span></Button>
                 {k.canEdit && <RestoreButton kpi={k} />}
               </li>
             ))}
@@ -172,10 +188,10 @@ function FirstKpi({ board, onAdd }: { board: KpiBoard; onAdd: () => void }) {
 function KpiCard({ kpi: k, showRole, onEdit, onHistory }: { kpi: Kpi; showRole: boolean; onEdit: () => void; onHistory: () => void }) {
   const myId = useAuth().auth?.user.id;
   return (
-    <Card className="kp-card" data-testid="kpi-card">
+    <Card className="kp-card" data-testid="kpi-card" data-kpi-id={k.id}>
       <div className="kp-card-top">
         <div className="grow">
-          <h3 className="kp-card-name">{k.name}</h3>
+          <h2 className="kp-card-name" tabIndex={-1}>{k.name}</h2>
           <div className="muted small">{CADENCE_LABEL[k.cadence]}{showRole ? ` · as ${ROLE_LABEL[k.role]}` : ''}{k.setBy ? ` · set by ${k.setBy.name}` : ''}</div>
         </div>
         {k.canEdit && <Button variant="ghost" icon aria-label={`Edit ${k.name}`} onClick={onEdit} data-testid="edit-kpi"><IconEdit /></Button>}
@@ -196,46 +212,72 @@ function KpiCard({ kpi: k, showRole, onEdit, onHistory }: { kpi: Kpi; showRole: 
       <KpiChange kpi={k} />
       <KpiTrend entries={k.entries} target={k.target} unit={k.unit} direction={k.direction} />
       {k.canLog && <LogForm kpi={k} />}
-      <button type="button" className="kp-history-link" onClick={onHistory} data-testid="kpi-history">{k.entries.length ? `History (${plural(k.entries.length, 'value')})` : 'History'} <IconChevronRight /></button>
+      <button type="button" className="kp-history-link" onClick={onHistory} data-testid="kpi-history"><span>{k.entries.length ? `History (${plural(k.entries.length, 'value')})` : 'History'}<span className="sr-only"> of {k.name}</span></span> <IconChevronRight /></button>
     </Card>
   );
 }
 
-/** Log a value without leaving the card. The note and the date are there for when they're needed. */
+/**
+ * Log a value without leaving the card. The note and the date are there for when they're needed.
+ * When this week (month, quarter) already has a value, the form says so and replaces it unless asked to keep both,
+ * so a correction does not quietly become a second point on the trend.
+ */
 function LogForm({ kpi: k }: { kpi: Kpi }) {
   const add = useAddKpiEntry(k.id);
+  const update = useUpdateKpiEntry();
   const { toast } = useToast();
   const [value, setValue] = useState('');
   const [more, setMore] = useState(false);
   const [note, setNote] = useState('');
   const [date, setDate] = useState(todayInput());
   const [error, setError] = useState('');
+  const [keepBoth, setKeepBoth] = useState(false);
+  const period = PERIOD_WORD[k.cadence];
+  // The value already logged in the current period, if there is one.
+  const current = !k.due && k.latest && localDay(k.latest.occurredAt) >= k.periodStart ? k.latest : null;
+  const backdated = more && !!date && date < k.periodStart;
+  const replacing = !!current && current.canEdit && !keepBoth && !backdated;
+  const busy = add.isPending || update.isPending;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const n = parseNumber(value);
     if (n == null) { setError('Enter a number.'); return; }
-    add.mutate({ value: n, ...(note.trim() ? { note } : {}), ...(more && date && date !== todayInput() ? { occurredAt: date } : {}) }, {
-      onSuccess: () => { setValue(''); setNote(''); setDate(todayInput()); setMore(false); setError(''); toast('Value logged.'); },
-      onError: (err) => setError(errorMessage(err)),
-    });
+    const done = (message: string) => () => { setValue(''); setNote(''); setDate(todayInput()); setMore(false); setKeepBoth(false); setError(''); toast(message); };
+    const onError = (err: Error) => setError(errorMessage(err));
+    const when = more && date && date !== todayInput() ? { occurredAt: date } : {};
+    if (replacing) update.mutate({ entryId: current.id, value: n, ...(note.trim() ? { note } : {}), ...when }, { onSuccess: done(`This ${period}’s value is now ${fmtValue(n, k.unit)}.`), onError });
+    else add.mutate({ value: n, ...(note.trim() ? { note } : {}), ...when }, { onSuccess: done('Value logged.'), onError });
   };
   return (
     <form className="kp-log" onSubmit={submit} data-testid="kpi-log-form">
-      <label className="kp-log-label" htmlFor={`kp-log-${k.id}`}>{k.due ? `Log this ${PERIOD_WORD[k.cadence]}’s value` : 'Log a value'}</label>
+      {current && (
+        <p className="kp-log-has" data-testid="kpi-log-has">
+          This {period} already has a value: <b className="tnum">{fmtValue(current.value, k.unit)}</b>, {current.source === 'review' ? 'recorded in a review' : 'logged'} {fmtDate(current.occurredAt)}.
+        </p>
+      )}
+      <label className="kp-log-label" htmlFor={`kp-log-${k.id}`}>
+        {replacing ? `Replace this ${period}’s value` : current ? `Add another value` : k.due ? `Log this ${period}’s value` : 'Log a value'}<span className="sr-only"> for {k.name}</span>
+      </label>
       <div className="kp-log-row">
         <div className="kp-unit-input">
-          <input id={`kp-log-${k.id}`} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} aria-invalid={!!error} data-testid="kpi-log-value" />
+          <input id={`kp-log-${k.id}`} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} aria-invalid={!!error} aria-describedby={error ? `kp-log-err-${k.id}` : undefined} data-testid="kpi-log-value" />
           {k.unit && <span className="kp-unit">{k.unit}</span>}
         </div>
-        <Button type="submit" variant="primary" loading={add.isPending} disabled={!value.trim()} data-testid="kpi-log-save">Log</Button>
+        <Button type="submit" variant="primary" loading={busy} disabled={!value.trim()} data-testid="kpi-log-save">{replacing ? 'Replace' : 'Log'}<span className="sr-only"> value for {k.name}</span></Button>
       </div>
       {more ? (
         <div className="kp-log-more">
           <Field label="Note (optional)" htmlFor={`kp-note-${k.id}`}><TextInput id={`kp-note-${k.id}`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} data-testid="kpi-log-note" /></Field>
           <Field label="Date" htmlFor={`kp-date-${k.id}`}><TextInput id={`kp-date-${k.id}`} type="date" value={date} max={todayInput()} onChange={(e) => setDate(e.target.value)} data-testid="kpi-log-date" /></Field>
         </div>
-      ) : <button type="button" className="kp-text-btn" onClick={() => setMore(true)} data-testid="kpi-log-more">Add a note or change the date</button>}
-      {error && <p className="error" role="alert">{error}</p>}
+      ) : <button type="button" className="kp-text-btn" onClick={() => setMore(true)} data-testid="kpi-log-more">Add a note or change the date<span className="sr-only"> for {k.name}</span></button>}
+      {current?.canEdit && !backdated && (
+        <button type="button" className="kp-text-btn kp-log-switch" onClick={() => setKeepBoth((v) => !v)} data-testid="kpi-log-keep-both">
+          {keepBoth ? `Replace this ${period}’s value instead` : 'Keep both: add this as a separate value'}
+        </button>
+      )}
+      {current && backdated && <p className="muted small kp-log-note">That date is before this {period}, so it will be added as its own value.</p>}
+      {error && <p className="error" role="alert" id={`kp-log-err-${k.id}`}>{error}</p>}
     </form>
   );
 }
@@ -244,10 +286,19 @@ function LogForm({ kpi: k }: { kpi: Kpi }) {
 
 function KpiFormDialog({ open, onClose, board, kpi, template }: { open: boolean; onClose: () => void; board: KpiBoard; kpi?: Kpi; template?: KpiTemplate }) {
   const title = kpi ? 'Edit KPI' : board.isMe ? 'Add a KPI' : `Add a KPI for ${firstName(board.person.name)}`;
-  return <Modal open={open} onClose={onClose} title={title}>{open && <KpiForm onClose={onClose} board={board} kpi={kpi} template={template} />}</Modal>;
+  const [dirty, setDirty] = useState(false);
+  return <Modal open={open} onClose={onClose} title={title} dirty={dirty}>{open && <KpiForm onClose={onClose} board={board} kpi={kpi} template={template} onDirty={setDirty} />}</Modal>;
 }
 
-function KpiForm({ onClose, board, kpi, template }: { onClose: () => void; board: KpiBoard; kpi?: Kpi; template?: KpiTemplate }) {
+/** Bring a KPI that was just added into view and put focus on its name: it lands at the end of a long page. */
+function showKpi(id: number, tries = 20) {
+  const card = document.querySelector<HTMLElement>(`[data-testid="kpi-card"][data-kpi-id="${id}"]`);
+  if (!card) { if (tries > 0) window.setTimeout(() => showKpi(id, tries - 1), 150); return; }
+  card.scrollIntoView({ block: 'center' });
+  card.querySelector<HTMLElement>('.kp-card-name')?.focus({ preventScroll: true });
+}
+
+function KpiForm({ onClose, board, kpi, template, onDirty }: { onClose: () => void; board: KpiBoard; kpi?: Kpi; template?: KpiTemplate; onDirty: (dirty: boolean) => void }) {
   const { auth } = useAuth();
   const { toast } = useToast();
   const create = useCreateKpi();
@@ -260,17 +311,24 @@ function KpiForm({ onClose, board, kpi, template }: { onClose: () => void; board
   });
   const [error, setError] = useState('');
   const busy = create.isPending || update.isPending;
+  const [initial] = useState(() => JSON.stringify(f));
+  const changed = JSON.stringify(f) !== initial && !busy;
+  useEffect(() => { onDirty(changed); return () => onDirty(false); }, [changed, onDirty]);
   const apply = (t: KpiTemplate) => setF({ ...f, name: t.name, description: t.description, unit: t.unit, direction: t.direction, target: t.target != null ? String(t.target) : '', cadence: t.cadence });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!f.name.trim()) { setError('Give the KPI a name.'); document.getElementById('kp-name')?.focus(); return; }
     const target = f.target.trim() ? parseNumber(f.target) : null;
     if (f.target.trim() && target == null) { setError('The target needs to be a number, or leave it empty.'); return; }
     const body: KpiInput = { name: f.name, description: f.description, unit: f.unit, direction: f.direction, target, cadence: f.cadence, role: f.role };
     const opts = { onError: (err: Error) => setError(errorMessage(err)) };
     if (kpi) update.mutate({ id: kpi.id, ...body }, { ...opts, onSuccess: () => { toast('KPI updated.'); onClose(); } });
-    else create.mutate({ ...body, ...(board.isMe ? {} : { userId: board.person.id }) }, { ...opts, onSuccess: () => { toast(board.isMe ? 'KPI added. Log your first value when you’re ready.' : `KPI added for ${firstName(board.person.name)}.`); onClose(); } });
+    else create.mutate({ ...body, ...(board.isMe ? {} : { userId: board.person.id }) }, { ...opts, onSuccess: (made) => { toast(board.isMe ? 'KPI added. Log your first value when you’re ready.' : `KPI added for ${firstName(board.person.name)}.`); onClose(); showKpi(made.id); } });
   };
-  const archive = () => kpi && update.mutate({ id: kpi.id, archived: true }, { onSuccess: () => { toast('KPI archived. Its history is kept.'); onClose(); }, onError: (err) => setError(errorMessage(err)) });
+  const archive = () => kpi && update.mutate({ id: kpi.id, archived: true }, {
+    onSuccess: () => { toast('KPI archived. Its history is kept.', 'success', { action: { label: 'Undo', onClick: () => update.mutate({ id: kpi.id, archived: false }, { onSuccess: () => toast('KPI restored.'), onError: (err) => toast(errorMessage(err), 'error') }) } }); onClose(); },
+    onError: (err) => setError(errorMessage(err)),
+  });
   return (
     <form onSubmit={submit} className="stack" data-testid="kpi-form">
       {!kpi && !template && (
@@ -299,11 +357,10 @@ function KpiForm({ onClose, board, kpi, template }: { onClose: () => void; board
         </Field>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="kp-form-foot">
-        {kpi && !kpi.archivedAt && <Button type="button" variant="ghost" onClick={archive} disabled={busy} data-testid="archive-kpi">Archive</Button>}
-        <span className="grow" />
-        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={busy} disabled={!f.name.trim()} data-testid="kpi-save">{kpi ? 'Save' : 'Add KPI'}</Button>
+      <div className="modal-actions kp-form-foot">
+        {kpi && !kpi.archivedAt && <Button type="button" variant="ghost" className="kp-form-archive" onClick={archive} disabled={busy} data-testid="archive-kpi">Archive</Button>}
+        <ModalCancel type="button" variant="ghost" />
+        <Button type="submit" variant="primary" loading={busy} data-testid="kpi-save">{kpi ? 'Save' : 'Add KPI'}</Button>
       </div>
     </form>
   );
@@ -341,8 +398,8 @@ function History({ kpi: k }: { kpi: Kpi }) {
               </div>
               {e.canEdit && (
                 <span className="row kp-entry-btns">
-                  <Button variant="ghost" icon aria-label="Edit this value" onClick={() => setEditing(e.id)} data-testid="edit-entry"><IconEdit /></Button>
-                  <Button variant="ghost" icon aria-label="Delete this value" onClick={() => setRemoving(e)} data-testid="delete-entry"><IconTrash /></Button>
+                  <Button variant="ghost" icon aria-label={`Edit ${fmtValue(e.value, k.unit)} from ${fmtDate(e.occurredAt)}`} onClick={() => setEditing(e.id)} data-testid="edit-entry"><IconEdit /></Button>
+                  <Button variant="ghost" icon className="danger-gap" aria-label={`Delete ${fmtValue(e.value, k.unit)} from ${fmtDate(e.occurredAt)}`} onClick={() => setRemoving(e)} data-testid="delete-entry"><IconTrash /></Button>
                 </span>
               )}
             </li>
@@ -381,12 +438,11 @@ function EntryEdit({ kpi: k, entry: e, onDone }: { kpi: Kpi; entry: KpiEntry; on
     </form>
   );
 }
-const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /* ---------- Reviews of one person ---------- */
 
 export function ReviewStatusChip({ review }: { review: Pick<KpiReviewSummary, 'status'> }) {
-  return review.status === 'live' ? <span className="kp-live"><span className="kp-live-dot" /> Under way</span> : <Chip className="chip-muted">Completed</Chip>;
+  return review.status === 'live' ? <span className="kp-live"><span className="kp-live-dot" aria-hidden /> Under way</span> : <Chip className="chip-muted">Completed</Chip>;
 }
 
 function ReviewList({ userId, name }: { userId?: number; name: string | null }) {
@@ -394,18 +450,17 @@ function ReviewList({ userId, name }: { userId?: number; name: string | null }) 
   const list = reviews.data ?? [];
   return (
     <Card className="kp-reviews" data-testid="kpi-reviews">
-      <CardHead title={name ? `${REVIEW_NAME}s with ${name}` : 'My reviews'} sub={list.length ? undefined : name ? `No reviews with ${name} yet.` : `When your Director runs a ${REVIEW_NAME} with you, it shows up here with the notes and what you agreed.`} />
+      <CardHead title={<span id="kp-reviews-title" tabIndex={-1}>{name ? `${REVIEW_NAME}s with ${name}` : 'My reviews'}</span>} sub={list.length ? undefined : name ? `No reviews with ${name} yet.` : `When your Director runs a ${REVIEW_NAME} with you, it shows up here with the notes and what you agreed.`} />
       {list.length > 0 && (
         <ul className="kp-review-list">
           {list.map((r) => (
             <li key={r.id}>
-              <Link to={kpiReviewPath(r.id)} className="kp-review-row" data-testid="kpi-review-row">
-                <span className="grow">
+              <Link to={kpiReviewPath(r.id)} className="kp-review-row split" data-testid="kpi-review-row">
+                <span className="split-text">
                   <b>{fmtDateLong(r.completedAt ?? r.startedAt)}</b>
                   <span className="muted small">{r.director ? ` · with ${r.director.name}` : ''}{r.commitments ? ` · ${r.commitmentsDone} of ${plural(r.commitments, 'commitment')} done` : ''}</span>
                 </span>
-                <ReviewStatusChip review={r} />
-                <IconArrowRight />
+                <span className="split-actions"><ReviewStatusChip review={r} /><IconArrowRight /></span>
               </Link>
             </li>
           ))}

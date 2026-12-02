@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Bar, Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, PageHeader, Segmented, Stat, TextInput } from '@/components/ui';
-import { IconArrowLeft, IconMessage, IconPlus, IconTrash } from '@/components/icons';
+import { Bar, Button, Card, CardHead, Chip, ConfirmDialog, Dropdown, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Segmented, Stat, TextInput } from '@/components/ui';
+import { IconArrowLeft, IconCheck, IconChevronDown, IconInfo, IconMessage, IconPlus, IconTrash } from '@/components/icons';
+import { announce } from '@/lib/page';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
-import { filterQuery, useAdminSurveys, useDeleteSurvey, useDuplicateSurvey, useSurveyResponses, useSurveyResults, useUpdateSurvey, type ResultFilters } from '@/api/adminHooks';
+import { filterQuery, useAdminSurveys, useSharedQuestions, useDeleteSurvey, useDuplicateSurvey, useSurveyResponses, useSurveyResults, useUpdateSurvey, type ResultFilters } from '@/api/adminHooks';
 import { fmtDate, fmtDateTime, plural, toLocalInputValue } from '@/lib/format';
 import { SendDialog, TYPE_LABEL } from './SurveyBuilderPage';
 import { formatAnswer } from './SurveyFields';
@@ -23,51 +24,79 @@ export function AdminSurveysPage() {
   const [comparing, setComparing] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   const nav = useNavigate();
-  if (surveys.isLoading) return <LoadingPage />;
   const all = surveys.data ?? [];
+  const sent = useMemo(() => all.filter((s) => s.status !== 'draft'), [all]);
+  // Only needed while choosing: which sent surveys ask a question the same way as the ones already ticked.
+  const common = useSharedQuestions(useMemo(() => sent.map((s) => s.id), [sent]), comparing);
+  if (surveys.isLoading) return <LoadingPage />;
   const list = all.filter((s) => show === 'all' || s.status === show);
+  const title = (id: number) => all.find((s) => s.id === id)?.title ?? '';
+  /** For a card not yet ticked: the questions it shares with the ticked ones. Null = nothing ticked, or still loading. */
+  const sharedWithPicked = (id: number): number | null => {
+    if (!picked.length) return null;
+    let best: number | null = 0;
+    for (const p of picked) { const n = common.shared(id, p); if (n == null) return null; best = Math.max(best ?? 0, n); }
+    return best;
+  };
+  const stop = () => { setComparing(false); setPicked([]); };
+  const toggle = (s: SurveySummary, blocked: boolean) => {
+    if (blocked) return;
+    const on = picked.includes(s.id);
+    if (!on && picked.length >= 6) { announce('Six is the most that can be compared at once.', true); return; }
+    const next = on ? picked.filter((x) => x !== s.id) : [...picked, s.id];
+    setPicked(next);
+    announce(`${s.title} ${on ? 'removed' : 'chosen'}. ${next.length} chosen.`);
+  };
   return (
     <div className="page" data-testid="surveys-admin">
       <PageHeader eyebrow="Director" title="Surveys" lead="Build a survey, send it to the orgs and people you choose, and read the answers as they arrive."
-        actions={<Link to="/director/surveys/new"><Button variant="primary" data-testid="survey-new"><IconPlus /> New survey</Button></Link>} />
+        actions={<Link to="/director/surveys/new" className="btn btn-primary" data-testid="survey-new"><IconPlus /> New survey</Link>} />
       {!all.length ? (
-        <Card><EmptyState icon={<IconMessage />} title="No surveys yet" action={<Link to="/director/surveys/new"><Button variant="primary">Build your first survey</Button></Link>}>Start from a template or from scratch, pick who should receive it, and send.</EmptyState></Card>
+        <Card><EmptyState icon={<IconMessage />} title="No surveys yet" action={<Link to="/director/surveys/new" className="btn btn-primary">Build your first survey</Link>}>Start from a template or from scratch, pick who should receive it, and send.</EmptyState></Card>
       ) : (
         <>
-          <div className="spread" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-            <Segmented value={show} onChange={setShow} ariaLabel="Show" options={(['all', 'open', 'draft', 'closed'] as const).map((v) => ({ value: v, label: `${v === 'all' ? 'All' : STATUS[v].label} (${v === 'all' ? all.length : all.filter((s) => s.status === v).length})` }))} />
-            {all.filter((s) => s.status !== 'draft').length >= 2 && (comparing ? (
-              <div className="row">
-                <span className="muted small">{picked.length < 2 ? 'Tick two or more sent surveys' : `${picked.length} chosen`}</span>
-                <Button size="sm" variant="ghost" onClick={() => { setComparing(false); setPicked([]); }}>Cancel</Button>
-                <Button size="sm" variant="primary" disabled={picked.length < 2} onClick={() => nav(`/director/surveys/compare?ids=${picked.join(',')}`)} data-testid="compare-go">Compare</Button>
-              </div>
-            ) : <Button size="sm" variant="secondary" onClick={() => setComparing(true)} data-testid="compare-start">Compare surveys</Button>)}
+          <div className="split" style={{ marginBottom: 12 }}>
+            <div className="split-text" style={{ flexBasis: 'auto' }}><Segmented value={show} onChange={setShow} ariaLabel="Show" options={(['all', 'open', 'draft', 'closed'] as const).map((v) => ({ value: v, label: `${v === 'all' ? 'All' : STATUS[v].label} (${v === 'all' ? all.length : all.filter((s) => s.status === v).length})` }))} /></div>
+            {sent.length >= 2 && !comparing && <div className="split-actions"><Button size="sm" variant="secondary" onClick={() => { setComparing(true); if (show === 'draft') setShow('all'); }} data-testid="compare-start">Compare surveys</Button></div>}
           </div>
+          {comparing && <div className="callout callout-muted" style={{ marginBottom: 12 }}><IconInfo /><span>Tap two or more sent surveys to compare, up to six. Only questions asked the same way in both can be set side by side.</span></div>}
           <div className="stack">
             {list.map((s) => {
+              const on = picked.includes(s.id);
+              const shared = comparing && !on && s.status !== 'draft' ? sharedWithPicked(s.id) : null;
+              const blocked = comparing && (s.status === 'draft' || shared === 0);
+              const rate = s.recipients ? Math.round((s.responses / s.recipients) * 100) : 0;
               const body = (
-                <div className="spread">
-                  {comparing && <input type="checkbox" className="svc-pick" checked={picked.includes(s.id)} disabled={s.status === 'draft' || (!picked.includes(s.id) && picked.length >= 6)} readOnly aria-label={`Compare ${s.title}`} />}
+                <div className="sva-card">
+                  {comparing && <span className="svc-pick" aria-hidden><IconCheck /></span>}
                   <div className="grow">
-                    <div className="row-wrap"><h3>{s.title}</h3><Chip className={STATUS[s.status].cls}>{STATUS[s.status].label}</Chip>{s.anonymous && <Chip>Anonymous</Chip>}</div>
+                    <div className="row-wrap"><h2 className="sva-h">{s.title}</h2><Chip className={STATUS[s.status].cls}>{STATUS[s.status].label}</Chip>{s.anonymous && <Chip>Anonymous</Chip>}</div>
                     <div className="muted small" style={{ marginTop: 4 }}>
-                      {plural(s.questionCount, 'question')} · {s.status === 'draft' ? `Created ${fmtDate(s.createdAt)} · not sent yet` : `Sent ${fmtDate(s.sentAt)} · ${s.responses} of ${s.recipients} answered`}
+                      {plural(s.questionCount, 'question')} · {s.status === 'draft' ? `Created ${fmtDate(s.createdAt)} · not sent yet` : `Sent ${fmtDate(s.sentAt)}`}
                       {s.status === 'open' && s.settings.closesAt ? ` · closes ${fmtDate(s.settings.closesAt)}` : ''}
                     </div>
+                    {comparing && s.status === 'draft' && <div className="svc-why"><IconInfo aria-hidden /> Drafts can’t be compared. Send it first.</div>}
+                    {comparing && shared === 0 && <div className="svc-why" data-testid="compare-none"><IconInfo aria-hidden /> No questions in common with {picked.length === 1 ? `“${title(picked[0]!)}”` : 'the surveys you chose'}, so there is nothing to compare.</div>}
+                    {comparing && shared != null && shared > 0 && <div className="svc-why ok" data-testid="compare-shared"><IconCheck aria-hidden /> {plural(shared, 'question')} in common with {picked.length === 1 ? `“${title(picked[0]!)}”` : 'your choices'}</div>}
                   </div>
-                  {s.status !== 'draft' && <div style={{ width: 160 }}><Bar value={s.recipients ? Math.round((s.responses / s.recipients) * 100) : 0} color="var(--accent)" label="Response rate" /></div>}
+                  {s.status !== 'draft' && <div className="sva-rate"><span><b className="tnum">{s.responses} of {s.recipients}</b> answered · {rate}%</span><Bar value={rate} color="var(--accent)" label="Response rate" /></div>}
                 </div>
               );
               return comparing ? (
-                <button key={s.id} type="button" className="card card-pad card-link svc-row" disabled={s.status === 'draft'} aria-pressed={picked.includes(s.id)} data-testid="compare-pick"
-                  onClick={() => setPicked((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : p.length < 6 ? [...p, s.id] : p))}>{body}</button>
+                <button key={s.id} type="button" className="card card-pad card-link svc-row" aria-disabled={blocked || undefined} aria-pressed={on} data-testid="compare-pick" onClick={() => toggle(s, blocked)}>{body}</button>
               ) : (
                 <Link key={s.id} to={s.status === 'draft' ? `/director/surveys/${s.id}/edit` : `/director/surveys/${s.id}`} className="card card-pad card-link" data-testid="survey-card">{body}</Link>
               );
             })}
             {!list.length && <Card><EmptyState title="Nothing here">No surveys with that status.</EmptyState></Card>}
           </div>
+          {comparing && (
+            <div className="action-bar svb-bar" data-testid="compare-bar">
+              <span className="action-bar-text" role="status">{picked.length === 0 ? 'Choose two or more sent surveys' : picked.length === 1 ? '1 chosen · choose one more' : `${picked.length} chosen`}</span>
+              <Button variant="secondary" onClick={stop}>Cancel</Button>
+              <Button variant="primary" disabled={picked.length < 2} onClick={() => nav(`/director/surveys/compare?ids=${picked.join(',')}`)} data-testid="compare-go">Compare{picked.length >= 2 ? ` ${picked.length}` : ''}</Button>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -101,7 +130,7 @@ export function SurveyResultsPage() {
   useEffect(() => { try { localStorage.setItem(storeKey, JSON.stringify(hidden)); } catch { /* fine without */ } }, [hidden, storeKey]);
 
   if (results.isLoading) return <LoadingPage />;
-  if (!results.data) return <div className="page page-narrow"><EmptyState title="We couldn’t find that survey" action={<Link to="/director/surveys"><Button>All surveys</Button></Link>} /></div>;
+  if (!results.data) return <div className="page page-narrow"><EmptyState title="We couldn’t find that survey" action={<Link to="/director/surveys" className="btn">All surveys</Link>} /></div>;
   const r = results.data;
   const s = r.survey;
   const fail = (e: unknown) => toast(errorMessage(e), 'error');
@@ -110,21 +139,38 @@ export function SurveyResultsPage() {
   const orgs = s.audience.filter((a) => a.org);
   const shown = r.questions.filter((q) => !hidden.includes(q.question.id));
   const maxDay = Math.max(1, ...r.timeline.map((d) => d.count));
+  const exportHref = `/api/admin/surveys/${id}/export.csv${filterQuery({ ...filters, compare: false })}`;
+  const copy = () => duplicate.mutate(id, { onSuccess: (d) => { toast('Copied as a new draft.'); nav(`/director/surveys/${d.id}/edit`); }, onError: fail });
+  const reopen = () => update.mutate({ id, status: 'open' }, { onSuccess: () => toast('Survey reopened. People can answer again.'), onError: fail });
+  // Reversible, so no question first: say what happened and offer the way back.
+  const stopAnswers = () => {
+    const waiting = r.recipients - r.responses;
+    update.mutate({ id, status: 'closed' }, { onSuccess: () => toast(`This survey no longer accepts answers.${waiting > 0 ? ` ${plural(waiting, 'person', 'people')} had not answered.` : ''}`, 'success', { action: { label: 'Undo', onClick: reopen } }), onError: fail });
+  };
 
   return (
     <div className="page" data-testid="survey-results">
-      <Link to="/director/surveys" className="row small no-print" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
+      <Link to="/director/surveys" className="row small no-print hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
       <PageHeader eyebrow="Survey results" title={<>{s.title} <Chip className={STATUS[s.status].cls}>{STATUS[s.status].label}</Chip>{s.anonymous && <> <Chip>Anonymous</Chip></>}</>}
         lead={<>{s.description}{s.status === 'open' && s.settings.closesAt ? <span className="muted"> Closes {fmtDateTime(s.settings.closesAt)}.</span> : null}</>}
         actions={<>
           {s.status === 'open' && <Button variant="primary" onClick={() => setSending(true)}>Send to more people</Button>}
-          {s.status === 'open' && <Button variant="secondary" onClick={() => update.mutate({ id, status: 'closed' }, { onSuccess: () => toast('Survey closed. No more answers will come in.'), onError: fail })} data-testid="survey-close">Close</Button>}
-          {s.status === 'closed' && <Button variant="secondary" onClick={() => update.mutate({ id, status: 'open' }, { onSuccess: () => toast('Survey reopened.'), onError: fail })}>Reopen</Button>}
-          <Button variant="secondary" onClick={() => setSettingsOpen(true)} data-testid="survey-settings">Settings</Button>
-          <a className="btn btn-secondary" href={`/api/admin/surveys/${id}/export.csv${filterQuery({ ...filters, compare: false })}`} data-testid="survey-export">Export CSV</a>
-          <Button variant="secondary" onClick={() => window.print()}>Print</Button>
-          <Button variant="secondary" loading={duplicate.isPending} onClick={() => duplicate.mutate(id, { onSuccess: (d) => { toast('Copied as a new draft.'); nav(`/director/surveys/${d.id}/edit`); }, onError: fail })}>Duplicate</Button>
-          <Button variant="ghost" icon aria-label="Delete survey" onClick={() => setConfirm(true)}><IconTrash /></Button>
+          {s.status === 'open' && <Button variant="secondary" loading={update.isPending} onClick={stopAnswers} data-testid="survey-close">Stop accepting answers</Button>}
+          {s.status === 'closed' && <Button variant="secondary" loading={update.isPending} onClick={reopen}>Reopen for answers</Button>}
+          <Button variant="secondary" className="svr-extra" onClick={() => setSettingsOpen(true)} data-testid="survey-settings">Settings</Button>
+          <a className="btn btn-secondary svr-extra" href={exportHref} data-testid="survey-export">Export CSV</a>
+          <Button variant="secondary" className="svr-extra" onClick={() => window.print()}>Print</Button>
+          <Button variant="secondary" className="svr-extra" loading={duplicate.isPending} onClick={copy}>Duplicate</Button>
+          <Button variant="ghost" icon className="svr-extra danger-gap" aria-label="Delete survey" onClick={() => setConfirm(true)}><IconTrash /></Button>
+          {/* On a phone the less-used actions fold into one menu, so the header is two buttons, not eight. */}
+          <span className="svr-actions-more">
+            <Dropdown trigger={(open) => <Button variant="secondary" aria-expanded={open}>Other actions <IconChevronDown /></Button>}>
+              <button type="button" className="menu-item" onClick={() => setSettingsOpen(true)}>Settings</button>
+              <a className="menu-item" href={exportHref}>Export CSV</a>
+              <button type="button" className="menu-item" onClick={copy}>Duplicate as a new draft</button>
+              <button type="button" className="menu-item menu-item-danger" onClick={() => setConfirm(true)}><IconTrash /> Delete survey</button>
+            </Dropdown>
+          </span>
         </>} />
 
       <div className="stat-row">
@@ -153,16 +199,16 @@ export function SurveyResultsPage() {
           </select>
         </label>
         <label>Answered from<input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
-        <label>to<input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
+        <label>Answered until<input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
         {orgs.length > 1 && filters.orgId == null && !s.anonymous && <label className="adm-check" style={{ flexDirection: 'row', fontSize: 14, color: 'var(--ink)' }}><input type="checkbox" checked={filters.compare} onChange={(e) => setFilters({ ...filters, compare: e.target.checked })} data-testid="results-compare" /> Compare orgs</label>}
         <Button size="sm" variant="secondary" onClick={() => setCustomizing(true)}>Choose questions{hidden.length ? ` (${shown.length} of ${r.questions.length})` : ''}</Button>
         {(filtered || filters.compare) && <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Clear</Button>}
-        {results.isFetching && <span className="muted small">Updating…</span>}
+        <span className="muted small" role="status">{results.isFetching ? 'Updating…' : ''}</span>
       </Card>
 
       <div className="tabs" style={{ margin: '16px 0' }} role="tablist">
         {([['summary', 'Summary'], ...(s.anonymous ? [] : [['responses', `Responses (${r.responses})`]]), ...(s.anonymous ? [] : [['people', `People (${r.recipients})`]])] as [Tab, string][]).map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)} data-testid={`results-tab-${k}`}>{label}</button>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)} data-testid={`results-tab-${k}`}>{label}</button>
         ))}
       </div>
 
@@ -179,7 +225,7 @@ export function SurveyResultsPage() {
           <CardHead title="Who has answered" sub={`${r.responses} of ${r.recipients}`} />
           <div className="adm-people-grid">
             {r.people.map((p) => (
-              <div key={p.id} className="row small"><span className={`adm-dot${p.submittedAt ? ' on' : ''}`} aria-hidden /><span>{p.name}</span><span className="muted">{p.submittedAt ? fmtDate(p.submittedAt) : p.inProgress ? 'in progress' : 'not yet'}{p.orgName ? ` · ${p.orgName}` : ''}</span></div>
+              <div key={p.id} className="row small" style={{ alignItems: 'flex-start' }}><span className={`adm-dot${p.submittedAt ? ' on' : ''}`} style={{ marginTop: 6 }} aria-hidden /><span><b style={{ fontWeight: 600 }}>{p.name}</b> <span className="muted">{p.submittedAt ? `answered ${fmtDate(p.submittedAt)}` : p.inProgress ? 'in progress' : 'not yet'}{p.orgName ? ` · ${p.orgName}` : ''}</span></span></div>
             ))}
           </div>
         </Card>
@@ -207,7 +253,7 @@ function SettingsDialog({ survey, onClose }: { survey: SurveyDetail; onClose: ()
   const { toast } = useToast();
   const [st, setSt] = useState<SurveySettings>(survey.settings);
   return (
-    <Modal open onClose={onClose} title="Survey settings" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" loading={update.isPending} data-testid="settings-save"
+    <Modal open onClose={onClose} title="Survey settings" dirty={JSON.stringify(st) !== JSON.stringify(survey.settings)} discardTitle="Discard your changes?" footer={<><ModalCancel /><Button variant="primary" loading={update.isPending} data-testid="settings-save"
       onClick={() => update.mutate({ id: survey.id, settings: st }, { onSuccess: () => { toast('Settings saved.'); onClose(); }, onError: (e) => toast(errorMessage(e), 'error') })}>Save</Button></>}>
       <div className="stack">
         <div className="row-wrap">
@@ -235,12 +281,14 @@ function ResponsesTable({ id, filters, results, hidden }: { id: number; filters:
   const one = rows.find((x) => x.userId === open);
   return (
     <Card pad={false} data-testid="responses-table">
-      <div className="table-wrap"><table className="table svr-table">
-        <thead><tr><th>Person</th><th>Org</th><th>Answered</th>{qs.map((q, i) => <th key={q.id} title={q.prompt}>{i + 1}. {q.prompt}</th>)}</tr></thead>
+      <div className="table-wrap svr-card-pad"><table className="table table-stack svr-table">
+        <thead><tr><th>Person</th><th>Org</th><th>Answered</th>{qs.map((q, i) => <th key={q.id} title={q.prompt} className="svr-answer">{i + 1}. {q.prompt}</th>)}<th className="sr-only">Open</th></tr></thead>
         <tbody>{rows.map((x) => (
-          <tr key={x.userId} className="clickable" onClick={() => setOpen(x.userId)}>
-            <td><b>{x.name}</b></td><td>{x.orgName ?? '—'}</td><td className="muted">{fmtDate(x.submittedAt)}</td>
-            {qs.map((q) => <td key={q.id} title={formatAnswer(x.answers[q.id])}>{formatAnswer(x.answers[q.id])}</td>)}
+          <tr key={x.userId}>
+            <td className="stack-title"><button type="button" className="svr-open" onClick={() => setOpen(x.userId)} title="Read all of their answers">{x.name}</button></td>
+            <td data-label="Org">{x.orgName ?? '—'}</td><td data-label="Answered" className="muted">{fmtDate(x.submittedAt)}</td>
+            {qs.map((q) => <td key={q.id} className="svr-answer" title={formatAnswer(x.answers[q.id])}>{formatAnswer(x.answers[q.id])}</td>)}
+            <td className="stack-actions svr-see"><Button size="sm" variant="secondary" onClick={() => setOpen(x.userId)}>Read answers</Button></td>
           </tr>
         ))}</tbody>
       </table></div>
@@ -305,7 +353,7 @@ function QuestionResult({ n, r, responses }: { n: number; r: SurveyQuestionResul
                 <span>{g.label}</span>
                 {numeric ? <span className="adm-count-track"><span style={{ width: `${g.average != null && q.type !== 'number' ? ((g.average - q.min) / (q.max - q.min)) * 100 : 0}%` }} /></span>
                   : <span className="muted">{g.answered ? g.counts.filter((c) => c.count).map((c) => `${c.option} ${c.count}`).join(' · ') || '—' : '—'}</span>}
-                <span className="tnum">{numeric ? (g.average ?? '—') : top && top.count ? `${Math.round((top.count / Math.max(1, g.answered)) * 100)}% ${top.option}` : ''} <span className="muted small">n={g.answered}</span></span>
+                <span className="tnum">{numeric ? (g.average ?? '—') : top && top.count ? `${Math.round((top.count / Math.max(1, g.answered)) * 100)}% ${top.option}` : ''} <span className="muted small">· {plural(g.answered, 'answer')}</span></span>
               </div>
             );
           })}

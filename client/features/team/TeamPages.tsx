@@ -116,7 +116,9 @@ function MyTasks() {
         return;
       }
       await update.mutateAsync({ id: t.id, columnId: doneColumn.id });
-      toast(`Done: ${t.title}`);
+      toast(`Done: ${t.title}`, 'success', {
+        action: { label: 'Undo', onClick: () => update.mutate({ id: t.id, columnId: t.columnId }, { onError: (err) => toast(errorMessage(err), 'error') }) },
+      });
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {

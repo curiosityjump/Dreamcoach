@@ -16,13 +16,13 @@ export function sessionBaseline(
     const i = sessions.findIndex((s) => s.occurredAt === at);
     const prev = i > 0 ? sessions[i - 1]! : null;
     const v = prev ? valueOf(prev) : undefined;
-    return prev && v != null ? { value: v, label: `vs S${prev.number}` } : null;
+    return prev && v != null ? { value: v, label: `since session ${prev.number}` } : null;
   }
   const t = Date.parse(at);
   for (let j = sessions.length - 1; j >= 0; j--) {
     const s = sessions[j]!;
     const v = valueOf(s);
-    if (Date.parse(s.occurredAt) <= t && v != null) return { value: v, label: `since S${s.number}` };
+    if (Date.parse(s.occurredAt) <= t && v != null) return { value: v, label: `since session ${s.number}` };
   }
   return null;
 }

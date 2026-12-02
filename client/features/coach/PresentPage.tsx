@@ -8,7 +8,7 @@
  * the server returns only what the coach may see — nothing is filtered client-side.
  */
 import { useMemo } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
 import type { CoachingSession, SessionGrid } from '@shared/types';
@@ -28,6 +28,17 @@ export function PresentPage() {
   const id = Number(params.dreamerId);
   const sid = Number(params.sessionId);
   const valid = Number.isInteger(id) && id > 0 && Number.isInteger(sid) && sid > 0;
+  const nav = useNavigate();
+  // Opened in its own tab (a laptop, for screen sharing) there is nothing to go back to: the link closes the
+  // tab, which returns to the workspace still open behind it. Opened in place (a phone), it goes back there.
+  const ownTab = typeof window !== 'undefined' && window.history.length <= 1;
+  const backToWorkspace = (e: React.MouseEvent) => {
+    if (!ownTab) return;
+    e.preventDefault();
+    window.close();
+    // A browser that won't close the tab opens the workspace in it instead.
+    window.setTimeout(() => nav(sessionPath(id, sid)), 250);
+  };
 
   const overview = useOverview(id, { enabled: valid });
   const session = useSession(id, valid ? sid : null, { refetchInterval: POLL_MS });
@@ -91,7 +102,7 @@ export function PresentPage() {
   return (
     <div className="csp-page" data-testid="present-page">
       <header className="csp-top">
-        <Link to={sessionPath(id, sid)} className="csp-back" data-testid="present-back"><IconArrowLeft /> Back to workspace</Link>
+        <Link to={sessionPath(id, sid)} className="csp-back" onClick={backToWorkspace} data-testid="present-back"><IconArrowLeft /> {ownTab ? 'Close and return to the workspace' : 'Back to workspace'}</Link>
         <span className="csp-date tnum">{fmtDate(s.occurredAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })} · {fmtTime(s.occurredAt)}</span>
         <span className="csp-brand"><span className="brand-mark"><IconBrand /></span>Dream Coach</span>
       </header>
@@ -107,9 +118,9 @@ export function PresentPage() {
           <WheelOfLife
             values={todayWheel}
             compare={lastWheel}
-            size={440}
+            size={typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches ? 300 : 440}
             valueLabel={isToday ? 'Today' : `Session ${s.number}`}
-            compareLabel={previous ? (isToday ? `Last session (S${previous.number})` : `Session ${previous.number}`) : undefined}
+            compareLabel={previous ? (isToday ? `Last session (session ${previous.number})` : `Session ${previous.number}`) : undefined}
           />
           <ul className="csp-care-list" data-testid="present-care">
             {CARE_CATEGORIES.map((c) => {
@@ -144,7 +155,7 @@ export function PresentPage() {
                       <span className="csp-dream-pct tnum">{now == null ? '–' : `${now}%`}</span>
                       {/* Until this session's value is in, the bar stays empty and last session's value is named as such. */}
                       {now == null && prev != null && previous
-                        ? <span className="csp-dream-was tnum" data-testid="present-dream-was">S{previous.number}: {prev}%</span>
+                        ? <span className="csp-dream-was tnum" data-testid="present-dream-was">Session {previous.number}: {prev}%</span>
                         : <Delta value={delta(now, prev)} digits={0} suffix=" pts" />}
                     </div>
                   </div>

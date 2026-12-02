@@ -704,12 +704,16 @@ export interface GroupSummary {
   canManage: boolean;
 }
 export interface GroupPerson { userId: number; dreamerId: number | null; name: string; initials: string; status: GroupMemberStatus; note: string; appliedAt: string }
-export interface GroupSessionSummary { id: number; title: string; status: 'live' | 'ended'; startedAt: string; endedAt: string | null; attended: number; averageRating: number | null; ratings: number }
+/** A member's own part in a past session (never anyone else's). */
+export interface MySessionMark { attended: boolean; rating: number | null; canRate: boolean }
+export interface GroupSessionSummary { id: number; title: string; status: 'live' | 'ended'; startedAt: string; endedAt: string | null; attended: number; averageRating: number | null; ratings: number; /** Members only. */ mine?: MySessionMark }
 export interface GroupDetail extends GroupSummary {
   flow: FlowStep[];
   /** Staff only (empty for dreamers). */
   people: GroupPerson[];
   sessions: GroupSessionSummary[];
+  /** The viewer's own application (dreamers), so the page can show back what they wrote. */
+  myApplication?: { note: string; appliedAt: string } | null;
 }
 export interface SessionAttendee {
   userId: number;
@@ -731,6 +735,8 @@ export interface GroupSessionView {
   canManage: boolean;
   flow: FlowStep[];
   currentStep: number;
+  /** The viewer attended and may still add or change a rating. */
+  ratingOpen?: boolean;
   /** The viewer's own attendance (dreamers); null before they ask to join. */
   me: { status: 'requested' | 'approved' | 'declined'; checkedIn: boolean; rating: number | null; ratingComment: string } | null;
   /** Facilitator only: everyone who asked to join (plus members who have not, as status null is not listed). */

@@ -13,7 +13,8 @@ import type { ActionItem, CoachingSession, Dream, JournalEntry, ProgressEntry, R
 import { useDeleteJournal, useUpdateJournal, type DreamerRef } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
-import { useToast } from '@/components/toast';
+import { useToast, type ToastOptions } from '@/components/toast';
+import { PRIVATE_HIDDEN_MSG, showPrivateOption } from './PrivacyControl';
 import { staffDreamerPath } from '@/app/routes';
 import { Button, CategoryChip, Chip, ConfirmDialog, Dropdown, EmptyState, PrivacyToggle, PrivateChip, SourceChip, TextArea } from '@/components/ui';
 import { IconArchive, IconCheck, IconClock, IconEdit, IconInfo, IconLock, IconMessage, IconMore, IconPen, IconPlus, IconStar, IconTrash, IconUnlock } from '@/components/icons';
@@ -23,7 +24,6 @@ import { CoveredDraft, useKeptDraft } from '@/features/dreamer/drafts';
 export type TimelineMode = 'dreamer' | 'staff';
 type DreamRef = Pick<Dream, 'id' | 'title' | 'slot'>;
 
-const PRIVATE_HIDDEN_MSG = 'Saved as private — private entries are currently hidden.';
 
 /* ======================================================================
    TimelineFeed
@@ -79,6 +79,14 @@ function groupByDays(items: TimelineItem[]): { key: string; at: string; items: T
 }
 
 /** Chronological feed mixing ratings, progress updates, reflections, action events and sessions. */
+/**
+ * The moment an entry is listed under. A dreamer's note on a value their coach recorded in a session is listed
+ * when it was written, not at the session's time; everything else at its own date. Lists that sort or group
+ * entries by day use this too, so an entry never sits under one day while showing another.
+ */
+export const entryWhen = (e: JournalEntry): string =>
+  e.sessionId != null && (e.ratingId != null || e.progressId != null) && e.author.role === 'dreamer' ? e.createdAt : e.occurredAt;
+
 export function TimelineFeed({ items, dreamerRef, mode, dreams, groupByDay, limit, compact, emptyTitle, emptyBody, sessionValues }: TimelineFeedProps) {
   const grouped = groupByDay ?? !compact;
   const sorted = useMemo(() => {
@@ -330,6 +338,7 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
   const { draft, setDraft, patchDraft, covered } = useKeptDraft<JournalDraft>(`journal-${entry.id}`, journalDraftPrivate);
   const editing = draft !== null;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmShare, setConfirmShare] = useState(false);
   const isDreamer = mode === 'dreamer';
 
   // Reflect the server's latest answer (or the in-flight change) immediately, before the list refetches.
@@ -356,14 +365,20 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
       ? shown.category ? `Note on ${article(CATEGORY_META[shown.category].label)} ${CATEGORY_META[shown.category].label} rating` : 'Note on a rating'
       : shown.progressId != null ? 'Note on a progress update' : null;
 
-  const patch = (body: Omit<Parameters<typeof update.mutate>[0], 'journalId'>, message: string, kind: 'success' | 'info' | 'private' = 'success', after?: () => void) =>
+  type PatchBody = Omit<Parameters<typeof update.mutate>[0], 'journalId'>;
+  const patch = (body: PatchBody, message: string, kind: 'success' | 'info' | 'private' = 'success', after?: () => void, options?: ToastOptions) =>
     update.mutate({ journalId: entry.id, ...body }, {
-      onSuccess: () => { toast(message, kind); after?.(); },
+      onSuccess: () => { toast(message, kind, options); after?.(); },
       onError: (e) => toast(errorMessage(e), 'error'),
     });
+  /** An Undo button for the toast: works even when the entry has left the list by then (made private while hidden). */
+  const undo = (body: PatchBody, message: string): ToastOptions => ({
+    action: { label: 'Undo', onClick: () => { void update.mutateAsync({ journalId: entry.id, ...body }).then(() => toast(message), (e: unknown) => toast(errorMessage(e), 'error')); } },
+  });
 
-  const makePrivate = () => patch({ isPrivate: true }, auth?.privateUnlocked ? 'Now private — only you can see this.' : PRIVATE_HIDDEN_MSG, 'private');
-  const share = () => patch({ isPrivate: false }, 'Shared with your coach.');
+  const makePrivate = () => patch({ isPrivate: true }, auth?.privateUnlocked ? 'Made private — only you can see this.' : 'Made private. It’s hidden on this screen until you enter your password.', 'private', undefined, undo({ isPrivate: false }, 'Shared with your coach again.'));
+  // Sharing shows a private entry to the coach at once, so it asks first and can be undone.
+  const share = () => patch({ isPrivate: false }, 'Shared with your coach.', 'success', () => setConfirmShare(false), undo({ isPrivate: true }, 'Private again — only you can see this.'));
   const confirmRemove = () =>
     remove.mutate(entry.id, {
       onSuccess: () => { setConfirmDelete(false); toast(attached ? 'Note deleted.' : 'Reflection deleted.', 'info'); },
@@ -373,11 +388,10 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
   const onSave = (changes: { body?: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null }) => {
     const turningPrivate = changes.isPrivate === true && !shown.isPrivate;
     const message = turningPrivate ? (auth?.privateUnlocked ? 'Saved as private — only you can see this.' : PRIVATE_HIDDEN_MSG) : changes.isPrivate === false && shown.isPrivate ? 'Saved and shared with your coach.' : 'Saved.';
-    patch(changes, message, turningPrivate ? 'private' : 'success', () => setDraft(null));
+    patch(changes, message, turningPrivate ? 'private' : 'success', () => setDraft(null), turningPrivate ? showPrivateOption(auth) : undefined);
   };
 
-  // A dreamer's note on a value their coach recorded is listed when it was written, so it shows that time too.
-  const writtenAt = shown.sessionId != null && (shown.ratingId != null || shown.progressId != null) && shown.author.role === 'dreamer' ? shown.createdAt : shown.occurredAt;
+  const writtenAt = entryWhen(shown);
   const when = !hideDate && (
     <time className="dj-entry-when" dateTime={writtenAt} data-testid="journal-entry-when">{dateFormat === 'time' ? fmtTime(writtenAt) : fmtDateTime(writtenAt)}</time>
   );
@@ -415,6 +429,8 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
               {shown.category && <CategoryChip category={shown.category} />}
               {!isDreamer && coachAuthored && shown.source !== 'session' && <Chip className="chip-muted">Written by {firstName(shown.author.name)}</Chip>}
               {isPrivate && <PrivateChip compact={compact} />}
+              {/* A dreamer's own shared entry says so, so "who sees this?" never needs a guess. */}
+              {isDreamer && !isPrivate && !coachAuthored && !compact && <Chip className="chip-muted dj-chip-shared" data-testid="journal-entry-shared"><IconUnlock /> Coach can see</Chip>}
             </div>
           </>
         )}
@@ -424,14 +440,14 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
         <div className="dj-entry-menu">
           <Dropdown
             trigger={(open) => (
-              <Button variant="ghost" icon size="sm" aria-label={attached ? 'Options for this note' : 'Options for this reflection'} aria-haspopup="menu" aria-expanded={open} disabled={busy} data-testid="journal-entry-menu">
+              <Button variant="ghost" icon size="sm" aria-label={`Options for ${attached ? 'note' : 'reflection'} “${shown.body.length > 40 ? `${shown.body.slice(0, 40).trimEnd()}…` : shown.body}”`} aria-haspopup="menu" aria-expanded={open} disabled={busy} data-testid="journal-entry-menu">
                 <IconMore />
               </Button>
             )}
           >
             <button type="button" className="menu-item" onClick={() => setDraft({ body: shown.body, isPrivate: shown.isPrivate, dreamId: shown.dreamId, category: shown.category })} data-testid="journal-entry-edit"><IconEdit /> Edit</button>
             {!privateWithParent && (shown.isPrivate
-              ? <button type="button" className="menu-item" onClick={share} data-testid="journal-entry-share"><IconUnlock /> Share with coach</button>
+              ? <button type="button" className="menu-item" onClick={() => setConfirmShare(true)} data-testid="journal-entry-share"><IconUnlock /> Share with coach</button>
               : <button type="button" className="menu-item" onClick={makePrivate} data-testid="journal-entry-make-private"><IconLock /> Make private</button>)}
             <div className="divider" />
             <button type="button" className="menu-item dj-menu-danger" onClick={() => setConfirmDelete(true)} data-testid="journal-entry-delete"><IconTrash /> Delete</button>
@@ -439,6 +455,17 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
         </div>
       )}
 
+      {isDreamer && (
+        <ConfirmDialog
+          open={confirmShare}
+          onClose={() => setConfirmShare(false)}
+          onConfirm={share}
+          title={attached ? 'Share this note with your coach?' : 'Share this reflection with your coach?'}
+          body="Your coach and the Director will be able to read it. You can make it private again at any time."
+          confirmLabel="Share"
+          loading={update.isPending}
+        />
+      )}
       {isDreamer && (
         <ConfirmDialog
           open={confirmDelete}
@@ -482,8 +509,11 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
   const setDreamId = (v: number | null) => onChange({ dreamId: v });
   const setCategory = (v: RatingCategory | null) => onChange({ category: v });
   const [error, setError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const trimmed = body.trim();
+  // Cancel with rewritten words asks first; it sits beside Save.
+  const cancel = () => { if (trimmed !== entry.body.trim()) setConfirmCancel(true); else onCancel(); };
   const sortedDreams = useMemo(() => [...(dreams ?? [])].sort((a, b) => a.slot - b.slot), [dreams]);
   const categoryOptions: RatingCategory[] = entry.category && !CARE_CATEGORIES.includes(entry.category as (typeof CARE_CATEGORIES)[number]) ? [...CARE_CATEGORIES, entry.category] : [...CARE_CATEGORIES];
 
@@ -502,7 +532,7 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     // Keys pressed in a dialog opened from here (showing private entries) aren't this form's.
     if (!e.currentTarget.contains(e.target as Node)) return;
-    if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+    if (e.key === 'Escape') { e.preventDefault(); cancel(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
   };
 
@@ -554,13 +584,14 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
           ? entry.isPrivate
             ? <Chip className="chip-private" title={`It stays private if you share the ${privateParent}; its own switch comes back then.`} data-testid="journal-entry-edit-privacy-with"><IconLock /> Private note</Chip>
             : <Chip className="chip-private" title={`Share the ${privateParent} to share this note too.`} data-testid="journal-entry-edit-privacy-with"><IconLock /> Private with its {privateParent}</Chip>
-          : <span data-testid="journal-entry-edit-privacy"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" /></span>}
+          : <span data-testid="journal-entry-edit-privacy"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" labels={attached ? ['Note shared with coach', 'Note private'] : ['Reflection shared with coach', 'Reflection private']} /></span>}
         <div className="dj-edit-actions">
-          <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={pending} data-testid="journal-entry-edit-cancel">Cancel</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={cancel} disabled={pending} data-testid="journal-entry-edit-cancel">Cancel</Button>
           <Button type="submit" variant="primary" size="sm" disabled={pending || !trimmed} loading={pending} data-testid="journal-entry-edit-save">Save</Button>
         </div>
       </div>
       {error && <div className="callout callout-muted" role="alert"><IconInfo /><span>{error}</span></div>}
+      <ConfirmDialog open={confirmCancel} onClose={() => setConfirmCancel(false)} onConfirm={onCancel} title="Discard your changes?" body="What you changed hasn’t been saved." confirmLabel="Discard" cancelLabel="Keep editing" danger />
     </form>
   );
 }

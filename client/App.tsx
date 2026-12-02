@@ -7,6 +7,9 @@ import { GroupPage, GroupsPage } from '@/features/groups/GroupsPages';
 import { GroupSessionPage } from '@/features/groups/GroupSessionPage';
 import { AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
 import { AppErrorBoundary, RouteErrorPage } from '@/app/ErrorPage';
+import { RootLayout } from '@/app/RouteEffects';
+import { WhoCanSeePage } from '@/app/WhoCanSeePage';
+import { WHO_CAN_SEE_PATH } from '@/app/routes';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { HomePage } from '@/features/dreamer/HomePage';
 import { DreamsPage } from '@/features/dreamer/DreamsPage';
@@ -48,6 +51,8 @@ const pages = (children: RouteObject[]): RouteObject[] => [{ errorElement: <Rout
 
 const router = createBrowserRouter([
   {
+    // RootLayout: scroll, focus, tab title and toast housekeeping on every page change (app/RouteEffects).
+    element: <RootLayout />,
     errorElement: <RouteErrorPage />,
     children: [
       { path: '/login', element: <LoginPage /> },
@@ -56,6 +61,7 @@ const router = createBrowserRouter([
       {
         element: <AnyShell />,
         children: pages([
+          { path: WHO_CAN_SEE_PATH, element: <WhoCanSeePage /> },
           { path: '/surveys', element: <MySurveysPage /> },
           { path: '/surveys/:surveyId', element: <SurveyAnswerPage /> },
           { path: '/groups', element: <GroupsPage /> },

@@ -13,8 +13,8 @@ import { Avatar, Button, Card, CardHead, Chip, EmptyState, LoadingPage, PageHead
 import { WheelOfLife } from '@/components/WheelOfLife';
 import { IconArrowRight, IconInfo, IconUsers } from '@/components/icons';
 import { num, pct, plural } from '@/lib/format';
-import { CareChangeValue, ComparisonCaveat, HowCalculated, RateWithN, StatGroup, TableScroll, Th, fmtDayRange, programMonth, type StatItem } from './DirectorMetrics';
-import { ActionsChart, CareLinesChart, DreamProgressChart, SessionsChart, TrendCard, monthRows } from './DirectorCharts';
+import { CareChangeValue, ComparisonCaveat, HowCalculated, KeyFigures, MoreFacts, RateWithN, StatGroup, TableScroll, Th, fmtDayRange, programMonth, type StatItem } from './DirectorMetrics';
+import { ActionsChart, CARE_DEF, CareLinesChart, DREAMS_DEF, DreamProgressChart, SessionsChart, TrendCard, monthRows } from './DirectorCharts';
 
 const coachPath = (id: number) => `/director/coaches/${id}`;
 
@@ -28,18 +28,20 @@ function totalsGroups(t: DirectorOverview['totals'], coaches: CoachSummary[]): {
       items: [
         { key: 'coaches', label: 'Coaches', value: t.coaches, sub: coachesSub },
         { key: 'dreamers', label: 'Dreamers', value: t.activeDreamers, sub: t.dreamers === 0 ? 'none in the program yet' : t.activeDreamers === t.dreamers ? 'all active' : `active of ${t.dreamers} in the program` },
-        { key: 'sessions', label: 'Sessions this month', value: t.sessionsThisMonth, sub: `${t.sessionsLast30d} in the last 30 days · ${t.sessionsTotal} in the program` },
-        { key: 'participation', label: 'Participation (45d)', value: pct(t.participation45d), sub: 'of active dreamers had a session in the last 45 days' },
-        { key: 'engaged', label: 'Engaged between sessions (30d)', value: plural(t.engagedBetweenSessions30d, 'dreamer'), sub: `of ${t.activeDreamers} active, with a self check-in or reflection in the last 30 days` },
+        // The last 30 days lead: "this month" reads as an alarming 0 on the 1st and 2nd.
+        { key: 'sessions', label: 'Sessions, last 30 days', value: t.sessionsLast30d, sub: `${t.sessionsThisMonth} so far this month · ${t.sessionsTotal} in the program` },
+        { key: 'participation', label: 'Seen in the last 45 days', value: pct(t.participation45d), sub: 'of active dreamers had a session' },
+        { key: 'engaged', label: 'Active between sessions', value: plural(t.engagedBetweenSessions30d, 'dreamer'), sub: `of ${t.activeDreamers} active, with a self check-in or reflection in the last 30 days` },
       ],
     },
     {
       label: 'Outcomes',
       items: [
         { key: 'achieved', label: 'Dreams achieved', value: t.dreamsAchieved, sub: 'across the team' },
-        { key: 'dream-progress', label: 'Avg dream progress', value: pct(t.avgDreamProgress), sub: 'latest progress across all dreams' },
-        { key: 'commitment', label: 'Avg commitment / satisfaction', value: <>{num(t.avgCommitment)} <span className="dir-slash">/</span> {num(t.avgSatisfaction)}</>, sub: 'latest ratings, 0–10' },
-        { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={t.careChange} size="lg" />, sub: t.careChange ? `n = ${plural(t.careChange.n, 'dreamer')} with 2+ sessions` : 'needs dreamers with 2+ sessions' },
+        // Said on the tile, because the monthly line below counts session entries only and can end a point or two away.
+        { key: 'dream-progress', label: 'Average dream progress', value: pct(t.avgDreamProgress), sub: 'every dream’s latest value, from sessions and self check-ins' },
+        { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(t.avgCommitment)} <span className="dir-slash">/</span> {num(t.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
+        { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={t.careChange} size="lg" />, sub: t.careChange ? `average across ${plural(t.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
         { key: 'follow-through', label: 'Follow-through', value: t.followThrough ? pct(t.followThrough.rate) : '—', sub: t.followThrough ? `of ${plural(t.followThrough.n, 'action')} older than 30 days completed` : 'no actions older than 30 days yet' },
       ],
     },
@@ -54,7 +56,7 @@ function CareAcrossTeam({ latest }: { latest: DirectorOverview['totals']['careLa
   const careAvg = careVals.length ? careVals.reduce((a, b) => a + b, 0) / careVals.length : null;
   return (
     <Card className="dir-wheel-card" data-testid="director-wheel">
-      <CardHead title="Where the team is now" sub="Average of each dreamer’s latest ratings" />
+      <CardHead level={3} title="Where the team is now" sub="Average of each dreamer’s latest ratings, self check-ins included" />
       {!has ? (
         <EmptyState icon={<IconInfo />} title="No ratings yet">The team’s CARE picture appears once sessions record ratings.</EmptyState>
       ) : (
@@ -71,7 +73,7 @@ function CareAcrossTeam({ latest }: { latest: DirectorOverview['totals']['careLa
               </li>
             ))}
           </ul>
-          {careAvg != null && <div className="muted small">CARE average {num(careAvg)} · Commitment and Satisfaction are rated separately from the wheel.</div>}
+          {careAvg != null && <div className="muted small">CARE average {num(careAvg)}. The monthly chart counts session ratings only, so its last point can differ a little. Commitment and Satisfaction are rated separately from the wheel.</div>}
         </div>
       )}
     </Card>
@@ -106,12 +108,12 @@ function CoachesTable({ coaches }: { coaches: CoachSummary[] }) {
             <Th>Coach</Th>
             <Th className="num" sub="active / total">Dreamers</Th>
             <Th className="num" sub="last 30 days">Sessions run</Th>
-            <Th className="num" sub="45 days">Participation</Th>
-            <Th className="num" sub="between sessions, 30d">Engaged</Th>
+            <Th className="num" sub="last 45 days">Seen</Th>
+            <Th className="num" sub="between sessions, 30 days">Active</Th>
             <Th className="num" sub="first → latest session">CARE change</Th>
             <Th className="num" sub="latest, 0–10">Commitment&nbsp;/<br />satisfaction</Th>
             <Th className="num" sub="avg progress">Dreams</Th>
-            <Th className="num" sub="actions older than 30d">Follow-through</Th>
+            <Th className="num" sub="actions older than 30 days">Follow-through</Th>
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -147,27 +149,32 @@ function CoachesTable({ coaches }: { coaches: CoachSummary[] }) {
   );
 }
 
+/** Phones: one short card per coach — three figures to compare at a glance, the rest behind "More figures". */
 function CoachCards({ coaches }: { coaches: CoachSummary[] }) {
   const nav = useNavigate();
   return (
     <div className="dir-cards" data-testid="director-coach-cards">
       {coaches.map((c) => (
-        <Card key={c.coach.id} className="dir-card" pad="sm" onClick={() => nav(coachPath(c.coach.id))} data-testid="director-coach-card" data-coach-id={c.coach.id}>
+        <Card key={c.coach.id} className="dir-card dir-card-compact" pad="sm" onClick={() => nav(coachPath(c.coach.id))} data-testid="director-coach-card" data-coach-id={c.coach.id}>
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <div className="grow"><CoachName c={c} /></div>
             <IconArrowRight className="dir-card-arrow" />
           </div>
-          <dl className="dir-card-facts">
-            <div><dt>Dreamers</dt><dd className="tnum">{c.activeDreamers} <span className="muted">active of {c.dreamers}</span></dd></div>
-            <div><dt>Sessions run (30d)</dt><dd className="tnum">{c.sessionsLast30d}</dd></div>
-            <div><dt>Participation (45d)</dt><dd className="tnum">{pct(c.participation45d)}</dd></div>
-            <div><dt>Engaged (30d)</dt><dd className="tnum">{c.engagedBetweenSessions30d} <span className="muted">of {c.activeDreamers}</span></dd></div>
-            <div><dt>CARE change</dt><dd><CareChangeValue change={c.careChange} /></dd></div>
-            <div><dt>Commitment / satisfaction</dt><dd className="tnum">{num(c.avgCommitment)} / {num(c.avgSatisfaction)}</dd></div>
-            <div><dt>Dream progress</dt><dd className="tnum">{pct(c.avgDreamProgress)}</dd></div>
-            <div><dt>Dreams achieved</dt><dd className="tnum">{c.dreamsAchieved}</dd></div>
-            <div><dt>Follow-through</dt><dd>{c.followThrough ? <RateWithN rate={c.followThrough.rate} n={c.followThrough.n} /> : <span className="muted">—</span>}</dd></div>
-          </dl>
+          <KeyFigures items={[
+            { label: 'Dreamers', value: <span className="tnum">{c.activeDreamers}{c.dreamers !== c.activeDreamers && <span className="muted"> of {c.dreamers}</span>}</span> },
+            { label: 'Sessions', value: <span className="tnum">{c.sessionsLast30d}</span>, sub: 'in 30 days' },
+            { label: 'Seen', value: <span className="tnum">{pct(c.participation45d)}</span>, sub: 'in 45 days' },
+          ]} />
+          <MoreFacts who={c.coach.name}>
+            <dl className="dir-card-facts">
+              <div><dt>Active between sessions</dt><dd className="tnum">{c.engagedBetweenSessions30d} <span className="muted">of {c.activeDreamers}</span></dd></div>
+              <div><dt>CARE change</dt><dd><CareChangeValue change={c.careChange} /></dd></div>
+              <div><dt>Commitment / satisfaction</dt><dd className="tnum">{num(c.avgCommitment)} / {num(c.avgSatisfaction)}</dd></div>
+              <div><dt>Dream progress</dt><dd className="tnum">{pct(c.avgDreamProgress)}</dd></div>
+              <div><dt>Dreams achieved</dt><dd className="tnum">{c.dreamsAchieved}</dd></div>
+              <div><dt>Follow-through</dt><dd>{c.followThrough ? <RateWithN rate={c.followThrough.rate} n={c.followThrough.n} /> : <span className="muted">—</span>}</dd></div>
+            </dl>
+          </MoreFacts>
         </Card>
       ))}
     </div>
@@ -226,24 +233,32 @@ export function DirectorOverviewPage() {
         </div>
       )}
 
-      <div className="dir-stat-groups">
+      <nav className="dir-jump" aria-label="On this page" data-testid="director-jump">
+        <span className="dir-jump-label" aria-hidden>Jump to</span>
+        <a href="#dir-figures">Figures</a>
+        <a href="#dir-care">CARE</a>
+        <a href="#dir-trends">Activity</a>
+        <a href="#dir-coaches">Coaches</a>
+      </nav>
+
+      <div className="dir-stat-groups dir-anchor" id="dir-figures">
         {totalsGroups(totals, coaches).map((g) => <StatGroup key={g.label} label={g.label} items={g.items} testPrefix="director-stat" />)}
       </div>
 
-      <section className="dir-section" aria-labelledby="dir-care-heading">
+      <section className="dir-section dir-anchor" id="dir-care" aria-labelledby="dir-care-heading">
         <div className="dir-section-head">
           <h2 id="dir-care-heading">CARE across the team</h2>
           <span className="dir-section-sub">Where the team is now, and how session ratings have moved month by month.</span>
         </div>
         <div className="dir-care-grid">
           <CareAcrossTeam latest={totals.careLatest} />
-          <TrendCard title="CARE ratings by month" definition="Average of the CARE ratings recorded in coaching sessions each month, per area." rows={rows} testId="director-chart-care">
+          <TrendCard title="CARE ratings by month" definition={CARE_DEF} rows={rows} testId="director-chart-care">
             <CareLinesChart rows={rows} height={300} />
           </TrendCard>
         </div>
       </section>
 
-      <section className="dir-section" aria-labelledby="dir-trends-heading">
+      <section className="dir-section dir-anchor" id="dir-trends" aria-labelledby="dir-trends-heading">
         <div className="dir-section-head">
           <h2 id="dir-trends-heading">Activity & progress over the program</h2>
           <span className="dir-section-sub">Coaching sessions and self check-ins are shown side by side so both kinds of activity stay visible.</span>
@@ -252,7 +267,7 @@ export function DirectorOverviewPage() {
           <TrendCard title="Sessions & self check-ins" definition="Completed coaching sessions and self check-ins recorded each month across the team." rows={rows} testId="director-chart-sessions">
             <SessionsChart rows={rows} />
           </TrendCard>
-          <TrendCard title="Dream progress by month" definition="Average dream progress recorded in coaching sessions each month." rows={rows} testId="director-chart-dreams">
+          <TrendCard title="Dream progress by month" definition={DREAMS_DEF} rows={rows} testId="director-chart-dreams">
             <DreamProgressChart rows={rows} />
           </TrendCard>
           <TrendCard title="Actions created vs completed" definition="Actions created and completed each month." rows={rows} testId="director-chart-actions">
@@ -261,19 +276,21 @@ export function DirectorOverviewPage() {
         </div>
       </section>
 
-      <section className="dir-section" aria-labelledby="dir-coaches-heading">
+      <section className="dir-section dir-anchor" id="dir-coaches" aria-labelledby="dir-coaches-heading">
         <div className="dir-section-head">
           <h2 id="dir-coaches-heading">Coaches</h2>
-          <span className="dir-section-sub">Sessions are counted for the coach who ran them. Every other column describes the coach’s current caseload.</span>
+          <span className="dir-section-sub">Sessions are counted for the coach who ran them. Every other figure describes the coach’s current caseload.</span>
           <Link to="/director/dreamers" className="dir-link" data-testid="director-all-dreamers-link-2">All dreamers <IconArrowRight /></Link>
         </div>
         {totals.unassignedDreamers > 0 && (
           <div className="callout dir-unassigned" data-testid="director-unassigned">
             <IconUsers />
-            <span className="grow">
-              {totals.unassignedDreamers === 1 ? '1 dreamer has no coach assigned and isn’t' : `${totals.unassignedDreamers} dreamers have no coach assigned and aren’t`} in any coach’s row below.
+            <span className="split grow">
+              <span className="split-text">
+                {totals.unassignedDreamers === 1 ? '1 dreamer has no coach assigned and isn’t' : `${totals.unassignedDreamers} dreamers have no coach assigned and aren’t`} counted under any coach below.
+              </span>
+              <span className="split-actions"><Link to="/director/dreamers?coach=none" className="btn btn-secondary btn-sm" data-testid="director-unassigned-link">Assign a coach</Link></span>
             </span>
-            <Link to="/director/dreamers?coach=none" className="btn btn-secondary btn-sm" data-testid="director-unassigned-link">Assign a coach</Link>
           </div>
         )}
         <Card pad={false} className="dir-table-card">

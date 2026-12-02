@@ -13,6 +13,7 @@ import { DREAM_COLOR, DreamsProgressDialog } from './DreamsProgressDialog';
 import { DreamsEditDialog } from './DreamsEditDialog';
 import { AchievedChip, SessionDelta, dreamBaseline } from './HomePage';
 import { useLastKnown } from './drafts';
+import { HiddenPrivateLine } from './CareShared';
 
 export function DreamsPage() {
   const dreams = useDreams('me');
@@ -31,6 +32,9 @@ export function DreamsPage() {
         title="Your dreams"
         lead="Four dreams, four horizons: one for the coming months, one to live out during the program, one for the next few years, and one for a lifetime. Update your progress whenever something moves — a little or a lot."
       />
+      {shown && shown.length > 0 && (
+        <p className="callout callout-muted dd-slots-note" data-testid="dreams-slots-note"><IconInfo /><span>You have {shown.length === 4 ? 'four' : shown.length} dreams, one for each horizon. To change one, tap <b>Edit</b> on its card: you can reword it, or replace it with a new dream.</span></p>
+      )}
       {!shown && dreams.isPending && (
         <div className="grid grid-2">
           {[0, 1, 2, 3].map((i) => (
@@ -78,8 +82,11 @@ function DreamCard({ dream, refreshing, program, sessions }: { dream: Dream; ref
           {achieved && <AchievedChip achievedAt={dream.achievedAt!} />}
         </div>
         <h2 className="dd-card-title">
-          <Link to={`/dreams/${dream.id}`} className="dd-card-link" data-testid="dream-card-link">{dream.title}</Link>
+          {dream.title
+            ? <Link to={`/dreams/${dream.id}`} className="dd-card-link" data-testid="dream-card-link">{dream.title}</Link>
+            : <button type="button" className="dd-card-link dd-card-add" onClick={() => setEditing(true)} data-testid="dream-card-add">Add your dream</button>}
         </h2>
+        <HiddenPrivateLine keys={[`dream:${dream.id}`]} testId="dream-card-hidden" />
         {dream.description ? <p className="dd-card-desc">{dream.description}</p> : <p className="dd-card-desc muted">No description yet — add one so future you remembers what this looks like.</p>}
         {refreshing ? (
           <div className="dd-progress stack" aria-busy><Skeleton h={30} w={90} /><Skeleton h={12} /><Skeleton h={12} w="60%" /></div>
@@ -87,7 +94,7 @@ function DreamCard({ dream, refreshing, program, sessions }: { dream: Dream; ref
           <div className="dd-progress">
             <div className="row dd-progress-head">
               <span className="dd-progress-value tnum" data-testid="dream-progress-value">{dream.progress == null ? '—' : `${dream.progress}%`}</span>
-              {dream.progress != null && <SessionDelta value={dream.progress} base={dreamBaseline(sessions, dream)} suffix=" pts" />}
+              {dream.progress != null && <SessionDelta value={dream.progress} base={dreamBaseline(sessions, dream)} suffix=" points" />}
               {dream.progressIsPrivate && <span data-testid="dream-progress-private"><PrivateChip /></span>}
               {dream.progress == null && <span className="muted small">No progress recorded yet</span>}
             </div>

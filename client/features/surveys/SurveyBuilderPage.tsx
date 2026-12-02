@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Button, Card, CardHead, EmptyState, Field, LoadingPage, Modal, PageHeader, Segmented, TextArea, TextInput } from '@/components/ui';
+import { Button, Card, CardHead, DiscardGuard, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Segmented, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconChevronDown, IconEye, IconPlus, IconTrash, IconX } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
@@ -75,11 +75,15 @@ export function SurveyBuilderPage() {
   const [sendFor, setSendFor] = useState<SurveyDetail | null>(null);
   const [preview, setPreview] = useState(true);
   const [previewAnswers, setPreviewAnswers] = useState<Answers>({});
+  // What was last saved (or loaded), to know whether leaving would lose work.
+  const snapshot = JSON.stringify({ title, description, anonymous, settings, questions: questions.map(({ id: _id, ...rest }) => rest) });
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(id == null ? snapshot : null);
 
   useEffect(() => {
     if (!existing.data || loaded) return;
     const d = existing.data;
     setTitle(d.title); setDescription(d.description); setAnonymous(d.anonymous); setSettings(d.settings); setQuestions(d.questions);
+    setSavedSnapshot(JSON.stringify({ title: d.title, description: d.description, anonymous: d.anonymous, settings: d.settings, questions: d.questions.map(({ id: _id, ...rest }) => rest) }));
     setLoaded(true);
   }, [existing.data, loaded]);
 
@@ -89,6 +93,12 @@ export function SurveyBuilderPage() {
   }
 
   const setQ = (i: number, patch: Partial<Draft>) => setQuestions((qs) => qs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  // Removing asks nothing, so it can be taken back.
+  const removeQ = (i: number, x: Draft) => {
+    const before = questions;
+    setQuestions((qs) => qs.filter((_, j) => j !== i).map((o) => (o.showIf?.key === x.key ? { ...o, showIf: null } : o)));
+    toast(x.type === 'section' ? 'Section removed.' : 'Question removed.', 'info', { action: { label: 'Undo', onClick: () => setQuestions(before) } });
+  };
   const move = (i: number, d: -1 | 1) => setQuestions((qs) => { const next = [...qs]; const j = i + d; if (j < 0 || j >= next.length) return qs; [next[i], next[j]] = [next[j]!, next[i]!]; return next; });
   const busy = create.isPending || update.isPending;
   const save = (then: 'stay' | 'send') => {
@@ -96,8 +106,9 @@ export function SurveyBuilderPage() {
     const done = {
       onSuccess: (s: SurveyDetail) => {
         setQuestions(s.questions);
+        setSavedSnapshot(JSON.stringify({ ...body, questions: s.questions.map(({ id: _id, ...rest }) => rest) }));
         if (then === 'send') setSendFor(s); else toast('Draft saved.');
-        if (id == null) nav(`/director/surveys/${s.id}/edit`, { replace: true });
+        if (id == null) nav(`/director/surveys/${s.id}/edit`, { replace: true, state: { skipGuard: true, keepScroll: true } });
       },
       onError: (err: unknown) => toast(errorMessage(err), 'error'),
     };
@@ -113,7 +124,8 @@ export function SurveyBuilderPage() {
 
   return (
     <div className="page page-wide" data-testid="survey-builder">
-      <Link to="/director/surveys" className="row small" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
+      <DiscardGuard when={savedSnapshot != null && snapshot !== savedSnapshot && !busy} title="Leave without saving?" body="Your changes to this survey haven’t been saved." />
+      <Link to="/director/surveys" className="row small hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
       <PageHeader eyebrow="Survey" title={id == null ? 'New survey' : 'Edit draft'} lead="Nobody sees a draft. You choose who receives it when you send."
         actions={<Button variant="secondary" onClick={() => setPreview((p) => !p)} className="hide-mobile"><IconEye /> {preview ? 'Hide preview' : 'Show preview'}</Button>} />
       <div className={`svb-layout${preview ? ' with-preview' : ''}`}>
@@ -141,29 +153,30 @@ export function SurveyBuilderPage() {
             const srcValues = src ? (src.type === 'yes_no' ? ['Yes', 'No'] : src.options.filter((o) => o.trim())) : [];
             const section = x.type === 'section';
             if (!section) n++;
+            const what = section ? `Section ${questions.slice(0, i + 1).filter((s) => s.type === 'section').length}` : `Question ${n}`;
             return (
               <Card key={x.key} style={{ marginTop: 12 }} className={section ? 'svb-section-card' : ''} data-testid="survey-question">
-                <div className="spread" style={{ marginBottom: 10 }}>
-                  <b className="muted small">{section ? 'Section' : `Question ${n}`}{x.showIf && src ? ' · conditional' : ''}</b>
+                <div className="svb-qhead">
+                  <b className="muted small">{what}{x.showIf && src ? ' · conditional' : ''}</b>
                   <div className="row">
-                    <Button size="sm" variant="ghost" icon aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><IconChevronDown style={{ transform: 'rotate(180deg)' }} /></Button>
-                    <Button size="sm" variant="ghost" icon aria-label="Move down" disabled={i === questions.length - 1} onClick={() => move(i, 1)}><IconChevronDown /></Button>
-                    <Button size="sm" variant="ghost" onClick={() => setQuestions((qs) => [...qs.slice(0, i + 1), { ...x, id: undefined, key: newKey(), showIf: x.showIf }, ...qs.slice(i + 1)])}>Duplicate</Button>
-                    <Button size="sm" variant="ghost" icon aria-label="Remove" onClick={() => setQuestions((qs) => qs.filter((_, j) => j !== i).map((o) => (o.showIf?.key === x.key ? { ...o, showIf: null } : o)))}><IconTrash /></Button>
+                    <Button size="sm" variant="ghost" icon aria-label={`Move ${what} up`} disabled={i === 0} onClick={() => move(i, -1)}><IconChevronDown style={{ transform: 'rotate(180deg)' }} /></Button>
+                    <Button size="sm" variant="ghost" icon aria-label={`Move ${what} down`} disabled={i === questions.length - 1} onClick={() => move(i, 1)}><IconChevronDown /></Button>
+                    <Button size="sm" variant="ghost" aria-label={`Duplicate ${what}`} onClick={() => setQuestions((qs) => [...qs.slice(0, i + 1), { ...x, id: undefined, key: newKey(), showIf: x.showIf }, ...qs.slice(i + 1)])}>Duplicate</Button>
+                    <Button size="sm" variant="ghost" icon className="danger-gap" aria-label={`Remove ${what}`} onClick={() => removeQ(i, x)}><IconTrash /></Button>
                   </div>
                 </div>
                 <div className="stack">
-                  <TextInput value={x.prompt} onChange={(e) => setQ(i, { prompt: e.target.value })} maxLength={500} placeholder={section ? 'Section heading' : 'What would you like to ask?'} aria-label={section ? 'Section heading' : `Question ${n}`} data-testid="question-prompt" />
-                  <TextInput value={x.help} onChange={(e) => setQ(i, { help: e.target.value })} maxLength={1000} placeholder={section ? 'Optional text under the heading' : 'Optional helper text'} aria-label="Helper text" />
+                  <TextInput value={x.prompt} onChange={(e) => setQ(i, { prompt: e.target.value })} maxLength={500} placeholder={section ? 'Section heading' : 'What would you like to ask?'} aria-label={section ? `${what} heading` : `${what} wording`} data-testid="question-prompt" />
+                  <TextInput value={x.help} onChange={(e) => setQ(i, { help: e.target.value })} maxLength={1000} placeholder={section ? 'Optional text under the heading' : 'Optional helper text'} aria-label={`${what} helper text`} />
                   <div className="row-wrap">
-                    <select value={x.type} aria-label="Answer type" data-testid="question-type" style={{ width: 'auto' }}
+                    <select value={x.type} aria-label={`${what} answer type`} data-testid="question-type" style={{ width: 'auto' }}
                       onChange={(e) => { const type = e.target.value as SurveyQuestionType; setQ(i, { type, options: isChoice(type) ? (x.options.length >= 2 ? x.options : ['', '']) : [], min: type === 'stars' ? 1 : type === 'scale' ? x.min : 0, max: type === 'stars' ? 5 : 10, required: type === 'section' ? false : x.required }); }}>
                       {ADD_ORDER.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
                     </select>
                     {!section && <label className="adm-check"><input type="checkbox" checked={x.required} onChange={(e) => setQ(i, { required: e.target.checked })} /> Required</label>}
                     {isChoice(x.type) && <label className="adm-check"><input type="checkbox" checked={x.allowOther} onChange={(e) => setQ(i, { allowOther: e.target.checked })} /> Offer “Other”</label>}
                     {x.type === 'scale' && (
-                      <select value={`${x.min}-${x.max}`} aria-label="Scale range" style={{ width: 'auto' }} onChange={(e) => { const [a, b] = e.target.value.split('-').map(Number); setQ(i, { min: a!, max: b! }); }}>
+                      <select value={`${x.min}-${x.max}`} aria-label={`${what} scale range`} style={{ width: 'auto' }} onChange={(e) => { const [a, b] = e.target.value.split('-').map(Number); setQ(i, { min: a!, max: b! }); }}>
                         <option value="0-10">0 to 10</option><option value="1-10">1 to 10</option><option value="1-7">1 to 7</option><option value="1-5">1 to 5</option>
                       </select>
                     )}
@@ -171,9 +184,9 @@ export function SurveyBuilderPage() {
                   {isChoice(x.type) && (
                     <div className="stack" style={{ gap: 6 }}>
                       {x.options.map((o, k) => (
-                        <div className="row" key={k}>
-                          <TextInput value={o} onChange={(e) => setQ(i, { options: x.options.map((y, m) => (m === k ? e.target.value : y)) })} maxLength={200} placeholder={`Choice ${k + 1}`} aria-label={`Choice ${k + 1}`} data-testid="question-option" />
-                          <Button size="sm" variant="ghost" icon aria-label="Remove choice" disabled={x.options.length <= 2} onClick={() => setQ(i, { options: x.options.filter((_, m) => m !== k) })}><IconX /></Button>
+                        <div className="row svb-option" key={k}>
+                          <TextInput value={o} onChange={(e) => setQ(i, { options: x.options.map((y, m) => (m === k ? e.target.value : y)) })} maxLength={200} placeholder={`Choice ${k + 1}`} aria-label={`${what} choice ${k + 1}`} data-testid="question-option" />
+                          <Button size="sm" variant="ghost" icon aria-label={`Remove choice ${k + 1}${o.trim() ? `, ${o.trim()}` : ''} from ${what}`} disabled={x.options.length <= 2} onClick={() => setQ(i, { options: x.options.filter((_, m) => m !== k) })}><IconX /></Button>
                         </div>
                       ))}
                       <div className="row-wrap">
@@ -184,16 +197,16 @@ export function SurveyBuilderPage() {
                     </div>
                   )}
                   {x.type === 'scale' && (
-                    <div className="field-row">
-                      <TextInput value={x.lowLabel} onChange={(e) => setQ(i, { lowLabel: e.target.value })} maxLength={60} placeholder={`Label for ${x.min} (optional)`} aria-label="Low label" />
-                      <TextInput value={x.highLabel} onChange={(e) => setQ(i, { highLabel: e.target.value })} maxLength={60} placeholder={`Label for ${x.max} (optional)`} aria-label="High label" />
+                    <div className="field-row svb-pair">
+                      <TextInput value={x.lowLabel} onChange={(e) => setQ(i, { lowLabel: e.target.value })} maxLength={60} placeholder={`What ${x.min} means`} aria-label={`${what}: what ${x.min} means (optional)`} />
+                      <TextInput value={x.highLabel} onChange={(e) => setQ(i, { highLabel: e.target.value })} maxLength={60} placeholder={`What ${x.max} means`} aria-label={`${what}: what ${x.max} means (optional)`} />
                     </div>
                   )}
                   {sources.length > 0 && !section && (
                     <div className="svb-rule" data-testid="question-rule">
                       <div className="row-wrap">
                         <span className="small"><b>Only ask this if</b></span>
-                        <select value={x.showIf?.key ?? ''} aria-label="Depends on" style={{ width: 'auto', maxWidth: 320 }}
+                        <select value={x.showIf?.key ?? ''} aria-label={`Only ask ${what} if`}
                           onChange={(e) => setQ(i, { showIf: e.target.value ? { key: e.target.value, anyOf: [] } : null })}>
                           <option value="">always (no condition)</option>
                           {sources.map((s) => <option key={s.key} value={s.key}>“{s.prompt.slice(0, 50)}” is…</option>)}
@@ -230,21 +243,21 @@ export function SurveyBuilderPage() {
                 <label className="adm-check"><input type="checkbox" checked={settings.allowEdit} onChange={(e) => setSettings({ ...settings, allowEdit: e.target.checked })} /> People can change their answers</label>
                 <label className="adm-check"><input type="checkbox" checked={settings.autoEnroll} onChange={(e) => setSettings({ ...settings, autoEnroll: e.target.checked })} /> Also send to people who join later</label>
               </div>
-              <div className="field-row">
+              <div className="field-row svb-pair">
                 <Field label="Closes automatically" htmlFor="sv-close" hint="Leave empty to close it yourself.">
                   <TextInput id="sv-close" type="datetime-local" value={settings.closesAt ? toLocalInputValue(settings.closesAt) : ''} onChange={(e) => setSettings({ ...settings, closesAt: e.target.value ? new Date(e.target.value).toISOString() : null })} />
                 </Field>
                 <Field label="Thank-you message" htmlFor="sv-thanks" hint="Shown after someone sends their answers.">
-                  <TextInput id="sv-thanks" value={settings.thankYou} onChange={(e) => setSettings({ ...settings, thankYou: e.target.value })} maxLength={1000} placeholder="We appreciate you taking the time." />
+                  <TextInput id="sv-thanks" value={settings.thankYou} onChange={(e) => setSettings({ ...settings, thankYou: e.target.value })} maxLength={1000} placeholder="Thanks for your time." />
                 </Field>
               </div>
             </div>
           </Card>
 
-          <div className="adm-savebar">
-            <span className="muted small grow">{plural(count, 'question')}</span>
+          <div className="action-bar svb-bar">
+            <span className="action-bar-text" role="status">{plural(count, 'question')}{!title.trim() ? ' · add a title to save' : !count ? ' · add a question to send' : savedSnapshot != null && snapshot !== savedSnapshot ? ' · not saved yet' : id != null ? ' · saved' : ''}</span>
             <Button variant="secondary" loading={busy} disabled={!title.trim()} onClick={() => save('stay')} data-testid="survey-save">Save draft</Button>
-            <Button variant="primary" loading={busy} disabled={!title.trim() || !count} onClick={() => save('send')} data-testid="survey-send-open">Save and choose who gets it</Button>
+            <Button variant="primary" loading={busy} disabled={!title.trim() || !count} onClick={() => save('send')} data-testid="survey-send-open"><span className="not-phone">Save and choose who gets it</span><span className="only-phone">Save and send</span></Button>
           </div>
         </div>
 
@@ -316,7 +329,7 @@ export function SendDialog({ survey, onClose, onSent }: { survey: SurveyDetail; 
           <span>{!ready ? 'Choose who should receive it.' : count == null ? 'Counting…' : count === 0 ? 'Nobody matches yet.' : `${plural(count, 'person', 'people')} will find “${survey.title}” waiting in the app${survey.status !== 'draft' ? ' (people who already have it are not sent it twice)' : ''}.${survey.settings.autoEnroll ? ' People who join this audience later receive it too.' : ''}`}</span>
         </div>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Button variant="secondary" onClick={onClose}>Not yet</Button>
+          <ModalCancel>Not yet</ModalCancel>
           <Button variant="primary" disabled={!ready || !count} loading={send.isPending} data-testid="survey-send"
             onClick={() => send.mutate({ id: survey.id, orgIds: everyone ? 'all' : orgIds, views }, { onSuccess: (r) => { toast(`Sent to ${plural(r.added, 'person', 'people')}.`); onSent(); }, onError: (e) => toast(errorMessage(e), 'error') })}>
             Send survey

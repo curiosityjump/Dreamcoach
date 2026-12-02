@@ -63,6 +63,13 @@
   --page-max: 1180px;
   --gutter: 16px;
   --nav-h: 60px;
+  /* Phone bottom nav: its height, and --dock-bottom = how far anything docked to the bottom of the screen must
+     sit above the edge to clear it (0 where there is no bottom nav). */
+  --mobile-nav-h: 64px;
+  --dock-bottom: 0px;
+}
+@media (max-width: 760px) {
+  :root:has(.mobile-nav) { --dock-bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 720px) {
   :root { --gutter: 28px; }

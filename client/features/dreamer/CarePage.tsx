@@ -10,7 +10,9 @@ import { useAuth } from '@/auth/AuthContext';
 import { useCreateCheckIn, useOverview, useRatings, useSessions } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useToast } from '@/components/toast';
-import { Button, Card, CardHead, CategoryChip, EmptyState, LoadingPage, PageHeader, PrivacyToggle, PrivateChip, RatingInput, Segmented, SourceChip, Spinner, TextArea } from '@/components/ui';
+import { Button, Card, CardHead, CategoryChip, ConfirmDialog, EmptyState, LoadingPage, PageHeader, PrivateChip, RatingInput, Segmented, SourceChip, Spinner, TextArea } from '@/components/ui';
+import { announce } from '@/lib/page';
+import { textShade } from '@/lib/color';
 import { MultiTrendChart, Sparkline } from '@/components/charts';
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
 import { IconArrowRight, IconChart, IconInfo, IconLock, IconSparkle, IconUnlock, IconWheel } from '@/components/icons';
@@ -18,7 +20,7 @@ import { UnlockDialog } from '@/features/shared/PrivacyControl';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, type CareCategory, type ProgramCategory } from '@shared/care';
 import type { CheckInInput, CoachingSession, LatestRating, RatingEntry, Snapshot } from '@shared/types';
 import { fmtDate, plural, relativeTime } from '@/lib/format';
-import { NotePrivateWith, SessionDelta, byTimeAsc, catVars, latestLine, savedToast, toTrendPoint, useNarrow, useTouch } from './CareShared';
+import { HiddenPrivateLine, NotePrivateWith, SessionDelta, ShareChoice, markHiddenPrivate, WhoCanSee, byTimeAsc, catVars, latestLine, privacyDefault, rememberPrivacy, savedToast, toTrendPoint, useNarrow, useTouch } from './CareShared';
 import { CoveredDraft, useCovered, useCoveredParts, useLoadedOnce } from './drafts';
 
 type Pending = Partial<Record<CareCategory, number>>;
@@ -61,10 +63,23 @@ export function CarePage() {
         actions={<Link to="/check-in" className="btn btn-primary" data-testid="care-full-checkin"><IconSparkle /> Full check-in</Link>}
       />
 
+      {/* The page is long: these jump straight to its parts (and move focus there, for keyboards and screen readers). */}
+      <nav className="dc-jump scroll-cue" aria-label="On this page" data-testid="care-jump">
+        {[['dc-areas-head', 'The four areas'], ['dc-program-head', 'Commitment and satisfaction'], ['dc-over-time-head', 'Over time']].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="dc-jump-link" onClick={(e) => {
+            e.preventDefault();
+            const el = document.getElementById(id!);
+            if (!el) return;
+            el.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+            el.focus({ preventScroll: true });
+          }}>{label}</a>
+        ))}
+      </nav>
+
       <WheelSection latest={latest} lastSession={lastSession} />
 
       <section className="dc-section" aria-labelledby="dc-areas-head">
-        <h2 id="dc-areas-head" className="dc-section-title">The four areas</h2>
+        <h2 id="dc-areas-head" tabIndex={-1} className="dc-section-title">The four areas</h2>
         <div className="grid grid-4 dc-cards">
           {CARE_CATEGORIES.map((c) => (
             <CategoryCard key={c} category={c} latest={latest[c]} refreshing={!snapshot} sessions={allSessions} ratings={ratings.data} loading={ratings.isLoading} />
@@ -73,7 +88,7 @@ export function CarePage() {
       </section>
 
       <section className="dc-section" aria-labelledby="dc-program-head">
-        <h2 id="dc-program-head" className="dc-section-title">Commitment and satisfaction</h2>
+        <h2 id="dc-program-head" tabIndex={-1} className="dc-section-title">Commitment and satisfaction</h2>
         <p className="muted small dc-section-sub">Two program ratings, usually set together with {coachName ? coachName.split(' ')[0] : 'your coach'} in a session. Pick a number and save it to record where you are today.</p>
         <div className="grid grid-2 dc-cards">
           {PROGRAM_CATEGORIES.map((c) => (
@@ -103,6 +118,19 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
   const [compare, setCompare] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sideRef = useRef<HTMLDivElement>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // On phones the wheel fills the card: its size follows the space there is, so each step of a rating is as wide
+  // as it can be and the numbers on it stay readable. The area names sit in the corners, outside the drawing.
+  const wheelBox = useRef<HTMLDivElement>(null);
+  const [boxWidth, setBoxWidth] = useState(0);
+  useEffect(() => {
+    const el = wheelBox.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setBoxWidth(Math.round(e!.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const wheelSize = narrow ? Math.max(180, Math.min(360, boxWidth || 300)) : 380;
   const [panelActions, setPanelActions] = useState<HTMLDivElement | null>(null);
   const [actionsBelow, setActionsBelow] = useState(true);
 
@@ -136,6 +164,7 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
   const changeSummary = only
     ? `${CATEGORY_META[only].label} ${same(only) ? `${pending[only]}, same as before` : `${latestValues[only] != null ? `${latestValues[only]} → ` : ''}${pending[only]}`}`
     : `${plural(rated.length, 'area')} rated`;
+  const anyNote = rated.some((c) => !!notes[c]?.trim());
   const anyRated = CARE_CATEGORIES.some((c) => latest[c]);
 
   const compareValues = useMemo<WheelValues | null>(() => {
@@ -149,6 +178,9 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
     if (covered.has(c)) { setLockedPress(c); return; }
     setError(null);
     setLockedPress(null);
+    // A newly rated area starts with the sharing choice last saved for it on this device.
+    if (pending[c] == null && priv[c] == null && privacyDefault(`rating:${c}`)) setPriv((p) => ({ ...p, [c]: true }));
+    if (pending[c] !== v) announce(`${CATEGORY_META[c].label} ${v}, not saved yet`);
     setPending((p) => ({ ...p, [c]: v }));
   };
   // Taking an area off the list drops its note and privacy with it, so rating it again starts afresh (in view).
@@ -160,7 +192,9 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
     setNotePriv((p) => without(p, c));
     uncover([c, `${c}-note`]);
   };
-  const reset = () => { setPending({}); setNotes({}); setPriv({}); setNotePriv({}); setError(null); uncover(); };
+  const reset = () => { setPending({}); setNotes({}); setPriv({}); setNotePriv({}); setError(null); setConfirmDiscard(false); uncover(); };
+  // Discarding a bare number is one tap; with a note written it asks first.
+  const discard = () => { if (anyNote) setConfirmDiscard(true); else reset(); };
 
   const save = () => {
     if (!rated.length || create.isPending) return;
@@ -177,8 +211,10 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
       onSuccess: () => {
         const names = rated.map((c) => CATEGORY_META[c].label);
         const list = names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-        const [msg, kind] = savedToast(auth, anyPrivate, `Check-in saved — ${list} updated.`, `Check-in saved — the private parts are only visible to you.`, allPrivate ? undefined : `Check-in saved — ${list} updated; the private parts are hidden right now.`);
-        toast(msg, kind);
+        const [msg, kind, opts] = savedToast(auth, anyPrivate, `Check-in saved — ${list} updated.`, `Check-in saved — the private parts are only visible to you.`, allPrivate ? undefined : `Check-in saved — ${list} updated; the private parts are hidden right now.`);
+        toast(msg, kind, opts);
+        for (const r of input.ratings!) rememberPrivacy(`rating:${r.category}`, !!r.isPrivate);
+        markHiddenPrivate(auth, input.ratings!.filter((r) => r.isPrivate).map((r) => `rating:${r.category}`));
         reset();
       },
       onError: (e) => setError(errorMessage(e)),
@@ -192,18 +228,34 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
           title="Your wheel right now"
           sub={anyRated ? `${touch ? 'Tap' : 'Click'} or drag inside a quadrant to set a new rating.` : `Nothing rated yet — ${touch ? 'tap' : 'click'} or drag inside a quadrant to begin.`}
         />
-        <div className="dc-wheel" data-testid="care-wheel">
+        <div className={`dc-wheel${narrow ? ' dc-wheel-fill' : ''}`} ref={wheelBox} data-testid="care-wheel">
+          {narrow && (
+            <div className="dc-wheel-names" aria-hidden>
+              <span style={{ color: textShade(CATEGORY_META.energy.color) }}>{CATEGORY_META.energy.label}</span>
+              <span style={{ color: textShade(CATEGORY_META.contribution.color) }}>{CATEGORY_META.contribution.label}</span>
+            </div>
+          )}
           <WheelOfLife
             values={wheelValues}
             compare={compare ? compareValues : null}
-            size={narrow ? 300 : 380}
+            size={wheelSize}
             onChange={setValue}
             locked={locked}
             onLocked={setLockedPress}
+            showLabels={!narrow}
             showAreas={!narrow}
-            valueLabel={compare && compareValues ? 'Now' : undefined}
-            compareLabel={lastSession ? `Session ${lastSession.number} · ${fmtDate(lastSession.occurredAt)}` : undefined}
+            valueLabel={!narrow && compare && compareValues ? 'Now' : undefined}
+            compareLabel={!narrow && lastSession ? `Session ${lastSession.number} · ${fmtDate(lastSession.occurredAt)}` : undefined}
           />
+          {narrow && (
+            <div className="dc-wheel-names" aria-hidden>
+              <span style={{ color: textShade(CATEGORY_META.relationships.color) }}>{CATEGORY_META.relationships.label}</span>
+              <span style={{ color: textShade(CATEGORY_META.alignment.color) }}>{CATEGORY_META.alignment.label}</span>
+            </div>
+          )}
+          {narrow && compare && compareValues && lastSession && (
+            <p className="dc-wheel-key muted" data-testid="care-compare-key"><span className="dc-wheel-key-now" aria-hidden /> Now <span className="dc-wheel-key-then" aria-hidden /> Session {lastSession.number} · {fmtDate(lastSession.occurredAt)}</p>
+          )}
         </div>
         {lockedHint && <LockedAreaHint category={lockedHint} />}
         {narrow && (
@@ -224,21 +276,21 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
           )}
         </div>
         {rated.length > 0 && actionsBelow && (
-          <div className="dc-pending-bar" role="status" data-testid="care-pending-bar">
+          <div className="action-bar dc-pending-bar" role="group" aria-label="Unsaved rating" data-testid="care-pending-bar">
             <span className="dc-pending-bar-text small">
-              <b>Not saved yet</b> · {changeSummary}
+              <b>{changeSummary}</b>
+              <span>Not saved yet{rated.some((c) => priv[c]) ? ', only me' : ''} · <button type="button" className="dc-text-btn hit" onClick={() => sideRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })} data-testid="care-pending-bar-review">Add a note</button></span>
             </span>
-            <div className="row">
-              <Button variant="ghost" onClick={() => sideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} data-testid="care-pending-bar-review">Add a note</Button>
-              <Button variant="primary" onClick={save} loading={create.isPending} data-testid="care-pending-bar-save">Save</Button>
-            </div>
+            <Button variant="ghost" onClick={discard} disabled={create.isPending} data-testid="care-pending-bar-discard">Discard</Button>
+            <Button variant="primary" onClick={save} loading={create.isPending} data-testid="care-pending-bar-save">Save</Button>
           </div>
         )}
+        <ConfirmDialog open={confirmDiscard} onClose={() => setConfirmDiscard(false)} onConfirm={reset} title="Discard this rating and its note?" body="The note you wrote hasn’t been saved." confirmLabel="Discard" cancelLabel="Keep editing" danger />
       </Card>
 
       <div className="dc-side" ref={sideRef}>
         {rated.length ? (
-          <Card className="dc-pending" data-testid="care-pending-panel" aria-live="polite">
+          <Card className="dc-pending" data-testid="care-pending-panel">
             <CardHead title="Save check-in" sub={`${plural(rated.length, 'area')} rated on the wheel. Add a note if you like, then save.`} />
             <div className="dc-pending-list">
               {rated.map((c) => {
@@ -279,20 +331,19 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
                       />
                     )}
                     <div className="row-wrap dc-privacy-row">
-                      <span data-testid={`care-pending-privacy-${c}`}><PrivacyToggle size="sm" value={!!priv[c]} onChange={(v) => setPriv((p) => ({ ...p, [c]: v }))} labels={['Rating shared with coach', 'Rating private']} /></span>
-                      {note.trim() && !covered.has(`${c}-note`) && (
-                        <span data-testid={`care-pending-note-privacy-${c}`}>
-                          {priv[c] ? <NotePrivateWith parent="rating" /> : <PrivacyToggle size="sm" value={!!notePriv[c]} onChange={(v) => setNotePriv((p) => ({ ...p, [c]: v }))} labels={['Note shared with coach', 'Note private']} />}
-                        </span>
-                      )}
+                      <ShareChoice caption="Rating" testId={`care-pending-privacy-${c}`} value={!!priv[c]} onChange={(v) => setPriv((p) => ({ ...p, [c]: v }))} labels={[`${m.label} rating shared with coach`, `${m.label} rating private`]} />
+                      {note.trim() && !covered.has(`${c}-note`) && (priv[c]
+                        ? <span data-testid={`care-pending-note-privacy-${c}`}><NotePrivateWith parent="rating" /></span>
+                        : <ShareChoice caption="Note" testId={`care-pending-note-privacy-${c}`} value={!!notePriv[c]} onChange={(v) => setNotePriv((p) => ({ ...p, [c]: v }))} labels={[`${m.label} note shared with coach`, `${m.label} note private`]} />)}
                     </div>
                   </div>
                 );
               })}
             </div>
+            <WhoCanSee />
             {error && <div className="callout callout-muted" role="alert"><IconInfo /><span>{error}</span></div>}
             <div className="dc-pending-actions" ref={setPanelActions}>
-              <Button variant="ghost" onClick={reset} disabled={create.isPending} data-testid="care-pending-cancel">Cancel</Button>
+              <Button variant="ghost" onClick={discard} disabled={create.isPending} data-testid="care-pending-cancel">Discard</Button>
               <Button variant="primary" onClick={save} loading={create.isPending} data-testid="care-pending-save">Save check-in</Button>
             </div>
           </Card>
@@ -352,6 +403,7 @@ function CategoryCard({ category, latest, refreshing, sessions, ratings, loading
       <div className="dc-cat-meta muted small">
         {latest ? `${latest.source === 'session' ? 'Session' : 'Self check-in'} · ${relativeTime(latest.occurredAt)}` : refreshing ? '\u00a0' : 'Not rated yet'}
       </div>
+      <HiddenPrivateLine keys={[`rating:${category}`]} what="rating" testId={`care-card-hidden-${category}`} />
       <div className="dc-cat-spark" aria-label={values.length >= 2 ? `Last ${values.length} ${m.label} ratings` : undefined}>
         {loading ? <Spinner /> : values.length >= 2 ? <Sparkline values={values} color={m.color} width={120} height={28} max={10} /> : <span className="muted tiny">{values.length === 1 ? 'One entry so far' : 'No entries yet'}</span>}
         {values.length >= 2 && <span className="muted tiny">last {values.length}</span>}
@@ -370,7 +422,7 @@ function QuickRatingCard({ category, latest, refreshing, sessions }: { category:
   const m = CATEGORY_META[category];
   const [value, setValue] = useState<number | null>(null);
   const [note, setNote] = useState('');
-  const [priv, setPriv] = useState(false);
+  const [priv, setPriv] = useState(() => privacyDefault(`rating:${category}`));
   const [notePriv, setNotePriv] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const text = note.trim();
@@ -379,15 +431,17 @@ function QuickRatingCard({ category, latest, refreshing, sessions }: { category:
   const [noteCovered, uncoverNote] = useCovered(value != null && !priv && notePriv && !!text);
 
   const pick = (v: number | null) => { if (v != null) { setError(null); setValue(v); } };
-  const reset = () => { setValue(null); setNote(''); setPriv(false); setNotePriv(false); setError(null); uncover(); uncoverNote(); };
+  const reset = () => { setValue(null); setNote(''); setPriv(privacyDefault(`rating:${category}`)); setNotePriv(false); setError(null); uncover(); uncoverNote(); };
 
   const save = () => {
     if (value == null || create.isPending) return;
     const anyPrivate = priv || (!!text && notePriv);
     create.mutate({ ratings: [{ category, value, isPrivate: priv, ...(text ? { note: text, notePrivate: notePriv || priv } : {}) }] }, {
       onSuccess: () => {
-        const [msg, kind] = savedToast(auth, anyPrivate, `${m.label} saved: ${value}.`, priv ? `${m.label} saved as private — only you can see it.` : `${m.label} saved: ${value}. Your note is private — only you can see it.`, priv ? undefined : `${m.label} saved: ${value}. Your private note is hidden right now.`);
-        toast(msg, kind);
+        const [msg, kind, opts] = savedToast(auth, anyPrivate, `${m.label} saved: ${value}.`, priv ? `${m.label} saved as private — only you can see it.` : `${m.label} saved: ${value}. Your note is private — only you can see it.`, priv ? undefined : `${m.label} saved: ${value}. Your private note is hidden right now.`);
+        toast(msg, kind, opts);
+        rememberPrivacy(`rating:${category}`, priv);
+        if (priv) markHiddenPrivate(auth, [`rating:${category}`]);
         reset();
       },
       onError: (e) => setError(errorMessage(e)),
@@ -408,6 +462,7 @@ function QuickRatingCard({ category, latest, refreshing, sessions }: { category:
         {latest?.isPrivate && <span className="dc-cat-private" data-testid={`care-quick-private-${category}`}><PrivateChip /></span>}
         <span className="muted small dc-quick-when">{latest ? latestLine(latest) : refreshing ? '' : 'Not rated yet'}</span>
       </div>
+      <HiddenPrivateLine keys={[`rating:${category}`]} what="rating" testId={`care-quick-hidden-${category}`} />
       <div className={`dc-quick-input${create.isPending ? ' is-busy' : ''}`} aria-busy={create.isPending || undefined} data-testid={`care-quick-input-${category}`}>
         <RatingInput value={(covered ? null : value) ?? latest?.value ?? null} onChange={pick} category={category} compact label={`Rate your ${m.label.toLowerCase()} today`} disabled={create.isPending || covered} />
       </div>
@@ -420,8 +475,10 @@ function QuickRatingCard({ category, latest, refreshing, sessions }: { category:
               <div className="small tnum">{latest ? `${latest.value} → ` : ''}<b>{value}</b> <span className="muted">· not saved yet</span></div>
               {noteCovered ? <CoveredDraft testId={`care-quick-covered-note-${category}`} /> : <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What’s behind this number? (optional)" aria-label={`${m.label} note`} rows={2} maxLength={4000} disabled={create.isPending} data-testid={`care-quick-note-${category}`} />}
               <div className="row-wrap dc-privacy-row">
-                <span data-testid={`care-quick-privacy-${category}`}><PrivacyToggle size="sm" value={priv} onChange={setPriv} labels={['Rating shared with coach', 'Rating private']} /></span>
-                {text && !noteCovered && <span data-testid={`care-quick-note-privacy-${category}`}>{priv ? <NotePrivateWith parent="rating" /> : <PrivacyToggle size="sm" value={notePriv} onChange={setNotePriv} labels={['Note shared with coach', 'Note private']} />}</span>}
+                <ShareChoice caption="Rating" testId={`care-quick-privacy-${category}`} value={priv} onChange={setPriv} labels={[`${m.label} rating shared with coach`, `${m.label} rating private`]} />
+                {text && !noteCovered && (priv
+                  ? <span data-testid={`care-quick-note-privacy-${category}`}><NotePrivateWith parent="rating" /></span>
+                  : <ShareChoice caption="Note" testId={`care-quick-note-privacy-${category}`} value={notePriv} onChange={setNotePriv} labels={[`${m.label} note shared with coach`, `${m.label} note private`]} />)}
               </div>
             </>
           )}
@@ -454,7 +511,7 @@ function OverTimeCard({ ratings, loading, error }: { ratings: RatingEntry[] | un
   return (
     <Card className="dc-section dc-over-time" data-testid="care-over-time">
       <CardHead
-        title="Over time"
+        title={<span id="dc-over-time-head" tabIndex={-1}>Over time</span>}
         sub="All four CARE areas on one 0–10 scale, from coaching sessions and self check-ins alike."
         actions={careTotal > 0 && <Segmented value={range} onChange={setRange} ariaLabel="Time range" options={[{ value: '3m', label: '3 months' }, { value: '6m', label: '6 months' }, { value: 'all', label: 'All' }]} />}
       />

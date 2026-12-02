@@ -72,8 +72,9 @@ function PrivateMark() {
  * arrows move between rows, a click or a new number replaces the whole value,
  * and Escape cancels the edit. It takes digits only (a text field with a number
  * keyboard, so neither the arrow keys nor the scroll wheel can step the value),
- * and a number outside the range is never clamped or sent: the cell shows the
- * range and, when the coach moves on, goes back to its last value. A value that
+ * and a number outside the range is never clamped or sent: the cell keeps what
+ * was typed, marked, with "Enter 0 to 10" beside it until it is retyped or
+ * cleared (Escape puts the last value back). A value that
  * didn't save keeps its number, is marked on the cell, and is sent again on the
  * next Enter, Tab or blur — even when the number typed is the same.
  */
@@ -197,9 +198,11 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
 
   const onBlur = () => {
     focused.current = false;
-    // Out of range: back to the last value. Otherwise send what's typed (an empty cell clears here).
-    if (outOfRange) setText(show(lastSent.current));
-    else { commit(text); setText(show(parse(text) ?? null)); }
+    // Out of range: the number stays in its cell, marked, with the range beside it — never quietly dropped.
+    // Otherwise send what's typed (an empty cell clears here).
+    if (outOfRange) return;
+    commit(text);
+    setText(show(parse(text) ?? null));
   };
 
   const describedBy = outOfRange || failed ? errorId : undefined;
@@ -228,12 +231,15 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      {suffix && <span className="cs-input-suffix" aria-hidden>{suffix}</span>}
-      {outOfRange
-        ? <span className="cs-cell-range" id={errorId} title={`Enter a whole number from ${min} to ${max}.`} data-testid="grid-cell-range">{min}–{max}</span>
-        : failed
+      {/* The unit and the change each have a slot of fixed width, so every input in the column lines up
+          whether or not its row has a "%" or a change to show. */}
+      <span className="cs-input-suffix" aria-hidden>{suffix}</span>
+      <span className="cs-cell-slot">
+        {failed && !outOfRange
           ? <span className="cs-cell-error" id={errorId} title="This value didn’t save. Press Enter, or move to another cell, to try again." data-testid="grid-cell-error">Not saved</span>
-          : trailing}
+          : !outOfRange && trailing}
+      </span>
+      {outOfRange && <span className="cs-cell-range" id={errorId} role="alert" data-testid="grid-cell-range">Enter {min} to {max}</span>}
     </span>
   );
 }
@@ -277,18 +283,15 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
       const corner = wrap.querySelector<HTMLElement>('.cs-corner');
       if (!cell || !corner) return;
       const stickyW = corner.offsetWidth;
-      wrap.style.paddingRight = '';
       const needed = cell.offsetLeft + cell.offsetWidth - wrap.clientWidth;
       if (needed <= 0) { wrap.scrollLeft = 0; return; }
       // Snap so whole columns show next to the sticky labels (no half-hidden month).
       const cols = Array.from(wrap.querySelectorAll<HTMLElement>('th[data-cs-col]'));
       const first = cols.find((c) => c.offsetLeft - stickyW >= needed) ?? cell;
-      const want = first.offsetLeft - stickyW;
-      // When the table is only slightly wider than the view the browser can't scroll that far,
-      // so pad the end by the difference rather than leave a month half under the labels.
-      const overshoot = want - (wrap.scrollWidth - wrap.clientWidth);
-      if (overshoot > 0) wrap.style.paddingRight = `${overshoot}px`;
-      wrap.scrollLeft = want;
+      // When the table is only slightly wider than the view the browser can't scroll that far: the newest
+      // column then sits flush with the edge (an older month is partly under the labels) rather than
+      // leaving a blank strip after it.
+      wrap.scrollLeft = Math.min(first.offsetLeft - stickyW, wrap.scrollWidth - wrap.clientWidth);
     };
     snap();
     // Re-snap when the container or table changes width (rotation, sidebar collapse,
@@ -429,7 +432,7 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
                 <>
                   <span className="cs-col-month">{fmtMonth(s.occurredAt)}</span>
                   <span className="cs-col-meta">
-                    <span className="cs-col-num tnum">S{s.number}</span>
+                    <span className="cs-col-num tnum"><span className="cs-col-num-short" aria-hidden>S{s.number}</span><span className="cs-col-num-full">Session {s.number}</span></span>
                     {s.status === 'in_progress' && <span className="cs-col-dot" title="In progress" aria-label="in progress" />}
                   </span>
                 </>

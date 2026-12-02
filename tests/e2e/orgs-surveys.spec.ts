@@ -20,7 +20,7 @@ async function login(page: Page, email: string, password: string) {
 
 test.describe.configure({ mode: 'serial' });
 
-test('the main sign-in page is clean, with a quiet Demo link to the sample accounts', async ({ page }) => {
+test('the main sign-in page is clean, with a quiet "See the demo" link to the sample accounts', async ({ page }) => {
   await page.goto('/login');
   await expect(page.locator('[data-testid^="demo-"][data-testid$=".demo"]')).toHaveCount(0);
   await page.getByTestId('demo-link').click();

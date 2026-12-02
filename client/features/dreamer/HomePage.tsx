@@ -7,12 +7,14 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { SurveyPrompt } from '@/features/surveys/MySurveysPage';
-import { GroupSessionPrompt } from '@/features/groups/GroupsPages';
+import { GroupSessionPrompt, MyGroupsCard } from '@/features/groups/GroupsPages';
 import { useActions, useOverview, useSessions } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
-import { Avatar, Bar, Button, Card, CardHead, Chip, Delta, EmptyState, LoadingPage, PageHeader, PrivateChip, Skeleton, Stat } from '@/components/ui';
+import { Avatar, Bar, Button, Card, CardHead, CareKey, Chip, Delta, EmptyState, LoadingPage, PageHeader, PrivateChip, Skeleton, Stat } from '@/components/ui';
+import { WHO_CAN_SEE_PATH } from '@/app/routes';
+import { HiddenPrivateLine } from './CareShared';
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
-import { IconArrowRight, IconCheck, IconEye, IconInfo, IconList, IconMessage, IconPen, IconPlus, IconSparkle, IconStar } from '@/components/icons';
+import { IconArrowRight, IconCalendar, IconCheck, IconChevronRight, IconCircleGroup, IconClipboard, IconEye, IconInfo, IconList, IconLock, IconMessage, IconPen, IconPlus, IconSparkle, IconStar } from '@/components/icons';
 import { ActionComposer, ActionList, type ActionComposerHandle } from '@/features/shared/ActionItems';
 import { TimelineFeed } from '@/features/shared/Timeline';
 import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
@@ -168,6 +170,16 @@ export function HomePage() {
 
         {fresh ? <RecentCard overview={fresh} /> : <CardSkeleton />}
       </KeepDrafts>
+
+      <MyGroupsCard />
+
+      {/* The parts of the app that are not on the phone's bottom bar, one tap from Home. */}
+      <nav className="dh-also" aria-label="More of your space" data-testid="home-also">
+        <Link to="/sessions" className="dh-also-link"><IconCalendar /><span>Sessions</span><IconChevronRight /></Link>
+        <Link to="/groups" className="dh-also-link" data-testid="home-groups"><IconCircleGroup /><span>Groups</span><IconChevronRight /></Link>
+        <Link to="/surveys" className="dh-also-link" data-testid="home-surveys"><IconClipboard /><span>Surveys</span><IconChevronRight /></Link>
+        <Link to={WHO_CAN_SEE_PATH} className="dh-also-link" data-testid="home-who-can-see"><IconLock /><span>Who can see what</span><IconChevronRight /></Link>
+      </nav>
     </div>
   );
 }
@@ -213,7 +225,7 @@ function DreamRow({ dream, base }: { dream: Dream; base: Baseline }) {
         {dream.progress == null ? (
           <span>No progress recorded yet</span>
         ) : base ? (
-          <SessionDelta value={dream.progress} base={base} suffix=" pts" />
+          <SessionDelta value={dream.progress} base={base} suffix=" points" />
         ) : (
           <span>Updated {fmtDate(dream.progressAt)}</span>
         )}
@@ -245,9 +257,11 @@ function CareCard({ snapshot }: { snapshot: Snapshot }) {
   return (
     <Card data-testid="home-care">
       <CardHead title="CARE right now" sub={summary ?? 'Contribution, Alignment, Relationships, Energy'} actions={<Link to="/care" className="btn btn-ghost btn-sm" data-testid="home-care-link">{anyRated ? 'Full view' : 'Rate now'}</Link>} />
+      <CareKey className="dh-care-key" />
       <div className="dh-care-wheel">
         <WheelOfLife values={wheel} size={260} />
       </div>
+      <HiddenPrivateLine keys={[...CARE_CATEGORIES, 'commitment', 'satisfaction'].map((c) => `rating:${c}`)} what="rating" testId="home-care-hidden" />
       <div className="dh-care-rows">
         {CARE_CATEGORIES.map((c) => <CareRow key={c} category={c} latest={latest[c]} base={latest[c] ? ratingBaseline(sessions, latest[c]) : null} />)}
       </div>
@@ -292,7 +306,9 @@ export function PrivateMark({ testId }: { testId?: string }) {
 
 /* ---------- Actions ---------- */
 
-const HOME_ACTION_LIMIT = 5;
+/** Home shows the first few of each list; the rest is one tap away. */
+const HOME_ACTION_LIMIT = 3;
+const HOME_RECENT_LIMIT = 4;
 
 function ActionsCard({ dreams }: { dreams: Dream[] }) {
   const actions = useActions('me', 'active');
@@ -445,10 +461,13 @@ function RecentCard({ overview }: { overview: DreamerOverview }) {
         mode="dreamer"
         dreams={overview.snapshot.dreams}
         compact
-        limit={8}
+        limit={HOME_RECENT_LIMIT}
         emptyTitle="Nothing here yet"
         emptyBody="Your check-ins, reflections and sessions will show up here as they happen."
       />
+      {overview.recentActivity.length > HOME_RECENT_LIMIT && (
+        <Link to="/journal" className="dh-more" data-testid="home-recent-more">See everything in your journal <IconArrowRight /></Link>
+      )}
     </Card>
   );
 }

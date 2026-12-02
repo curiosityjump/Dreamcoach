@@ -1,21 +1,25 @@
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* overflow-x: clip is the safety net: one element that is too wide can never slide the whole page (and the
+   fixed bottom nav with it) sideways. scroll-padding keeps focused and linked-to things clear of the top bar. */
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; scroll-padding-top: calc(var(--nav-h) + 12px); scroll-padding-bottom: calc(var(--dock-bottom) + 16px); }
+/* Type is sized in rem throughout the shared styles, so a larger text size set in the browser or phone is honoured. */
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 #root { min-height: 100dvh; display: flex; flex-direction: column; }
 h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.01em; margin: 0; color: var(--ink); }
-h1 { font-size: 30px; line-height: 1.15; }
-h2 { font-size: 22px; line-height: 1.2; }
-h3 { font-size: 17px; line-height: 1.3; }
-h4 { font-size: 15px; font-family: var(--font-body); font-weight: 600; }
+h1 { font-size: 1.875rem; line-height: 1.15; }
+h2 { font-size: 1.375rem; line-height: 1.2; }
+h3 { font-size: 1.0625rem; line-height: 1.3; }
+h4 { font-size: 0.9375rem; font-family: var(--font-body); font-weight: 600; }
 p { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -32,14 +36,23 @@ input, textarea, select {
   min-height: 40px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+/* Tick boxes and radio buttons are not text fields. */
+input:where([type='checkbox'], [type='radio']) { width: 20px; height: 20px; min-height: 0; padding: 0; flex: none; accent-color: var(--accent); }
+/* Phones: iPhone Safari zooms the whole page when a focused field's text is under 16px. This one rule keeps every
+   field at 16px or more on touch screens and small windows, whatever a feature stylesheet says (hence !important). */
+@media (pointer: coarse), (max-width: 760px) {
+  input:not([type='range'], [type='checkbox'], [type='radio']), select, textarea { font-size: max(16px, 1rem) !important; }
+}
+/* A long option never makes its select wider than the space it has. */
+select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 textarea { resize: vertical; line-height: 1.5; }
 ::placeholder { color: var(--muted); }
 hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .muted { color: var(--muted); }
-.small { font-size: 13px; }
-.tiny { font-size: 12px; }
+.small { font-size: 0.8125rem; }
+.tiny { font-size: 0.75rem; }
 .tnum { font-variant-numeric: tabular-nums; }
 .serif { font-family: var(--font-display); }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -47,6 +60,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .spread { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .grow { flex: 1; min-width: 0; }
+/* Long unbroken words (emails, links) wrap instead of pushing a card wider than the screen. */
+.wrap-anywhere { overflow-wrap: anywhere; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page { width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 24px var(--gutter) 64px; }
 .page-narrow { max-width: 820px; }

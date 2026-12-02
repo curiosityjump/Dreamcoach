@@ -6,7 +6,7 @@ import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { saveSurveyDraft, useMySurvey, useMySurveys, useSubmitSurvey } from '@/api/adminHooks';
 import { fmtDate, plural } from '@/lib/format';
-import { homeFor } from '@/app/routes';
+import { homeFor, WHO_CAN_SEE_PATH } from '@/app/routes';
 import { QuestionField, askedQuestions, isAnswered, type Answers } from './SurveyFields';
 import type { MySurvey, SurveyQuestion } from '@shared/types';
 
@@ -26,12 +26,12 @@ export function MySurveysPage() {
         <div className="stack">
           {waiting.map((s) => (
             <Link key={s.id} to={`/surveys/${s.id}`} className="card card-pad card-link" data-testid="my-survey">
-              <div className="spread"><div><h3>{s.title}</h3><div className="muted small">{plural(s.questionCount, 'question')} · about {Math.max(1, Math.round(s.questionCount / 3))} min{s.anonymous ? ' · anonymous' : ''}{closing(s)}</div></div><Button variant="primary" size="sm">{s.inProgress ? 'Continue' : 'Start'}</Button></div>
+              <div className="split"><div className="split-text"><h2 className="sva-h">{s.title}</h2><div className="muted small">{plural(s.questionCount, 'question')} · about {Math.max(1, Math.round(s.questionCount / 3))} min{s.anonymous ? ' · anonymous' : ''}{closing(s)}</div></div><span className="split-actions"><span className="btn btn-primary btn-sm">{s.inProgress ? 'Continue' : 'Start'}</span></span></div>
             </Link>
           ))}
           {done.map((s) => (
             <Link key={s.id} to={`/surveys/${s.id}`} className="card card-pad card-link card-soft" data-testid="my-survey-done">
-              <div className="spread"><div><h3>{s.title}</h3><div className="muted small">Answered {fmtDate(s.submittedAt)}{s.allowEdit ? ' · you can still change your answers' : ''}</div></div><Chip className="chip-success"><IconCheck /> Done</Chip></div>
+              <div className="split"><div className="split-text"><h2 className="sva-h">{s.title}</h2><div className="muted small">Answered {fmtDate(s.submittedAt)}{s.allowEdit ? ' · you can still change your answers' : ''}</div></div><span className="split-actions"><Chip className="chip-success"><IconCheck /> Done</Chip></span></div>
             </Link>
           ))}
         </div>
@@ -89,13 +89,13 @@ export function SurveyAnswerPage() {
   const real = asked.filter((q) => q.type !== 'section');
 
   if (survey.isLoading || (s && answers === null)) return <LoadingPage />;
-  if (!s || !answers) return <div className="page page-narrow"><EmptyState title="That survey isn’t available" action={<Link to="/surveys"><Button>Your surveys</Button></Link>}>It may have closed.</EmptyState></div>;
+  if (!s || !answers) return <div className="page page-narrow"><EmptyState title="That survey isn’t available" action={<Link to="/surveys" className="btn">Your surveys</Link>}>It may have closed.</EmptyState></div>;
 
   if (thanks) {
     return (
       <div className="page page-narrow" data-testid="survey-thanks">
         <Card><EmptyState icon={<IconCheck />} title="Thank you — your answers are in"
-          action={<div className="row" style={{ justifyContent: 'center' }}><Link to={auth ? homeFor(auth) : '/'}><Button variant="primary">Back to home</Button></Link><Link to="/surveys"><Button variant="secondary">Your surveys</Button></Link></div>}>
+          action={<div className="row-wrap" style={{ justifyContent: 'center' }}><Link to={auth ? homeFor(auth) : '/'} className="btn btn-primary">Back to home</Link><Link to="/surveys" className="btn btn-secondary">Your surveys</Link></div>}>
           {s.thankYou || (s.allowEdit ? 'You can come back and change your answers while the survey is open.' : 'We appreciate you taking the time.')}
         </EmptyState></Card>
       </div>
@@ -144,20 +144,23 @@ export function SurveyAnswerPage() {
 
   return (
     <div className="page page-narrow" data-testid="survey-answer">
-      <Link to="/surveys" className="row small" style={{ marginBottom: 12 }}><IconArrowLeft /> Surveys</Link>
+      <Link to="/surveys" className="row small hit" style={{ marginBottom: 12 }}><IconArrowLeft /> Surveys</Link>
       <PageHeader title={s.title} lead={s.description || undefined} />
       <div className="callout callout-muted" style={{ marginBottom: 16 }}>
         <IconInfo />
         <span>
-          {s.submittedAt && !editing ? `You answered this on ${fmtDate(s.submittedAt)}.` : s.anonymous ? 'This survey is anonymous: the Director sees the answers, never who gave them.' : 'Your answers go to the Dream Team Director with your name. They are separate from your journal and your private entries.'}
+          {s.submittedAt && !editing ? `You answered this on ${fmtDate(s.submittedAt)}.` : s.anonymous ? 'This survey is anonymous: the Director sees the answers, never who gave them.' : `Your answers go to the Dream Team Director, who runs the program, with your name.${auth?.user.role === 'dreamer' ? ' They are separate from your journal and your private entries.' : ''}`}
           {s.closesAt && !s.submittedAt ? ` Open until ${fmtDate(s.closesAt)}.` : ''}
-          {s.submittedAt && s.allowEdit && !editing && <> <button type="button" className="sv-link" onClick={() => setEditing(true)} data-testid="answer-edit">Change my answers</button></>}
+          {!s.submittedAt && <> <Link to={WHO_CAN_SEE_PATH} className="hit">Who can see this?</Link></>}
+          {s.submittedAt && !editing && s.status === 'open' && !s.allowEdit && ' Answers to this survey can’t be changed once sent.'}
+          {s.submittedAt && !editing && s.status !== 'open' && ' This survey is now closed.'}
+          {s.submittedAt && s.allowEdit && !editing && s.status === 'open' && <> <button type="button" className="sv-link hit" onClick={() => setEditing(true)} data-testid="answer-edit">Change my answers</button></>}
         </span>
       </div>
       {!readOnly && (
         <div className="sv-progress" data-testid="answer-progress">
           <div className="sv-progress-track" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progress"><span style={{ width: `${progress}%` }} /></div>
-          <span className="muted small tnum">{answeredCount} of {real.length} answered{saved === 'saved' ? ' · saved' : saved === 'saving' ? ' · saving…' : ''}</span>
+          <span className="small tnum" style={{ color: 'var(--ink-2)' }} role="status">{answeredCount} of {real.length} answered{saved === 'saved' ? ' · saved' : saved === 'saving' ? ' · saving…' : ''}</span>
         </div>
       )}
       {current ? (
@@ -177,7 +180,7 @@ export function SurveyAnswerPage() {
             : renderQuestion(q, ++n)); })()}
           {error && <div className="callout callout-muted" role="alert"><IconInfo /><span>{error}</span></div>}
           {!readOnly && (
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <div className="sv-foot">
               {editing && <Button variant="secondary" onClick={() => { setEditing(false); setAnswers(s.answers); }}>Keep my earlier answers</Button>}
               <Button variant="primary" size="lg" loading={submit.isPending} onClick={send} data-testid="answer-submit">{editing ? 'Save my changes' : 'Send my answers'}</Button>
             </div>

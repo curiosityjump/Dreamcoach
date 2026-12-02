@@ -12,11 +12,10 @@ import { useDirectorDreamers, useReassignDreamer, useStaff } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
-import { Avatar, Button, Card, EmptyState, Field, LoadingPage, Modal, PageHeader, TextInput } from '@/components/ui';
+import { Avatar, Button, Card, CareKey, EmptyState, Field, LoadingPage, Modal, PageHeader, TextInput } from '@/components/ui';
 import { IconArrowRight, IconChevronDown, IconInfo, IconPlay, IconRefresh, IconSearch, IconUsers } from '@/components/icons';
-import { firstName, plural } from '@/lib/format';
-import { useTouch } from '@/features/dreamer/CareShared';
-import { CareCell, CareChangeValue, ComparisonCaveat, DreamsCell, HowCalculated, LastSelfCell, LastSessionCell, PersonCell, TableScroll, Th, achievedCount, type Definition } from './DirectorMetrics';
+import { firstName, num, pct, plural, relativeTime } from '@/lib/format';
+import { CareCell, CareChangeValue, ComparisonCaveat, DreamsCell, HowCalculated, KeyFigures, LastSelfCell, LastSessionCell, MoreFacts, PersonCell, TableScroll, Th, achievedCount, type Definition } from './DirectorMetrics';
 import { DirectorRowMenu } from './DirectorRowMenu';
 
 /** `lastActivity` is the dreamer's last self activity (check-in or reflection), the column it sorts. */
@@ -130,6 +129,13 @@ function CoachCell({ coach, avatar }: { coach: DirectorDreamerRow['dreamer']['co
 const IconPause = () => (
   <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M9 5v14M15 5v14" />
+  </svg>
+);
+
+/** Three shortening lines, drawn like the kit icons. */
+const IconFilter = () => (
+  <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M4 6h16M7 12h10M10 18h4" />
   </svg>
 );
 
@@ -288,39 +294,48 @@ function DreamersTable({ rows, sort, onSort, actions }: { rows: DirectorDreamerR
 
 /* ---------- Cards (phones & tablets) ---------- */
 
+/** One short card per dreamer: who coaches them and three figures; the rest opens with "More figures". */
 function DreamersCards({ rows, actions }: { rows: DirectorDreamerRow[]; actions: RowActions }) {
-  const touch = useTouch();
   return (
     <div className="dir-cards" data-testid="director-dreamer-cards">
       {rows.map((r) => (
         <Card
           key={r.dreamer.id}
-          className="dir-card"
+          className="dir-card dir-card-compact"
           pad="sm"
-          tabIndex={0}
           onClick={() => actions.onOpen(r)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) actions.onOpen(r); }}
           data-testid="director-dreamer-card"
           data-dreamer-id={r.dreamer.id}
         >
           <div className="row" style={{ alignItems: 'flex-start' }}>
-            <div className="grow"><PersonCell initials={r.dreamer.initials} name={r.dreamer.name} about={r.dreamer.about} status={r.dreamer.status} /></div>
+            <div className="grow">
+              <PersonCell
+                initials={r.dreamer.initials}
+                // The keyboard's way in; a tap anywhere on the card opens the dreamer too.
+                name={<Link to={staffDreamerPath(r.dreamer.id)} state={actions.openState} className="dir-person-link" onClick={(e) => e.stopPropagation()}>{r.dreamer.name}</Link>}
+                about={r.dreamer.coach ? `Coach: ${r.dreamer.coach.name}` : 'No coach assigned'}
+                status={r.dreamer.status}
+              />
+            </div>
             <RowMenu row={r} actions={actions} />
           </div>
-          <dl className="dir-card-facts">
-            <div><dt>Coach</dt><dd><CoachCell coach={r.dreamer.coach} avatar /></dd></div>
-            <div><dt>Sessions</dt><dd className="tnum">{plural(r.sessionsCompleted, 'completed session')}</dd></div>
-            <div><dt>Last session</dt><dd><LastSessionCell snapshot={r.snapshot} /></dd></div>
-            <div><dt>Last self activity</dt><dd><LastSelfCell snapshot={r.snapshot} /></dd></div>
-            <div><dt>CARE</dt><dd><CareCell careAverage={r.careAverage} latest={r.snapshot.latest} /></dd></div>
-            <div><dt>CARE change</dt><dd><CareChangeValue change={r.careChange} /></dd></div>
-            <div><dt>Dreams</dt><dd><DreamsCell dreamAverage={r.dreamAverage} achieved={achievedCount(r.snapshot)} /></dd></div>
-            <div><dt>Active actions</dt><dd className="tnum">{r.snapshot.activeActions}</dd></div>
-          </dl>
-          <div className="dir-card-foot">
-            <span className="muted small">{touch ? 'Tap' : 'Click'} to open</span>
-            <Link to={staffDreamerPath(r.dreamer.id)} state={actions.openState} className="btn btn-secondary btn-sm" onClick={(e) => e.stopPropagation()}>Open <IconArrowRight /></Link>
-          </div>
+          <KeyFigures items={[
+            { label: 'Last session', value: r.snapshot.openSession ? 'In progress' : r.snapshot.lastSession ? relativeTime(r.snapshot.lastSession.occurredAt) : 'None yet' },
+            { label: 'CARE', value: <span className="tnum">{r.careAverage == null ? '—' : num(r.careAverage)}</span> },
+            { label: 'Dreams', value: <span className="tnum">{pct(r.dreamAverage)}</span> },
+          ]} />
+          <MoreFacts who={r.dreamer.name}>
+            <dl className="dir-card-facts">
+              {r.dreamer.about && <div className="dir-fact-wide"><dt>Role</dt><dd>{r.dreamer.about}</dd></div>}
+              <div><dt>Sessions</dt><dd className="tnum">{plural(r.sessionsCompleted, 'completed session')}</dd></div>
+              <div><dt>Last session</dt><dd><LastSessionCell snapshot={r.snapshot} /></dd></div>
+              <div><dt>Last self activity</dt><dd><LastSelfCell snapshot={r.snapshot} /></dd></div>
+              <div><dt>CARE</dt><dd><CareCell careAverage={r.careAverage} latest={r.snapshot.latest} /></dd></div>
+              <div><dt>CARE change</dt><dd><CareChangeValue change={r.careChange} /></dd></div>
+              <div><dt>Dreams</dt><dd><DreamsCell dreamAverage={r.dreamAverage} achieved={achievedCount(r.snapshot)} /></dd></div>
+              <div><dt>Active actions</dt><dd className="tnum">{r.snapshot.activeActions}</dd></div>
+            </dl>
+          </MoreFacts>
         </Card>
       ))}
     </div>
@@ -340,6 +355,8 @@ export function DirectorDreamersPage() {
 
   const [reassigning, setReassigning] = useState<DirectorDreamerRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  // Phones: the filters and the sort fold away behind one button, so the list starts on the first screen.
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const staff = staffQ.data ?? [];
   const all = dreamers.data ?? [];
@@ -406,6 +423,7 @@ export function DirectorDreamersPage() {
 
   const filtersActive = search.trim() !== '' || status !== 'all' || coachFilter !== 'all' || orgFilter !== 'all';
   const clearFilters = () => update({ q: '', status: 'all', coach: 'all', org: 'all' });
+  const filterCount = [status !== 'all', coachFilter !== 'all', orgFilter !== 'all', sortValue(sort) !== sortValue(DEFAULT_SORT)].filter(Boolean).length;
   // An empty list says why: the chosen coach (or "No coach assigned") has nobody right now, or the search and filters match no one.
   const coachIsEmpty = coachFilter !== 'all' && !all.some((r) => (coachFilter === UNASSIGNED ? !r.dreamer.coach : String(r.dreamer.coach?.userId ?? '') === coachFilter));
   const filteredCoach = staff.find((s) => String(s.id) === coachFilter);
@@ -449,6 +467,10 @@ export function DirectorDreamersPage() {
               <IconSearch />
               <TextInput type="search" placeholder="Search by name, role or coach" value={search} onChange={(e) => update({ q: e.target.value })} aria-label="Search dreamers" data-testid="director-dreamers-search" />
             </label>
+            <button type="button" className="btn btn-secondary dir-filters-btn" aria-expanded={filtersOpen} aria-controls="dir-filters" onClick={() => setFiltersOpen((v) => !v)} data-testid="director-dreamers-filters-toggle">
+              <IconFilter /> Filters and sort{filterCount > 0 && <span className="dir-filters-count">{filterCount}<span className="sr-only"> on</span></span>}
+            </button>
+            <div id="dir-filters" className={`dir-filters${filtersOpen ? ' is-open' : ''}`}>
             {orgOptions.length > 0 && (
               <label className="dir-filter">
                 <span>Org</span>
@@ -478,7 +500,11 @@ export function DirectorDreamersPage() {
                 {SORT_OPTIONS.map((o) => <option key={sortValue(o)} value={sortValue(o)}>{o.label}</option>)}
               </select>
             </label>
-            <span className="dir-toolbar-count" aria-live="polite" data-testid="director-dreamers-count">{countLabel}</span>
+            </div>
+            <span className="dir-toolbar-count">
+              <span aria-live="polite" data-testid="director-dreamers-count">{countLabel}</span>
+              {filtersActive && rows.length > 0 && <button type="button" className="dir-clear" onClick={clearFilters} data-testid="director-dreamers-clear-inline">Clear filters</button>}
+            </span>
           </div>
 
           <Card pad={false} className="dir-table-card">
@@ -493,6 +519,7 @@ export function DirectorDreamersPage() {
               </>
             )}
             <div className="dir-table-foot">
+              <CareKey />
               <ComparisonCaveat>Dreamers joined at different times and started from different places. These figures are context for conversations, not a ranking.</ComparisonCaveat>
               <HowCalculated definitions={DREAMER_DEFINITIONS} />
             </div>

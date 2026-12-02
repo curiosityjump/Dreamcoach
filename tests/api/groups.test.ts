@@ -92,6 +92,14 @@ test('groups: apply, accept, live session with approved joins, flow, check-in ma
   const history = (await priya.get(`/groups/${gid}`)).body.sessions;
   assert.deepEqual([history[0].attended, history[0].averageRating, history[0].ratings], [1, 9, 1]);
   assert.equal((await theo.get(`/groups/${gid}`)).body.sessions[0].averageRating, null);
+  // A member sees their own part in a past session, can open it, and can still rate it for a few days.
+  const mine = (await theo.get(`/groups/${gid}`)).body;
+  assert.deepEqual(mine.sessions[0].mine, { attended: true, rating: 9, canRate: true });
+  assert.equal(mine.myApplication.note, 'I want in.', 'a dreamer reads back their own application');
+  assert.equal((await priya.get(`/groups/${gid}`)).body.myApplication, undefined);
+  assert.equal((await theo.get(`/groups/sessions/${sid}`)).body.ratingOpen, true);
+  assert.equal((await theo.post(`/groups/sessions/${sid}/rating`, { value: 8, comment: 'On reflection.' })).body.me.rating, 8);
+  assert.equal((await priya.get(`/groups/${gid}`)).body.sessions[0].averageRating, 8);
   // Leaving, closing applications.
   await priya.patch(`/groups/${gid}`, { accepting: false });
   assert.equal((await sam.post(`/groups/${gid}/apply`, {})).status, 400);
@@ -116,6 +124,7 @@ test('groups: sample data, org-limited groups, direct adds', async () => {
   assert.equal((await alicia.post(`/groups/${g.id}/apply`, {})).status, 404);
   const cands = (await maya.get(`/groups/${g.id}/candidates`)).body;
   assert.deepEqual(cands.map((c: any) => c.name).sort(), ['Darnell Price', 'Hana Sato', 'Sam Whitaker']);
+  assert.ok(cands.every((c: any) => typeof c.mine === 'boolean'), 'each candidate says whether the viewer coaches them');
   const added = (await maya.post(`/groups/${g.id}/members`, { userId: cands[0].userId })).body;
   assert.equal(added.members, 1);
 });

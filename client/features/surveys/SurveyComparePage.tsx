@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Card, CardHead, Chip, EmptyState, LoadingPage, PageHeader } from '@/components/ui';
 import { IconArrowLeft, IconInfo } from '@/components/icons';
-import { useOrgs, useSurveyComparison } from '@/api/adminHooks';
+import { useAdminSurveys, useOrgs, useSharedQuestions, useSurveyComparison } from '@/api/adminHooks';
 import { errorMessage } from '@/api/client';
 import { fmtDate, plural, signed } from '@/lib/format';
 import { TYPE_LABEL } from './SurveyBuilderPage';
@@ -21,14 +21,14 @@ export function SurveyComparePage() {
   const [matched, setMatched] = useState(false);
   const orgs = useOrgs();
   const cmp = useSurveyComparison(ids, { orgId, view, matched });
-  if (ids.length < 2) return <div className="page page-narrow"><EmptyState title="Choose surveys to compare" action={<Link to="/director/surveys"><Button variant="primary">Back to surveys</Button></Link>}>On the Surveys page, choose “Compare surveys” and tick two or more.</EmptyState></div>;
+  if (ids.length < 2) return <div className="page page-narrow"><EmptyState title="Choose surveys to compare" action={<Link to="/director/surveys" className="btn btn-primary">Back to surveys</Link>}>On the Surveys page, choose “Compare surveys” and tick two or more.</EmptyState></div>;
   if (cmp.isLoading) return <LoadingPage />;
-  if (!cmp.data) return <div className="page page-narrow"><EmptyState title="These surveys can’t be compared" action={<Link to="/director/surveys"><Button>Back to surveys</Button></Link>}>{cmp.error ? errorMessage(cmp.error) : 'Only surveys that have been sent can be compared.'}</EmptyState></div>;
+  if (!cmp.data) return <div className="page page-narrow"><EmptyState title="These surveys can’t be compared" action={<Link to="/director/surveys" className="btn">Back to surveys</Link>}>{cmp.error ? errorMessage(cmp.error) : 'Only surveys that have been sent can be compared.'}</EmptyState></div>;
   const c = cmp.data;
   const n = c.surveys.length;
   return (
     <div className="page" data-testid="survey-compare">
-      <Link to="/director/surveys" className="row small no-print" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
+      <Link to="/director/surveys" className="row small no-print hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
       <PageHeader eyebrow="Compare surveys" title="What changed between surveys" lead="Questions asked the same way in more than one survey, side by side in the order the surveys were sent."
         actions={<Button variant="secondary" onClick={() => window.print()}>Print</Button>} />
 
@@ -60,7 +60,7 @@ export function SurveyComparePage() {
             <input type="checkbox" checked={matched} onChange={(e) => setMatched(e.target.checked)} data-testid="compare-matched" /> Only people who answered all {n} ({c.matchedPeople})
           </label>
         )}
-        {cmp.isFetching && <span className="muted small">Updating…</span>}
+        <span className="muted small" role="status">{cmp.isFetching ? 'Updating…' : ''}</span>
       </Card>
 
       <div className="callout callout-muted no-print" style={{ marginBottom: 16 }}>
@@ -74,7 +74,7 @@ export function SurveyComparePage() {
       </div>
 
       {!c.questions.length ? (
-        <Card><EmptyState title="No shared questions">These surveys have no question asked the same way (same wording, type and choices or scale). Duplicate a survey to reuse its questions exactly.</EmptyState></Card>
+        <NothingShared ids={c.surveys.map((x) => x.id)} filtered={orgId != null || view != null} />
       ) : (
         <div className="stack">
           {c.questions.map((q, i) => <CompareCard key={i} n={i + 1} item={q} cmp={c} />)}
@@ -100,8 +100,8 @@ function CompareCard({ n, item, cmp }: { n: number; item: SurveyComparison['ques
   const asked = item.points.map((p, i) => ({ p, i })).filter((x): x is { p: SurveyComparePoint; i: number } => !!x.p);
   return (
     <Card data-testid="compare-question">
-      <CardHead title={`${n}. ${q.prompt}`} sub={`${TYPE_LABEL[q.type]}${numeric && q.type !== 'number' ? ` · ${q.min}–${q.max}` : ''} · asked in ${asked.length} of ${total}`}
-        actions={item.change != null ? <Chip className={item.change > 0 ? 'chip-success' : 'chip-muted'} data-testid="compare-change">{signed(item.change)} from first to last</Chip> : undefined} />
+      <CardHead title={`${n}. ${q.prompt}`} sub={`${TYPE_LABEL[q.type]}${numeric && q.type !== 'number' ? ` · ${q.min}–${q.max}` : ''} · asked in ${asked.length} of ${total}`} />
+      {item.change != null && <div className="svc-change"><Chip className={item.change > 0 ? 'chip-success' : 'chip-muted'} data-testid="compare-change">{item.change === 0 ? 'No change' : `${item.change > 0 ? 'Up' : 'Down'} ${signed(item.change)}`} from first to last</Chip></div>}
       {numeric ? <TrendLine item={item} cmp={cmp} /> : (
         <div className="svc-options">
           {item.options.map((option, k) => (
@@ -112,7 +112,8 @@ function CompareCard({ n, item, cmp }: { n: number; item: SurveyComparison['ques
                   const cnt = p.counts[k];
                   return (
                     <div key={i} className="svc-bar-row" title={`${cmp.surveys[i]!.title}: ${cnt?.count ?? 0} of ${p.answered}`}>
-                      <span className="svc-swatch sm" style={{ background: shade(i, total) }}>{i + 1}</span>
+                      <span className="svc-swatch sm" style={{ background: shade(i, total) }} aria-hidden>{i + 1}</span>
+                      <span className="svc-bar-name">{cmp.surveys[i]!.title}</span>
                       <span className="svc-bar-track"><span style={{ width: `${cnt?.percent ?? 0}%`, background: shade(i, total) }} /></span>
                       <span className="tnum svc-bar-n">{cnt?.percent ?? 0}% <span className="muted">({cnt?.count ?? 0})</span></span>
                     </div>
@@ -123,7 +124,42 @@ function CompareCard({ n, item, cmp }: { n: number; item: SurveyComparison['ques
           ))}
         </div>
       )}
-      <div className="muted tiny" style={{ marginTop: 10 }}>{asked.map(({ p, i }) => `${i + 1}: ${plural(p.answered, 'answer')}`).join(' · ')}</div>
+      {/* The key travels with every card, so nobody has to scroll back to the top to learn what 1 and 2 are. */}
+      <div className="svc-key">{asked.map(({ p, i }) => <span key={i}><span className="svc-swatch sm" style={{ background: shade(i, total) }} aria-hidden>{i + 1}</span><span><b style={{ fontWeight: 600 }}>{cmp.surveys[i]!.title}</b> · {plural(p.answered, 'answer')}</span></span>)}</div>
+    </Card>
+  );
+}
+
+/** Nothing to compare: say so, and point to pairs that do have questions in common. */
+function NothingShared({ ids, filtered }: { ids: number[]; filtered: boolean }) {
+  const surveys = useAdminSurveys();
+  const sent = useMemo(() => (surveys.data ?? []).filter((s) => s.status !== 'draft'), [surveys.data]);
+  const common = useSharedQuestions(useMemo(() => sent.map((s) => s.id), [sent]));
+  // Best partner for each survey in this comparison, most questions in common first.
+  const ideas: { a: number; b: number; n: number }[] = [];
+  for (const a of ids) for (const other of sent) {
+    if (other.id === a) continue;
+    const n = common.shared(a, other.id) ?? 0;
+    if (n > 0 && !ideas.some((x) => (x.a === a && x.b === other.id) || (x.a === other.id && x.b === a))) ideas.push({ a, b: other.id, n });
+  }
+  ideas.sort((x, y) => y.n - x.n);
+  const name = (id: number) => sent.find((s) => s.id === id)?.title ?? 'Survey';
+  return (
+    <Card data-testid="compare-empty">
+      <EmptyState title="No questions in common">
+        {filtered ? 'Nothing to show for this org and role. Try “All orgs” and “Everyone”. ' : ''}These surveys have no question asked the same way: same wording, same type, and the same choices or scale. To ask the same questions again later, open a survey and choose Duplicate.
+      </EmptyState>
+      {ideas.length > 0 && (
+        <div className="stack" style={{ gap: 8, marginTop: 4 }}>
+          <div className="small" style={{ fontWeight: 600 }}>These can be compared:</div>
+          {ideas.slice(0, 4).map((x) => (
+            <Link key={`${x.a}-${x.b}`} to={`/director/surveys/compare?ids=${x.a},${x.b}`} className="btn btn-secondary" style={{ justifyContent: 'space-between', height: 'auto', minHeight: 44, padding: '8px 14px', textAlign: 'left', whiteSpace: 'normal' }} data-testid="compare-suggest">
+              <span>{name(x.a)} <span className="muted">and</span> {name(x.b)}</span><span className="muted small" style={{ whiteSpace: 'nowrap' }}>{plural(x.n, 'question')}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+      <div style={{ marginTop: 12, textAlign: 'center' }}><Link to="/director/surveys" className="hit">Choose different surveys</Link></div>
     </Card>
   );
 }

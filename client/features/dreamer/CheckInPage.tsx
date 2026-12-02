@@ -3,20 +3,20 @@
  * and Satisfaction), update progress on any dream, and write an overall
  * reflection — each piece with its own privacy. One save creates one check-in.
  */
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { useCreateCheckIn, useDreams, useOverview } from '@/api/hooks';
 import { errorMessage, post } from '@/api/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/toast';
-import { Bar, Button, Card, CategoryChip, LoadingPage, PageHeader, PercentInput, PrivacyToggle, PrivateChip, RatingInput, TextArea } from '@/components/ui';
-import { IconCalendar, IconInfo, IconStar, IconX } from '@/components/icons';
+import { Bar, Button, Card, DiscardGuard, LoadingPage, PageHeader, PercentInput, PrivateChip, RatingInput, TextArea } from '@/components/ui';
+import { IconArrowLeft, IconCalendar, IconInfo, IconStar, IconX } from '@/components/icons';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, isRatingCategory, type RatingCategory } from '@shared/care';
 import type { CheckInInput, Dream, LatestRating } from '@shared/types';
 import { fmtDate, plural, toLocalInputValue } from '@/lib/format';
-import { NotePrivateWith, catVars, savedToast } from './CareShared';
-import { CoveredDraft, useCoveredParts, useLastKnown, useLoadedOnce } from './drafts';
+import { NotePrivateWith, ShareChoice, WhoCanSee, catVars, markHiddenPrivate, privacyDefault, rememberPrivacy, savedToast } from './CareShared';
+import { CoveredDraft, DraftRestored, useCoveredParts, useLastKnown, useLoadedOnce, useStoredDraft } from './drafts';
 
 interface RatingDraft { value: number | null; note: string; isPrivate: boolean; notePrivate: boolean }
 /**
@@ -25,8 +25,23 @@ interface RatingDraft { value: number | null; note: string; isPrivate: boolean; 
  */
 interface ProgressDraft { value: number; touched: boolean; note: string; isPrivate: boolean; notePrivate: boolean }
 
-const emptyRating = (): RatingDraft => ({ value: null, note: '', isPrivate: false, notePrivate: false });
-const emptyProgress = (): ProgressDraft => ({ value: 0, touched: false, note: '', isPrivate: false, notePrivate: false });
+/** A new card starts with the sharing choice last saved for that area (or for dream progress) on this device. */
+const emptyRating = (c: RatingCategory): RatingDraft => ({ value: null, note: '', isPrivate: privacyDefault(`rating:${c}`), notePrivate: false });
+const emptyProgress = (): ProgressDraft => ({ value: 0, touched: false, note: '', isPrivate: privacyDefault('progress'), notePrivate: false });
+
+/**
+ * What is kept in the tab while a check-in is being written (see `useStoredDraft`). Private ratings, updates,
+ * notes and reflections are left out, so nothing private is ever written to storage.
+ */
+interface StoredCheckIn {
+  ratings: Partial<Record<RatingCategory, { value: number | null; note: string }>>;
+  progress: Record<number, { value: number; touched: boolean; note: string }>;
+  reflection: string;
+}
+const storedHasContent = (d: StoredCheckIn | null): d is StoredCheckIn =>
+  !!d && (!!d.reflection || Object.values(d.ratings ?? {}).some((r) => r && (r.value != null || r.note)) || Object.values(d.progress ?? {}).some((p) => p.touched || p.note));
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The value a progress draft holds: the dreamer's own, or the dream's shown progress (null while it loads again). */
 const progressValue = (d: ProgressDraft, dream: Dream, refreshing: boolean): number | null => (d.touched ? d.value : refreshing ? null : dream.progress ?? 0);
@@ -80,19 +95,44 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
   const dreams = useLastKnown(current) ?? [];
   const refreshing = !latest || !current;
 
-  const [selected, setSelected] = useState<RatingCategory[]>(() => fromQuery(params));
-  const [ratings, setRatings] = useState<Partial<Record<RatingCategory, RatingDraft>>>(() => Object.fromEntries(fromQuery(params).map((c) => [c, emptyRating()])));
+  // A reload (or the phone dropping the page in the background) brings back what was being written.
+  const [storedRaw, store] = useStoredDraft<StoredCheckIn>('check-in');
+  const stored = storedHasContent(storedRaw) ? storedRaw : null;
+  const storedRatings = (): [RatingCategory, RatingDraft][] => Object.entries(stored?.ratings ?? {}).filter(([c]) => isRatingCategory(c)).map(([c, r]) => [c as RatingCategory, { ...emptyRating(c as RatingCategory), isPrivate: false, value: r!.value, note: r!.note }]);
+  const storedProgress = (): [number, ProgressDraft][] => Object.entries(stored?.progress ?? {}).filter(([id]) => dreams.some((d) => d.id === Number(id))).map(([id, p]) => [Number(id), { ...emptyProgress(), isPrivate: false, ...p }]);
+  const [restored, setRestored] = useState(!!stored);
+
+  const [selected, setSelected] = useState<RatingCategory[]>(() => [...new Set([...fromQuery(params), ...storedRatings().map(([c]) => c)])]);
+  const [ratings, setRatings] = useState<Partial<Record<RatingCategory, RatingDraft>>>(() => Object.fromEntries([...fromQuery(params).map((c): [RatingCategory, RatingDraft] => [c, emptyRating(c)]), ...storedRatings()]));
   const [selectedDreams, setSelectedDreams] = useState<number[]>(() => {
     const id = Number(params.get('dream'));
-    return id && dreams.some((d) => d.id === id) ? [id] : [];
+    return [...new Set([...(id && dreams.some((d) => d.id === id) ? [id] : []), ...storedProgress().map(([d]) => d)])];
   });
   const [progress, setProgress] = useState<Record<number, ProgressDraft>>(() => {
     const id = Number(params.get('dream'));
     const d = dreams.find((x) => x.id === id);
-    return d ? { [d.id]: emptyProgress() } : {};
+    return { ...(d ? { [d.id]: emptyProgress() } : {}), ...Object.fromEntries(storedProgress()) };
   });
-  const [reflection, setReflection] = useState('');
-  const [reflectionPrivate, setReflectionPrivate] = useState(false);
+  const [reflection, setReflection] = useState(stored?.reflection ?? '');
+  const [reflectionPrivate, setReflectionPrivate] = useState(() => privacyDefault('reflection'));
+  // The card to bring into view: the one just added, or the first one when the page opens with cards already chosen.
+  const [reveal, setReveal] = useState<{ key: string; focus: boolean } | null>(() => {
+    const first = fromQuery(params)[0];
+    const id = Number(params.get('dream'));
+    return first ? { key: `rating-${first}`, focus: false } : id ? { key: `dream-${id}`, focus: false } : null;
+  });
+  const cardsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    // After the page's own scroll reset (a new page opens at the top), bring the card up under the top bar.
+    const frame = requestAnimationFrame(() => {
+      const card = cardsRef.current?.querySelector<HTMLElement>(`[data-card="${reveal.key}"]`);
+      if (!card) return;
+      card.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      if (reveal.focus) card.querySelector<HTMLElement>('[role="radio"][tabindex="0"], input[type="range"]')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reveal]);
   const [showDate, setShowDate] = useState(false);
   const [when, setWhen] = useState(() => toLocalInputValue(new Date().toISOString()));
   const [error, setError] = useState<string | null>(null);
@@ -101,15 +141,17 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
 
   const toggleCategory = (c: RatingCategory) => {
     setError(null);
+    if (!selected.includes(c)) setReveal({ key: `rating-${c}`, focus: true });
     setSelected((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]));
-    setRatings((r) => (r[c] ? r : { ...r, [c]: emptyRating() }));
+    setRatings((r) => (r[c] ? r : { ...r, [c]: emptyRating(c) }));
   };
   const toggleDream = (d: Dream) => {
     setError(null);
+    if (!selectedDreams.includes(d.id)) setReveal({ key: `dream-${d.id}`, focus: true });
     setSelectedDreams((s) => (s.includes(d.id) ? s.filter((x) => x !== d.id) : [...s, d.id]));
     setProgress((p) => (p[d.id] ? p : { ...p, [d.id]: emptyProgress() }));
   };
-  const setRating = (c: RatingCategory, patch: Partial<RatingDraft>) => setRatings((r) => ({ ...r, [c]: { ...(r[c] ?? emptyRating()), ...patch } }));
+  const setRating = (c: RatingCategory, patch: Partial<RatingDraft>) => setRatings((r) => ({ ...r, [c]: { ...(r[c] ?? emptyRating(c)), ...patch } }));
   const setProg = (id: number, patch: Partial<ProgressDraft>) => setProgress((p) => ({ ...p, [id]: { ...p[id]!, ...patch } }));
 
   const orderedSelected = [...CARE_CATEGORIES, ...PROGRAM_CATEGORIES].filter((c) => selected.includes(c));
@@ -118,8 +160,10 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
   const chosenDreams = sortedDreams.filter((d) => selectedDreams.includes(d.id));
   // A dream update that follows the dream's progress waits for it to load again; one starting from a private
   // update waits for the dreamer to choose its number (or make it private) before it is shared.
-  const waitingDreams = chosenDreams.filter((d) => progressValue(progress[d.id]!, d, refreshing) == null);
-  const choosingDreams = chosenDreams.filter((d) => needsChoice(progress[d.id]!, d, refreshing));
+  // A dream that was only picked, with nothing moved and nothing written, is not an update and is not saved.
+  const changedDreams = chosenDreams.filter((d) => progress[d.id]!.touched || !!progress[d.id]!.note.trim());
+  const waitingDreams = changedDreams.filter((d) => progressValue(progress[d.id]!, d, refreshing) == null);
+  const choosingDreams = changedDreams.filter((d) => needsChoice(progress[d.id]!, d, refreshing));
   const reflectionText = reflection.trim();
   // A cleared or half-typed date means "now"; one that can't be read, or is still to come, is pointed out.
   const whenTime = showDate && when ? new Date(when).getTime() : NaN;
@@ -128,7 +172,7 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
     : whenTime > Date.now() + FUTURE_SLACK_MS ? 'That date is still to come. Choose a date and time up to now.'
     : null;
   const dateChanged = showDate && !dateProblem && !Number.isNaN(whenTime) && when !== toLocalInputValue(new Date().toISOString());
-  const hasContent = completeRatings.length > 0 || chosenDreams.length > 0 || reflectionText.length > 0;
+  const hasContent = completeRatings.length > 0 || changedDreams.length > 0 || reflectionText.length > 0;
   const canSave = hasContent && !dateProblem && !waitingDreams.length && !choosingDreams.length && !create.isPending;
 
   // Parts that were private when private entries went out of view stay here, covered, until they're shown again —
@@ -139,9 +183,31 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
     ...(reflectionPrivate && reflectionText ? ['reflection'] : []),
   ]);
 
+  // Something has been written (picking a card alone is not writing): leaving asks first, and the tab keeps a copy.
+  const written =
+    orderedSelected.some((c) => ratings[c]?.value != null || !!ratings[c]?.note.trim()) ||
+    chosenDreams.some((d) => progress[d.id]!.touched || !!progress[d.id]!.note.trim()) ||
+    reflectionText.length > 0;
+  const saved = useRef(false);
+  useEffect(() => {
+    if (saved.current) return;
+    if (!written) { store(null); return; }
+    store({
+      ratings: Object.fromEntries(orderedSelected.filter((c) => !ratings[c]!.isPrivate).map((c) => [c, { value: ratings[c]!.value, note: ratings[c]!.notePrivate ? '' : ratings[c]!.note }])),
+      progress: Object.fromEntries(chosenDreams.filter((d) => !progress[d.id]!.isPrivate).map((d) => [d.id, { value: progress[d.id]!.value, touched: progress[d.id]!.touched, note: progress[d.id]!.notePrivate ? '' : progress[d.id]!.note }])),
+      reflection: reflectionPrivate ? '' : reflection,
+    });
+  });
+  // Leaving the page (after the "leave without saving?" question) lets the draft go; only a reload keeps it.
+  useEffect(() => () => store(null), [store]);
+  const startOver = () => {
+    setSelected([]); setRatings({}); setSelectedDreams([]); setProgress({}); setReflection(''); setError(null); setRestored(false);
+    store(null);
+  };
+
   const summary = [
     completeRatings.length ? `${completeRatings.length} rating${completeRatings.length === 1 ? '' : 's'}` : null,
-    chosenDreams.length ? `${chosenDreams.length} dream update${chosenDreams.length === 1 ? '' : 's'}` : null,
+    changedDreams.length ? `${changedDreams.length} dream update${changedDreams.length === 1 ? '' : 's'}` : null,
     reflectionText ? 'a reflection' : null,
   ].filter(Boolean);
   const summaryLine = summary.length <= 1 ? summary.join('') : `${summary.slice(0, -1).join(', ')} and ${summary[summary.length - 1]}`;
@@ -159,8 +225,8 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
         return { category: c, value: r.value!, isPrivate: r.isPrivate, ...(note ? { note, notePrivate: r.notePrivate || r.isPrivate } : {}) };
       });
     }
-    if (chosenDreams.length) {
-      input.progress = chosenDreams.map((d) => {
+    if (changedDreams.length) {
+      input.progress = changedDreams.map((d) => {
         const p = progress[d.id]!;
         const note = p.note.trim();
         return { dreamId: d.id, value: progressValue(p, d, refreshing)!, isPrivate: p.isPrivate, ...(note ? { note, notePrivate: p.notePrivate || p.isPrivate } : {}) };
@@ -179,12 +245,18 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
       (!input.reflection || input.reflection.isPrivate);
     create.mutate(input, {
       onSuccess: () => {
-        const [msg, kind] = savedToast(auth, anyPrivate, 'Check-in saved.', 'Check-in saved — the private parts are only visible to you.', allPrivate ? undefined : 'Check-in saved — the private parts are hidden right now.');
-        toast(msg, kind);
+        saved.current = true;
+        store(null);
+        for (const r of input.ratings ?? []) rememberPrivacy(`rating:${r.category}`, !!r.isPrivate);
+        if (input.progress?.length) rememberPrivacy('progress', input.progress.every((p) => p.isPrivate));
+        if (input.reflection) rememberPrivacy('reflection', !!input.reflection.isPrivate);
+        markHiddenPrivate(auth, [...(input.ratings ?? []).filter((r) => r.isPrivate).map((r) => `rating:${r.category}`), ...(input.progress ?? []).filter((p) => p.isPrivate).map((p) => `dream:${p.dreamId}`)]);
+        const [msg, kind, opts] = savedToast(auth, anyPrivate, 'Check-in saved.', 'Check-in saved — the private parts are only visible to you.', allPrivate ? undefined : 'Check-in saved — the private parts are hidden right now.');
+        toast(msg, kind, opts);
         // Checking in as the first step of a group session: tell the room it's done (not what was rated) and go back.
         const sid = Number(params.get('groupSession'));
-        if (sid) void post(`/groups/sessions/${sid}/checked-in`).catch(() => undefined).then(() => { void qc.invalidateQueries({ queryKey: ['groups'] }); nav(`/groups/session/${sid}`); });
-        else nav('/home');
+        if (sid) void post(`/groups/sessions/${sid}/checked-in`).catch(() => undefined).then(() => { void qc.invalidateQueries({ queryKey: ['groups'] }); nav(`/groups/session/${sid}`, { state: { skipGuard: true } }); });
+        else nav('/home', { state: { skipGuard: true } });
       },
       onError: (err) => setError(errorMessage(err)),
     });
@@ -200,7 +272,11 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
     // The page checks the date itself (a half-typed one is saved as now, as it says), so the browser's own checks
     // must not stop the save.
     <form className="page page-narrow dc-page dci-page" onSubmit={submit} noValidate data-testid="checkin-page" aria-busy={create.isPending || undefined}>
+      <DiscardGuard when={written && !create.isPending} title="Leave without saving?" body="Your check-in hasn’t been saved yet." />
+      {/* Cancel sits at the top, well away from Save; leaving with something written asks first. */}
+      <button type="button" className="dc-back dci-cancel" onClick={cancel} disabled={create.isPending} data-testid="checkin-cancel"><IconArrowLeft /> Cancel</button>
       <PageHeader eyebrow="Self check-in" title="Check in" lead="Rate whatever you’d like today — one area or all of them. Add a note where it helps, and choose what to share with your coach." />
+      {restored && written && <DraftRestored onDiscard={startOver} testId="checkin-restored" />}
 
       <Card className="dci-picker" data-testid="checkin-picker">
         <div className="dci-pick-group">
@@ -228,7 +304,7 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
             <div className="dci-pick-label">Dream progress</div>
             <div className="dci-chips" role="group" aria-label="Dreams">
               {sortedDreams.map((d) => (
-                <PickChip key={d.id} selected={selectedDreams.includes(d.id)} onClick={() => toggleDream(d)} title={`${d.slotLabel} · ${d.title}`} testId={`checkin-pick-dream-${d.id}`}>
+                <PickChip key={d.id} selected={selectedDreams.includes(d.id)} onClick={() => toggleDream(d)} testId={`checkin-pick-dream-${d.id}`}>
                   <IconStar /><span className="dci-pick-text">{d.title}</span>
                 </PickChip>
               ))}
@@ -241,18 +317,18 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
         <p className="muted small dci-nudge" data-testid="checkin-nudge">Pick an area or a dream above, or just write a reflection below — anything counts as a check-in.</p>
       )}
 
-      <div className="dci-cards">
+      <div className="dci-cards" ref={cardsRef}>
         {orderedSelected.map((c) => (
-          <RatingCard key={c} category={c} draft={ratings[c] ?? emptyRating()} last={latest?.[c]} refreshing={refreshing} covered={covered.has(`rating-${c}`)} noteCovered={covered.has(`rating-${c}-note`)} onChange={(patch) => setRating(c, patch)} onRemove={() => toggleCategory(c)} disabled={create.isPending} />
+          <RatingCard key={c} category={c} draft={ratings[c] ?? emptyRating(c)} last={latest?.[c]} refreshing={refreshing} covered={covered.has(`rating-${c}`)} noteCovered={covered.has(`rating-${c}-note`)} onChange={(patch) => setRating(c, patch)} onRemove={() => toggleCategory(c)} disabled={create.isPending} />
         ))}
         {chosenDreams.map((d) => (
           <ProgressCard key={d.id} dream={d} draft={progress[d.id]!} refreshing={refreshing} covered={covered.has(`dream-${d.id}`)} noteCovered={covered.has(`dream-${d.id}-note`)} onChange={(patch) => setProg(d.id, patch)} onRemove={() => toggleDream(d)} disabled={create.isPending} />
         ))}
 
-        <Card className="dci-card dci-reflection" data-testid="checkin-reflection-card">
+        <Card className="dci-card dci-reflection" role="group" aria-labelledby="dci-reflection-title" data-testid="checkin-reflection-card">
           <div className="dci-card-head">
             <div>
-              <h3>Anything else on your mind?</h3>
+              <h2 id="dci-reflection-title" className="dci-card-title">Anything else on your mind?</h2>
               <div className="muted small">An overall reflection for today. Optional.</div>
             </div>
           </div>
@@ -260,7 +336,7 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
             <>
               <TextArea value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="What’s on your mind today?" aria-label="Reflection" rows={3} maxLength={8000} disabled={create.isPending} data-testid="checkin-reflection" />
               <div className="row-wrap dc-privacy-row">
-                <span data-testid="checkin-reflection-privacy"><PrivacyToggle size="sm" value={reflectionPrivate} onChange={setReflectionPrivate} labels={['Reflection shared with coach', 'Reflection private']} /></span>
+                <ShareChoice testId="checkin-reflection-privacy" value={reflectionPrivate} onChange={setReflectionPrivate} labels={['Reflection shared with coach', 'Reflection private']} />
               </div>
             </>
           )}
@@ -282,10 +358,12 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
         </div>
       </div>
 
+      <WhoCanSee />
+
       {error && <div className="callout callout-muted" role="alert" data-testid="checkin-error"><IconInfo /><span>{error}</span></div>}
 
-      <div className="dci-footer" data-testid="checkin-footer">
-        <div className="dci-footer-text muted small">
+      <div className="action-bar dci-footer" data-testid="checkin-footer">
+        <div className="action-bar-text dci-footer-text" role="status">
           {canSave || create.isPending
             ? <>Saving {summaryLine}{dateChanged ? ` · dated ${fmtDate(new Date(whenTime).toISOString())}` : ''}{incompleteRatings.length ? ` · ${incompleteRatings.map((c) => CATEGORY_META[c].label).join(', ')} still need${incompleteRatings.length === 1 ? 's' : ''} a number` : ''}</>
             : hasContent && dateProblem
@@ -298,10 +376,7 @@ function CheckInForm({ latest, dreams: current }: { latest: Partial<Record<Ratin
                 ? <>Choose a number for {incompleteRatings.map((c) => CATEGORY_META[c].label).join(', ')} to save</>
                 : <>Nothing to save yet</>}
         </div>
-        <div className="row">
-          <Button variant="ghost" onClick={cancel} disabled={create.isPending} data-testid="checkin-cancel">Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!canSave} loading={create.isPending} data-testid="checkin-save">Save check-in</Button>
-        </div>
+        <Button type="submit" variant="primary" disabled={!canSave} loading={create.isPending} data-testid="checkin-save">Save check-in</Button>
       </div>
     </form>
   );
@@ -332,12 +407,13 @@ function RatingCard({ category, draft, last, refreshing, covered, noteCovered, o
 }) {
   const m = CATEGORY_META[category];
   const hasNote = draft.note.trim().length > 0;
+  const titleId = useId();
   return (
-    <Card className="dci-card" style={catVars(category)} data-testid={`checkin-card-${category}`}>
+    <Card className="dci-card" style={catVars(category)} role="group" aria-labelledby={titleId} data-card={`rating-${category}`} data-testid={`checkin-card-${category}`}>
       <div className="dci-card-head">
         <div>
+          <h2 id={titleId} className="dci-card-title"><span className="dci-pick-dot" aria-hidden />{m.label}</h2>
           <div className="row-wrap">
-            <CategoryChip category={category} />
             <span className="muted small tnum" data-testid={`checkin-last-${category}`}>
               {last ? `Last: ${last.value} · ${fmtDate(last.occurredAt)} · ${last.source === 'session' ? 'session' : 'self check-in'}` : refreshing ? '…' : 'Not rated yet'}
             </span>
@@ -359,8 +435,10 @@ function RatingCard({ category, draft, last, refreshing, covered, noteCovered, o
           </div>
           {noteCovered ? <CoveredDraft testId={`checkin-covered-note-${category}`} /> : <TextArea value={draft.note} onChange={(e) => onChange({ note: e.target.value })} placeholder="Add a note (optional)" aria-label={`${m.label} note`} rows={2} maxLength={4000} disabled={disabled} data-testid={`checkin-note-${category}`} />}
           <div className="row-wrap dc-privacy-row">
-            <span data-testid={`checkin-privacy-${category}`}><PrivacyToggle size="sm" value={draft.isPrivate} onChange={(v) => onChange({ isPrivate: v })} labels={['Rating shared with coach', 'Rating private']} /></span>
-            {hasNote && !noteCovered && <span data-testid={`checkin-note-privacy-${category}`}>{draft.isPrivate ? <NotePrivateWith parent="rating" /> : <PrivacyToggle size="sm" value={draft.notePrivate} onChange={(v) => onChange({ notePrivate: v })} labels={['Note shared with coach', 'Note private']} />}</span>}
+            <ShareChoice caption="Rating" testId={`checkin-privacy-${category}`} value={draft.isPrivate} onChange={(v) => onChange({ isPrivate: v })} labels={[`${m.label} rating shared with coach`, `${m.label} rating private`]} />
+            {hasNote && !noteCovered && (draft.isPrivate
+              ? <span data-testid={`checkin-note-privacy-${category}`}><NotePrivateWith parent="rating" /></span>
+              : <ShareChoice caption="Note" testId={`checkin-note-privacy-${category}`} value={draft.notePrivate} onChange={(v) => onChange({ notePrivate: v })} labels={[`${m.label} note shared with coach`, `${m.label} note private`]} />)}
           </div>
         </>
       )}
@@ -382,12 +460,13 @@ function ProgressCard({ dream, draft, refreshing, covered, noteCovered, onChange
   const hasNote = draft.note.trim().length > 0;
   const value = progressValue(draft, dream, refreshing);
   const diff = value != null && !refreshing && dream.progress != null ? value - dream.progress : null;
+  const titleId = useId();
   return (
-    <Card className="dci-card dci-dream" data-testid={`checkin-dream-${dream.id}`}>
+    <Card className="dci-card dci-dream" role="group" aria-labelledby={titleId} data-card={`dream-${dream.id}`} data-testid={`checkin-dream-${dream.id}`}>
       <div className="dci-card-head">
         <div className="grow">
           <div className="dc-eyebrow">{dream.slotLabel}</div>
-          <h3 className="dci-dream-title">{dream.title}</h3>
+          <h2 id={titleId} className="dci-dream-title">{dream.title}</h2>
           <div className="row-wrap">
             <span className="muted small tnum">{refreshing ? '…' : dream.progress != null ? `Now ${dream.progress}%${dream.progressAt ? ` · ${fmtDate(dream.progressAt)}` : ''}` : 'No progress recorded yet'}</span>
             {!refreshing && dream.progressIsPrivate && <span data-testid={`checkin-dream-private-${dream.id}`}><PrivateChip /></span>}
@@ -400,13 +479,15 @@ function ProgressCard({ dream, draft, refreshing, covered, noteCovered, onChange
           <Bar value={value} large label={`${dream.title} progress`} />
           <PercentInput value={value} onChange={(v) => onChange({ value: v, touched: true })} label={`${dream.title} progress`} disabled={disabled || value == null} />
           <div className="row-wrap dci-under">
-            <span className="small tnum"><b>{value == null ? '…' : `${value}%`}</b>{diff != null && <span className="muted"> · {diff === 0 ? 'same as before' : `${diff > 0 ? '+' : '−'}${plural(Math.abs(diff), 'pt')}`}</span>}</span>
+            <span className="small tnum"><b>{value == null ? '…' : `${value}%`}</b>{diff != null && <span className="muted"> · {diff === 0 ? 'same as before' : `${diff > 0 ? 'up' : 'down'} ${plural(Math.abs(diff), 'point')}`}</span>}</span>
             {needsChoice(draft, dream, refreshing) && <span className="muted small" data-testid={`checkin-dream-choose-${dream.id}`}>Your latest update is private — choose the number to share, or make this update private.</span>}
           </div>
           {noteCovered ? <CoveredDraft testId={`checkin-dream-covered-note-${dream.id}`} /> : <TextArea value={draft.note} onChange={(e) => onChange({ note: e.target.value })} placeholder="What moved, or what got in the way? (optional)" aria-label={`${dream.title} note`} rows={2} maxLength={4000} disabled={disabled} data-testid={`checkin-dream-note-${dream.id}`} />}
           <div className="row-wrap dc-privacy-row">
-            <span data-testid={`checkin-dream-privacy-${dream.id}`}><PrivacyToggle size="sm" value={draft.isPrivate} onChange={(v) => onChange({ isPrivate: v })} labels={['Progress shared with coach', 'Progress private']} /></span>
-            {hasNote && !noteCovered && <span data-testid={`checkin-dream-note-privacy-${dream.id}`}>{draft.isPrivate ? <NotePrivateWith parent="update" /> : <PrivacyToggle size="sm" value={draft.notePrivate} onChange={(v) => onChange({ notePrivate: v })} labels={['Note shared with coach', 'Note private']} />}</span>}
+            <ShareChoice caption="Progress" testId={`checkin-dream-privacy-${dream.id}`} value={draft.isPrivate} onChange={(v) => onChange({ isPrivate: v })} labels={[`${dream.title} progress shared with coach`, `${dream.title} progress private`]} />
+            {hasNote && !noteCovered && (draft.isPrivate
+              ? <span data-testid={`checkin-dream-note-privacy-${dream.id}`}><NotePrivateWith parent="update" /></span>
+              : <ShareChoice caption="Note" testId={`checkin-dream-note-privacy-${dream.id}`} value={draft.notePrivate} onChange={(v) => onChange({ notePrivate: v })} labels={[`${dream.title} note shared with coach`, `${dream.title} note private`]} />)}
           </div>
         </>
       )}

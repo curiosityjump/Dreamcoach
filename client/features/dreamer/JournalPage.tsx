@@ -8,7 +8,7 @@
  * filter here is the "Private only" chip, which narrows the already-visible list
  * and exists only while private entries are unlocked.
  */
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '@shared/care';
 import type { CoachingSession, Dream, JournalEntry, TimelineItem } from '@shared/types';
@@ -16,17 +16,20 @@ import { useCreateJournal, useDreams, useJournal, useOverview, useTimeline } fro
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useToast } from '@/components/toast';
-import { Button, Card, EmptyState, PageHeader, PrivacyToggle, Segmented, Skeleton, TextArea } from '@/components/ui';
+import { Button, Card, ConfirmDialog, DiscardGuard, EmptyState, PageHeader, PrivacyToggle, Segmented, Skeleton, TextArea } from '@/components/ui';
 import { IconInfo, IconLock, IconPen, IconSearch, IconStar, IconUnlock } from '@/components/icons';
-import { JournalEntryCard, TimelineFeed } from '@/features/shared/Timeline';
+import { JournalEntryCard, TimelineFeed, entryWhen } from '@/features/shared/Timeline';
 import { dayHeading, dayKey, firstName, plural } from '@/lib/format';
-import { CoveredDraft, KeepDrafts, useCovered, useLastKnown } from './drafts';
+import { CoveredDraft, DraftRestored, KeepDrafts, useCovered, useLastKnown, useStoredDraft } from './drafts';
+import { WhoCanSee, privacyDefault, rememberPrivacy } from './CareShared';
+import { PRIVATE_HIDDEN_MSG, showPrivateOption } from '@/features/shared/PrivacyControl';
 
 type View = 'reflections' | 'everything';
 type DreamRef = Pick<Dream, 'id' | 'title' | 'slot'>;
 
 const PAGE = 30;
-const PRIVATE_HIDDEN_MSG = 'Saved as private — private entries are currently hidden.';
+/** The composer's draft as kept in the tab (never a private one). */
+interface StoredReflection { body: string; dreamId: number | null; category: CareCategory | null }
 
 interface Filters {
   dreamId: number | null;
@@ -126,7 +129,8 @@ function Journal() {
   const [shownCount, setShownCount] = useState(PAGE);
 
   // Composer: open when asked for (?compose=1), when the journal is still empty, or when the dreamer taps the prompt.
-  const [composerOpen, setComposerOpen] = useState<boolean | null>(composeParam ? true : null);
+  const [storedDraft] = useStoredDraft<StoredReflection>('journal');
+  const [composerOpen, setComposerOpen] = useState<boolean | null>(composeParam || storedDraft?.body?.trim() ? true : null);
   const [focusComposer, setFocusComposer] = useState(composeParam);
   const journalEmpty = journal.isSuccess && journal.data.length === 0;
   const composerExpanded = composerOpen ?? journalEmpty;
@@ -146,7 +150,7 @@ function Journal() {
   useEffect(() => { setShownCount(PAGE); }, [filtersKey]);
 
   const entries = useMemo(() => {
-    const all = [...(journal.data ?? [])].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+    const all = [...(journal.data ?? [])].sort((a, b) => Date.parse(entryWhen(b)) - Date.parse(entryWhen(a)));
     return all.filter((e) => entryMatches(e, filters, dreamRefs, q));
   }, [journal.data, filters, dreamRefs, q]);
   const items = useMemo(() => (timeline.data ?? []).filter((it) => itemMatches(it, filters, dreamRefs, q)), [timeline.data, filters, dreamRefs, q]);
@@ -189,7 +193,7 @@ function Journal() {
           <Segmented<View> value={view} onChange={setView} ariaLabel="What to show" options={[{ value: 'reflections', label: 'Reflections' }, { value: 'everything', label: 'Everything' }]} />
         </div>
         {active.isSuccess && (
-          <span className="dj-count muted small tnum" data-testid="journal-count">
+          <span className="dj-count muted small tnum" role="status" data-testid="journal-count">
             {hasMore ? `Showing ${Math.min(shownCount, total)} of ${total}` : view === 'reflections' ? plural(total, 'reflection') : plural(total, 'entry', 'entries')}
             {filtering && total > 0 ? ' · filtered' : ''}
           </span>
@@ -260,10 +264,10 @@ function ReflectionsList({ entries, dreams }: { entries: JournalEntry[]; dreams:
   const days = useMemo(() => {
     const out: { key: string; at: string; items: JournalEntry[] }[] = [];
     for (const e of entries) {
-      const key = dayKey(e.occurredAt);
+      const key = dayKey(entryWhen(e));
       const last = out[out.length - 1];
       if (last && last.key === key) last.items.push(e);
-      else out.push({ key, at: e.occurredAt, items: [e] });
+      else out.push({ key, at: entryWhen(e), items: [e] });
     }
     return out;
   }, [entries]);
@@ -300,7 +304,13 @@ function FilterBar({ filters, onChange, dreams, categories, showPrivate, placeho
           data-testid="journal-search"
         />
       </div>
-      <div className="dj-chips" role="group" aria-label="Filter by">
+      <div className="dj-chips scroll-cue" role="group" aria-label="Filter by">
+        {/* First on the rail: on a phone the last chip is several screens to the right. */}
+        {showPrivate && (
+          <button type="button" className="dj-filter-chip dj-filter-private" aria-pressed={filters.privateOnly} onClick={() => set({ privateOnly: !filters.privateOnly })} data-testid="journal-filter-private">
+            <IconLock /> Private only
+          </button>
+        )}
         {dreams.map((d) => (
           <button
             key={d.id}
@@ -330,11 +340,6 @@ function FilterBar({ filters, onChange, dreams, categories, showPrivate, placeho
             </button>
           );
         })}
-        {showPrivate && (
-          <button type="button" className="dj-filter-chip dj-filter-private" aria-pressed={filters.privateOnly} onClick={() => set({ privateOnly: !filters.privateOnly })} data-testid="journal-filter-private">
-            <IconLock /> Private only
-          </button>
-        )}
         {/* After the chips, so applying a filter never moves the one just clicked (phones show it first on the rail). */}
         {clearable && (
           <button type="button" className="dj-text-btn dj-filters-clear" onClick={() => onChange(NO_FILTERS)} data-testid="journal-filters-clear">Clear</button>
@@ -359,18 +364,28 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
   const { auth } = useAuth();
   const { toast } = useToast();
   const create = useCreateJournal('me');
-  const [body, setBody] = useState('');
-  const [dreamId, setDreamId] = useState<number | null>(null);
-  const [category, setCategory] = useState<CareCategory | null>(null);
-  const [isPrivate, setIsPrivate] = useState(false);
+  // A reload (or the phone dropping the page in the background) brings a shared draft back; a private one is
+  // never written to storage.
+  const [stored, store] = useStoredDraft<StoredReflection>('journal');
+  const [body, setBody] = useState(stored?.body ?? '');
+  const [dreamId, setDreamId] = useState<number | null>(stored?.dreamId ?? null);
+  const [category, setCategory] = useState<CareCategory | null>(stored?.category && isCareCategory(stored.category) ? stored.category : null);
+  // Starts with the choice last saved on this device (a restored draft was a shared one).
+  const [isPrivate, setIsPrivate] = useState(() => !stored?.body && privacyDefault('journal'));
   const [error, setError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(!!stored?.body?.trim());
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const leaving = useRef(false);
 
   const trimmed = body.trim();
   const canSubmit = trimmed.length > 0 && !create.isPending;
   // A private reflection being written stays here, covered, while private entries are hidden.
   const [covered, uncover] = useCovered(isPrivate && trimmed.length > 0);
 
-  const reset = () => { setBody(''); setDreamId(null); setCategory(null); setIsPrivate(false); setError(null); uncover(); };
+  useEffect(() => { if (!leaving.current) store(trimmed && !isPrivate ? { body, dreamId, category } : null); });
+  useEffect(() => () => { leaving.current = true; store(null); }, [store]);
+
+  const reset = () => { setBody(''); setDreamId(null); setCategory(null); setIsPrivate(privacyDefault('journal')); setError(null); setRestored(false); setConfirmCancel(false); uncover(); };
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -381,8 +396,9 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
       {
         // Judge by what was asked for: a private reflection saved while private entries are hidden comes back as null.
         onSuccess: () => {
-          if (isPrivate) toast(auth?.privateUnlocked ? 'Saved as a private reflection — only you can see it.' : PRIVATE_HIDDEN_MSG, 'private');
+          if (isPrivate) toast(auth?.privateUnlocked ? 'Saved as a private reflection — only you can see it.' : PRIVATE_HIDDEN_MSG, 'private', showPrivateOption(auth));
           else toast('Reflection saved.');
+          rememberPrivacy('journal', isPrivate);
           reset();
           onClose();
         },
@@ -391,7 +407,9 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
     );
   };
 
-  const cancel = () => { reset(); onClose(); };
+  const discard = () => { reset(); onClose(); };
+  // Cancel with something written asks first: one stray tap must not lose a reflection.
+  const cancel = () => { if (trimmed) setConfirmCancel(true); else discard(); };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
     if (e.key === 'Escape' && canClose) { e.preventDefault(); cancel(); }
@@ -410,7 +428,10 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
   const who = coachName ? firstName(coachName) : 'your coach';
   return (
     <Card className="dj-composer-card">
+      <DiscardGuard when={trimmed.length > 0 && !create.isPending} title="Leave without saving?" body="Your reflection hasn’t been saved yet." />
+      <ConfirmDialog open={confirmCancel} onClose={() => setConfirmCancel(false)} onConfirm={discard} title="Discard what you wrote?" body="Your reflection hasn’t been saved." confirmLabel="Discard" cancelLabel="Keep editing" danger />
       <form className="dj-composer" onSubmit={submit} data-testid="journal-composer" aria-busy={create.isPending || undefined}>
+        {restored && trimmed.length > 0 && <DraftRestored onDiscard={reset} testId="journal-restored" />}
         {covered ? <CoveredDraft testId="journal-composer-covered" /> : (
           <TextArea
             value={body}
@@ -451,7 +472,7 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
                 <option value="">CARE area</option>
                 {CARE_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_META[c].label}</option>)}
               </select>
-              <span data-testid="journal-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" /></span>
+              <span data-testid="journal-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" coachName={coachName ? firstName(coachName) : undefined} labels={['Reflection shared with coach', 'Reflection private']} /></span>
             </>
           )}
           <div className="dj-composer-actions">
@@ -463,11 +484,12 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
           <p className="dj-composer-hint muted tiny" data-testid="journal-composer-hint">
             {isPrivate ? <IconLock /> : <IconUnlock />}
             <span>
-              {isPrivate ? 'Only you can see this reflection.' : `${who === 'your coach' ? 'Your coach' : who} can read this — switch to Private to keep it to yourself.`}
+              {isPrivate ? 'Only you can see this reflection.' : `${who === 'your coach' ? 'Your coach' : who} can read this — choose “Only me” to keep it to yourself.`}
               <span className="hide-mobile"> · Cmd/Ctrl + Enter saves.</span>
             </span>
           </p>
         )}
+        {!covered && <WhoCanSee>{' '}</WhoCanSee>}
         {error && <div className="callout callout-muted" role="alert"><IconInfo /><span>{error}</span></div>}
       </form>
     </Card>

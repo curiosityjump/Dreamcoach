@@ -19,6 +19,7 @@ import { presentPath, staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
 import { Avatar, Bar, Button, Card, CardHead, CategoryChip, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, SourceChip, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconCalendar, IconCheck, IconClock, IconEdit, IconInfo, IconPresent, IconRotate, IconTrash } from '@/components/icons';
+import { isTouch } from '@/lib/page';
 import { dayKey, fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, relativeTime, toLocalInputValue } from '@/lib/format';
 import { ActionComposer, ActionList, type ActionComposerHandle, type OpenActionEdit } from '@/features/shared/ActionItems';
 import { SessionGridView } from './SessionGridView';
@@ -209,6 +210,7 @@ export function SessionWorkspacePage() {
   const [editValues, setEditValues] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [confirmComplete, setConfirmComplete] = useState(false);
   const [gridStatus, setGridStatus] = useState<SaveStatus>('idle');
   const [dateBusy, setDateBusy] = useState(false);
 
@@ -398,6 +400,10 @@ export function SessionWorkspacePage() {
   const recordedNothing = (x: CoachingSession) => Object.keys(x.ratings).length === 0 && Object.keys(x.progress).length === 0 && !notes.text.trim() && !focus.text.trim() && x.actionsCreated === 0 && !journalHere;
   const nothingRecorded = !!s && recordedNothing(s) && gridUnsaved === 0 && gridStatus !== 'saving';
   const isEmpty = nothingRecorded && !draftTitle;
+  // A session opened empty (just started, perhaps by a stray tap) keeps a line under the header for as long as
+  // the page is open: first the way to discard it, then a plain note, so nothing below jumps on the first number.
+  const openedEmpty = useRef<boolean | null>(null);
+  if (openedEmpty.current == null && s && grid.data && !journal.isLoading) openedEmpty.current = s.status === 'in_progress' && isEmpty;
 
   // A number out of range is never sent, so completing would quietly leave it out. Pressing Complete isn't
   // moving on from its cell (which would put the last value back): the cell keeps the number and its hint,
@@ -410,7 +416,7 @@ export function SessionWorkspacePage() {
     const key = cell.dataset.csCell ?? '';
     const rating = key.startsWith('rating-') ? (key.slice('rating-'.length) as RatingCategory) : null;
     const name = rating ? CATEGORY_META[rating]?.label : dreamList.find((d) => key === `progress-${d.id}`)?.title;
-    const range = rating ? `${RATING_MIN}–${RATING_MAX}` : `${PROGRESS_MIN}–${PROGRESS_MAX}`;
+    const range = rating ? `${RATING_MIN} to ${RATING_MAX}` : `${PROGRESS_MIN} to ${PROGRESS_MAX}`;
     toast(`${name ?? 'A value in the grid'}: enter ${range}, or clear it.`, 'error');
     cell.focus({ preventScroll: true });
     cell.select();
@@ -420,7 +426,7 @@ export function SessionWorkspacePage() {
 
   const [finishing, setFinishing] = useState(false);
   const finishingRef = useRef(false);
-  const complete = async ({ anyway = false, typed }: { anyway?: boolean; typed?: 'save' | 'discard' } = {}) => {
+  const complete = async ({ anyway = false, confirmed = false, typed }: { anyway?: boolean; confirmed?: boolean; typed?: 'save' | 'discard' } = {}) => {
     if (!s || finishingRef.current) return;
     if (refuseOutOfRange()) return;
     if (hasTyped()) {
@@ -448,6 +454,9 @@ export function SessionWorkspacePage() {
       // An empty session would still count as a session run (and the dreamer as seen), so ask first.
       if (!anyway && !addedHere.current && recordedNothing(latest)) { setConfirmEmpty(true); return; }
       setConfirmEmpty(false);
+      // Completing ends the session for the dreamer too, so one look at what is filled in comes first.
+      if (!anyway && !confirmed) { setConfirmComplete(true); return; }
+      setConfirmComplete(false);
       updateSession.mutate(
         { sessionId: sid, status: 'completed', ...(notes.isDirty() ? { notes: notes.text } : {}), ...(focus.isDirty() ? { focus: focus.text } : {}) },
         {
@@ -606,9 +615,12 @@ export function SessionWorkspacePage() {
     window.setTimeout(() => input?.focus({ preventScroll: true }), 350);
   };
 
-  const steps: { n: number; label: string; hint: string; done: boolean; manual?: boolean; go: () => void; testId: string }[] = [
-    { n: 1, label: 'CARE ratings', hint: 'The four areas, 0–10', done: careDone, go: () => focusCell('rating-contribution'), testId: 'step-care' },
-    { n: 2, label: 'Dream progress', hint: 'Where each dream stands today', done: progressDone, go: () => focusCell(dreamList[0] ? `progress-${dreamList[0].id}` : 'rating-contribution'), testId: 'step-dreams' },
+  // How far a step with several values has got ("3 of 4"), for the summary before completing.
+  const careCount = s ? CARE_CATEGORIES.filter((c) => s.ratings[c] != null).length : 0;
+  const progressCount = s ? dreamList.filter((d) => s.progress[d.id] != null).length : 0;
+  const steps: { n: number; label: string; hint: string; done: boolean; part?: string; manual?: boolean; go: () => void; testId: string }[] = [
+    { n: 1, label: 'CARE ratings', hint: 'The four areas, 0–10', done: careDone, part: careCount > 0 ? `${careCount} of ${CARE_CATEGORIES.length} filled in` : undefined, go: () => focusCell('rating-contribution'), testId: 'step-care' },
+    { n: 2, label: 'Dream progress', hint: 'Where each dream stands today', done: progressDone, part: progressCount > 0 ? `${progressCount} of ${dreamList.length} filled in` : undefined, go: () => focusCell(dreamList[0] ? `progress-${dreamList[0].id}` : 'rating-contribution'), testId: 'step-dreams' },
     { n: 3, label: 'Review previous actions', hint: 'Celebrate, complete, or set aside', done: reviewed, manual: true, go: focusReview, testId: 'step-review' },
     { n: 4, label: 'Commitment', hint: 'How committed right now, 0–10', done: !!commitmentDone, go: () => focusCell('rating-commitment'), testId: 'step-commitment' },
     { n: 5, label: 'New focus & actions', hint: 'What matters for the coming period', done: focusDone, go: () => { scrollTo(newRef.current); window.setTimeout(() => document.getElementById('cs-focus')?.focus({ preventScroll: true }), 350); }, testId: 'step-focus' },
@@ -661,19 +673,35 @@ export function SessionWorkspacePage() {
             </div>
           </div>
           <div className="cs-head-actions">
-            <a className="btn btn-secondary" href={presentPath(id, sid)} target="_blank" rel="noopener noreferrer" data-testid="session-present" title="Open the presentation view in a new tab for screen sharing">
-              <IconPresent /> Present
-            </a>
+            {/* A phone or tablet has no second window to share: Present opens in place and its Back link returns here. */}
+            {isTouch() ? (
+              <Link className="btn btn-secondary" to={presentPath(id, sid)} data-testid="session-present"><IconPresent /> Present</Link>
+            ) : (
+              <a className="btn btn-secondary" href={presentPath(id, sid)} target="_blank" rel="noopener noreferrer" data-testid="session-present" title="Open the presentation view in a new tab for screen sharing">
+                <IconPresent /> Present<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            )}
             {isCompleted ? (
               <Button variant="secondary" onClick={reopen} loading={updateSession.isPending} data-testid="session-reopen"><IconRotate /> Reopen</Button>
             ) : (
               <Button variant="primary" onMouseDown={keepOutOfRange} onClick={() => void complete()} loading={finishing || updateSession.isPending} data-testid="session-complete"><IconCheck /> Complete session</Button>
             )}
-            {!isCompleted && isEmpty && (
-              <Button variant="ghost" icon onClick={() => setConfirmDelete(true)} aria-label="Delete this empty session" title="Delete this empty session" data-testid="session-delete"><IconTrash /></Button>
-            )}
           </div>
         </div>
+        {!isCompleted && (openedEmpty.current || isEmpty) && (
+          <div className="cs-new-note split" data-testid="session-new-note">
+            {isEmpty ? (
+              <>
+                <span className="split-text">Session {s.number} has started. Nothing is recorded yet.</span>
+                <span className="split-actions">
+                  <button type="button" className="cs-text-btn cs-discard" onClick={() => setConfirmDelete(true)} data-testid="session-delete"><IconTrash /> Started by mistake? Discard it</button>
+                </span>
+              </>
+            ) : (
+              <span className="split-text">Everything you enter is saved as you go. Complete the session when you’re done.</span>
+            )}
+          </div>
+        )}
       </header>
 
       <div className="cs-layout">
@@ -681,7 +709,7 @@ export function SessionWorkspacePage() {
         <aside className="cs-side">
           <Card className="cs-card cs-steps-card" pad="sm" data-testid="session-steps">
             <div className="cs-steps-head">
-              <h3>Session flow</h3>
+              <h2>Session flow</h2>
               <span className="cs-steps-count tnum" data-testid="steps-count">{doneCount} of {steps.length}</span>
             </div>
             <ol className="cs-steps">
@@ -706,7 +734,7 @@ export function SessionWorkspacePage() {
 
           <Card className="cs-card" pad="sm" data-testid="since-last-session">
             <div className="cs-side-head">
-              <h3>Since last session</h3>
+              <h2>Since last session</h2>
               <span className="muted tiny" data-testid="since-window">{sinceLabel}{sinceUntil}</span>
             </div>
             <SinceList checkIns={since.checkIns} reflections={since.reflections} dreams={dreamList} noteSubject={noteSubject} loading={checkIns.isLoading || journal.isLoading} />
@@ -714,8 +742,8 @@ export function SessionWorkspacePage() {
 
           <Card className="cs-card" pad="sm" data-testid="dreams-glance">
             <div className="cs-side-head">
-              <h3>Dreams at a glance</h3>
-              <span className="muted tiny">{previousSession ? `S${previousSession.number} → ${isToday ? 'today' : `S${s.number}`}` : isToday ? 'today' : `Session ${s.number}`}</span>
+              <h2>Dreams at a glance</h2>
+              <span className="muted tiny">{previousSession ? `Session ${previousSession.number} → ${isToday ? 'today' : `session ${s.number}`}` : isToday ? 'today' : `Session ${s.number}`}</span>
             </div>
             <ul className="cs-glance">
               {dreamList.map((d) => {
@@ -726,7 +754,7 @@ export function SessionWorkspacePage() {
                     <div className="cs-glance-top">
                       <span className="cs-glance-title" title={d.title}>{d.title}</span>
                       <span className="cs-glance-vals tnum">
-                        {prev != null && <span className="muted">{prev}% →</span>} <b>{now == null ? '–' : `${now}%`}</b>
+                        {prev != null && <span className="muted">{prev}% <span aria-hidden>→</span><span className="sr-only">then</span></span>} <b>{now == null ? <><span aria-hidden>–</span><span className="sr-only">not recorded yet</span></> : `${now}%`}</b>
                       </span>
                     </div>
                     <Bar value={now} color="var(--gold)" label={`${d.title} progress ${isToday ? 'today' : `in Session ${s.number}`}`} />
@@ -761,7 +789,7 @@ export function SessionWorkspacePage() {
                 <>
                   <span className="cs-hint-keys">Type a number, then <span className="kbd">Enter</span> or <span className="kbd">↓</span> moves down. </span>
                   <span className="cs-hint-touch">Tap a cell to enter a number. </span>
-                  Changes save instantly.
+                  Changes save instantly. The small figure beside a number is the change since the session before (pts = percentage points).
                 </>
               ) : 'Reopen the session or choose “Edit values” to change a number.'}
             </p>
@@ -848,6 +876,33 @@ export function SessionWorkspacePage() {
         danger
         loading={deleteSession.isPending}
       />
+
+      <Modal
+        open={confirmComplete}
+        onClose={() => setConfirmComplete(false)}
+        title={`Complete session ${s.number} with ${dreamer.name.split(' ')[0]}?`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmComplete(false)} data-testid="complete-cancel">Keep working</Button>
+            <Button variant="primary" onClick={() => void complete({ confirmed: true })} loading={finishing || updateSession.isPending} data-testid="complete-confirm"><IconCheck /> Complete session</Button>
+          </>
+        }
+      >
+        <div className="stack" data-testid="complete-summary">
+          <ul className="cs-finish">
+            {steps.map((st) => (
+              <li key={st.n} className={st.done ? 'is-done' : 'is-open'}>
+                <span className="cs-finish-mark" aria-hidden>{st.done ? <IconCheck /> : '–'}</span>
+                <span className="cs-finish-label">{st.label}</span>
+                <span className="cs-finish-state">{st.done ? 'Done' : st.part ?? (st.manual ? 'Not ticked' : 'Not filled in')}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">
+            {doneCount === steps.length ? 'Everything is filled in.' : 'It’s fine to complete with gaps.'} The session then shows as completed for {dreamer.name.split(' ')[0]}. You can reopen it later to change anything.
+          </p>
+        </div>
+      </Modal>
 
       <Modal
         open={confirmEmpty}
@@ -998,7 +1053,7 @@ function NoteSubjectLine({ subject, dreamTitle }: { subject: NoteSubject | null;
     <div className="cs-since-vals cs-since-about" data-testid="since-note-subject">
       <span className="muted tiny">Note on Session {subject.session}</span>
       {'category' in subject ? (
-        <span className="cs-since-val"><CategoryChip category={subject.category} short />{subject.value != null && <b className="tnum">{subject.value}</b>}</span>
+        <span className="cs-since-val"><CategoryChip category={subject.category} />{subject.value != null && <b className="tnum">{subject.value}</b>}</span>
       ) : (
         <span className="cs-since-val cs-since-prog" title={dreamTitle(subject.dreamId)}>
           <span className="cs-since-prog-title">{dreamTitle(subject.dreamId)}</span>
@@ -1019,7 +1074,7 @@ function CheckInBody({ c, dreamTitle }: { c: CheckIn; dreamTitle: (id: number) =
         <div className="cs-since-vals">
           {c.ratings.map((r) => (
             <span key={r.id} className="cs-since-val" data-testid="since-rating">
-              <CategoryChip category={r.category} short />
+              <CategoryChip category={r.category} />
               <b className="tnum">{r.value}</b>
             </span>
           ))}

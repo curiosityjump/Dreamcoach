@@ -1,9 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
+import { useBlocker } from 'react-router';
 import { CATEGORY_META, type RatingCategory } from '@shared/care';
 import type { EntrySource } from '@shared/types';
 import { textShade } from '@/lib/color';
-import { IconCheck, IconLock, IconUnlock, IconX } from './icons';
+import { isTouch, useScrollCue } from '@/lib/page';
+import { IconCheck, IconLock, IconMinus, IconPlus, IconUnlock, IconX } from './icons';
 
 /* ---------- Button ---------- */
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold' | 'default';
@@ -32,14 +34,16 @@ export function Card({ children, className = '', pad = true, soft, ...rest }: { 
     </div>
   );
 }
-export function CardHead({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+/** A card's title row. The title is an h2 (cards sit straight under the page's h1); pass level={3} for a card inside a titled section. */
+export function CardHead({ title, sub, actions, level = 2 }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; level?: 2 | 3 }) {
+  const H = level === 3 ? 'h3' : 'h2';
   return (
     <div className="card-head">
-      <div>
-        <h3>{title}</h3>
+      <div className="card-head-text">
+        <H className="card-title">{title}</H>
         {sub && <div className="card-sub">{sub}</div>}
       </div>
-      {actions && <div className="row">{actions}</div>}
+      {actions && <div className="row card-head-actions">{actions}</div>}
     </div>
   );
 }
@@ -97,6 +101,9 @@ export function RatingInput({
   label,
   allowClear,
   disabled,
+  labelledBy,
+  lowLabel,
+  highLabel,
 }: {
   value: number | null;
   onChange: (v: number | null) => void;
@@ -105,6 +112,11 @@ export function RatingInput({
   label?: string;
   allowClear?: boolean;
   disabled?: boolean;
+  /** id of the visible question or label, used instead of `label`. */
+  labelledBy?: string;
+  /** Words for the two ends of the scale ("Not at all", "Completely"), shown under it. */
+  lowLabel?: ReactNode;
+  highLabel?: ReactNode;
 }) {
   const meta = category ? CATEGORY_META[category] : null;
   const style = meta ? ({ '--rating-color': meta.color, '--rating-tint': meta.tint, '--rating-ink': textShade(meta.color) } as React.CSSProperties) : undefined;
@@ -119,8 +131,8 @@ export function RatingInput({
     (e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
     onChange(next);
   };
-  return (
-    <div className={`rating-input${compact ? ' compact' : ''}`} role="radiogroup" aria-label={label ?? (meta ? `${meta.label} rating` : 'Rating')} aria-busy={disabled || undefined} style={style}>
+  const scale = (
+    <div className={`rating-input${compact ? ' compact' : ''}`} role="radiogroup" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label ?? (meta ? `${meta.label} rating` : 'Rating')} aria-busy={disabled || undefined} style={style}>
       {Array.from({ length: 11 }, (_, i) => (
         <button
           key={i}
@@ -134,47 +146,78 @@ export function RatingInput({
           onKeyDown={(e) => onKeyDown(e, i)}
         >
           {i}
+          {(i === 0 && lowLabel) || (i === 10 && highLabel) ? <span className="sr-only">, {i === 0 ? lowLabel : highLabel}</span> : null}
         </button>
       ))}
+    </div>
+  );
+  if (!lowLabel && !highLabel) return scale;
+  return (
+    <div className="rating-scale">
+      {scale}
+      <div className="rating-ends" aria-hidden><span>0 = {lowLabel}</span><span>10 = {highLabel}</span></div>
     </div>
   );
 }
 
 /* ---------- Percent input 0–100 ---------- */
+/** A slider for the rough value, with minus/plus buttons (steps of 5) and a number box for the exact one. */
 export function PercentInput({ value, onChange, color, label, disabled }: { value: number | null; onChange: (v: number) => void; color?: string; label?: string; disabled?: boolean }) {
   const id = useId();
   const v = value ?? 0;
+  const name = label ?? 'Progress';
+  // Minus and plus land on the next multiple of five, so 62 goes to 60 or 65.
+  const step = (dir: 1 | -1) => onChange(Math.max(0, Math.min(100, dir > 0 ? Math.floor(v / 5) * 5 + 5 : Math.ceil(v / 5) * 5 - 5)));
   return (
     <div className="pct-input" style={color ? ({ '--pct-color': color } as React.CSSProperties) : undefined}>
-      <input id={id} type="range" min={0} max={100} step={1} value={v} aria-label={label ?? 'Progress'} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
-      <input
-        type="number"
-        min={0}
-        max={100}
-        value={value ?? ''}
-        placeholder="—"
-        aria-label={`${label ?? 'Progress'} percent`}
-        disabled={disabled}
-        onChange={(e) => {
-          const n = Number(e.target.value);
-          if (e.target.value === '') return;
-          if (!Number.isNaN(n)) onChange(Math.max(0, Math.min(100, Math.round(n))));
-        }}
-      />
-      <span className="pct-unit">%</span>
+      <input id={id} type="range" min={0} max={100} step={1} value={v} aria-label={name} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+      <div className="pct-stepper">
+        <button type="button" className="btn btn-secondary btn-icon pct-step" aria-label={`${name}: 5% less`} disabled={disabled || v <= 0} onClick={() => step(-1)}><IconMinus /></button>
+        <span className="pct-num">
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            value={value ?? ''}
+            placeholder="—"
+            aria-label={`${name} percent`}
+            disabled={disabled}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (e.target.value === '') return;
+              if (!Number.isNaN(n)) onChange(Math.max(0, Math.min(100, Math.round(n))));
+            }}
+          />
+          <span className="pct-unit">%</span>
+        </span>
+        <button type="button" className="btn btn-secondary btn-icon pct-step" aria-label={`${name}: 5% more`} disabled={disabled || v >= 100} onClick={() => step(1)}><IconPlus /></button>
+      </div>
     </div>
   );
 }
 
 /* ---------- Privacy toggle ---------- */
-export function PrivacyToggle({ value, onChange, size, labels }: { value: boolean; onChange: (v: boolean) => void; size?: 'sm'; labels?: [string, string] }) {
+/**
+ * Who can see one entry. It is one switch (a button with aria-pressed: pressed = private) drawn as two options
+ * side by side, so the choice and its alternative are both in view; a tap anywhere flips it.
+ * `labels` name the two states for screen readers and tooltips ("Rating shared with coach", "Rating private").
+ * `explain` puts one plain sentence underneath ("Maya can read this." / "Only you will see this.").
+ */
+export function PrivacyToggle({ value, onChange, size, labels, coachName, explain, disabled }: { value: boolean; onChange: (v: boolean) => void; size?: 'sm'; labels?: [string, string]; coachName?: string; explain?: ReactNode | ((isPrivate: boolean) => ReactNode); disabled?: boolean }) {
   const [shared, priv] = labels ?? ['Shared with coach', 'Private'];
-  return (
-    <button type="button" className={`privacy-toggle${size === 'sm' ? ' privacy-toggle-sm' : ''}`} aria-pressed={value} onClick={() => onChange(!value)} title={value ? 'Only you can see this. Click to share with your coach.' : 'Your coach can see this. Click to make it private.'}>
-      {value ? <IconLock /> : <IconUnlock />}
-      <span>{value ? priv : shared}</span>
+  const who = coachName ?? 'Coach';
+  const line = typeof explain === 'function' ? explain(value) : explain;
+  const button = (
+    <button type="button" className={`privacy-toggle${size === 'sm' ? ' privacy-toggle-sm' : ''}`} aria-pressed={value} disabled={disabled} onClick={() => onChange(!value)}
+      aria-label={`${value ? priv : shared}. ${value ? 'Only you can see this. Tap to share with your coach.' : 'Your coach can see this. Tap to make it private.'}`}
+      title={value ? 'Only you can see this. Click to share with your coach.' : 'Your coach can see this. Click to make it private.'}>
+      <span className={`privacy-opt${value ? '' : ' on'}`} aria-hidden><IconUnlock />{who} can see</span>
+      <span className={`privacy-opt privacy-opt-private${value ? ' on' : ''}`} aria-hidden><IconLock />Only me</span>
     </button>
   );
+  if (!line) return button;
+  return <span className="privacy-field">{button}<span className="privacy-explain">{line}</span></span>;
 }
 
 /* ---------- Chips ---------- */
@@ -191,7 +234,8 @@ export function CategoryChip({ category, short }: { category: RatingCategory; sh
   return (
     <Chip className="chip-cat" color={m.color} tint={m.tint}>
       <span className="chip-dot" />
-      {short ? m.short : m.label}
+      {/* A single letter means nothing read aloud (and "S" is also "session"): the full name goes to screen readers and the tooltip. */}
+      {short ? <><span aria-hidden title={m.label}>{m.short}</span><span className="sr-only">{m.label}</span></> : m.label}
     </Chip>
   );
 }
@@ -199,6 +243,14 @@ export function CategoryChip({ category, short }: { category: RatingCategory; sh
 export function SourceChip({ source, coachName, reflection, label }: { source: EntrySource; coachName?: string; reflection?: boolean; label?: string }) {
   const text = label ?? (source === 'session' ? (coachName ? `Session · ${coachName}` : 'Coaching session') : reflection ? 'Reflection' : 'Self check-in');
   return <Chip className={source === 'session' ? 'chip-session' : 'chip-self'}>{text}</Chip>;
+}
+/** One line that spells CARE out, for under a "CARE" heading. `program` adds the two programme ratings. */
+export function CareKey({ program, className = '' }: { program?: boolean; className?: string }) {
+  return (
+    <p className={`care-key ${className}`}>
+      <b>C</b>ontribution, <b>A</b>lignment, <b>R</b>elationships, <b>E</b>nergy{program ? ', plus Commitment and Satisfaction' : ''} — each rated 0 to 10.
+    </p>
+  );
 }
 export function PrivateChip({ compact }: { compact?: boolean }) {
   return (
@@ -275,7 +327,14 @@ export function Delta({ value, digits = 1, suffix = '' }: { value: number | null
   const s = Math.abs(value).toFixed(digits).replace(/\.0$/, '');
   // Unit suffixes are written plural (" pts"); one point reads singular.
   const unit = s === '1' && suffix.endsWith('s') ? suffix.slice(0, -1) : suffix;
-  return <span className={`delta ${cls} tnum`}>{value > 0 ? '▲' : value < 0 ? '▼' : '•'} {value === 0 ? 'no change' : `${s}${unit}`}</span>;
+  // The arrow is for the eye; screen readers hear "up" or "down" instead of "black up-pointing triangle".
+  return (
+    <span className={`delta ${cls} tnum`}>
+      <span aria-hidden>{value > 0 ? '▲' : value < 0 ? '▼' : '•'} </span>
+      {value !== 0 && <span className="sr-only">{value > 0 ? 'up ' : 'down '}</span>}
+      {value === 0 ? 'no change' : `${s}${unit}`}
+    </span>
+  );
 }
 
 /* ---------- Progress bar ---------- */
@@ -303,12 +362,27 @@ const focusables = (root: HTMLElement) =>
 // Open dialogs, innermost last: only the top one answers Escape and keeps Tab inside it.
 const openDialogs: HTMLElement[] = [];
 
-export function Modal({ open, onClose, title, children, footer, size }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'lg' }) {
+/** The guarded "close" of the dialog we are inside: asks before discarding when the dialog is `dirty`. */
+const ModalCloseCtx = createContext<(() => void) | null>(null);
+export const useModalClose = () => useContext(ModalCloseCtx);
+
+/**
+ * `footer`: buttons that stay pinned under the scrolling body. (A button row at the end of a form inside the body
+ * can get the same treatment with className="modal-actions".)
+ * `dirty`: there is unsaved writing. A tap on the backdrop is then ignored, and the X, Escape and <ModalCancel>
+ * ask "Discard what you wrote?" first.
+ */
+export function Modal({ open, onClose, title, children, footer, size, dirty, discardTitle = 'Discard what you wrote?', discardBody = 'It hasn’t been saved.' }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'lg'; dirty?: boolean; discardTitle?: string; discardBody?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const [asking, setAsking] = useState(false);
   // Callers often pass a new onClose on every render; the effect below must not re-run for that,
   // or it would pull focus back to the first field while someone types in another.
   const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; });
+  const dirtyRef = useRef(dirty);
+  useEffect(() => { onCloseRef.current = onClose; dirtyRef.current = dirty; });
+  const requestClose = useCallback(() => { if (dirtyRef.current) setAsking(true); else onCloseRef.current(); }, []);
+  useEffect(() => { if (!open) setAsking(false); }, [open]);
   useEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
@@ -316,11 +390,11 @@ export function Modal({ open, onClose, title, children, footer, size }: { open: 
     openDialogs.push(dialog);
     const onKey = (e: KeyboardEvent) => {
       if (openDialogs[openDialogs.length - 1] !== dialog) return;
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Escape') requestClose();
       if (e.key !== 'Tab') return;
       // Keep Tab inside the dialog.
       const els = focusables(dialog);
-      const inside = dialog.contains(document.activeElement);
+      const inside = dialog.contains(document.activeElement) && document.activeElement !== dialog;
       if (!els.length) return;
       if (e.shiftKey && (!inside || document.activeElement === els[0])) { e.preventDefault(); els[els.length - 1].focus(); }
       else if (!e.shiftKey && (!inside || document.activeElement === els[els.length - 1])) { e.preventDefault(); els[0].focus(); }
@@ -328,7 +402,10 @@ export function Modal({ open, onClose, title, children, footer, size }: { open: 
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    focusables(dialog).find((el) => el.matches('input, textarea, select, button:not(.modal-close)'))?.focus();
+    // With a keyboard, start in the first field. On a touch screen that would raise the on-screen keyboard over
+    // half the sheet before it has been read, so focus goes to the dialog itself (its title is announced).
+    const first = isTouch() ? null : focusables(dialog).find((el) => el.matches('input, textarea, select, button:not(.modal-close)'));
+    (first ?? dialog).focus({ preventScroll: !first });
     return () => {
       const i = openDialogs.indexOf(dialog);
       if (i >= 0) openDialogs.splice(i, 1);
@@ -338,28 +415,39 @@ export function Modal({ open, onClose, title, children, footer, size }: { open: 
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body || dialog.contains(active))) opener.focus();
     };
-  }, [open]);
+  }, [open, requestClose]);
   if (!open) return null;
   return createPortal(
     // The dialog is portaled, but React still bubbles its events through the component tree: a form submitted in
     // here must never also submit a form the dialog happens to be rendered inside.
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} onSubmit={(e) => e.stopPropagation()}>
-      <div className={`modal${size === 'lg' ? ' modal-lg' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} ref={ref}>
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !dirty) onClose(); }} onSubmit={(e) => e.stopPropagation()}>
+      <div className={`modal${size === 'lg' ? ' modal-lg' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={ref}>
         <div className="modal-head">
-          <h2 style={{ fontSize: 20 }}>{title}</h2>
-          <Button variant="ghost" icon className="modal-close" aria-label="Close" onClick={onClose}><IconX /></Button>
+          <h2 id={titleId} className="modal-title">{title}</h2>
+          <Button variant="ghost" icon className="modal-close" aria-label="Close" onClick={requestClose}><IconX /></Button>
         </div>
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-foot">{footer}</div>}
+        <ModalCloseCtx.Provider value={requestClose}>
+          <div className="modal-body">{children}</div>
+          {footer && <div className="modal-foot">{footer}</div>}
+        </ModalCloseCtx.Provider>
       </div>
+      {asking && (
+        <ConfirmDialog open onClose={() => setAsking(false)} onConfirm={() => { setAsking(false); onClose(); }} title={discardTitle} body={discardBody} confirmLabel="Discard" cancelLabel="Keep editing" danger />
+      )}
     </div>,
     document.body,
   );
 }
 
-export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLabel = 'Confirm', danger, loading }: { open: boolean; onClose: () => void; onConfirm: () => void; title: ReactNode; body?: ReactNode; confirmLabel?: string; danger?: boolean; loading?: boolean }) {
+/** A Cancel button for inside a Modal: closes it, asking first when the dialog is `dirty`. */
+export function ModalCancel({ children = 'Cancel', ...rest }: ButtonProps) {
+  const close = useModalClose();
+  return <Button variant="secondary" {...rest} onClick={(e) => { rest.onClick?.(e); if (!e.defaultPrevented) close?.(); }}>{children}</Button>;
+}
+
+export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger, loading }: { open: boolean; onClose: () => void; onConfirm: () => void; title: ReactNode; body?: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean; loading?: boolean }) {
   return (
-    <Modal open={open} onClose={onClose} title={title} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>{confirmLabel}</Button></>}>
+    <Modal open={open} onClose={onClose} title={title} footer={<><Button variant="secondary" onClick={onClose}>{cancelLabel}</Button><Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>{confirmLabel}</Button></>}>
       {body && <p style={{ color: 'var(--ink-2)' }}>{body}</p>}
     </Modal>
   );
@@ -375,45 +463,147 @@ export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOuts
   }, [ref, onOutside, active]);
 }
 
-export function Dropdown({ trigger, children, align = 'right' }: { trigger: (open: boolean) => ReactNode; children: ReactNode; align?: 'left' | 'right' }) {
+/**
+ * A button that opens a short list of choices. The list is drawn on top of everything (portaled, position: fixed)
+ * and kept inside the screen, so it is never clipped by a scrolling column or pushed off the edge; it opens upwards
+ * when there is more room above. Items are plain <button className="menu-item"> / <Link className="menu-item">;
+ * add "menu-item-danger" to a destructive one (it gets a divider and a gap above it).
+ * The trigger gets aria-expanded and aria-controls here: do not set aria-haspopup on it.
+ */
+export function Dropdown({ trigger, children, align = 'right', menuClassName = '' }: { trigger: (open: boolean) => ReactNode; children: ReactNode; align?: 'left' | 'right'; menuClassName?: string }) {
   const [open, setOpen] = useState(false);
-  const [up, setUp] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  useClickOutside(ref, () => setOpen(false), open);
-  // Open upwards when the menu would run under the phone's bottom nav (or off the screen) and there is room above.
-  useLayoutEffect(() => {
+  const menuId = useId();
+  const triggerEl = () => ref.current?.querySelector<HTMLElement>('button, a[href]') ?? null;
+
+  const place = useCallback(() => {
     const menu = menuRef.current;
-    if (!open || !menu) { setUp(false); return; }
+    const wrap = ref.current;
+    if (!menu || !wrap) return;
+    const edge = 12;
+    const t = (triggerEl() ?? wrap).getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    // The phone's bottom nav is a floor: the menu never runs under it.
     const nav = document.querySelector<HTMLElement>('.mobile-nav');
-    const floor = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect().top : window.innerHeight;
-    const r = menu.getBoundingClientRect();
-    const trigger = ref.current!.getBoundingClientRect();
-    setUp(r.bottom > floor - 8 && trigger.top - r.height - 12 > 0);
-  }, [open]);
-  // Choosing an item hands focus back to the trigger, so a dialog the item opens can return it there.
-  const choose = () => { ref.current?.querySelector<HTMLElement>('button, a[href]')?.focus(); setOpen(false); };
-  // Escape closes (back to the trigger), the arrow keys move through the items, and tabbing away closes.
-  const onKeyDown = (e: React.KeyboardEvent) => {
+    const floor = (nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect().top : window.innerHeight) - edge;
+    const w = menu.offsetWidth;
+    const h = menu.scrollHeight + 2;
+    const below = floor - (t.bottom + 6);
+    const above = t.top - 6 - edge;
+    const up = h > below && above > below;
+    const maxHeight = Math.max(120, up ? above : below);
+    const left = Math.max(edge, Math.min(vw - w - edge, align === 'left' ? t.left : t.right - w));
+    const top = up ? Math.max(edge, t.top - 6 - Math.min(h, maxHeight)) : t.bottom + 6;
+    setPos((p) => (p && p.top === top && p.left === left && p.maxHeight === maxHeight ? p : { top, left, maxHeight }));
+  }, [align]);
+
+  useLayoutEffect(() => { if (open) place(); else setPos(null); }, [open, place]);
+  useEffect(() => {
     if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (ref.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, place]);
+  // The list lives at the end of the page, so focus is carried into it (and back to the trigger on leaving).
+  const placed = pos !== null;
+  useEffect(() => { if (open && placed) menuRef.current?.focus({ preventScroll: true }); }, [open, placed]);
+
+  // Choosing an item hands focus back to the trigger, so a dialog the item opens can return it there.
+  const choose = () => { triggerEl()?.focus(); setOpen(false); };
+  const items = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]') ?? [])];
+  // Escape closes (back to the trigger), the arrow keys move through the items, and tabbing past either end closes.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target === triggerEl()) { e.preventDefault(); setOpen(true); }
+      return;
+    }
     if (e.key === 'Escape') { e.stopPropagation(); choose(); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const items = [...ref.current!.querySelectorAll<HTMLElement>('.menu button:not(:disabled), .menu a[href]')];
-    if (!items.length) return;
+    const els = items();
+    const i = els.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Tab') {
+      if (!menuRef.current?.contains(document.activeElement)) return;
+      if ((e.shiftKey && i <= 0) || (!e.shiftKey && i === els.length - 1)) { e.preventDefault(); choose(); }
+      return;
+    }
+    const next = e.key === 'ArrowDown' ? (i + 1) % els.length : e.key === 'ArrowUp' ? (i <= 0 ? els.length - 1 : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? els.length - 1 : null;
+    if (next == null || !els.length) return;
     e.preventDefault();
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    items[e.key === 'ArrowDown' ? (i + 1) % items.length : i <= 0 ? items.length - 1 : i - 1]!.focus();
+    els[next]!.focus();
   };
   // Only a move to another element counts: a click elsewhere (which may focus nothing) is the mousedown handler's.
-  const onBlur = (e: React.FocusEvent) => { if (e.relatedTarget instanceof Node && !ref.current?.contains(e.relatedTarget)) setOpen(false); };
+  const onBlur = (e: React.FocusEvent) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && !ref.current?.contains(to) && !menuRef.current?.contains(to)) setOpen(false);
+  };
+  const node = trigger(open);
+  const button = isValidElement(node)
+    ? cloneElement(node as ReactElement<Record<string, unknown>>, { 'aria-expanded': open, 'aria-controls': open ? menuId : undefined, 'aria-haspopup': undefined })
+    : node;
   return (
     <div className="user-menu" ref={ref} onKeyDown={onKeyDown} onBlur={open ? onBlur : undefined}>
-      <div onClick={() => setOpen((o) => !o)}>{trigger(open)}</div>
-      {open && (
-        <div ref={menuRef} className={`menu${up ? ' menu-up' : ''}`} style={align === 'left' ? { left: 0, right: 'auto' } : undefined} onClick={choose}>
+      <div onClick={() => setOpen((o) => !o)}>{button}</div>
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          id={menuId}
+          tabIndex={-1}
+          className={`menu menu-floating ${menuClassName}`}
+          style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxHeight } : { top: 0, left: 0, visibility: 'hidden' }}
+          onClick={choose}
+        >
           {children}
-        </div>
+        </div>,
+        document.body,
       )}
+    </div>
+  );
+}
+
+/* ---------- Leaving with unsaved writing ---------- */
+/**
+ * Render <DiscardGuard when={dirty && !save.isPending} /> in a page with a form. While `when` is true, leaving the
+ * page (a link, Back, the nav) asks first, and closing the tab gets the browser's own warning.
+ * To leave on purpose after saving, navigate once `when` is false, or pass state: { skipGuard: true }.
+ */
+export function DiscardGuard({ when, title = 'Leave without saving?', body = 'What you wrote on this page hasn’t been saved.', confirmLabel = 'Leave' }: { when: boolean; title?: string; body?: ReactNode; confirmLabel?: string }) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    when && currentLocation.pathname !== nextLocation.pathname && !(nextLocation.state as { skipGuard?: boolean } | null)?.skipGuard);
+  useEffect(() => {
+    if (!when) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [when]);
+  // Saved (or emptied) while the question was up: carry on to where they were going.
+  useEffect(() => { if (blocker.state === 'blocked' && !when) blocker.proceed(); }, [blocker, when]);
+  return (
+    <ConfirmDialog open={blocker.state === 'blocked'} onClose={() => blocker.reset?.()} onConfirm={() => blocker.proceed?.()} title={title} body={body} confirmLabel={confirmLabel} cancelLabel="Keep editing" danger />
+  );
+}
+
+/* ---------- Sideways scroller with a cue ---------- */
+/**
+ * A strip that scrolls sideways (chips, steps, a wide table) and shows that it does: the edge that hides more
+ * fades out. `label` names it for screen readers and makes it reachable by keyboard.
+ */
+export function ScrollX({ children, className = '', label, current, ...rest }: { children: ReactNode; label?: string; /** Selector of the item to keep in view, e.g. '.active'. */ current?: string } & HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrollCue(ref, undefined, current);
+  return (
+    <div ref={ref} className={`scroll-x scroll-cue ${className}`} role={label ? 'group' : undefined} aria-label={label} tabIndex={label ? 0 : undefined} {...rest}>
+      {children}
     </div>
   );
 }

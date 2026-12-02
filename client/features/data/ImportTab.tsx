@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Button, Card, Chip, ConfirmDialog, EmptyState, Skeleton, TextArea } from '@/components/ui';
 import { IconCheck, IconInfo, IconRefresh, IconX } from '@/components/icons';
 import { useToast } from '@/components/toast';
+import { announce } from '@/lib/page';
 import { errorMessage } from '@/api/client';
 import { useImportDatasets, useRunImport } from '@/api/teamHooks';
 import type { DataColumn, ImportDataset, ImportResult } from '@shared/types';
@@ -46,6 +47,15 @@ export function ImportTab() {
   const [savedPasswords, setSavedPasswords] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  /* Each step opens below the one just finished, often off screen: bring it into view and put focus on its heading. */
+  const [jump, setJump] = useState<{ to: string; block: ScrollLogicalPosition } | null>(null);
+  useEffect(() => {
+    if (!jump) return;
+    const el = document.querySelector<HTMLElement>(`[data-testid="${jump.to}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: jump.block, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  }, [jump]);
 
   const dataset = datasets.data?.find((d) => d.key === key) ?? null;
   const busy = check.isPending || save.isPending;
@@ -66,12 +76,17 @@ export function ImportTab() {
     setKey(d.key);
     setChecked(null);
     if (source) setMapping(autoMatch(d.columns, source.table.headers));
+    else setJump({ to: 'import-step-2', block: 'start' });
   };
   const use = (s: Source, columns: DataColumn[]) => {
     setSource(s);
     setTooMany(null);
     setChecked(null);
-    setMapping(autoMatch(columns, s.table.headers));
+    const auto = autoMatch(columns, s.table.headers);
+    setMapping(auto);
+    const unmatched = columns.filter((c) => c.required && (auto[c.key] ?? -1) < 0);
+    announce(`Read ${s.table.rows.length.toLocaleString()} ${word(s.table.rows.length, 'row')} from ${s.name}. ${unmatched.length ? `Still to match: ${unmatched.map((c) => c.label).join(', ')}.` : 'All the columns we need are matched. Next: check the file.'}`);
+    setJump({ to: 'import-step-3', block: 'start' });
   };
   const accept = (text: string, name: string) => {
     if (!dataset) return;
@@ -81,7 +96,6 @@ export function ImportTab() {
     const s: Source = { name, table, cut: 0 };
     if (table.rows.length > MAX_ROWS) { setTooMany(s); setSource(null); setChecked(null); return; }
     use(s, dataset.columns);
-    toast(`Read ${table.rows.length.toLocaleString()} ${word(table.rows.length, 'row')} from ${name}.`);
   };
   const readFile = async (file: File | undefined) => {
     if (!file || !dataset) return;
@@ -125,7 +139,9 @@ export function ImportTab() {
     check.mutate({ key: dataset.key, rows, dryRun: true }, {
       onSuccess: (r) => {
         setChecked(r);
-        toast(r.errors ? `Checked: ${r.ok.toLocaleString()} ready, ${r.errors.toLocaleString()} with problems. Nothing was saved.` : `Checked: ${r.ok.toLocaleString()} ${word(r.ok, 'row')} ready. Nothing was saved.`, r.errors ? 'info' : 'success');
+        // The result is on the page (tiles and the list of rows); a toast would only sit on top of it.
+        announce(r.errors ? `Checked: ${r.ok.toLocaleString()} ready, ${r.errors.toLocaleString()} with problems. Nothing was saved.` : `Checked: ${r.ok.toLocaleString()} ${word(r.ok, 'row')} ready. Nothing was saved.`);
+        setJump({ to: 'import-step-4', block: 'start' });
       },
       onError: (e) => toast(errorMessage(e), 'error'),
     });
@@ -136,9 +152,9 @@ export function ImportTab() {
     save.mutate({ key: dataset.key, rows, dryRun: false }, {
       onSuccess: (r) => {
         setOutcome(r);
-        window.scrollTo({ top: 0 });
         setSavedPasswords(false);
-        toast(r.ok ? `Imported ${r.ok.toLocaleString()} ${word(r.ok, 'row')}.` : 'Nothing was imported.', r.ok ? 'success' : 'info');
+        announce(`${r.ok ? `Imported ${r.ok.toLocaleString()} ${word(r.ok, 'row')}.` : 'Nothing was imported.'}${r.passwords.length ? ` ${r.passwords.length.toLocaleString()} new ${word(r.passwords.length, 'password')} to save, shown only once.` : ''}`);
+        setJump({ to: 'import-outcome', block: 'start' });
       },
       onError: (e) => toast(errorMessage(e), 'error'),
     });
@@ -146,7 +162,7 @@ export function ImportTab() {
   const reset = () => {
     setKey(null); setSource(null); setTooMany(null); setMapping({}); setChecked(null); setOutcome(null); setPasted(''); setSavedPasswords(false); setConfirmReset(false);
     check.reset(); save.reset();
-    window.scrollTo({ top: 0 });
+    setJump({ to: 'import-step-1', block: 'start' });
   };
   const startAnother = () => { if (outcome?.passwords.length && !savedPasswords) setConfirmReset(true); else reset(); };
   const downloadTemplate = () => {
@@ -175,7 +191,7 @@ export function ImportTab() {
           <div className="dx-step-head">
             <span className="dx-step-n done"><IconCheck /></span>
             <div className="grow">
-              <h3>{outcome.ok ? 'Import finished' : 'Nothing was imported'}</h3>
+              <h2 className="card-title" tabIndex={-1}>{outcome.ok ? 'Import finished' : 'Nothing was imported'}</h2>
               <div className="card-sub">{dataset.label} from {source.name}</div>
             </div>
             <Button variant="secondary" onClick={startAnother} data-testid="import-restart"><IconRefresh /> Start another import</Button>
@@ -188,17 +204,17 @@ export function ImportTab() {
           <Card className="dx-passwords" data-testid="import-passwords">
             <div className="dx-step-head">
               <div className="grow">
-                <h3>New passwords — shown only once</h3>
+                <h2 className="card-title">New passwords — shown only once</h2>
                 <div className="card-sub">{outcome.passwords.length.toLocaleString()} new {word(outcome.passwords.length, 'account')} got a generated password. Dream Coach does not keep a readable copy, so download or copy them now and pass each one on privately.</div>
               </div>
               <Button variant="primary" onClick={downloadPasswords} data-testid="import-passwords-download"><IconDownload /> Download as CSV</Button>
             </div>
             <div className="table-wrap dx-scroll">
-              <table className="table">
+              <table className="table table-stack dx-stack">
                 <thead><tr><th>Name</th><th>Email</th><th>Password</th></tr></thead>
                 <tbody>
                   {outcome.passwords.map((p) => (
-                    <tr key={p.email} data-testid="import-password-row"><td>{p.name}</td><td>{p.email}</td><td><code className="dx-code">{p.password}</code></td></tr>
+                    <tr key={p.email} data-testid="import-password-row"><td className="stack-title">{p.name}</td><td data-label="Email">{p.email}</td><td data-label="Password"><code className="dx-code">{p.password}</code></td></tr>
                   ))}
                 </tbody>
               </table>
@@ -226,23 +242,6 @@ export function ImportTab() {
             </button>
           ))}
         </div>
-        {dataset && (
-          <div className="dx-expected" data-testid="import-expected">
-            <div className="dx-sec-head">
-              <h4>Columns for {dataset.label}</h4>
-              <Button size="sm" variant="secondary" onClick={downloadTemplate} data-testid="import-template"><IconDownload /> Download a template</Button>
-            </div>
-            <ul className="dx-expected-list">
-              {dataset.columns.map((c) => (
-                <li key={c.key}>
-                  <span className="dx-expected-name">{c.label}{c.required && <Chip className="chip-gold">Required</Chip>}</span>
-                  {c.hint && <span className="muted small">{c.hint}</span>}
-                </li>
-              ))}
-            </ul>
-            <p className="muted small dx-note">Your file needs a header line. The column names do not have to match exactly, and the order does not matter — you match them in step 3.</p>
-          </div>
-        )}
       </Step>
 
       {/* ----- 2 ----- */}
@@ -273,6 +272,29 @@ export function ImportTab() {
             </div>
           </div>
         ) : (
+          <>
+          {dataset && (
+            <div className="dx-expected" data-testid="import-expected">
+              <div className="split">
+                <div className="split-text">
+                  <b>{required.length ? `Your ${dataset.label} file needs: ${required.map((c) => c.label).join(', ')}` : `Columns for ${dataset.label}`}</b>
+                  <div className="muted small">Start with a header line. Column names do not have to match exactly, and the order does not matter. You match them in step 3.</div>
+                </div>
+                <div className="split-actions"><Button size="sm" variant="secondary" onClick={downloadTemplate} data-testid="import-template"><IconDownload /> Download a template</Button></div>
+              </div>
+              <details className="dx-expected-more">
+                <summary>{dataset.columns.length === 1 ? 'What goes in the column' : `All ${dataset.columns.length} columns and what goes in them`}</summary>
+                <ul className="dx-expected-list">
+                  {dataset.columns.map((c) => (
+                    <li key={c.key}>
+                      <span className="dx-expected-name">{c.label}{c.required && <Chip className="chip-gold">Required</Chip>}</span>
+                      {c.hint && <span className="muted small">{c.hint}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+          )}
           <div className="dx-add">
             <label className="dx-drop" data-dragging={dragging} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop} data-testid="import-drop">
               <input ref={fileInput} type="file" className="sr-only" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" onChange={(e) => void readFile(e.target.files?.[0])} data-testid="import-file-input" />
@@ -287,6 +309,7 @@ export function ImportTab() {
               <div><Button variant="secondary" size="sm" disabled={!pasted.trim()} onClick={() => accept(pasted, 'Pasted rows')} data-testid="import-paste-use">Use these rows</Button></div>
             </div>
           </div>
+          </>
         )}
       </Step>
 
@@ -319,7 +342,7 @@ export function ImportTab() {
             <p className="small muted dx-note" data-testid="import-unused">
               {unused.length ? `${unused.length} ${word(unused.length, 'column')} in your file ${unused.length === 1 ? 'is' : 'are'} not used and will be ignored: ${unused.slice(0, 8).join(', ')}${unused.length > 8 ? '…' : ''}.` : 'Every column in your file is used.'}
             </p>
-            <h4 className="dx-sub-h">The first {Math.min(5, source.table.rows.length)} {word(Math.min(5, source.table.rows.length), 'row')} as they will be read</h4>
+            <h3 className="dx-sub-h">The first {Math.min(5, source.table.rows.length)} {word(Math.min(5, source.table.rows.length), 'row')} as they will be read</h3>
             {matched.length ? (
               <div className="table-wrap dx-preview" tabIndex={0} role="region" aria-label="First rows of your file" data-testid="import-sample">
                 <table className="table">
@@ -380,7 +403,7 @@ function Step({ n, title, sub, done, locked, lockedHint, children }: { n: number
       <div className="dx-step-head">
         <span className={`dx-step-n${done ? ' done' : ''}`}>{done ? <IconCheck /> : n}</span>
         <div className="grow">
-          <h3><span className="sr-only">Step {n}: </span>{title}</h3>
+          <h2 className="card-title" tabIndex={-1}><span className="sr-only">Step {n}: </span>{title}</h2>
           {(locked ? lockedHint : sub) && <div className="card-sub">{locked ? lockedHint : sub}</div>}
         </div>
       </div>
@@ -410,19 +433,19 @@ function Issues({ result, source, mapping, dataset, title, bare }: { result: Imp
   const body = (
     <>
       <div className="dx-sec-head">
-        <h4 className="dx-sub-h">{title} <span className="muted tnum">{issues.length.toLocaleString()}</span></h4>
+        <h3 className="dx-sub-h">{title} <span className="muted tnum">{issues.length.toLocaleString()}</span></h3>
         <span className="muted small">Row numbers are the rows of your spreadsheet (row 1 is the header).</span>
       </div>
       <div className="table-wrap dx-scroll" tabIndex={0} role="region" aria-label={title} data-testid="import-issues">
-        <table className="table">
+        <table className="table table-stack dx-stack">
           <thead><tr><th>Row</th>{idCol && <th>{idCol.label}</th>}<th>Result</th><th>What happened</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.row} data-testid="import-issue" data-status={r.status}>
-                <td className="tnum">{source.table.rowNumbers[r.row - 1] ?? r.row}</td>
-                {idCol && <td className="dx-id">{source.table.rows[r.row - 1]?.[mapping[idCol.key]!] || <span className="dx-dash">—</span>}</td>}
-                <td>{r.status === 'error' ? <Chip className="dx-chip-problem">Problem</Chip> : <Chip className="chip-muted">Skipped</Chip>}</td>
-                <td className="dx-msg">{r.message}</td>
+                <td className="tnum" data-label="Row">{source.table.rowNumbers[r.row - 1] ?? r.row}</td>
+                {idCol && <td className="dx-id" data-label={idCol.label}>{source.table.rows[r.row - 1]?.[mapping[idCol.key]!] || <span className="dx-dash">—</span>}</td>}
+                <td data-label="Result">{r.status === 'error' ? <Chip className="dx-chip-problem">Problem</Chip> : <Chip className="chip-muted">Skipped</Chip>}</td>
+                <td className="dx-msg" data-label="Why">{r.message}</td>
               </tr>
             ))}
           </tbody>

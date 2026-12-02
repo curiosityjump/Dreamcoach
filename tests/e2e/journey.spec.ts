@@ -98,6 +98,9 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
 
   // Complete the session.
   await page.getByTestId('session-complete').click();
+  // Completing asks once, with what is filled in.
+  await expect(page.getByTestId('complete-summary')).toContainText('CARE ratings');
+  await page.getByTestId('complete-confirm').click();
   await expect(page).toHaveURL(new RegExp(`/dreamers/${dreamerId}/sessions`));
   const session = await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`);
   expect(session.status).toBe('completed');

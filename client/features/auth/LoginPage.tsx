@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { get, errorMessage } from '@/api/client';
 import { Button, Field, TextInput, Avatar } from '@/components/ui';
 import { IconBrand, IconInfo } from '@/components/icons';
+import { PasswordField } from './PasswordField';
 import type { User } from '@shared/types';
 import { homeFor } from '@/app/routes';
 
@@ -67,6 +68,7 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
             <p className="muted">Dreams belong to the dreamer.</p>
           </div>
         </div>
+        <p className="login-purpose">A place to name your dreams, take small steps toward them, and reflect on how it’s going, alongside your Dream Coach.</p>
         {sessionEnded && (
           <div className="callout callout-muted" style={{ marginTop: 24 }} role="status" data-testid="login-session-ended">
             <IconInfo /><span>You’ve been signed out. Sign in again to pick up where you left off.</span>
@@ -74,21 +76,25 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
         )}
         <form ref={form} onSubmit={submit} className="stack" style={{ marginTop: 24 }}>
           <Field label="Email" htmlFor="email">
-            <TextInput id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder={demo ? 'you@dreamcoach.demo' : 'you@example.com'} />
+            <TextInput id="email" type="email" inputMode="email" autoCapitalize="none" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder={demo ? 'you@dreamcoach.demo' : 'you@example.com'} />
           </Field>
           <Field label="Password" htmlFor="password" error={error}>
-            <TextInput id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <PasswordField id="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </Field>
           <Button variant="primary" size="lg" type="submit" loading={busy} block>Sign in</Button>
         </form>
         {demo ? (
-          <p className="muted small" style={{ marginTop: 18 }}>
-            Sample data with fictional people. Every demo account uses the password <span className="kbd">dream2026</span>. Pick an account to fill it in. <Link to="/login">Back to sign in</Link>
+          <p className="login-help">
+            <span>Sample data with fictional people. Every demo account uses the password <span className="kbd">dream2026</span>. Pick an account to fill it in.</span>
+            <Link to="/login" className="hit">Back to sign in</Link>
           </p>
         ) : (
           <>
-            <p className="muted small" style={{ marginTop: 18 }}>New here? Your coach or community will send you an invite link to create your account.</p>
-            <p className="login-demo-link"><Link to="/demo" data-testid="demo-link">Demo</Link></p>
+            <div className="login-help">
+              <p><b>Forgot your password?</b> Tell your coach. The program Director can set a new one for you.</p>
+              <p><b>New here?</b> Your coach or community will send you an invite link to create your account.</p>
+            </div>
+            <p className="login-demo-link"><Link to="/demo" data-testid="demo-link">See the demo</Link></p>
           </>
         )}
       </div>

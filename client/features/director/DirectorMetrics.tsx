@@ -5,11 +5,12 @@
  * The server already returns only what the director may see, so nothing here
  * filters or mentions privacy. Figures are context, never a ranking.
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
 import type { CoachSummary, DreamerStatus, LatestRating, Snapshot } from '@shared/types';
 import { Avatar, Bar, Chip, Stat } from '@/components/ui';
-import { IconInfo } from '@/components/icons';
+import { IconChevronDown, IconInfo } from '@/components/icons';
+import { textShade } from '@/lib/color';
 import { fmtDate, fmtDateTime, num, pct, plural, relativeTime, signed } from '@/lib/format';
 import type { RatingCategory } from '@shared/care';
 
@@ -62,7 +63,7 @@ export function StatGroup({ label, items, testPrefix }: { label: string; items: 
   );
 }
 
-/** A signed change with the optional "n = …" footnote, used for CARE change everywhere. */
+/** A signed change with how many dreamers it averages ("+1.4 · 4 dreamers"), used for CARE change everywhere. */
 export function CareChangeValue({ change, size = 'md' }: { change: { value: number; n: number } | number | null | undefined; size?: 'md' | 'lg' }) {
   if (change == null) return <span className="muted">—</span>;
   const value = typeof change === 'number' ? change : change.value;
@@ -72,7 +73,7 @@ export function CareChangeValue({ change, size = 'md' }: { change: { value: numb
     <span className={`dir-signed ${tone}${size === 'lg' ? ' dir-signed-lg' : ''}`}>
       <span className="tnum">{signed(value)}</span>
       {/* Large stat tiles state n in their sub-line, so only table cells repeat it inline. */}
-      {n != null && size !== 'lg' && <span className="dir-n">n = {n}</span>}
+      {n != null && size !== 'lg' && <span className="dir-n">{plural(n, 'dreamer')}</span>}
     </span>
   );
 }
@@ -81,7 +82,7 @@ export function RateWithN({ rate, n }: { rate: number; n: number }) {
   return (
     <span className="dir-signed">
       <span className="tnum">{pct(rate)}</span>
-      <span className="dir-n">n = {n}</span>
+      <span className="dir-n">of {n}</span>
     </span>
   );
 }
@@ -93,18 +94,18 @@ export function summaryStatGroups(s: CoachSummary): { label: string; items: Stat
       label: 'Caseload & participation',
       items: [
         { key: 'dreamers', label: 'Dreamers', value: s.activeDreamers, sub: s.dreamers === 0 ? 'no dreamers assigned' : s.dreamers === s.activeDreamers ? 'all active' : `active of ${s.dreamers} in total` },
-        { key: 'sessions', label: 'Sessions run (30d)', value: s.sessionsLast30d, sub: `${s.sessionsTotal} in the program · counted for the coach who ran them` },
-        { key: 'participation', label: 'Participation (45d)', value: pct(s.participation45d), sub: 'of active dreamers had a session in the last 45 days' },
-        { key: 'engaged', label: 'Engaged between sessions (30d)', value: plural(s.engagedBetweenSessions30d, 'dreamer'), sub: `of ${s.activeDreamers} active, with a self check-in or reflection in the last 30 days` },
+        { key: 'sessions', label: 'Sessions run, last 30 days', value: s.sessionsLast30d, sub: `${s.sessionsTotal} in the program · counted for the coach who ran them` },
+        { key: 'participation', label: 'Seen in the last 45 days', value: pct(s.participation45d), sub: 'of active dreamers had a session' },
+        { key: 'engaged', label: 'Active between sessions', value: plural(s.engagedBetweenSessions30d, 'dreamer'), sub: `of ${s.activeDreamers} active, with a self check-in or reflection in the last 30 days` },
       ],
     },
     {
       label: 'Caseload outcomes',
       items: [
         { key: 'achieved', label: 'Dreams achieved', value: s.dreamsAchieved, sub: 'in this caseload' },
-        { key: 'dream-progress', label: 'Avg dream progress', value: pct(s.avgDreamProgress), sub: 'latest progress across all dreams' },
-        { key: 'commitment', label: 'Avg commitment / satisfaction', value: <>{num(s.avgCommitment)} <span className="dir-slash">/</span> {num(s.avgSatisfaction)}</>, sub: 'latest ratings, 0–10' },
-        { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={s.careChange} size="lg" />, sub: s.careChange ? `n = ${plural(s.careChange.n, 'dreamer')} with 2+ sessions` : 'needs dreamers with 2+ sessions' },
+        { key: 'dream-progress', label: 'Average dream progress', value: pct(s.avgDreamProgress), sub: 'every dream’s latest value, from sessions and self check-ins' },
+        { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(s.avgCommitment)} <span className="dir-slash">/</span> {num(s.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
+        { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={s.careChange} size="lg" />, sub: s.careChange ? `average across ${plural(s.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
         { key: 'follow-through', label: 'Follow-through', value: s.followThrough ? pct(s.followThrough.rate) : '—', sub: s.followThrough ? `of ${plural(s.followThrough.n, 'action')} older than 30 days completed` : s.dreamers === 0 ? 'no dreamers assigned' : 'no actions older than 30 days yet' },
       ],
     },
@@ -129,13 +130,13 @@ export interface Definition { term: string; def: string }
 const DEFINITIONS: Definition[] = [
   { term: 'Sessions run', def: 'Completed coaching sessions, counted for the coach who ran them, even if the dreamer has since moved to another coach.' },
   { term: 'Caseload figures', def: 'Everything else on a coach’s row or page describes their current caseload: the dreamers assigned to them today, with each dreamer’s whole history.' },
-  { term: 'Participation (45d)', def: 'Share of active dreamers who had a completed coaching session, with any coach, in the last 45 days.' },
-  { term: 'Engaged between sessions (30d)', def: 'Active dreamers with at least one self check-in or reflection in the last 30 days, out of all active dreamers. Paused dreamers are left out of both participation and engagement.' },
-  { term: 'CARE change', def: 'For each dreamer with two or more completed sessions that rated all four CARE areas: the latest session’s CARE average minus the first session’s. Shown as the mean, with n = dreamers counted.' },
-  { term: 'Avg commitment / satisfaction', def: 'Mean of each dreamer’s most recent Commitment and Satisfaction ratings (0–10).' },
-  { term: 'Avg dream progress', def: 'Mean of the latest recorded progress of every dream (0–100%). Dreams achieved counts dreams marked as achieved.' },
-  { term: 'Follow-through', def: 'Among actions created more than 30 days ago, the share completed. Actions that were set aside are reconsidered priorities, not failures — they simply are not counted as completed.' },
-  { term: 'Month trends', def: 'Entries are counted in the month they were recorded. The CARE and dream-progress lines average the coaching-session entries recorded that month, whoever had a session, so self check-ins never move them. A dashed line marks a month when dreamers joined: their starting values can lower that month’s average although nobody went backwards. The Avg dream progress figure uses each dream’s latest value, so it can differ from the line’s last point.' },
+  { term: 'Seen in the last 45 days', def: 'Share of active dreamers who had a completed coaching session, with any coach, in the last 45 days.' },
+  { term: 'Active between sessions', def: 'Active dreamers with at least one self check-in or reflection in the last 30 days, out of all active dreamers. Paused dreamers are left out of both participation and engagement.' },
+  { term: 'CARE change', def: 'For each dreamer with two or more completed sessions that rated all four CARE areas: the latest session’s CARE average minus the first session’s. Shown as the average, with the number of dreamers counted beside it.' },
+  { term: 'Average commitment / satisfaction', def: 'Mean of each dreamer’s most recent Commitment and Satisfaction ratings (0–10).' },
+  { term: 'Average dream progress', def: 'Mean of the latest recorded progress of every dream (0–100%), whether it was recorded in a session or a self check-in. Dreams achieved counts dreams marked as achieved.' },
+  { term: 'Follow-through', def: 'Among actions created more than 30 days ago, the share completed (“73% of 157” means 157 such actions). Actions that were set aside are reconsidered priorities, not failures — they simply are not counted as completed.' },
+  { term: 'Month trends', def: 'Entries are counted in the month they were recorded. The CARE and dream-progress lines average the coaching-session entries recorded that month, whoever had a session, so self check-ins never move them. A dashed line marks a month when dreamers joined: their starting values can lower that month’s average although nobody went backwards. The tiles and the wheel use every dreamer’s latest value from any source, self check-ins included, so they can differ a little from the last point of a line.' },
 ];
 
 export function HowCalculated({ definitions = DEFINITIONS }: { definitions?: Definition[] }) {
@@ -247,7 +248,7 @@ export function LastSelfCell({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-/** Average of the four latest CARE ratings plus the four values as tiny colored marks. */
+/** Average of the four latest CARE ratings plus the four values, each with its letter (C, A, R, E) in its colour. */
 export function CareCell({ careAverage, latest }: { careAverage: number | null; latest: Partial<Record<RatingCategory, LatestRating>> }) {
   const has = CARE_CATEGORIES.some((c) => latest[c] != null);
   if (!has) return <span className="muted">—</span>;
@@ -256,8 +257,8 @@ export function CareCell({ careAverage, latest }: { careAverage: number | null; 
       <span className="dir-care-avg tnum">{num(careAverage)}</span>
       <span className="dir-mini" aria-label={CARE_CATEGORIES.map((c) => `${CATEGORY_META[c].label} ${latest[c]?.value ?? 'not rated'}`).join(', ')}>
         {CARE_CATEGORIES.map((c) => (
-          <span key={c} className="dir-mini-item tnum" aria-hidden>
-            <span className="dir-mini-dot" style={{ background: CATEGORY_META[c].color }} />{latest[c]?.value ?? '–'}
+          <span key={c} className="dir-mini-item tnum" aria-hidden style={{ color: textShade(CATEGORY_META[c].color) }}>
+            <span className="dir-mini-key">{CATEGORY_META[c].short}</span>{latest[c]?.value ?? '–'}
           </span>
         ))}
       </span>
@@ -278,3 +279,29 @@ export function DreamsCell({ dreamAverage, achieved }: { dreamAverage: number | 
 }
 
 export const achievedCount = (snapshot: Snapshot) => snapshot.dreams.filter((d) => d.achievedAt).length;
+
+/* ---------- Compact cards (phones) ---------- */
+
+/** The two or three figures a compact card leads with. */
+export function KeyFigures({ items }: { items: { label: string; value: ReactNode; sub?: string }[] }) {
+  return (
+    <dl className="dir-key">
+      {items.map((i) => <div key={i.label}><dt>{i.label}</dt><dd>{i.value}{i.sub && <span className="dir-key-sub"> {i.sub}</span>}</dd></div>)}
+    </dl>
+  );
+}
+
+/** The rest of a card's figures, folded away until asked for. `who` completes the button's name for screen readers. */
+export function MoreFacts({ who, children }: { who: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="dir-more">
+      <button type="button" className="dir-more-btn" aria-expanded={open} aria-controls={id} onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }} data-testid="director-more-figures">
+        {open ? 'Fewer figures' : 'More figures'}<span className="sr-only"> for {who}</span>
+        <IconChevronDown className={open ? 'is-open' : ''} />
+      </button>
+      <div id={id} hidden={!open}>{open && children}</div>
+    </div>
+  );
+}
