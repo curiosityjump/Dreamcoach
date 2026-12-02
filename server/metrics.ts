@@ -23,7 +23,8 @@ function caseloadEntry(db: DB, viewer: Viewer, dreamerId: number): CaseloadEntry
   const dreamer = q.getDreamerProfile(db, dreamerId)!;
   const snapshot = q.getSnapshot(db, scope);
   const careVals = CARE_CATEGORIES.map((c) => snapshot.latest[c]?.value).filter((v): v is number => v != null);
-  const dreamVals = snapshot.dreams.map((d) => d.progress).filter((v): v is number => v != null);
+  // Dream progress is averaged over the focus dreams (the ones worked on in coaching), however long the list is.
+  const dreamVals = snapshot.dreams.filter((d) => d.isFocus).map((d) => d.progress).filter((v): v is number => v != null);
   const lastSession = snapshot.lastSession?.occurredAt ?? null;
   const lastSelf = snapshot.lastSelfActivity?.at ?? null;
   let lastActivityAt: string | null = null;
@@ -147,7 +148,8 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
   const changes = ids.map((id) => careChangeFor(sessionCareSeries(db, viewer, id))).filter((v): v is number => v != null);
   const commitments = entries.map((e) => e.snapshot.latest.commitment?.value).filter((v): v is number => v != null);
   const satisfactions = entries.map((e) => e.snapshot.latest.satisfaction?.value).filter((v): v is number => v != null);
-  const dreamProgress = entries.flatMap((e) => e.snapshot.dreams.map((d) => d.progress)).filter((v): v is number => v != null);
+  // Averages are over focus dreams; "achieved" counts every shared dream, in or out of focus.
+  const dreamProgress = entries.flatMap((e) => e.snapshot.dreams.filter((d) => d.isFocus).map((d) => d.progress)).filter((v): v is number => v != null);
   const dreamsAchieved = entries.reduce((n, e) => n + e.snapshot.dreams.filter((d) => d.achievedAt).length, 0);
   const actions = db
     .prepare(

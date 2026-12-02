@@ -11,6 +11,7 @@
  * the request, never from the response.
  */
 import type { RatingCategory, CareCategory } from './care';
+import type { DreamArea, DreamHorizon, DreamStatus, DreamTimeframe } from './dreams';
 
 export type Role = 'dreamer' | 'coach' | 'director' | 'admin';
 export type EntrySource = 'session' | 'self';
@@ -59,9 +60,6 @@ export interface Program {
   id: number;
   name: string;
   description: string;
-  /** Guidance labels for the four dream slots, e.g. "6–12 months". */
-  slotLabels: [string, string, string, string];
-  slotGuidance: [string, string, string, string];
   startsOn: string;
   endsOn: string;
 }
@@ -84,10 +82,22 @@ export interface DreamerProfile {
 export interface Dream {
   id: number;
   dreamerId: number;
-  slot: 1 | 2 | 3 | 4;
-  slotLabel: string;
   title: string;
+  /** Why it matters / what it looks like when it is real. */
   description: string;
+  /** The rough timeframe the dreamer chose, when they did not pick a month. */
+  horizon: DreamHorizon | null;
+  /** 'YYYY-MM' the dreamer hopes to be living it by. Null with a null horizon means "Someday". */
+  targetMonth: string | null;
+  /** Derived from targetMonth (against today) or horizon; 'someday' when both are null. */
+  timeframe: DreamTimeframe;
+  lifeArea: DreamArea | null;
+  /** 'achieved' when achievedAt is set; otherwise the stored status. */
+  status: DreamStatus;
+  /** One of the dreams worked on with the coach. Never true on an Only-me dream. */
+  isFocus: boolean;
+  /** True only for the owner while private entries are shown. Staff never receive an Only-me dream at all. */
+  isPrivate: boolean;
   /** Latest visible progress 0–100 (null when nothing recorded yet). */
   progress: number | null;
   progressAt: string | null;
@@ -98,8 +108,41 @@ export interface Dream {
   achievedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Newest of: updatedAt, the latest visible progress update, the latest visible entry tagged with this dream. */
+  lastActivityAt: string;
   activeActions: number;
+  /** Who added it; null for dreams from before the Dream Journal. */
+  createdBy: { id: number; name: string; role: Role } | null;
 }
+
+export interface DreamInput {
+  /** 1–200 characters after trimming. */
+  title: string;
+  description?: string;
+  /** 'YYYY-MM'. Not together with a non-null horizon. */
+  targetMonth?: string | null;
+  horizon?: DreamHorizon | null;
+  lifeArea?: DreamArea | null;
+  isFocus?: boolean;
+  /** Owner only. */
+  isPrivate?: boolean;
+}
+
+export interface DreamPatch {
+  title?: string;
+  description?: string;
+  targetMonth?: string | null;
+  horizon?: DreamHorizon | null;
+  lifeArea?: DreamArea | null;
+  status?: 'active' | 'on_hold' | 'let_go';
+  isFocus?: boolean;
+  /** Owner only. */
+  isPrivate?: boolean;
+  /** Only with isPrivate: false. Share again what was shared before the dream was made Only me. */
+  restoreShared?: boolean;
+}
+
+export type JournalKind = 'note' | 'milestone';
 
 export interface JournalNote {
   id: number;
@@ -154,6 +197,8 @@ export interface JournalEntry {
   /** Optional tags chosen by the dreamer. */
   dreamId: number | null;
   category: RatingCategory | null;
+  /** A milestone is a dated moment on the way to a dream; it always belongs to one. */
+  kind: JournalKind;
   author: { id: number; name: string; role: Role };
   createdAt: string;
   updatedAt: string;
@@ -214,7 +259,8 @@ export interface CoachingSession {
 
 /** Columns of the live coaching grid: one per coaching session, oldest first. */
 export interface SessionGrid {
-  dreams: Pick<Dream, 'id' | 'slot' | 'slotLabel' | 'title'>[];
+  /** Focus dreams in order, then shared dreams no longer in focus that hold a value in one of these sessions. */
+  dreams: Pick<Dream, 'id' | 'title' | 'horizon' | 'targetMonth' | 'timeframe' | 'status' | 'achievedAt' | 'isFocus'>[];
   sessions: CoachingSession[];
 }
 
@@ -684,8 +730,85 @@ export interface ImportResult {
 
 export type GroupKind = 'accelerator' | 'circle';
 export type GroupMemberStatus = 'applied' | 'member' | 'declined';
-/** `checkin` opens every session and `wrapup` closes it; the facilitator shapes the content steps in between. */
-export interface FlowStep { id: string; type: 'checkin' | 'content' | 'wrapup'; title: string; body: string }
+
+export type BlockType = 'checkin' | 'content' | 'poll' | 'wrapup';
+export type PollKind = 'single' | 'multi' | 'scale' | 'text';
+/** When the room sees a poll's results: as answers come in, once it is closed, or never (facilitator only). */
+export type PollReveal = 'live' | 'after' | 'never';
+export type PollState = 'ready' | 'open' | 'closed';
+export interface PollOption { id: string; label: string }
+export interface PollConfig {
+  kind: PollKind;
+  /** single / multi only (2 to 8). */
+  options: PollOption[];
+  /** scale only: words under 0 and under 10. */
+  lowLabel: string;
+  highLabel: string;
+  showResults: PollReveal;
+  /** The room sees results without names. The facilitator and Directors always see names. */
+  anonymous: boolean;
+}
+/** One part of a session plan. For a poll, `title` is the question. */
+export interface PlanBlock {
+  id: string;
+  type: BlockType;
+  title: string;
+  body: string;
+  /** "Locked until I get to it". */
+  startsLocked: boolean;
+  /** content only */
+  prompts: string[];
+  /** content only */
+  link: { url: string; label: string } | null;
+  /** poll only, else null */
+  poll: PollConfig | null;
+}
+/** What clients send. Everything but type and title may be left out; ids are made up by the server when missing. */
+export type PlanBlockInput = Pick<PlanBlock, 'type' | 'title'> & Partial<Omit<PlanBlock, 'type' | 'title' | 'poll' | 'link'>> & {
+  link?: { url: string; label?: string } | null;
+  poll?: (Partial<Omit<PollConfig, 'kind' | 'options'>> & { kind: PollKind; options?: { id?: string; label: string }[] }) | null;
+};
+
+export interface SessionPlanSummary { id: number; name: string; description: string; parts: number; polls: number; updatedAt: string }
+export interface SessionPlan extends SessionPlanSummary { blocks: PlanBlock[] }
+/** A ready-made plan (the same for everyone; cannot be edited, only copied). */
+export interface StarterPlan { key: string; name: string; description: string; blocks: PlanBlock[] }
+export interface PlanLibrary { plans: SessionPlanSummary[]; starters: StarterPlan[] }
+export interface PlanBody { name?: string; description?: string; blocks?: PlanBlockInput[]; /** Start as a copy of one of my plans. */ copyOf?: number; /** Start as a copy of a ready-made plan. */ starter?: string }
+
+export type PollAnswerValue = string | string[] | number;
+export interface PollResults {
+  /** single / multi: one row per option, in the poll's order. */
+  counts: { optionId: string; label: string; count: number; names?: string[] }[];
+  /** scale */
+  average: number | null;
+  /** scale: always 11 rows, 0 to 10. */
+  distribution: { value: number; count: number; names?: string[] }[];
+  /** text: same words (trimmed, case-insensitive) are merged; most frequent first, then A to Z. */
+  texts: { text: string; count: number; names?: string[] }[];
+}
+export interface PollView extends PollConfig {
+  state: PollState;
+  openedAt: string | null;
+  closedAt: string | null;
+  /** Admitted people who have answered / admitted people. */
+  answered: number;
+  eligible: number;
+  /** Attendees only: the viewer's own answer. */
+  myAnswer: PollAnswerValue | null;
+  /** null when the viewer may not see results (yet). */
+  results: PollResults | null;
+  /** Facilitator only: admitted people who have not answered yet. */
+  waitingOn: string[];
+}
+export interface SessionBlock extends Omit<PlanBlock, 'poll'> {
+  /** Locked for attendees right now (the part the group is on is open whatever this says). */
+  locked: boolean;
+  /** The viewer may open this part. Always true for the facilitator. When false, body/prompts/link/poll are empty. */
+  canOpen: boolean;
+  poll: PollView | null;
+}
+
 export interface GroupSummary {
   id: number;
   name: string;
@@ -710,7 +833,8 @@ export interface GroupPerson { userId: number; dreamerId: number | null; name: s
 export interface MySessionMark { attended: boolean; rating: number | null; canRate: boolean }
 export interface GroupSessionSummary { id: number; title: string; status: 'live' | 'ended'; startedAt: string; endedAt: string | null; attended: number; averageRating: number | null; ratings: number; /** Members only. */ mine?: MySessionMark }
 export interface GroupDetail extends GroupSummary {
-  flow: FlowStep[];
+  /** The group's usual session plan. Dreamers get parts that start locked as title and type only, and never a poll's settings. */
+  flow: PlanBlock[];
   /** Staff only (empty for dreamers). */
   people: GroupPerson[];
   sessions: GroupSessionSummary[];
@@ -725,9 +849,15 @@ export interface SessionAttendee {
   checkedIn: boolean;
   rating: number | null;
   ratingComment: string;
+  /** Approved people only: true while they follow the facilitator. */
+  following: boolean;
+  /** Approved people only: the part they are on (the current part while following). */
+  atBlockId: string | null;
 }
 export interface GroupSessionView {
   id: number;
+  /** Changes whenever anything this viewer can see changes. Send it back as ?since= to get GroupSessionUnchanged. */
+  version: string;
   group: { id: number; name: string; kind: GroupKind };
   title: string;
   status: 'live' | 'ended';
@@ -735,19 +865,49 @@ export interface GroupSessionView {
   endedAt: string | null;
   facilitator: { id: number; name: string };
   canManage: boolean;
-  flow: FlowStep[];
+  /** Facilitator only: a fingerprint of the parts as written. Send it back when saving edited parts. */
+  flowRev?: string;
+  /** Facilitator only: whether this viewer sees names on every poll answer (Directors, and whoever ran the session). */
+  seesNames?: boolean;
+  /** Facilitator who did not run this session: how many people rated (who rated what stays with the person who ran it). */
+  ratingsGiven?: number;
+  /** The session's parts. Empty until the viewer is let in. */
+  flow: SessionBlock[];
+  /** Where the facilitator is: index into flow, and the same thing as an id (null when flow is empty). */
   currentStep: number;
+  currentBlockId: string | null;
+  /** Facilitator only: the library plan this session was started from (id is null when it is not, or no longer, one of the viewer's plans). */
+  plan: { id: number | null; name: string } | null;
   /** The viewer attended and may still add or change a rating. */
   ratingOpen?: boolean;
   /** The viewer's own attendance (dreamers); null before they ask to join. */
-  me: { status: 'requested' | 'approved' | 'declined'; checkedIn: boolean; rating: number | null; ratingComment: string } | null;
-  /** Facilitator only: everyone who asked to join (plus members who have not, as status null is not listed). */
+  me: {
+    status: 'requested' | 'approved' | 'declined';
+    checkedIn: boolean;
+    rating: number | null;
+    ratingComment: string;
+    /** Approved only. */
+    following: boolean;
+    atBlockId: string | null;
+    /** Goes up each time the facilitator brings this person back to the group. */
+    broughtSeq: number;
+    /** They were let in at some point (so "declined" now means they were taken out). */
+    wasIn: boolean;
+  } | null;
+  /** Facilitator only: everyone who asked to join. */
   attendees: SessionAttendee[];
   /** Facilitator only: members who have not asked to join. */
   notHere: { userId: number; name: string }[];
   approvedCount: number;
   averageRating: number | null;
 }
+export interface GroupSessionUnchanged { unchanged: true; version: string }
+
+export interface StartSessionBody { title?: string; /** One of my plans. */ planId?: number; /** A ready-made plan's key. */ starter?: string }
+export interface UpdateSessionBody { title?: string; currentBlockId?: string; /** Kept for older callers; currentBlockId wins. */ currentStep?: number; flow?: PlanBlockInput[]; /** Required with flow: the flowRev the editor started from (409 `stale` when the parts have changed since). */ flowRev?: string; /** With flow: agree to delete the answers of any removed poll (409 `has_answers` without it). */ deleteAnswers?: boolean; status?: 'ended' | 'live' }
+export interface QuickPollBody { title: string; body?: string; poll: NonNullable<PlanBlockInput['poll']> }
+export interface SavePlanBody { target: 'new' | 'source' | 'group'; /** For 'new'. */ name?: string }
+export interface SavePlanResult { plan: SessionPlanSummary | null; session: GroupSessionView }
 
 /* ---------- Staff KPIs and the Dream Team KPI review ---------- */
 

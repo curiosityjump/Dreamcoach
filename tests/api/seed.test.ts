@@ -60,3 +60,38 @@ test('the demo dreamers’ words about a dream never run ahead of its steps', ()
     db.close();
   }
 });
+
+test('reseeding the sample data leaves real people’s plans, sessions and poll answers exactly as they were', () => {
+  const db = openDatabase(':memory:');
+  try {
+    resetAndSeed(db);
+    const t = '2026-03-01T10:00:00.000Z';
+    // Real accounts (is_demo = 0) with a group, a plan, a session run from it and answers to its poll.
+    const user = db.prepare(`INSERT INTO users (email, password_hash, name, role, views, is_demo) VALUES (?, 'x', ?, ?, ?, 0)`);
+    const coach = Number(user.run('real.coach@example.org', 'Real Coach', 'coach', '["coach"]').lastInsertRowid);
+    const dreamer = Number(user.run('real.dreamer@example.org', 'Real Dreamer', 'dreamer', '["dreamer"]').lastInsertRowid);
+    const blocks = JSON.stringify([{ id: 'p', type: 'poll', title: 'Real question', body: '', startsLocked: false, poll: { kind: 'text', options: [], lowLabel: '', highLabel: '', showResults: 'after', anonymous: true, state: 'closed' } }]);
+    const plan = Number(db.prepare('INSERT INTO session_plans (owner_user_id, name, description, blocks, is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)').run(coach, 'Real plan', '', blocks, t, t).lastInsertRowid);
+    const group = Number(db.prepare(`INSERT INTO groups (name, kind, facilitator_user_id, flow, is_demo, created_at) VALUES ('Real circle', 'circle', ?, ?, 0, ?)`).run(coach, blocks, t).lastInsertRowid);
+    db.prepare(`INSERT INTO group_members (group_id, user_id, status, note, applied_at) VALUES (?, ?, 'member', '', ?)`).run(group, dreamer, t);
+    const session = Number(db.prepare(`INSERT INTO group_sessions (group_id, title, status, flow, current_step, started_by, started_at, ended_at, plan_id, plan_name, facilitator_user_id) VALUES (?, 'Real session', 'ended', ?, 0, ?, ?, ?, ?, 'Real plan', ?)`).run(group, blocks, coach, t, t, plan, coach).lastInsertRowid);
+    db.prepare(`INSERT INTO group_session_attendees (session_id, user_id, status, requested_at, was_in) VALUES (?, ?, 'approved', ?, 1)`).run(session, dreamer, t);
+    db.prepare('INSERT INTO group_poll_answers (session_id, block_id, user_id, value, answered_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(session, 'p', dreamer, '"A real answer"', t, t);
+    const real = () => ({
+      users: db.prepare('SELECT * FROM users WHERE is_demo = 0 ORDER BY id').all(),
+      plans: db.prepare('SELECT * FROM session_plans WHERE is_demo = 0 ORDER BY id').all(),
+      groups: db.prepare('SELECT * FROM groups WHERE is_demo = 0 ORDER BY id').all(),
+      members: db.prepare('SELECT * FROM group_members WHERE group_id = ?').all(group),
+      sessions: db.prepare('SELECT * FROM group_sessions WHERE group_id = ?').all(group),
+      attendees: db.prepare('SELECT * FROM group_session_attendees WHERE session_id = ?').all(session),
+      answers: db.prepare('SELECT * FROM group_poll_answers WHERE session_id = ?').all(session),
+    });
+    const before = real();
+    assert.deepEqual([before.plans.length, before.sessions.length, before.answers.length], [1, 1, 1]);
+    resetAndSeed(db);
+    assert.deepEqual(real(), before);
+    assert.ok((db.prepare('SELECT COUNT(*) AS n FROM session_plans WHERE is_demo = 1').get() as { n: number }).n > 0, 'the sample plans are back too');
+  } finally {
+    db.close();
+  }
+});

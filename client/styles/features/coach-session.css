@@ -344,3 +344,9 @@
   .csp-dream-pct { font-size: 1.75rem; }
   .csp-dream-title { font-size: 1.125rem; }
 }
+
+/* ---------- Dream Journal (session workspace) ---------- */
+.cs-not-focus { color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
+.cs-empty-dreams { padding: 14px 12px; text-align: left; white-space: normal; }
+.cs-focus-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.cs-focus-row .btn { min-height: 44px; }

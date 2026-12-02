@@ -1,5 +1,5 @@
 /**
- * Dreamer home — the personal dashboard. A calm greeting, the four dreams with
+ * Dreamer home — the personal dashboard. A calm greeting, the focus dreams with
  * progress, the latest CARE snapshot, active actions, the last coaching session
  * and recent activity. Everything here is the dreamer's own data (`'me'`).
  */
@@ -18,6 +18,7 @@ import { IconArrowRight, IconCalendar, IconCheck, IconChevronRight, IconCircleGr
 import { ActionComposer, ActionList, type ActionComposerHandle } from '@/features/shared/ActionItems';
 import { TimelineFeed } from '@/features/shared/Timeline';
 import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
+import { timelineLabel } from '@shared/dreams';
 import type { CoachingSession, Dream, DreamerOverview, LatestRating, Snapshot } from '@shared/types';
 import { dayKey, firstName, fmtDate, fmtDateLong, plural, relativeTime } from '@/lib/format';
 import { sessionBaseline } from '@/lib/sessionDelta';
@@ -193,15 +194,18 @@ function CardSkeleton() {
 
 function DreamsCard({ dreams }: { dreams: Dream[] }) {
   const sessions = useSessions('me').data ?? [];
+  // The dreams worked on with the coach; with none in focus, the four active dreams touched most recently.
+  const focus = dreams.filter((d) => d.isFocus);
+  const shown = focus.length ? focus : dreams.filter((d) => d.status === 'active').sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, 4);
   return (
     <Card data-testid="home-dreams">
-      <CardHead title="Your dreams" sub="Where you're heading, and how far you've come" actions={<Link to="/dreams" className="btn btn-ghost btn-sm" data-testid="home-dreams-all">All dreams</Link>} />
-      {dreams.length ? (
+      <CardHead title={focus.length ? 'Your focus dreams' : 'Your dreams'} sub={focus.length ? 'The dreams you’re working on with your coach' : 'Where you’re heading, and how far you’ve come'} actions={<Link to="/dreams" className="btn btn-ghost btn-sm" data-testid="home-dreams-all">Open Dream Journal ({dreams.length})</Link>} />
+      {shown.length ? (
         <div className="dh-dreams">
-          {dreams.map((d) => <DreamRow key={d.id} dream={d} base={dreamBaseline(sessions, d)} />)}
+          {shown.map((d) => <DreamRow key={d.id} dream={d} base={dreamBaseline(sessions, d)} />)}
         </div>
       ) : (
-        <EmptyState icon={<IconStar />} title="Your dreams live here">Once your four dreams are set up, you'll see their progress here.</EmptyState>
+        <EmptyState icon={<IconStar />} title="Your dreams live here" action={<Link to="/dreams" className="btn btn-primary" data-testid="home-dreams-add">Open Dream Journal</Link>}>{dreams.length ? 'None of your dreams is active right now. They are all in your Dream Journal.' : 'Add your first dream to your Dream Journal.'}</EmptyState>
       )}
     </Card>
   );
@@ -213,7 +217,7 @@ function DreamRow({ dream, base }: { dream: Dream; base: Baseline }) {
     <Link to={`/dreams/${dream.id}`} className="dh-dream" data-testid="home-dream" data-dream-id={dream.id}>
       <div className="dh-dream-top">
         <div className="grow">
-          <div className="dh-eyebrow">{dream.slotLabel}</div>
+          <div className="dh-eyebrow">{timelineLabel(dream)}{dream.isPrivate ? ' · Only me' : ''}</div>
           <div className="dh-dream-title">{dream.title || <span className="muted">Untitled dream</span>}</div>
         </div>
         <div className="dh-dream-pct tnum" aria-hidden>{dream.progress != null ? `${dream.progress}%` : ''}</div>
@@ -236,12 +240,12 @@ function DreamRow({ dream, base }: { dream: Dream; base: Baseline }) {
   );
 }
 
-/** The gold "Achieved · Sep 16" chip, the same on Home, the dreams list and a dream's page. */
+/** The gold "Living it · Sep 16" chip, the same on Home, the dreams list and a dream's page. */
 export function AchievedChip({ achievedAt, compact }: { achievedAt: string; compact?: boolean }) {
   return (
-    <Chip className="dd-achieved" title={`Achieved ${fmtDate(achievedAt, { month: 'long', day: 'numeric', year: 'numeric' })}`}>
+    <Chip className="dd-achieved" title={`Living it since ${fmtDate(achievedAt, { month: 'long', day: 'numeric', year: 'numeric' })}`}>
       <IconCheck />
-      {compact ? 'Achieved' : `Achieved · ${fmtDate(achievedAt)}`}
+      {compact ? 'Living it' : `Living it · ${fmtDate(achievedAt)}`}
     </Chip>
   );
 }
@@ -454,7 +458,7 @@ function CoachingCard({ snapshot, coachName }: { snapshot: Snapshot; coachName: 
 function RecentCard({ overview }: { overview: DreamerOverview }) {
   return (
     <Card data-testid="home-recent">
-      <CardHead title="Recently" sub="Ratings, progress, reflections, actions and sessions" actions={<Link to="/journal" className="btn btn-ghost btn-sm" data-testid="home-journal-link">Journal</Link>} />
+      <CardHead title="Recently" sub="Ratings, progress, reflections, actions and sessions" actions={<Link to="/journal" className="btn btn-ghost btn-sm" data-testid="home-journal-link">Reflections</Link>} />
       <TimelineFeed
         items={overview.recentActivity}
         dreamerRef="me"
@@ -466,7 +470,7 @@ function RecentCard({ overview }: { overview: DreamerOverview }) {
         emptyBody="Your check-ins, reflections and sessions will show up here as they happen."
       />
       {overview.recentActivity.length > HOME_RECENT_LIMIT && (
-        <Link to="/journal" className="dh-more" data-testid="home-recent-more">See everything in your journal <IconArrowRight /></Link>
+        <Link to="/journal" className="dh-more" data-testid="home-recent-more">See all your reflections <IconArrowRight /></Link>
       )}
     </Card>
   );

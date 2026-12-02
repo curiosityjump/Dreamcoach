@@ -8,7 +8,7 @@
  */
 import crypto from 'node:crypto';
 import type { DB } from './db.ts';
-import { nowIso } from './db.ts';
+import { ACHIEVED_AT_SQL, DREAM_ORDER, nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { randomId } from './ids.ts';
@@ -16,6 +16,7 @@ import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
 import { kpiStatus } from './kpis.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
+import { AREA_META, DREAM_AREAS, DREAM_HORIZONS, MAX_FOCUS_DREAMS, STATUS_META, TIMEFRAME_META, isDreamArea, isDreamHorizon, isTargetMonth, timelineLabel, type DreamArea, type DreamHorizon } from '../shared/dreams.ts';
 import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowResult, Role } from '../shared/types.ts';
 
 const demo = (v: Viewer) => (v.isDemo ? 1 : 0);
@@ -46,6 +47,11 @@ function dreamerScope(v: Viewer, f: ExportFilters, dateCol: string | null): { sq
   return { sql: where.join(' AND '), params };
 }
 const col = (key: string, label: string): DataColumn => ({ key, label });
+const FOCUS_NUMBERS = Array.from({ length: MAX_FOCUS_DREAMS }, (_, i) => i + 1);
+/** A dreamer's focus dreams in canonical order: "focus dream 1" is the first. Focus dreams are always shared. */
+function focusDreamIds(db: DB, dreamerId: number): number[] {
+  return (db.prepare(`SELECT id FROM dreams WHERE dreamer_id = ? AND is_focus = 1 AND is_private = 0 ORDER BY ${DREAM_ORDER()}`).all(dreamerId) as { id: number }[]).map((r) => r.id);
+}
 const WHO = [col('dreamer', 'Dreamer'), col('email', 'Email'), col('orgs', 'Orgs')];
 
 const DATASETS: Dataset[] = [
@@ -72,14 +78,25 @@ const DATASETS: Dataset[] = [
     })),
   },
   {
-    key: 'dreams', label: 'Dreams', description: 'Each dreamer’s four dreams with current shared progress.', filters: ['org'],
-    columns: [...WHO, col('slot', 'Slot'), col('title', 'Title'), col('description', 'Description'), col('progress', 'Progress %'), col('progress_at', 'Progress updated'), col('achieved_at', 'Achieved')],
+    key: 'dreams', label: 'Dreams', description: 'Every shared dream with its timeline, status and current shared progress.', filters: ['org'],
+    columns: [...WHO, col('title', 'Title'), col('description', 'Why it matters'), col('timeline', 'Timeline'), col('target_month', 'Target month'), col('life_area', 'Life area'), col('status', 'Status'), col('focus', 'Focus dream'),
+      col('progress', 'Progress %'), col('progress_at', 'Progress updated'), col('achieved_at', 'Living it since'), col('created_at', 'Added')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, null);
-      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.slot, x.title, x.description, x.achieved_at,
+      // Only-me dreams are never read here (x.is_private = 0), like every other private row.
+      const rows = db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.description, x.horizon, x.target_month, x.life_area, x.status AS stored_status, x.is_focus, x.achieved_at, x.created_at,
         (SELECT p.value FROM dream_progress p WHERE p.dream_id = x.id AND p.is_private = 0 ORDER BY p.occurred_at DESC, p.id DESC LIMIT 1) AS progress,
         (SELECT p.occurred_at FROM dream_progress p WHERE p.dream_id = x.id AND p.is_private = 0 ORDER BY p.occurred_at DESC, p.id DESC LIMIT 1) AS progress_at
-        FROM dreams x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id WHERE ${s.sql} ORDER BY u.name COLLATE NOCASE, x.slot`).all(...s.params) as Row[];
+        FROM dreams x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id WHERE x.is_private = 0 AND ${s.sql} ORDER BY u.name COLLATE NOCASE, u.id, ${DREAM_ORDER('x')}`).all(...s.params) as
+        (Row & { horizon: string | null; target_month: string | null; life_area: string | null; stored_status: 'active' | 'on_hold' | 'let_go'; is_focus: number; achieved_at: string | null })[];
+      return rows.map((r) => ({
+        ...r,
+        timeline: timelineLabel({ horizon: isDreamHorizon(r.horizon) ? r.horizon : null, targetMonth: r.target_month, achievedAt: r.achieved_at }),
+        target_month: r.target_month ?? '',
+        life_area: isDreamArea(r.life_area) ? AREA_META[r.life_area].label : '',
+        status: STATUS_META[r.achieved_at ? 'achieved' : r.stored_status].label,
+        focus: r.is_focus ? 'yes' : 'no',
+      }));
     },
   },
   {
@@ -95,10 +112,10 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'progress', label: 'Dream progress history', description: 'Every shared progress update, with its shared note.', filters: ['org', 'dates'],
-    columns: [...WHO, col('dream', 'Dream'), col('slot', 'Slot'), col('value', 'Progress %'), col('occurred_at', 'When'), col('source', 'Source'), col('note', 'Note')],
+    columns: [...WHO, col('dream', 'Dream'), col('value', 'Progress %'), col('occurred_at', 'When'), col('source', 'Source'), col('note', 'Note')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
-      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, dr.title AS dream, dr.slot, x.value, x.occurred_at, x.source,
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, dr.title AS dream, x.value, x.occurred_at, x.source,
         (SELECT j.body FROM journal_entries j WHERE j.progress_id = x.id AND j.is_private = 0) AS note
         FROM dream_progress x JOIN dreams dr ON dr.id = x.dream_id JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id
         WHERE x.is_private = 0 AND ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as Row[];
@@ -116,10 +133,10 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'reflections', label: 'Shared reflections', description: 'Journal reflections dreamers chose to share (never private ones, and not notes on ratings).', filters: ['org', 'dates'],
-    columns: [...WHO, col('occurred_at', 'When'), col('body', 'Reflection'), col('dream', 'Dream'), col('category', 'CARE area')],
+    columns: [...WHO, col('occurred_at', 'When'), col('kind', 'Kind'), col('body', 'Reflection'), col('dream', 'Dream'), col('category', 'CARE area')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
-      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.occurred_at, x.body, dr.title AS dream, x.category
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.occurred_at, CASE x.kind WHEN 'milestone' THEN 'Milestone' ELSE 'Note' END AS kind, x.body, dr.title AS dream, x.category
         FROM journal_entries x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id LEFT JOIN dreams dr ON dr.id = x.dream_id
         WHERE x.is_private = 0 AND x.rating_id IS NULL AND x.progress_id IS NULL AND ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as Row[];
     },
@@ -127,17 +144,24 @@ const DATASETS: Dataset[] = [
   {
     key: 'sessions', label: 'Coaching sessions', description: 'One row per session with the shared values recorded in it, focus and notes.', filters: ['org', 'dates'],
     columns: [...WHO, col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, c[0]!.toUpperCase() + c.slice(1))),
-      col('dream_1', 'Dream 1 %'), col('dream_2', 'Dream 2 %'), col('dream_3', 'Dream 3 %'), col('dream_4', 'Dream 4 %'), col('focus', 'Focus'), col('notes', 'Notes')],
+      ...FOCUS_NUMBERS.map((n) => col(`dream_${n}`, `Focus dream ${n} %`)), col('focus', 'Focus'), col('notes', 'Notes')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
-      const rows = db.prepare(`SELECT x.id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, c.name AS coach, x.occurred_at, x.status, x.focus, x.notes
-        FROM coaching_sessions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users c ON c.id = x.coach_user_id WHERE ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as (Row & { id: number })[];
+      const rows = db.prepare(`SELECT x.id, x.dreamer_id AS dreamer_id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, c.name AS coach, x.occurred_at, x.status, x.focus, x.notes
+        FROM coaching_sessions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users c ON c.id = x.coach_user_id WHERE ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as (Row & { id: number; dreamer_id: number })[];
       const rat = db.prepare('SELECT category, value FROM ratings WHERE session_id = ? AND is_private = 0');
-      const prog = db.prepare('SELECT dr.slot, p.value FROM dream_progress p JOIN dreams dr ON dr.id = p.dream_id WHERE p.session_id = ? AND p.is_private = 0');
+      // dream_1 … dream_6 are the dreamer's focus dreams as they stand now; values recorded for a dream that
+      // is no longer in focus are in "Dream progress history".
+      const prog = db.prepare('SELECT p.dream_id, p.value FROM dream_progress p WHERE p.session_id = ? AND p.is_private = 0');
+      const focusOf = new Map<number, number[]>();
+      const focus = (dreamerId: number) => {
+        if (!focusOf.has(dreamerId)) focusOf.set(dreamerId, focusDreamIds(db, dreamerId));
+        return focusOf.get(dreamerId)!;
+      };
       return rows.map((r) => ({
         ...r,
         ...Object.fromEntries((rat.all(r.id) as { category: string; value: number }[]).map((x) => [x.category, x.value])),
-        ...Object.fromEntries((prog.all(r.id) as { slot: number; value: number }[]).map((x) => [`dream_${x.slot}`, x.value])),
+        ...Object.fromEntries((prog.all(r.id) as { dream_id: number; value: number }[]).filter((x) => focus(r.dreamer_id).includes(x.dream_id)).map((x) => [`dream_${focus(r.dreamer_id).indexOf(x.dream_id) + 1}`, x.value])),
       }));
     },
   },
@@ -245,6 +269,35 @@ function staffByEmail(ctx: Ctx, email: string): number {
   if (!u) throw new Error(`${email} is not a coach or director.`);
   return u.id;
 }
+function focusNumber(text: string): number {
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_FOCUS_DREAMS) throw new Error(`Focus dream number must be 1 to ${MAX_FOCUS_DREAMS}.`);
+  return n;
+}
+/** The id of a dreamer's Nth focus dream; a row error when they have none in that position. */
+function focusDream(ctx: Ctx, dreamerId: number, n: number, tail: string): number {
+  const id = focusDreamIds(ctx.db, dreamerId)[n - 1];
+  if (id == null) throw new Error(`This dreamer has no focus dream ${n}${tail}`);
+  return id;
+}
+const plain = (text: string) => text.toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+/** A timeframe by its label or key ("1–3 years", "5+ years", "someday"…); undefined when the cell is empty. */
+function parseTimeframe(text: string): DreamHorizon | 'someday' | undefined {
+  if (!text) return undefined;
+  const t = plain(text);
+  if (t === 'someday') return 'someday';
+  const hit = DREAM_HORIZONS.find((h) => h === t || plain(TIMEFRAME_META[h].label) === t) ?? (['5+ years', 'lifetime', '5+ years / lifetime'].includes(t) ? 'years_5_plus' : undefined);
+  if (!hit) throw new Error(`“${text}” is not a timeframe (use within a year, 1–3 years, 3–5 years, 5+ years or someday).`);
+  return hit;
+}
+/** A life area by its label or key; undefined when the cell is empty. */
+function parseArea(text: string): DreamArea | undefined {
+  if (!text) return undefined;
+  const t = plain(text);
+  const hit = DREAM_AREAS.find((a) => a === t || plain(AREA_META[a].label) === t);
+  if (!hit) throw new Error(`“${text}” is not a life area (use ${DREAM_AREAS.map((a) => AREA_META[a].label).join(', ')}).`);
+  return hit;
+}
 function parseViewList(text: string): Role[] {
   const parts = text.toLowerCase().split(/[;,|/ ]+/).filter(Boolean);
   const bad = parts.find((p) => !['dreamer', 'coach', 'director'].includes(p));
@@ -318,29 +371,66 @@ const IMPORTERS: Importer[] = [
     },
   },
   {
-    key: 'dreams', label: 'Dreams', description: 'Set the title and description of a dreamer’s dreams (slot 1–4).',
-    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'slot', label: 'Slot (1–4)', required: true }, { key: 'title', label: 'Title', required: true }, { key: 'description', label: 'Description' }],
+    key: 'dreams', label: 'Dreams', description: 'Add dreams to a dreamer’s Dream Journal, or update ones they already have.',
+    columns: [
+      { key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Title', required: true }, { key: 'description', label: 'Why it matters' },
+      { key: 'timeframe', label: 'Timeframe', hint: 'within a year, 1–3 years, 3–5 years, 5+ years or someday' }, { key: 'target_month', label: 'Target month', hint: 'YYYY-MM, instead of a timeframe' },
+      { key: 'life_area', label: 'Life area', hint: DREAM_AREAS.map((a) => AREA_META[a].label).join('; ') }, { key: 'focus', label: 'Focus dream', hint: 'yes or no' },
+      { key: 'slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})`, hint: 'Updates that focus dream. Leave empty to match by title, or to add a new dream.' },
+    ],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
-      const slot = intIn(need(row, 'slot', 'Slot'), 1, 4, 'Slot');
+      const title = need(row, 'title', 'Title').slice(0, 200);
+      const slot = opt(row, 'slot') ? focusNumber(opt(row, 'slot')) : null;
+      const timeframe = parseTimeframe(opt(row, 'timeframe'));
+      const month = opt(row, 'target_month');
+      if (month && !isTargetMonth(month)) throw new Error(`Target month “${month}” is not a month (use YYYY-MM).`);
+      if (month && timeframe !== undefined) throw new Error('Give a target month or a timeframe, not both.');
+      const area = parseArea(opt(row, 'life_area'));
+      const focusText = opt(row, 'focus').toLowerCase();
+      if (focusText && !['yes', 'no', 'y', 'n', 'true', 'false'].includes(focusText)) throw new Error('Focus dream must be yes or no.');
+      const wantFocus = focusText ? ['yes', 'y', 'true'].includes(focusText) : undefined;
+      // Imports never read or change an Only-me dream: every lookup is over shared dreams.
+      const focus = focusDreamIds(ctx.db, d.id);
+      const shared = ctx.db.prepare(`SELECT id, title, status, is_focus FROM dreams WHERE dreamer_id = ? AND is_private = 0 ORDER BY ${DREAM_ORDER()}`).all(d.id) as { id: number; title: string; status: string; is_focus: number }[];
+      const existing = slot != null ? shared.find((x) => x.id === focus[slot - 1]) : shared.find((x) => x.title.trim().toLowerCase() === title.trim().toLowerCase());
+      const horizon = month ? null : timeframe === 'someday' ? null : timeframe;
+      const setTimeline = month || timeframe !== undefined ? 1 : 0;
       const now = nowIso();
-      ctx.db.prepare('UPDATE dreams SET title = ?, description = CASE WHEN ? = 1 THEN ? ELSE description END, updated_at = ? WHERE dreamer_id = ? AND slot = ?').run(need(row, 'title', 'Title').slice(0, 200), row.description !== undefined ? 1 : 0, opt(row, 'description'), now, d.id, slot);
-      return `Dream ${slot} updated.`;
+      if (existing) {
+        const isFocus = wantFocus === undefined ? existing.is_focus : wantFocus ? 1 : 0;
+        if (isFocus && !existing.is_focus) {
+          if (existing.status !== 'active') throw new Error('This dream is on hold or let go, so it cannot be a focus dream.');
+          if (focus.length >= MAX_FOCUS_DREAMS) throw new Error(`This dreamer already has ${MAX_FOCUS_DREAMS} focus dreams.`);
+        }
+        ctx.db.prepare(
+          `UPDATE dreams SET title = ?, description = CASE WHEN ? = 1 THEN ? ELSE description END, horizon = CASE WHEN ? = 1 THEN ? ELSE horizon END,
+             target_month = CASE WHEN ? = 1 THEN ? ELSE target_month END, life_area = COALESCE(?, life_area), is_focus = ?, updated_at = ? WHERE id = ?`,
+        ).run(slot != null ? title : existing.title, row.description !== undefined ? 1 : 0, opt(row, 'description'), setTimeline, horizon ?? null, setTimeline, month || null, area ?? null, isFocus, now, existing.id);
+        return slot != null ? `Focus dream ${slot} updated.` : 'Dream updated.';
+      }
+      const isFocus = slot != null || wantFocus === true;
+      if (isFocus && focus.length >= MAX_FOCUS_DREAMS) throw new Error(`This dreamer already has ${MAX_FOCUS_DREAMS} focus dreams.`);
+      ctx.db.prepare(
+        `INSERT INTO dreams (id, dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM dreams WHERE dreamer_id = ?), ?, ?, ?)`,
+      ).run(randomId(), d.id, title, opt(row, 'description'), horizon ?? null, month || null, area ?? null, isFocus ? 1 : 0, d.id, ctx.viewer.user.id, now, now);
+      return isFocus ? 'Focus dream added.' : 'Dream added.';
     },
   },
   {
     key: 'actions', label: 'Action items', description: 'Add shared action items for dreamers.',
-    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Action', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), completed or archived' }, { key: 'dream_slot', label: 'Dream slot (1–4)' }, { key: 'category', label: 'CARE area' }],
+    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Action', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), completed or archived' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'CARE area' }],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
       const status = (opt(row, 'status') || 'active').toLowerCase().replace('set aside', 'archived');
       if (!['active', 'completed', 'archived'].includes(status)) throw new Error(`Status “${status}” is not active, completed or archived.`);
       const category = opt(row, 'category').toLowerCase();
       if (category && !(CARE_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area.`);
-      const dream = opt(row, 'dream_slot') ? (ctx.db.prepare('SELECT id FROM dreams WHERE dreamer_id = ? AND slot = ?').get(d.id, intIn(opt(row, 'dream_slot'), 1, 4, 'Dream slot')) as { id: number }) : null;
+      const dream = opt(row, 'dream_slot') ? focusDream(ctx, d.id, focusNumber(opt(row, 'dream_slot')), '.') : null;
       const now = nowIso();
       ctx.db.prepare('INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?)')
-        .run(randomId(), d.id, need(row, 'title', 'Action').slice(0, 300), opt(row, 'details'), status, dream?.id ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now);
+        .run(randomId(), d.id, need(row, 'title', 'Action').slice(0, 300), opt(row, 'details'), status, dream ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now);
       return 'Action added.';
     },
   },
@@ -349,7 +439,7 @@ const IMPORTERS: Importer[] = [
     columns: [
       { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
       ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${c[0]!.toUpperCase()}${c.slice(1)} (0–10)` })),
-      ...[1, 2, 3, 4].map((n) => ({ key: `dream_${n}`, label: `Dream ${n} progress %` })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
+      ...FOCUS_NUMBERS.map((n) => ({ key: `dream_${n}`, label: `Focus dream ${n} progress %` })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
     ],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
@@ -357,6 +447,11 @@ const IMPORTERS: Importer[] = [
       const coachId = opt(row, 'coach_email') ? staffByEmail(ctx, opt(row, 'coach_email').toLowerCase())
         : ((ctx.db.prepare('SELECT coach_user_id AS c FROM dreamers WHERE id = ?').get(d.id) as { c: number | null }).c ?? ctx.viewer.user.id);
       if (ctx.db.prepare('SELECT 1 FROM coaching_sessions WHERE dreamer_id = ? AND substr(occurred_at, 1, 10) = ?').get(d.id, when.slice(0, 10))) throw new Skip('A session on that date already exists.');
+      // Every dream cell is checked before anything is saved for the row.
+      const dreamValues = FOCUS_NUMBERS.filter((n) => opt(row, `dream_${n}`)).map((n) => ({
+        dreamId: focusDream(ctx, d.id, n, ' yet. Import their dreams first.'),
+        value: intIn(opt(row, `dream_${n}`), 0, 100, `Focus dream ${n} progress`),
+      }));
       const sid = Number(ctx.db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?)`).run(d.id, coachId, when, when, opt(row, 'notes'), opt(row, 'focus'), when, nowIso()).lastInsertRowid);
       let n = 0;
       for (const c of RATING_CATEGORIES as readonly RatingCategory[]) {
@@ -364,12 +459,9 @@ const IMPORTERS: Importer[] = [
         ctx.db.prepare(`INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, c, intIn(opt(row, c), 0, 10, c), when, sid, coachId, when, when);
         n++;
       }
-      for (const slot of [1, 2, 3, 4]) {
-        if (!opt(row, `dream_${slot}`)) continue;
-        const dream = ctx.db.prepare('SELECT id FROM dreams WHERE dreamer_id = ? AND slot = ?').get(d.id, slot) as { id: number };
-        const value = intIn(opt(row, `dream_${slot}`), 0, 100, `Dream ${slot} progress`);
-        ctx.db.prepare(`INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, dream.id, value, when, sid, coachId, when, when);
-        ctx.db.prepare(`UPDATE dreams SET achieved_at = (SELECT MIN(p.occurred_at) FROM dream_progress p WHERE p.dream_id = dreams.id AND p.value >= 100 AND p.is_private = 0) WHERE id = ?`).run(dream.id);
+      for (const { dreamId, value } of dreamValues) {
+        ctx.db.prepare(`INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, dreamId, value, when, sid, coachId, when, when);
+        ctx.db.prepare(`UPDATE dreams SET achieved_at = ${ACHIEVED_AT_SQL} WHERE id = ?`).run(dreamId);
         n++;
       }
       return `Session added with ${n} value${n === 1 ? '' : 's'}.`;

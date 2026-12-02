@@ -190,17 +190,30 @@ test('the Admin view never reads what dreamers wrote or rated, or any program co
   const dreamerId = (await both.get('/director/dreamers')).body[0].dreamer.id;
   const coachId = (await person(admin, 'maya@dreamcoach.demo')).id;
   const groupId = (await both.get('/groups')).body.groups?.[0]?.id ?? (await both.get('/groups')).body[0]?.id ?? 1;
+  const dreamId = (await both.get(`/dreamers/${dreamerId}/dreams`)).body[0].id;
+  assert.equal((await both.get(`/dreamers/${dreamerId}/dreams/${dreamId}/history`)).status, 200, 'the Director view does read a shared dream');
+  const plan = await both.post('/groups/plans', { name: 'Admin-view check plan' });
+  assert.equal(plan.status, 201);
+  const planId = plan.body.id;
+  const sessionId = (s.db.prepare('SELECT id FROM group_sessions ORDER BY id LIMIT 1').get() as { id: number } | undefined)?.id ?? 1;
   const closed: [string, number][] = [
     [`/dreamers/${dreamerId}/overview`, 404], [`/dreamers/${dreamerId}/dreams`, 404], [`/dreamers/${dreamerId}/ratings`, 404], [`/dreamers/${dreamerId}/journal`, 404],
     [`/dreamers/${dreamerId}/actions`, 404], [`/dreamers/${dreamerId}/sessions`, 404], [`/dreamers/${dreamerId}/timeline`, 404], ['/dreamers/me/overview', 404],
     ['/director/overview', 403], ['/director/dreamers', 403], [`/director/coaches/${coachId}`, 403], ['/director/staff', 403], ['/coach/dashboard', 403],
     ['/admin/surveys', 403], ['/admin/surveys/1', 403], ['/admin/surveys/1/results', 403], ['/admin/surveys/1/responses', 403], ['/admin/surveys/1/export.csv', 403],
+    [`/dreamers/${dreamerId}/dreams/${dreamId}/history`, 404], [`/dreamers/${dreamerId}/grid`, 404], [`/dreamers/${dreamerId}/progress`, 404], [`/dreamers/${dreamerId}/check-ins`, 404], [`/dreamers/${dreamerId}/care/energy`, 404],
+    // Dream Journal and live sessions: plans, session rooms (poll questions and answers), who could join.
+    ['/groups/plans', 403], [`/groups/plans/${planId}`, 403], [`/groups/sessions/${sessionId}`, 403], [`/groups/${groupId}/candidates`, 403],
     ['/groups', 403], [`/groups/${groupId}`, 403], ['/kpis', 403], ['/kpis/team', 403], ['/kpis/reviews', 403], ['/team/projects', 403],
   ];
   // Both an Admin-only account and one that also holds Director, while it is using the Admin view.
   for (const c of [adminOnly, admin]) {
     for (const [path, status] of closed) assert.equal((await c.get(path)).status, status, path);
     assert.equal((await c.post(`/dreamers/${dreamerId}/sessions`, {})).status, 404);
+    assert.equal((await c.post('/groups/plans', { name: 'Nope' })).status, 403);
+    assert.equal((await c.post(`/groups/sessions/${sessionId}/join`)).status, 403);
+    assert.equal((await c.put(`/groups/sessions/${sessionId}/blocks/x/answer`, { value: 1 })).status, 403);
+    assert.equal((await c.post(`/dreamers/${dreamerId}/dreams`, { title: 'Nope' })).status, 404);
     assert.equal((await c.patch(`/director/dreamers/${dreamerId}`, { status: 'paused' })).status, 403);
     assert.equal((await c.post('/auth/privacy/unlock', { password: 'dream2026' })).status, 403);
   }

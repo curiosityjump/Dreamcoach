@@ -36,7 +36,9 @@ test('dreams: update progress with a private note, edit the title inline', async
   const page = await ctx.newPage();
   await login(page, 'alicia@dreamcoach.demo');
   await page.goto('/dreams');
-  const first = page.getByTestId('dream-card').first();
+  // The list is sorted by the reader's choice, so find the card of the first dream the API lists.
+  const listed = await api(ctx, 'get', '/dreamers/me/dreams');
+  const first = page.locator(`[data-testid="dream-card"][data-dream-id="${listed[0].id}"]`);
   await first.getByTestId('dream-update-progress').click();
   const dialog = page.getByTestId('progress-dialog');
   await expect(dialog).toBeVisible();
@@ -73,8 +75,8 @@ test('dreams: update progress with a private note, edit the title inline', async
   // Inline edit on the detail page.
   await page.goto(`/dreams/${dreamId}`);
   await page.getByTestId('dream-edit-inline').click();
-  await page.getByTestId('dream-title-input').fill(NEW_TITLE);
-  await page.getByTestId('dream-edit-save').click();
+  await page.getByTestId('dream-form-title').fill(NEW_TITLE);
+  await page.getByTestId('dream-form-save').click();
   await expect(page.getByTestId('dream-title')).toContainText(NEW_TITLE);
   const after = await api(ctx, 'get', '/dreamers/me/dreams');
   expect(after[0].title).toBe(NEW_TITLE);

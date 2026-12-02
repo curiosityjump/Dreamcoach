@@ -8,8 +8,11 @@
  * session values).
  */
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useLocation } from 'react-router';
-import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type CareCategory, type RatingCategory } from '@shared/care';
+import { Link, useNavigate, useParams, useLocation, useSearchParams } from 'react-router';
+import { timelineLabel } from '@shared/dreams';
+import { DreamChips, DreamOptions } from '@/features/dreams/DreamChips';
+import { StaffDreamsTab } from '@/features/dreams/StaffDreamsTab';
+import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
 import type { ActionItem, CoachingSession, Dream, DreamerOverview, JournalEntry, ProgressEntry, RatingEntry, Snapshot } from '@shared/types';
 import { useActions, useCategoryHistory, useDreamHistory, useGrid, useJournal, useOverview, useSessions, useStartSession } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
@@ -29,12 +32,11 @@ import { dayHeading, dayKey, fmtDate, fmtDateTime, plural, relativeTime } from '
 import { sessionBaseline } from '@/lib/sessionDelta';
 import type { DreamerListState } from '@/features/director/DirectorDreamersPage';
 
-const TABS = ['overview', 'sessions', 'actions', 'history', 'reflections'] as const;
+const TABS = ['overview', 'dreams', 'sessions', 'actions', 'history', 'reflections'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { overview: 'Overview', sessions: 'Sessions', actions: 'Actions', history: 'History', reflections: 'Reflections' };
+const TAB_LABEL: Record<Tab, string> = { overview: 'Overview', dreams: 'Dreams', sessions: 'Sessions', actions: 'Actions', history: 'History', reflections: 'Reflections' };
 
 const is404 = (e: unknown) => e instanceof ApiRequestError && e.status === 404;
-const bySlot = (dreams: Dream[]) => [...dreams].sort((a, b) => a.slot - b.slot);
 const newestFirst = <T extends { occurredAt: string }>(list: T[]) => [...list].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
 const catStyle = (c: RatingCategory) => ({ '--cv-color': CATEGORY_META[c].color, '--cv-tint': CATEGORY_META[c].tint } as CSSProperties);
 const firstLine = (s: string) => s.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
@@ -115,15 +117,23 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
   for (const c of CARE_CATEGORIES) fallback[c] = snapshot.latest[c]?.value ?? null;
   const wheelValues = latestWheel ?? (CARE_CATEGORIES.some((c) => fallback[c] != null) ? fallback : null);
   const compare = latestWheel ? sessionWheel(previous) : null;
-  const dreams = bySlot(snapshot.dreams);
+  // The dreams worked on in coaching. The Dreams tab has all of them.
+  const dreams = snapshot.dreams.filter((d) => d.isFocus);
 
   return (
     <div className="stack cv-stack">
       <section aria-label="Dreams">
+        {dreams.length === 0 && (
+          <Card data-testid="overview-no-focus">
+            <EmptyState icon={<IconStar />} title="No focus dreams yet" action={<Link to={staffDreamerPath(id, 'dreams')} state={listState} className="btn btn-primary" data-testid="overview-open-dreams">{snapshot.dreams.length ? 'Choose focus dreams' : 'Add a dream'}</Link>}>
+              Focus dreams are the ones you work on together in sessions.
+            </EmptyState>
+          </Card>
+        )}
         <div className="grid grid-4 cv-dream-grid" data-testid="overview-dreams">
           {dreams.map((d) => (
             <Card key={d.id} pad="sm" className={`cv-dream${d.achievedAt ? ' is-achieved' : ''}`} data-testid="overview-dream-card" data-dream-id={d.id}>
-              <div className="cv-eyebrow">{d.slotLabel}</div>
+              <div className="cv-eyebrow">{timelineLabel(d)}</div>
               <h2 className="cv-dream-title">{d.title}</h2>
               <div className="cv-dream-progress">
                 <span className="cv-dream-pct tnum">{d.progress == null ? '—' : `${d.progress}%`}</span>
@@ -138,7 +148,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
               <Bar value={d.progress} large label={`${d.title}: ${d.progress ?? 0}% progress`} />
               <div className="cv-dream-foot">
                 {d.achievedAt ? (
-                  <Chip className="chip-success" data-testid="overview-dream-achieved"><IconCheck /> Achieved {fmtDate(d.achievedAt)}</Chip>
+                  <Chip className="chip-success" data-testid="overview-dream-achieved"><IconCheck /> Living it · {fmtDate(d.achievedAt)}</Chip>
                 ) : (
                   <span className="muted small">{d.progressAt ? `Updated ${relativeTime(d.progressAt)}` : 'No progress recorded yet'}</span>
                 )}
@@ -147,6 +157,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
             </Card>
           ))}
         </div>
+        {snapshot.dreams.length > 0 && <p className="cv-all-dreams"><Link to={staffDreamerPath(id, 'dreams')} state={listState} data-testid="overview-all-dreams">All dreams ({snapshot.dreams.length})</Link></p>}
       </section>
 
       <div className="cv-two">
@@ -275,12 +286,12 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
         <section className="cv-detail-section cv-detail-progress">
           <h3>Dream progress</h3>
           <ul className="cv-progress-list">
-            {bySlot(dreams).map((d) => {
+            {dreams.filter((d) => d.isFocus || s.progress[d.id] != null).map((d) => {
               const v = s.progress[d.id];
               const pv = prev?.progress[d.id];
               return (
                 <li key={d.id}>
-                  <span className="cv-progress-label"><span className="cv-eyebrow">{d.slotLabel}</span><span className="truncate" title={d.title}>{d.title}</span></span>
+                  <span className="cv-progress-label"><span className="cv-eyebrow">{timelineLabel(d)}</span><span className="truncate" title={d.title}>{d.title}</span></span>
                   <Bar value={v ?? null} label={`${d.title}: ${v ?? 0}%`} />
                   <span className="cv-progress-val tnum">{v == null ? '–' : `${v}%`}{v != null && pv != null && <Delta value={v - pv} digits={0} suffix=" pts" />}</span>
                 </li>
@@ -507,24 +518,34 @@ function CareHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
   );
 }
 
-function DreamsHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
-  const sorted = bySlot(dreams);
-  const [dreamId, setDreamId] = useState<number | null>(null);
+function DreamsHistory({ id, dreams, initialId }: { id: number; dreams: Dream[]; initialId: number | null }) {
+  // Server order: focus dreams first.
+  const sorted = dreams;
+  const [dreamId, setDreamId] = useState<number | null>(initialId);
   const dream = sorted.find((d) => d.id === dreamId) ?? sorted[0] ?? null;
   const hist = useDreamHistory(id, dream?.id ?? null);
-  if (!dream) return <Card><EmptyState icon={<IconStar />} title="No dreams yet">The four dreams appear here once they are written down.</EmptyState></Card>;
+  if (!dream) return <Card><EmptyState icon={<IconStar />} title="No dreams yet">Dreams appear here once they are written down.</EmptyState></Card>;
   const color = 'var(--gold)';
   return (
     <Card>
-      <div className="cv-cat-tabs" role="tablist" aria-label="Dream">
-        {sorted.map((d) => (
-          <button key={d.id} type="button" role="tab" aria-selected={d.id === dream.id} className={`cv-cat-tab cv-dream-tab${d.id === dream.id ? ' is-active' : ''}`} onClick={() => setDreamId(d.id)} data-testid={`history-dream-${d.id}`} title={d.title}>
-            <IconStar /><span className="cv-dream-tab-text">{d.slotLabel}</span>
-          </button>
-        ))}
-      </div>
+      {sorted.length > 4 ? (
+        <div className="field cv-dream-pick">
+          <label htmlFor="cv-history-dream">Dream</label>
+          <select id="cv-history-dream" value={dream.id} onChange={(e) => setDreamId(Number(e.target.value))} data-testid="history-dream-select">
+            <DreamOptions dreams={sorted} selectedId={dream.id} />
+          </select>
+        </div>
+      ) : (
+        <div className="cv-cat-tabs" role="tablist" aria-label="Dream">
+          {sorted.map((d) => (
+            <button key={d.id} type="button" role="tab" aria-selected={d.id === dream.id} className={`cv-cat-tab cv-dream-tab${d.id === dream.id ? ' is-active' : ''}`} onClick={() => setDreamId(d.id)} data-testid={`history-dream-${d.id}`} title={d.title}>
+              <IconStar /><span className="cv-dream-tab-text">{d.title || 'Untitled dream'}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="cv-history-title">
-        <div className="cv-eyebrow">{dream.slotLabel}{dream.achievedAt && <> · <span className="cv-achieved">Achieved {fmtDate(dream.achievedAt)}</span></>}</div>
+        <DreamChips dream={dream} />
         <h2>{dream.title}</h2>
         {dream.description && <p className="muted small cv-dream-desc">{dream.description}</p>}
       </div>
@@ -538,6 +559,7 @@ function DreamsHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
           <div className="cv-chart-foot"><SourceLegend color={color} /></div>
           <h3 className="cv-list-head">Progress updates</h3>
           <EntryList key={dream.id} entries={hist.data.entries} color="var(--gold)" tint="var(--gold-soft)" unit="%" noun="updates" />
+          {hist.data.reflections.length > 0 && <Reflections id={id} entries={hist.data.reflections} dreams={dreams} title="Notes and milestones" />}
           <Reflections id={id} entries={hist.data.reflections} dreams={dreams} title="Reflections about this dream" />
         </>
       )}
@@ -546,14 +568,18 @@ function DreamsHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
 }
 
 function HistoryTab({ id, dreams }: { id: number; dreams: Dream[] }) {
-  const [mode, setMode] = useState<'care' | 'dreams'>('care');
+  // "History" on a dream's card leads here with ?dream=<id>.
+  const [params] = useSearchParams();
+  const asked = Number(params.get('dream'));
+  const askedDream = dreams.some((d) => d.id === asked) ? asked : null;
+  const [mode, setMode] = useState<'care' | 'dreams'>(askedDream ? 'dreams' : 'care');
   return (
     <div className="stack cv-stack">
       <div className="cv-history-head">
         <div data-testid="history-mode"><Segmented value={mode} onChange={setMode} ariaLabel="History type" options={[{ value: 'care', label: 'CARE' }, { value: 'dreams', label: 'Dreams' }]} /></div>
         <span className="muted small">Solid dots are coaching sessions; hollow dots are self check-ins.</span>
       </div>
-      {mode === 'care' ? <CareHistory id={id} dreams={dreams} /> : <DreamsHistory id={id} dreams={dreams} />}
+      {mode === 'care' ? <CareHistory id={id} dreams={dreams} /> : <DreamsHistory id={id} dreams={dreams} initialId={askedDream} />}
     </div>
   );
 }
@@ -571,7 +597,7 @@ function ReflectionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
   const [shown, setShown] = useState(REFLECTIONS_PAGE);
   const setFilter = (f: ReflectionFilter) => { setFilterState(f); setShown(REFLECTIONS_PAGE); };
   const entries = journal.data ?? [];
-  const dreamsWith = bySlot(dreams).filter((d) => entries.some((e) => e.dreamId === d.id));
+  const dreamsWith = dreams.filter((d) => entries.some((e) => e.dreamId === d.id));
   const catsWith = RATING_CATEGORIES.filter((c) => entries.some((e) => e.category === c));
   // Listed by when the dreamer wrote them: a note on a session value sits where it was written, not at the session.
   const visible = useMemo(() => {
@@ -708,6 +734,7 @@ export function StaffDreamerPage() {
 
       <div key={tab} className="fade-in">
         {tab === 'overview' && <OverviewTab id={id} overview={overview.data} />}
+        {tab === 'dreams' && <StaffDreamsTab id={id} dreamerName={dreamer.name} />}
         {tab === 'sessions' && <SessionsTab id={id} snapshot={snapshot} dreams={dreams} />}
         {tab === 'actions' && <ActionsTab id={id} dreams={dreams} />}
         {tab === 'history' && <HistoryTab id={id} dreams={dreams} />}

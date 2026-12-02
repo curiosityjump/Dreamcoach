@@ -27,6 +27,7 @@ export function WhoCanSeePage() {
               <p>{dreamer
                 ? 'Nobody else can see it: not your coach, not the Director. It is left out of every total, chart and export they see, so there is no sign that it exists.'
                 : 'Nobody but the dreamer can see a private entry. It is left out of everything you see, including counts, totals, charts and exports, so there is no sign that it exists.'}</p>
+              <p className="muted small" data-testid="who-dream-private">{dreamer ? 'A whole dream can be Only me too. Then the dream and everything in it are yours alone.' : 'A dreamer may keep some dreams to themselves; those are not part of anything you see.'}</p>
               {dreamer && <p className="muted small">Private entries are also hidden on your own screen until you choose “Show private” and enter your password. They hide again after 30 minutes without activity.</p>}
             </div>
           </div>
@@ -49,8 +50,8 @@ export function WhoCanSeePage() {
             <div>
               <h2 className="card-title">Groups</h2>
               <p>{dreamer
-                ? 'When you apply to a group, the facilitator and the Director see your application. In a group session they see that you checked in, never what you rated. The rating and comment you give at the end of a session are seen by the facilitator and the Director, with your name.'
-                : 'A group’s facilitator and the Director see applications and each person’s end-of-session rating and comment. A group check-in shows only that someone checked in, never what they rated.'}</p>
+                ? 'When you apply to a group, the facilitator and the Director see your application. In a group session they see that you checked in, never what you rated. The rating and comment you give at the end of a session are seen by the facilitator and the Director, with your name. In a group poll, the facilitator and the Director see your answer with your name; each poll tells you, before you answer, whether the rest of the group sees answers and whether names are shown.'
+                : 'A group’s facilitator and the Director see applications and each person’s end-of-session rating and comment. A group check-in shows only that someone checked in, never what they rated. Poll answers are seen with names by the facilitator and the Director; each poll says whether the group sees results and names.'}</p>
             </div>
           </div>
         </Card>
@@ -74,7 +75,7 @@ export function WhoCanSeePage() {
             </div>
           </div>
         </Card>
-        {dreamer && <p className="muted small">Not sure about something you wrote? Open it from <Link to="/journal">Journal</Link>, <Link to="/care">CARE</Link> or <Link to="/dreams">Dreams</Link> and use its menu to make it private.</p>}
+        {dreamer && <p className="muted small">Not sure about something you wrote? Open it from <Link to="/journal">Reflections</Link>, <Link to="/care">CARE</Link> or <Link to="/dreams">Dream Journal</Link> and use its menu to make it private.</p>}
       </div>
     </div>
   );

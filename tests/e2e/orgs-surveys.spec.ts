@@ -67,7 +67,9 @@ test('an admin creates an org and an invite link; a resident signs up through it
   await visitor.getByTestId('join-submit').click();
   await expect(visitor).toHaveURL(/\/home$/);
   await expect(visitor.getByTestId('home-greeting')).toContainText('Rosa');
-  await expect(visitor.getByTestId('home-dream')).toHaveCount(4);
+  // A new dreamer starts with an empty Dream Journal (no placeholder dreams to overwrite).
+  await expect(visitor.getByTestId('home-dream')).toHaveCount(0);
+  await expect(visitor.getByTestId('home-dreams')).toContainText('Add your first dream to your Dream Journal.');
   await ctx.close();
 
   // She shows up in the org, and nowhere in the sample data.

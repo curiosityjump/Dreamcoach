@@ -57,10 +57,14 @@ test('orgs, invite links and sign-up: dreamer link, coach link, reroute, deactiv
   assert.deepEqual(joined.body.views, ['dreamer']);
   assert.deepEqual(joined.body.orgs.map((o: any) => o.name), ['Union at 16th']);
   assert.equal(joined.body.isDemo, false);
-  // The new dreamer has a working profile: four dreams, and can check in.
+  // The new dreamer has a working profile: an empty Dream Journal they can add to, and they can check in.
   const ov = await anon.get('/dreamers/me/overview');
   assert.equal(ov.status, 200);
-  assert.equal(ov.body.snapshot.dreams.length, 4);
+  assert.equal(ov.body.snapshot.dreams.length, 0);
+  const firstDream = await anon.post('/dreamers/me/dreams', { title: 'Open a flower stall' });
+  assert.equal(firstDream.status, 201);
+  assert.equal((await anon.post('/dreamers/me/check-ins', { progress: [{ dreamId: firstDream.body.id, value: 10 }] })).status, 201);
+  assert.deepEqual((await anon.get('/dreamers/me/dreams')).body.map((d: any) => [d.title, d.progress, d.timeframe]), [['Open a flower stall', 10, 'someday']]);
   assert.equal((await anon.post('/dreamers/me/check-ins', { ratings: [{ category: 'energy', value: 6 }] })).status, 201);
   assert.equal((await anon.get('/admin/orgs')).status, 403);
   assert.equal((await new Client(s.base).post(`/auth/invite/${link.token}/accept`, { name: 'Dup', email: 'rosa@example.org', password: 'a-good-password' })).status, 409);

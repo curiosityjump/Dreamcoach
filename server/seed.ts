@@ -9,7 +9,10 @@ import type { Statement } from 'better-sqlite3';
 import type { DB } from './db.ts';
 import { hashPassword } from './auth.ts';
 import { randomId } from './ids.ts';
+import { starterPlan, toPlanBlock } from './groupPlans.ts';
+import type { PlanBlock } from '../shared/types.ts';
 import { CARE_CATEGORIES, PROGRAM_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '../shared/care.ts';
+import type { DreamArea, DreamHorizon } from '../shared/dreams.ts';
 
 export const DEMO_PASSWORD = 'dream2026';
 
@@ -169,6 +172,74 @@ interface DreamerSpec {
   satisfaction: [number, number];
   dreams: [DreamSpec, DreamSpec, DreamSpec, DreamSpec];
 }
+
+/* ---------- Dream Journal: life areas of the four focus dreams, and the dreams beyond them ---------- */
+/** Life area of each dreamer's four focus dreams, in order. */
+const FOCUS_AREAS: Record<string, [DreamArea, DreamArea, DreamArea, DreamArea]> = {
+  alicia: ['health', 'learning', 'learning', 'giving'],
+  marcus: ['work', 'relationships', 'money', 'giving'],
+  tamsin: ['work', 'creative', 'adventure', 'work'],
+  owen: ['creative', 'relationships', 'work', 'adventure'],
+  lena: ['work', 'health', 'relationships', 'work'],
+  darnell: ['giving', 'relationships', 'learning', 'giving'],
+  hana: ['adventure', 'creative', 'work', 'relationships'],
+  victor: ['work', 'relationships', 'money', 'money'],
+  grace: ['work', 'relationships', 'work', 'creative'],
+  theo: ['learning', 'adventure', 'work', 'adventure'],
+  sam: ['work', 'health', 'work', 'creative'],
+};
+/**
+ * A dream beyond the four focus dreams: never in focus, added by the dreamer, tracked through their own check-ins,
+ * notes and milestones. No horizon and no targetInMonths means "Someday".
+ */
+interface ExtraDreamSpec {
+  title: string; description: string; area: DreamArea;
+  horizon?: DreamHorizon; targetInMonths?: number;
+  status?: 'on_hold' | 'let_go';
+  /** An Only-me dream: it and everything in it is private. */
+  private?: boolean;
+  progress?: number[]; notes?: string[]; milestones?: string[];
+  /** The last progress value is 100%, about this many months ago. */
+  achievedMonthsAgo?: number;
+}
+const EXTRA_DREAMS: Record<string, ExtraDreamSpec[]> = {
+  alicia: [
+    { title: 'Take Mom to see the ocean', description: 'She has never stood in the sea. A long weekend on the coast, just the two of us.', area: 'relationships', targetInMonths: 5, progress: [10, 25, 40],
+      notes: ['Mom said she’d need a new swimsuit. I think that means yes.', 'Found a little place two blocks from the beach, with a porch.'], milestones: ['Booked the time off'] },
+    { title: 'Learn conversational Spanish', description: 'Enough to chat with residents without reaching for my phone.', area: 'learning', horizon: 'years_1_3', progress: [10, 25],
+      notes: ['Ordered coffee in Spanish and was understood the first time.'] },
+    { title: 'Pay off my car loan', description: 'Zero balance, and the title in my own name.', area: 'money', targetInMonths: 14, progress: [20, 45, 60], milestones: ['Halfway there'] },
+    { title: 'Run a full marathon', description: 'After the half. One day, the whole 26.2.', area: 'health', horizon: 'years_3_5', progress: [5] },
+    { title: 'Foster a rescue dog', description: 'When I have a place with a yard.', area: 'relationships' },
+    { title: 'Learn to play the piano again', description: 'I stopped at fourteen. I’d like to play the songs my dad loved.', area: 'creative', horizon: 'years_1_3', status: 'on_hold', progress: [15, 30],
+      notes: ['Pausing lessons until the semester ends. The keyboard stays in the living room so I don’t forget it.'] },
+    { title: 'Become a landlord', description: 'Buy a duplex and rent out half.', area: 'money', horizon: 'years_5_plus', status: 'let_go', notes: ['Not for me after all. I’d rather help people stay housed than collect their rent.'] },
+    { title: 'Start my own events business', description: 'Small community events, done with care. Maybe weekends at first.', area: 'work', horizon: 'years_1_3', private: true, progress: [5, 15],
+      notes: ['Wrote down what I’d charge for a block party. It looks like a real number.'] },
+  ],
+  marcus: [
+    { title: 'Coach my daughter’s softball team for a season', description: 'Be the dad on the field, not just in the stands.', area: 'relationships', horizon: 'within_year', progress: [30, 70, 100], achievedMonthsAgo: 3,
+      milestones: ['First practice. Twelve kids showed up.', 'Won our first game', 'Last game of the season. She asked if I’d coach again next year.'] },
+    { title: 'See the Northern Lights', description: 'Somewhere cold and dark, with a thermos.', area: 'adventure' },
+    { title: 'Leave the kids a paid-off house', description: 'Whatever else happens, the house is theirs.', area: 'money', horizon: 'years_5_plus', progress: [5] },
+  ],
+  tamsin: [{ title: 'Adopt a cat', description: 'An older one that nobody else picks.', area: 'relationships' }],
+  owen: [{ title: 'Record an EP in a real studio', description: 'Five songs, properly recorded.', area: 'creative', horizon: 'years_3_5', progress: [5] }],
+  darnell: [
+    { title: 'Run a 5K with my boys', description: 'All three of us across the line together.', area: 'health', targetInMonths: 8, progress: [20, 35], notes: ['Jogged to the corner and back with the boys. They won.'] },
+    { title: 'Take Keisha to New Orleans for our anniversary', description: 'Music, beignets, and no schedule.', area: 'adventure', horizon: 'years_1_3' },
+  ],
+  hana: [
+    { title: 'Run a painting afternoon for residents', description: 'Easels in the courtyard, everyone welcome.', area: 'giving', targetInMonths: 6, progress: [25], milestones: ['The courtyard is reserved'] },
+    { title: 'Learn calligraphy from my aunt', description: 'She has offered for years.', area: 'creative' },
+  ],
+  grace: [
+    { title: 'Learn to throw pottery', description: 'A wheel, some clay, and a lot of wonky bowls.', area: 'creative', horizon: 'within_year', status: 'on_hold', progress: [10], notes: ['The studio closed for renovations. Back on when it reopens.'] },
+    { title: 'Mentor two first-generation graduates', description: 'Be for someone what my first manager was for me.', area: 'giving', horizon: 'years_1_3', progress: [20] },
+  ],
+  theo: [{ title: 'Hike the Kungsleden trail', description: 'Two weeks, north to south, with my brother.', area: 'adventure', horizon: 'years_1_3', progress: [10] }],
+  sam: [{ title: 'Teach a basic home-repair class', description: 'A Saturday morning class for residents: leaky taps, squeaky doors.', area: 'giving', horizon: 'within_year', progress: [15, 30] }],
+};
 
 const DREAMERS: DreamerSpec[] = [
   {
@@ -754,7 +825,7 @@ const CARE_ACTIONS: Record<CareCategory, string[]> = {
 // moved two or more points is described by its direction and by where it landed.
 type Mood = 'first' | 'up' | 'steady' | 'down' | 'tired';
 const OPENERS: Record<Mood, string[]> = {
-  first: ['First session — got to know each other and set starting points.', 'First conversation: the four dreams, the CARE wheel, and how we’ll work together.'],
+  first: ['First session — got to know each other and set starting points.', 'First conversation: your focus dreams, the CARE wheel, and how we’ll work together.'],
   up: [
     'In good spirits today.', 'Upbeat and ready to go.', 'Came in smiling — a good month.', 'Lots to share today, most of it good news.',
     'Bright and talkative from the start.', 'Proud of the month, and it showed.', 'Light, easy energy today — a lot went right.', 'Started with a win to share before we even sat down.',
@@ -929,7 +1000,7 @@ function insertUser(db: DB, p: Person, role: 'dreamer' | 'coach' | 'director', h
   return Number(r.lastInsertRowid);
 }
 
-export interface SeedSummary { users: number; dreamers: number; sessions: number; ratings: number; progress: number; journal: number; actions: number; checkIns: number; private: number }
+export interface SeedSummary { users: number; dreamers: number; dreams: number; sessions: number; ratings: number; progress: number; journal: number; actions: number; checkIns: number; private: number }
 
 export function resetAndSeed(db: DB): SeedSummary {
   rnd = mulberry32(20260216);
@@ -945,7 +1016,7 @@ export function resetAndSeed(db: DB): SeedSummary {
         .prepare('INSERT INTO programs (name, description, slot_labels, slot_guidance, starts_on, ends_on, is_demo) VALUES (?, ?, ?, ?, ?, ?, 1)')
         .run(
           `Employee Dream Series ${programStart.getUTCFullYear()}`,
-          'A ten-month Dream Coaching program for employees: monthly one-on-ones, four dreams, and the CARE framework.',
+          'A ten-month Dream Coaching program for employees: monthly one-on-ones, a Dream Journal with a few focus dreams, and the CARE framework.',
           JSON.stringify(['6–12 month dream', 'Program dream', '3–5 year dream', 'Lifetime dream']),
           JSON.stringify([
             'A dream you hope to accomplish in roughly 6–12 months.',
@@ -965,7 +1036,7 @@ export function resetAndSeed(db: DB): SeedSummary {
     coachIds.set(DIRECTOR.email, directorId);
     for (const c of COACHES) coachIds.set(c.email, insertUser(db, c, 'coach', hash));
 
-    const counts: SeedSummary = { users: 1 + COACHES.length, dreamers: 0, sessions: 0, ratings: 0, progress: 0, journal: 0, actions: 0, checkIns: 0, private: 0 };
+    const counts: SeedSummary = { users: 1 + COACHES.length, dreamers: 0, dreams: 0, sessions: 0, ratings: 0, progress: 0, journal: 0, actions: 0, checkIns: 0, private: 0 };
 
     // Rows a dreamer can make private get random ids (DECISIONS #23); use them with insert().
     const insRating = db.prepare(
@@ -984,6 +1055,9 @@ export function resetAndSeed(db: DB): SeedSummary {
     const insCheckIn = db.prepare('INSERT INTO check_ins (id, dreamer_id, occurred_at, created_by, created_at) VALUES (?, ?, ?, ?, ?)');
 
     const coachCalendars = new Map<number, [number, number][]>(); // booked [start, end] per coach
+    const seeded: { key: string; userId: number; dreamerId: number; joined: Date }[] = []; // for the Dream Journal pass
+    const yearMonth = (d: Date) => d.toISOString().slice(0, 7);
+    const monthsAhead = (n: number) => yearMonth(new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth() + n, 1)));
 
     for (const spec of DREAMERS) {
       const userId = insertUser(db, { name: spec.name, email: spec.email }, 'dreamer', hash);
@@ -997,11 +1071,19 @@ export function resetAndSeed(db: DB): SeedSummary {
       );
       counts.dreamers++;
       const dreamIds: number[] = [];
+      const key = spec.email.split('@')[0]!;
+      seeded.push({ key, userId, dreamerId, joined });
+      // The four dreams of the programme are the dreamer's focus dreams: one with a month about seven months out,
+      // one for the end of the programme, one 3–5 years away and one for a lifetime.
       spec.dreams.forEach((d, i) => {
         const r = db
-          .prepare('INSERT INTO dreams (dreamer_id, slot, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(dreamerId, i + 1, d.title, d.description, at(addDays(joined, 3)), at(addDays(joined, 3)));
+          .prepare(
+            `INSERT INTO dreams (dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, created_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'active', 1, 0, ?, NULL, ?, ?)`,
+          )
+          .run(dreamerId, d.title, d.description, i === 2 ? 'years_3_5' : i === 3 ? 'years_5_plus' : null, i === 0 ? monthsAhead(7) : i === 1 ? yearMonth(programEnd) : null, FOCUS_AREAS[key]?.[i] ?? null, i + 1, at(addDays(joined, 3)), at(addDays(joined, 3)));
         dreamIds.push(Number(r.lastInsertRowid));
+        counts.dreams++;
       });
 
       // ---- plan the monthly sessions (dates and values) before writing anything ----
@@ -1455,6 +1537,52 @@ export function resetAndSeed(db: DB): SeedSummary {
         counts.ratings++; counts.journal++; counts.private++;
       }
     }
+    // ---- Dream Journal: the dreams beyond the focus four. A second pass with its own random stream, so nothing
+    // above moves. Their history sits more than a month back, so recent-activity numbers stay as the story has them.
+    const xr = mulberry32(27182818);
+    const insDream = db.prepare(
+      `INSERT INTO dreams (id, dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, achieved_at, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insEntry = db.prepare(
+      `INSERT INTO journal_entries (id, dreamer_id, body, occurred_at, is_private, source, dream_id, kind, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'self', ?, ?, ?, ?, ?)`,
+    );
+    for (const who of seeded) {
+      (EXTRA_DREAMS[who.key] ?? []).forEach((x, i) => {
+        const priv = x.private ? 1 : 0;
+        const first = who.joined.getTime() + (20 + Math.floor(xr() * 40)) * DAY;
+        const last = Math.max(first + 20 * DAY, NOW.getTime() - (x.achievedMonthsAgo != null ? x.achievedMonthsAgo * 30 : 35 + Math.floor(xr() * 30)) * DAY);
+        const stamp = (t: number) => at(new Date(t), 12 + Math.floor(xr() * 9), Math.floor(xr() * 60));
+        const created = stamp(first);
+        // Progress updates, notes and milestones take turns, spread from the day it was added to the last word on it.
+        const events: ({ kind: 'progress'; value: number } | { kind: 'note' | 'milestone'; body: string })[] = [];
+        const n = Math.max(x.progress?.length ?? 0, x.notes?.length ?? 0, x.milestones?.length ?? 0);
+        for (let k = 0; k < n; k++) {
+          if (x.milestones?.[k] != null && x.achievedMonthsAgo != null) events.push({ kind: 'milestone', body: x.milestones[k]! });
+          if (x.progress?.[k] != null) events.push({ kind: 'progress', value: x.progress[k]! });
+          if (x.notes?.[k] != null) events.push({ kind: 'note', body: x.notes[k]! });
+          if (x.milestones?.[k] != null && x.achievedMonthsAgo == null) events.push({ kind: 'milestone', body: x.milestones[k]! });
+        }
+        const times = events.map((_, k) => stamp(first + ((k + 1) / events.length) * (last - first)));
+        const achievedAt = x.achievedMonthsAgo != null ? times[events.findIndex((e) => e.kind === 'progress' && e.value >= 100)] ?? null : null;
+        const dreamId = randomId(xr);
+        insDream.run(dreamId, who.dreamerId, x.title, x.description, x.horizon ?? null, x.targetInMonths != null ? monthsAhead(x.targetInMonths) : null, x.area, x.status ?? 'active', priv, 5 + i, achievedAt, who.userId, created, times[times.length - 1] && x.status ? times[times.length - 1] : created);
+        counts.dreams++;
+        events.forEach((e, k) => {
+          const when = times[k]!;
+          if (e.kind === 'progress') {
+            const checkInId = randomId(xr);
+            insCheckIn.run(checkInId, who.dreamerId, when, who.userId, when);
+            insProgress.run(randomId(xr), who.dreamerId, dreamId, e.value, when, 'self', null, checkInId, who.userId, priv, when, when);
+            counts.checkIns++; counts.progress++;
+          } else {
+            insEntry.run(randomId(xr), who.dreamerId, e.body, when, priv, dreamId, e.kind, who.userId, when, when);
+            counts.journal++;
+          }
+          if (priv) counts.private++;
+        });
+      });
+    }
     seedOrgsAndSurvey(db, directorId);
     return counts;
   });
@@ -1468,6 +1596,7 @@ export function clearDemoData(db: DB): void {
   db.exec(`
     DELETE FROM projects WHERE is_demo = 1;
     DELETE FROM groups WHERE is_demo = 1;
+    DELETE FROM session_plans WHERE is_demo = 1;
     DELETE FROM kpi_reviews WHERE subject_user_id IN ${demoUsers} OR director_user_id IN ${demoUsers};
     DELETE FROM kpis WHERE user_id IN ${demoUsers};
     DELETE FROM survey_answers WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1);
@@ -1626,30 +1755,57 @@ function seedProjects(db: DB, directorId: number): void {
   ]);
 }
 
-/** Two sample groups: a Dream Circle with members, a past session and an open application; and an Accelerator taking applications. */
+/**
+ * Two sample groups: a Dream Circle with members, a past session (with its poll answers) and an open application;
+ * and an Accelerator taking applications. Maya and Daniel also have session plans of their own. Fixed values only.
+ */
 function seedGroups(db: DB): void {
   const id = (email: string) => (db.prepare('SELECT id FROM users WHERE email = ?').get(`${email}@dreamcoach.demo`) as { id: number }).id;
-  const flow = (content: [string, string][]) => JSON.stringify([
-    { id: 'checkin', type: 'checkin', title: 'Check in', body: 'Take two quiet minutes to rate where you are today.' },
-    ...content.map(([title, body], i) => ({ id: `c${i}`, type: 'content', title, body })),
-    { id: 'wrapup', type: 'wrapup', title: 'Wrap up', body: 'How valuable was today’s session for you?' },
-  ]);
-  const ago = (days: number, h = 18) => { const d = new Date(Date.now() - days * 86400000); d.setUTCHours(h, 0, 0, 0); return d.toISOString(); };
+  const ago = (days: number, h = 18, m = 0) => { const d = new Date(Date.now() - days * 86400000); d.setUTCHours(h, m, 0, 0); return d.toISOString(); };
+  // Each group's usual plan is a ready-made plan with the group's own wording.
+  const reword = (key: string, words: Record<string, string>): PlanBlock[] => starterPlan(key)!.blocks.map((b) => ({ ...toPlanBlock(b), body: words[b.id] ?? b.body }));
+  const circleFlow = reword('circle-classic', { checkin: 'Take two quiet minutes to rate where you are today.', onestep: 'Each person names one action they will take before the next circle.' });
+  const accelFlow = reword('accelerator-sprint', { checkin: 'Take two quiet minutes to rate where you are today.', update: 'Each person gives a two-minute update on their one dream.', work: 'Twenty quiet minutes on the next hard thing, together.', commit: 'Say out loud what you will finish by next week.' });
   const insG = db.prepare('INSERT INTO groups (name, kind, description, facilitator_user_id, accepting, flow, is_demo, created_at) VALUES (?, ?, ?, ?, 1, ?, 1, ?)');
-  const circle = Number(insG.run('Thursday Dream Circle', 'circle', 'A small circle that meets every other Thursday to share progress, trade ideas, and cheer each other on.', id('maya'),
-    flow([['Wins since last time', 'Go around the circle: one thing that moved, however small.'], ['Spotlight', 'One person shares a dream they are stuck on. The circle asks questions before offering ideas.'], ['One step', 'Each person names one action they will take before the next circle.']]), ago(70)).lastInsertRowid);
-  const accel = Number(insG.run('Dream Accelerator: Spring cohort', 'accelerator', 'Six focused sessions for dreamers ready to push hard on one dream. Expect homework and honest feedback.', id('daniel'),
-    flow([['Where it stands', 'Each person gives a two-minute update on their one dream.'], ['Work session', 'Twenty quiet minutes on the next hard thing, together.'], ['Commitments', 'Say out loud what you will finish by next week.']]), ago(20)).lastInsertRowid);
+  const circle = Number(insG.run('Thursday Dream Circle', 'circle', 'A small circle that meets every other Thursday to share progress, trade ideas, and cheer each other on.', id('maya'), JSON.stringify(circleFlow), ago(70)).lastInsertRowid);
+  const accel = Number(insG.run('Dream Accelerator: Spring cohort', 'accelerator', 'Six focused sessions for dreamers ready to push hard on one dream. Expect homework and honest feedback.', id('daniel'), JSON.stringify(accelFlow), ago(20)).lastInsertRowid);
   const insM = db.prepare('INSERT INTO group_members (group_id, user_id, status, note, applied_at, decided_at) VALUES (?, ?, ?, ?, ?, ?)');
   for (const who of ['alicia', 'marcus', 'owen', 'grace']) insM.run(circle, id(who), 'member', '', ago(65), ago(64));
   insM.run(circle, id('lena'), 'applied', 'I am new this year and would love to hear how others keep going.', ago(3), null);
   insM.run(accel, id('darnell'), 'member', '', ago(15), ago(14));
   insM.run(accel, id('hana'), 'applied', 'I want to finally plan my two-week vacation and need the push.', ago(2), null);
-  const sid = Number(db.prepare(`INSERT INTO group_sessions (group_id, title, status, flow, current_step, started_by, started_at, ended_at) VALUES (?, ?, 'ended', (SELECT flow FROM groups WHERE id = ?), 4, ?, ?, ?)`)
-    .run(circle, 'Circle 5', circle, id('maya'), ago(14), ago(14, 19)).lastInsertRowid);
+
+  // Session plans in two libraries; the Director has none yet (the ready-made plans are always there).
+  const insP = db.prepare('INSERT INTO session_plans (owner_user_id, name, description, blocks, is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)');
+  const part = (pid: string, type: PlanBlock['type'], title: string, body = '', extra: Partial<PlanBlock> = {}): PlanBlock => ({ id: pid, type, title, body, startsLocked: type === 'wrapup' || type === 'poll', prompts: [], link: null, poll: null, ...extra });
+  const mayaPlan = Number(insP.run(id('maya'), 'Thursday circle (my version)', 'The classic circle, with a reading to take home.', JSON.stringify([
+    ...circleFlow.slice(0, -1),
+    part('reading', 'content', 'Reading for next time', 'One chapter before we meet again. Bring one sentence that stayed with you.', { link: { url: 'https://example.org/the-dream-manager', label: 'Read the chapter' } }),
+    circleFlow[circleFlow.length - 1],
+  ]), ago(40), ago(16)).lastInsertRowid);
+  insP.run(id('maya'), 'New year reset', 'A look back and a first step for January.', JSON.stringify([
+    part('checkin', 'checkin', 'Check in', 'Take two quiet minutes to rate where you are today.'),
+    part('back', 'content', 'Looking back', 'Before we plan anything: what are you proud of from this year?', { prompts: ['What surprised you?', 'What would you do again?'] }),
+    part('word', 'poll', 'One word for your year', '', { poll: { kind: 'text', options: [], lowLabel: '', highLabel: '', showResults: 'after', anonymous: true } }),
+    part('first', 'poll', 'Which dream gets your first hour in January?', '', { poll: { kind: 'single', options: [{ id: 'closest', label: 'The closest one' }, { id: 'scariest', label: 'The scariest one' }, { id: 'putoff', label: 'The one I keep putting off' }], lowLabel: '', highLabel: '', showResults: 'live', anonymous: false } }),
+    part('wrapup', 'wrapup', 'Wrap up', 'How valuable was today’s session for you?'),
+  ]), ago(9), ago(9));
+  insP.run(id('daniel'), 'Accelerator sprint (short)', 'For weeks when we only have half an hour.', JSON.stringify(accelFlow.filter((b) => b.id !== 'work')), ago(12), ago(12));
+
+  // The past session ran from the circle's plan: every part ended up open, both polls were asked and closed.
+  const asked: Record<string, [number, number]> = { arriving: [5, 10], help: [45, 50] };
+  const ran = circleFlow.map((b) => ({ ...b, locked: false, poll: b.poll ? { ...b.poll, state: 'closed', openedAt: ago(14, 18, asked[b.id]![0]), closedAt: ago(14, 18, asked[b.id]![1]) } : null }));
+  const sid = Number(db.prepare(`INSERT INTO group_sessions (group_id, title, status, flow, current_step, started_by, started_at, ended_at, plan_id, plan_name) VALUES (?, ?, 'ended', ?, ?, ?, ?, ?, ?, ?)`)
+    .run(circle, 'Circle 5', JSON.stringify(ran), ran.length - 1, id('maya'), ago(14), ago(14, 19), mayaPlan, 'Thursday circle (my version)').lastInsertRowid);
   const insA = db.prepare(`INSERT INTO group_session_attendees (session_id, user_id, status, requested_at, decided_at, checked_in_at, rating, rating_comment, rated_at) VALUES (?, ?, 'approved', ?, ?, ?, ?, ?, ?)`);
   ([['alicia', 9, 'The spotlight questions helped more than advice would have.'], ['marcus', 8, ''], ['grace', 10, 'I left with a real next step.']] as [string, number, string][])
     .forEach(([who, r, c]) => insA.run(sid, id(who), ago(14), ago(14), ago(14), r, c, ago(14, 19)));
+  const insAns = db.prepare('INSERT INTO group_poll_answers (session_id, block_id, user_id, value, answered_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+  const option = (label: string) => circleFlow.find((b) => b.id === 'help')!.poll!.options.find((o) => o.label === label)!.id;
+  ([['alicia', 'hopeful', 'A quiet hour to plan'], ['marcus', 'tired', 'Someone to check in with me'], ['grace', 'hopeful', 'A quiet hour to plan']] as [string, string, string][]).forEach(([who, word, help]) => {
+    insAns.run(sid, 'arriving', id(who), JSON.stringify(word), ago(14, 18, 7), ago(14, 18, 7));
+    insAns.run(sid, 'help', id(who), JSON.stringify(option(help)), ago(14, 18, 47), ago(14, 18, 47));
+  });
 }
 
 /**

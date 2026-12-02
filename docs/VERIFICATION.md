@@ -14,7 +14,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Requirement | How it works | Verified by |
 |---|---|---|
 | Own login and personal dashboard | Session cookie auth; `/home` with dreams, CARE, actions, coaching, recent activity | E2E 2, manual |
-| Four dreams with description, current + historical progress, related actions/reflections | `dreams` table (4 slots, program-defined labels); `/dreams`, `/dreams/:id` with chart, entries, actions, reflections | Manual; API tests (dreams; achieved: a fact about shared history — hiding and re-sharing a 100% changes nothing staff see, an older shared 100% still counts) |
+| Dreams with description, current + historical progress, related actions/reflections (now an open-ended Dream Journal: timeline, life area, status, focus dreams, Only-me dreams; E2E `dream-journal.spec.ts`) | `dreams` table (any number per dreamer; the old four are the focus dreams); `/dreams`, `/dreams/:id` with chart, entries, actions, reflections | Manual; API tests (dreams; achieved: a fact about shared history — hiding and re-sharing a 100% changes nothing staff see, an older shared 100% still counts) |
 | Progress 0–100%, updatable outside sessions, optional note, history over time | Progress dialog → `POST /check-ins` with `progress[]`; history list + trend chart | Manual; API test ("dream progress reaching 100%") |
 | Action items: add, edit, complete, archive, review, link to dream/CARE, mark private | Shared `ActionList`/`ActionComposer` on `/actions`, Home, dream detail, coach views | E2E 2–3 (add + complete), API test (status transitions, privacy), manual (edit, set aside, restore, delete) |
 | No punitive mechanics | No due dates / overdue; "Set aside" wording; restore/reopen | Design review |
@@ -103,7 +103,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 |---|---|
 | Several coaches with different caseloads | 3 coaches (5 / 3 / 2) + Director (1) |
 | Dreamers with different engagement | high / moderate / light / paused / new |
-| Four dreams per dreamer | 44 dreams |
+| Four focus dreams per dreamer, plus extra Dream Journal dreams | 44 focus dreams + 21 extras (65 on a fresh seed) |
 | Multiple months of coaching history | 9 monthly sessions for most dreamers (~87 sessions) |
 | CARE and dream-progress changes | Trajectories with noise, dips and recoveries |
 | Active, completed, archived actions | ~200 actions across states |
@@ -134,3 +134,32 @@ server behaviour got an API test.
 Round 4's fixes then got a focused verification (every fix re-run against its
 original repro, with simulated clock skew, failed requests and phone widths): 60
 checks held and 8 gaps were found; those were fixed and re-verified the same way.
+
+## Rolling back the Dream Journal release
+
+The first start of this release on an older database rebuilds the `dreams` table (the four fixed
+slots go). The previous release cannot read the rebuilt table. Before that step the server writes a
+complete copy of the database as it stood:
+
+```
+data/dreamcoach.db.before-dream-journal-2026-…Z.bak      (same folder as DC_DB; the path is logged at startup)
+```
+
+To go back to the previous release:
+
+1. Stop the service.
+2. Keep the current file in case it is wanted later: `mv data/dreamcoach.db data/dreamcoach.db.journal`
+   (also remove `data/dreamcoach.db-wal` and `data/dreamcoach.db-shm` if they are there).
+3. Put the copy back: `cp data/dreamcoach.db.before-dream-journal-….bak data/dreamcoach.db`
+4. Deploy and start the previous release.
+
+Anything entered after the upgrade (new dreams, poll answers, sessions) is in the `.journal` file,
+not in the restored one: rolling back is going back in time. On Railway both files live on the
+volume mounted at the database folder; check there is room for a second copy before deploying.
+If the copy cannot be written the server stops with a message and changes nothing.
+
+Checked by hand: a database built by the previous release (git archive of HEAD) was migrated by
+this one (every table keeps its rows; shared columns identical; foreign-key check clean; a second
+start writes no second copy), and the previous release then ran against the `.bak` copy
+(`GET /api/dreamers/1/dreams` and `/overview` → 200). `tests/api/dreams.test.ts` asserts the copy
+holds every row, slots included.

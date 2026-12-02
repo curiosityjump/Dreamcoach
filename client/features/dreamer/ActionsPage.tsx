@@ -5,6 +5,7 @@
  */
 import { useMemo, useState } from 'react';
 import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
+import { DreamOptions } from '@/features/dreams/DreamChips';
 import type { ActionItem, ActionStatus } from '@shared/types';
 import { useActions, useDreams } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
@@ -37,7 +38,8 @@ export function ActionsPage() {
   const refreshing = !actions.data;
   const knownDreams = useLastKnown(dreams.data);
   const all: ActionItem[] = actions.data ?? [];
-  const dreamList = useMemo(() => [...(knownDreams ?? [])].sort((a, b) => a.slot - b.slot), [knownDreams]);
+  // Server order. With private entries hidden, a dream that is only for the dreamer is not kept on screen.
+  const dreamList = useMemo(() => (knownDreams ?? []).filter((d) => !d.isPrivate || !!dreams.data), [knownDreams, dreams.data]);
 
   const counts = useMemo(() => {
     const c: Record<Tab, number> = { active: 0, completed: 0, archived: 0 };
@@ -92,14 +94,23 @@ export function ActionsPage() {
           {(dreamList.length > 0 || all.length > 0) && (
             <div className="da-filters scroll-cue" role="group" aria-label="Filter actions" data-testid="actions-filters">
               <span className="da-filter-label">Show</span>
-              {dreamList.map((d) => (
+              {dreamList.length > 4 && (
+                <label className="da-filter-dream">
+                  <span className="da-filter-label">Dream</span>
+                  <select value={dreamFilter ?? ''} onChange={(e) => setDreamFilter(e.target.value ? Number(e.target.value) : null)} data-testid="actions-filter-dream-select">
+                    <option value="">All dreams</option>
+                    <DreamOptions dreams={dreamList} selectedId={dreamFilter} />
+                  </select>
+                </label>
+              )}
+              {dreamList.length <= 4 && dreamList.map((d) => (
                 <button
                   key={d.id}
                   type="button"
                   className="da-filter-chip"
                   aria-pressed={dreamFilter === d.id}
                   onClick={() => setDreamFilter(dreamFilter === d.id ? null : d.id)}
-                  title={`${d.slotLabel} · ${d.title}`}
+                  title={d.title}
                   data-testid={`actions-filter-dream-${d.id}`}
                 >
                   <span className="da-filter-text">{d.title}</span>

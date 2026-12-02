@@ -5,12 +5,13 @@
  * the written row is not visible, e.g. a private entry saved while private entries are hidden).
  */
 import type { DB } from './db.ts';
-import { nowIso } from './db.ts';
+import { ACHIEVED_AT_SQL, nowIso } from './db.ts';
 import { randomId } from './ids.ts';
 import type { Scope } from './privacy.ts';
 import { INC } from './privacy.ts';
 import * as q from './queries.ts';
-import type { ActionItem, CheckIn, CheckInInput, CoachingSession, Dream, JournalEntry, ProgressEntry, RatingEntry } from '../shared/types.ts';
+import type { ActionItem, CheckIn, CheckInInput, CoachingSession, Dream, DreamInput, DreamPatch, JournalEntry, JournalKind, ProgressEntry, RatingEntry } from '../shared/types.ts';
+import { MAX_FOCUS_DREAMS, isDreamArea, isDreamHorizon, isTargetMonth } from '../shared/dreams.ts';
 import type { RatingCategory } from '../shared/care.ts';
 
 export class HttpError extends Error {
@@ -35,38 +36,188 @@ function assertOwner(scope: Scope, what = 'this') {
   if (!scope.isOwner) throw new HttpError(403, `Only the dreamer can change ${what}.`, 'forbidden');
 }
 
-/** A dream tag must be one of this dreamer's dreams. */
-function assertOwnDream(db: DB, scope: Scope, dreamId: number | null | undefined) {
-  if (dreamId == null) return;
-  if (!db.prepare('SELECT 1 FROM dreams WHERE id = ? AND dreamer_id = ?').get(dreamId, scope.dreamerId)) throw new HttpError(400, 'Unknown dream.', 'invalid');
+/**
+ * A dream reference must be one of this dreamer's dreams that the viewer can see: for staff (and for the owner
+ * while private entries are hidden) an Only-me dream answers exactly like an id that does not exist.
+ * Returns whether the dream is Only me, in which case whatever is written under it is Only me too.
+ */
+function assertOwnDream(db: DB, scope: Scope, dreamId: number | null | undefined): boolean {
+  if (dreamId == null) return false;
+  const row = db.prepare('SELECT is_private FROM dreams WHERE id = ? AND dreamer_id = ? AND (is_private = 0 OR ? = 1)').get(dreamId, scope.dreamerId, INC(scope)) as { is_private: number } | undefined;
+  if (!row) throw new HttpError(400, 'Unknown dream.', 'invalid');
+  return !!row.is_private;
 }
 
+/** Whether a dream is Only me (false for null / unknown ids). */
+function dreamIsPrivate(db: DB, dreamId: number | null | undefined): boolean {
+  if (dreamId == null) return false;
+  return !!(db.prepare('SELECT is_private FROM dreams WHERE id = ?').get(dreamId) as { is_private: number } | undefined)?.is_private;
+}
+
+const dreamPrivateError = (message = 'This belongs to a dream that only you can see. Share the dream first.') => new HttpError(409, message, 'dream_private');
+
 /**
- * "Achieved" is a fact about the shared history (DECISIONS #10): any shared progress entry at 100%, dated by the
- * earliest one. It is derived from the rows, never from the latest write, and it is a derived badge rather than
+ * "Achieved" ("Living it") is a fact about the history (DECISIONS #10): a progress entry at 100%, dated by the
+ * earliest one. On a shared dream only shared entries count; on an Only-me dream, which staff never load, any
+ * entry does. It is derived from the rows, never from the latest write, and it is a derived badge rather than
  * an edit of the dream, so it leaves updated_at alone and is written only when it changes. Hiding and re-sharing
  * an entry therefore leaves the dream exactly as it was.
  */
 function recomputeAchieved(db: DB, dreamId: number) {
-  const { at } = db.prepare('SELECT MIN(occurred_at) AS at FROM dream_progress WHERE dream_id = ? AND value >= 100 AND is_private = 0').get(dreamId) as { at: string | null };
-  db.prepare('UPDATE dreams SET achieved_at = ? WHERE id = ? AND achieved_at IS NOT ?').run(at, dreamId, at);
+  db.prepare(`UPDATE dreams SET achieved_at = ${ACHIEVED_AT_SQL} WHERE id = ? AND achieved_at IS NOT ${ACHIEVED_AT_SQL}`).run(dreamId);
 }
 
 /* ---------- Dreams ---------- */
 
-export function updateDream(db: DB, scope: Scope, dreamId: number, patch: { title?: string; description?: string }): Dream {
-  const dream = q.getDream(db, scope, dreamId);
-  if (!dream) throw new HttpError(404, 'Dream not found.', 'not_found');
+interface DreamRow {
+  id: number; title: string; description: string; horizon: string | null; target_month: string | null; life_area: string | null;
+  status: 'active' | 'on_hold' | 'let_go'; is_focus: number; is_private: number; achieved_at: string | null;
+}
+
+/** The dream as stored, when the viewer may see it (same rule as every read). */
+function visibleDreamRow(db: DB, scope: Scope, dreamId: number): DreamRow {
+  const row = Number.isInteger(dreamId)
+    ? (db.prepare('SELECT * FROM dreams WHERE id = ? AND dreamer_id = ? AND (is_private = 0 OR ? = 1)').get(dreamId, scope.dreamerId, INC(scope)) as DreamRow | undefined)
+    : undefined;
+  if (!row) throw new HttpError(404, 'Dream not found.', 'not_found');
+  return row;
+}
+
+/** A month or a rough timeframe, never both. Returns what to store; `undefined` leaves a column as it is. */
+function resolveTimeline(input: { targetMonth?: string | null; horizon?: string | null }): { targetMonth: string | null | undefined; horizon: string | null | undefined } {
+  const { targetMonth, horizon } = input;
+  if (targetMonth != null && !isTargetMonth(targetMonth)) throw new HttpError(400, 'Choose a month like 2027-06.', 'invalid');
+  if (horizon != null && !isDreamHorizon(horizon)) throw new HttpError(400, 'Choose one of the timeframes.', 'invalid');
+  if (targetMonth != null && horizon != null) throw new HttpError(400, 'Choose a month or a rough timeframe, not both.', 'invalid');
+  if (targetMonth != null) return { targetMonth, horizon: null };
+  if (horizon != null) return { targetMonth: null, horizon };
+  return { targetMonth, horizon };
+}
+
+function assertFocusRoom(db: DB, scope: Scope) {
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM dreams WHERE dreamer_id = ? AND is_focus = 1').get(scope.dreamerId) as { n: number };
+  if (n >= MAX_FOCUS_DREAMS) throw new HttpError(409, `You can have up to ${MAX_FOCUS_DREAMS} focus dreams. Take one out of focus first.`, 'focus_full');
+}
+
+const FOCUS_NEEDS_SHARING = 'A focus dream is one you work on with your coach, so it needs to be shared.';
+
+export function createDream(db: DB, scope: Scope, input: DreamInput): Dream | null {
   if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+  const title = input.title?.trim();
+  if (!title) throw new HttpError(400, 'A dream needs a title.', 'invalid');
+  const timeline = resolveTimeline(input);
+  if (input.lifeArea != null && !isDreamArea(input.lifeArea)) throw new HttpError(400, 'Choose one of the life areas.', 'invalid');
+  if (input.isPrivate && !scope.isOwner) throw new HttpError(403, 'Only the dreamer can mark a dream Only me.', 'forbidden');
+  if (input.isFocus && input.isPrivate) throw dreamPrivateError(FOCUS_NEEDS_SHARING);
+  const now = nowIso();
+  const id = randomId();
+  db.transaction(() => {
+    if (input.isFocus) assertFocusRoom(db, scope);
+    db.prepare(
+      `INSERT INTO dreams (id, dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM dreams WHERE dreamer_id = ?), ?, ?, ?)`,
+    ).run(id, scope.dreamerId, title, input.description?.trim() ?? '', timeline.horizon ?? null, timeline.targetMonth ?? null, input.lifeArea ?? null, input.isFocus ? 1 : 0, input.isPrivate ? 1 : 0, scope.dreamerId, scope.viewer.user.id, now, now);
+  })();
+  return q.getDream(db, scope, id);
+}
+
+/**
+ * Making a dream Only me makes everything in it Only me in the database (its progress updates and their notes,
+ * the entries tagged with it, the actions linked to it), so every `is_private = 0` filter keeps holding for it.
+ * Rows that were shared are marked, so they can be shared again in one step. No updated_at moves.
+ */
+function hideDream(db: DB, dreamId: number) {
+  db.prepare('UPDATE dream_progress SET is_private = 1, hidden_with_dream = 1 WHERE dream_id = ? AND is_private = 0').run(dreamId);
+  db.prepare('UPDATE actions SET is_private = 1, hidden_with_dream = 1 WHERE dream_id = ? AND is_private = 0').run(dreamId);
+  db.prepare(
+    `UPDATE journal_entries SET is_private = 1, hidden_with_dream = 1
+     WHERE (dream_id = ? OR progress_id IN (SELECT id FROM dream_progress WHERE dream_id = ?)) AND is_private = 0`,
+  ).run(dreamId, dreamId);
+  db.prepare('UPDATE dreams SET is_private = 1, is_focus = 0 WHERE id = ?').run(dreamId);
+}
+
+/** Shares what was shared before the dream was made Only me. Rows written since, or private before, stay private. */
+function restoreShared(db: DB, dreamId: number) {
+  // A session value comes back only while its cell is still free and its session still exists (as for a single
+  // entry, see assertCanShareBack); otherwise it stays private with the dreamer.
+  db.prepare(
+    `UPDATE dream_progress SET is_private = 0, hidden_with_dream = 0
+     WHERE dream_id = ? AND hidden_with_dream = 1 AND is_private = 1
+       AND NOT (source = 'session' AND session_id IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM dream_progress o WHERE o.session_id = dream_progress.session_id AND o.dream_id = dream_progress.dream_id AND o.is_private = 0)`,
+  ).run(dreamId);
+  db.prepare('UPDATE actions SET is_private = 0, hidden_with_dream = 0 WHERE dream_id = ? AND hidden_with_dream = 1 AND is_private = 1').run(dreamId);
+  db.prepare(
+    `UPDATE journal_entries SET is_private = 0, hidden_with_dream = 0
+     WHERE (dream_id = ? OR progress_id IN (SELECT id FROM dream_progress WHERE dream_id = ?)) AND hidden_with_dream = 1 AND is_private = 1`,
+  ).run(dreamId, dreamId);
+}
+
+export function updateDream(db: DB, scope: Scope, dreamId: number, patch: DreamPatch): Dream | null {
+  const row = visibleDreamRow(db, scope, dreamId);
+  if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+  if ((patch.isPrivate !== undefined || patch.restoreShared !== undefined) && !scope.isOwner) throw new HttpError(403, 'Only the dreamer can choose who sees a dream.', 'forbidden');
+  if (patch.restoreShared && patch.isPrivate !== false) throw new HttpError(400, 'Sharing earlier entries again goes with sharing the dream.', 'invalid');
   const title = patch.title?.trim();
-  if (patch.title != null && !title) throw new HttpError(400, 'A dream needs a title.', 'invalid');
-  db.prepare('UPDATE dreams SET title = COALESCE(?, title), description = COALESCE(?, description), updated_at = ? WHERE id = ?').run(
-    title ?? null,
-    patch.description?.trim() ?? null,
-    nowIso(),
-    dreamId,
-  );
-  return q.getDream(db, scope, dreamId)!;
+  if (patch.title !== undefined && !title) throw new HttpError(400, 'A dream needs a title.', 'invalid');
+  const timeline = resolveTimeline(patch);
+  if (patch.lifeArea != null && !isDreamArea(patch.lifeArea)) throw new HttpError(400, 'Choose one of the life areas.', 'invalid');
+
+  const willBePrivate = patch.isPrivate ?? !!row.is_private;
+  const status = patch.status ?? row.status;
+  if (patch.status !== undefined && patch.status !== row.status && row.achieved_at) {
+    throw new HttpError(409, 'This dream is marked as lived. Change its 100% update first if that isn’t right.', 'achieved');
+  }
+  if (patch.isFocus) {
+    if (willBePrivate) throw dreamPrivateError(FOCUS_NEEDS_SHARING);
+    if (status !== 'active') throw new HttpError(409, 'Make this dream active again before putting it in focus.', 'not_active');
+  }
+  // On hold, let go and Only me all take a dream out of focus.
+  const isFocus = willBePrivate || status !== 'active' ? 0 : patch.isFocus === undefined ? row.is_focus : patch.isFocus ? 1 : 0;
+  const edited = [patch.title, patch.description, patch.targetMonth, patch.horizon, patch.lifeArea, patch.status, patch.isFocus].some((v) => v !== undefined);
+
+  db.transaction(() => {
+    // Privacy changes never move updated_at: they are not an edit of the dream.
+    if (patch.isPrivate === false && row.is_private) db.prepare('UPDATE dreams SET is_private = 0 WHERE id = ?').run(dreamId);
+    if (isFocus && !row.is_focus) assertFocusRoom(db, scope);
+    if (edited) {
+      db.prepare(
+        `UPDATE dreams SET title = COALESCE(?, title), description = COALESCE(?, description),
+           horizon = CASE WHEN ? = 1 THEN ? ELSE horizon END, target_month = CASE WHEN ? = 1 THEN ? ELSE target_month END,
+           life_area = CASE WHEN ? = 1 THEN ? ELSE life_area END, status = ?, is_focus = ?, updated_at = ? WHERE id = ?`,
+      ).run(
+        title ?? null,
+        patch.description?.trim() ?? null,
+        timeline.horizon !== undefined ? 1 : 0,
+        timeline.horizon ?? null,
+        timeline.targetMonth !== undefined ? 1 : 0,
+        timeline.targetMonth ?? null,
+        patch.lifeArea !== undefined ? 1 : 0,
+        patch.lifeArea ?? null,
+        status,
+        isFocus,
+        nowIso(),
+        dreamId,
+      );
+    }
+    if (patch.isPrivate === true && !row.is_private) hideDream(db, dreamId);
+    if (patch.isPrivate === false && patch.restoreShared) restoreShared(db, dreamId);
+    if (patch.isPrivate !== undefined) recomputeAchieved(db, dreamId);
+  })();
+  return q.getDream(db, scope, dreamId);
+}
+
+/** Removing is only for a dream with no history; otherwise the kind path is "Let go", which keeps everything. */
+export function deleteDream(db: DB, scope: Scope, dreamId: number): void {
+  visibleDreamRow(db, scope, dreamId);
+  assertOwner(scope, 'which dreams are in their journal');
+  const used = db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM dream_progress WHERE dream_id = ?) OR EXISTS (SELECT 1 FROM journal_entries WHERE dream_id = ?) OR EXISTS (SELECT 1 FROM actions WHERE dream_id = ?) AS used`,
+    )
+    .get(dreamId, dreamId, dreamId) as { used: number };
+  if (used.used) throw new HttpError(409, 'This dream already has history, so it can’t be removed. You can let it go instead; it stays in your journal.', 'has_history');
+  db.prepare('DELETE FROM dreams WHERE id = ?').run(dreamId);
 }
 
 /* ---------- Attached notes ---------- */
@@ -83,6 +234,10 @@ function upsertAttachedNote(
   const existing = db.prepare(`SELECT id, is_private FROM journal_entries WHERE ${col} = ?`).get(pid) as { id: number; is_private: number } | undefined;
   const text = body?.trim();
   const now = nowIso();
+  // An explicit choice settles the note: it is no longer "shared until its dream went Only me".
+  const keepMarker = isPrivate === undefined ? 1 : 0;
+  // A note under an Only-me dream is Only me, whatever was asked.
+  if (dreamIsPrivate(db, parent.dreamId)) isPrivate = true;
   if (existing?.is_private && !scope.includePrivate) {
     // A private note the owner cannot see right now (private entries hidden) is never changed or
     // removed blindly: clearing or re-flagging it is a no-op, and writing over it asks them to unlock.
@@ -90,7 +245,7 @@ function upsertAttachedNote(
     return;
   }
   if (body === undefined) {
-    if (existing && isPrivate !== undefined) db.prepare('UPDATE journal_entries SET is_private = ? WHERE id = ?').run(isPrivate ? 1 : 0, existing.id);
+    if (existing && isPrivate !== undefined) db.prepare('UPDATE journal_entries SET is_private = ?, hidden_with_dream = CASE WHEN ? THEN hidden_with_dream ELSE 0 END WHERE id = ?').run(isPrivate ? 1 : 0, keepMarker, existing.id);
     return;
   }
   if (!text) {
@@ -98,9 +253,10 @@ function upsertAttachedNote(
     return;
   }
   if (existing) {
-    db.prepare('UPDATE journal_entries SET body = ?, is_private = ?, updated_at = ? WHERE id = ?').run(
+    db.prepare('UPDATE journal_entries SET body = ?, is_private = ?, hidden_with_dream = CASE WHEN ? THEN hidden_with_dream ELSE 0 END, updated_at = ? WHERE id = ?').run(
       text,
       isPrivate === undefined ? existing.is_private : isPrivate ? 1 : 0,
+      keepMarker,
       now,
       existing.id,
     );
@@ -175,12 +331,13 @@ export function createCheckIn(db: DB, scope: Scope, input: CheckInInput): CheckI
       upsertAttachedNote(db, scope, { ratingId, category: r.category, checkInId, sessionId: null, occurredAt, source: 'self' }, r.note, r.notePrivate);
     }
     for (const p of progress) {
-      assertOwnDream(db, scope, p.dreamId);
+      // Under an Only-me dream the update and its note are Only me, whatever was asked.
+      const dreamPrivate = assertOwnDream(db, scope, p.dreamId);
       const progressId = randomId();
       db.prepare(
         `INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'self', NULL, ?, ?, ?, ?, ?)`,
-      ).run(progressId, scope.dreamerId, p.dreamId, clampProgress(p.value), occurredAt, checkInId, scope.viewer.user.id, p.isPrivate ? 1 : 0, now, now);
+      ).run(progressId, scope.dreamerId, p.dreamId, clampProgress(p.value), occurredAt, checkInId, scope.viewer.user.id, p.isPrivate || dreamPrivate ? 1 : 0, now, now);
       upsertAttachedNote(db, scope, { progressId, dreamId: p.dreamId, checkInId, sessionId: null, occurredAt, source: 'self' }, p.note, p.notePrivate);
       recomputeAchieved(db, p.dreamId);
     }
@@ -297,13 +454,16 @@ export function updateProgress(
   const existing = q.getProgressEntry(db, scope, id);
   if (!existing) throw new HttpError(404, 'Entry not found.', 'not_found');
   assertEntryEdit(scope, existing, patch);
+  if ((patch.isPrivate === false || patch.notePrivate === false) && dreamIsPrivate(db, existing.dreamId)) throw dreamPrivateError();
   const occurredAt = patch.occurredAt ? pastDate(patch.occurredAt) : null;
   assertCanShareBack(existing, patch, () => !!db.prepare('SELECT 1 FROM dream_progress WHERE session_id = ? AND dream_id = ? AND is_private = 0 AND id <> ?').get(existing.sessionId, existing.dreamId, id));
   const now = nowIso();
   db.transaction(() => {
-    db.prepare('UPDATE dream_progress SET value = COALESCE(?, value), is_private = COALESCE(?, is_private), occurred_at = COALESCE(?, occurred_at), updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?').run(
+    // An explicit privacy choice settles the row: it is no longer "shared until its dream went Only me".
+    db.prepare('UPDATE dream_progress SET value = COALESCE(?, value), is_private = COALESCE(?, is_private), hidden_with_dream = CASE WHEN ? THEN 0 ELSE hidden_with_dream END, occurred_at = COALESCE(?, occurred_at), updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?').run(
       patch.value !== undefined ? clampProgress(patch.value) : null,
       patch.isPrivate === undefined ? null : patch.isPrivate ? 1 : 0,
+      patch.isPrivate === undefined ? 0 : 1,
       scope.isOwner && existing.source === 'self' ? occurredAt : null,
       privacyOnly({ ...patch, note: undefined }),
       now,
@@ -339,7 +499,7 @@ export function deleteProgress(db: DB, scope: Scope, id: number): void {
 export function createJournal(
   db: DB,
   scope: Scope,
-  input: { body: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string; sessionId?: number | null },
+  input: { body: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string; sessionId?: number | null; kind?: JournalKind },
 ): JournalEntry | null {
   const body = input.body?.trim();
   if (!body) throw new HttpError(400, 'Write something first.', 'invalid');
@@ -348,7 +508,10 @@ export function createJournal(
     if (!scope.isCoachFor || input.sessionId == null) throw new HttpError(403, 'Only the dreamer can write journal entries.', 'forbidden');
     if (input.isPrivate) throw new HttpError(403, 'Only the dreamer can mark entries private.', 'forbidden');
   }
-  assertOwnDream(db, scope, input.dreamId);
+  const kind: JournalKind = input.kind ?? 'note';
+  if (kind === 'milestone' && input.dreamId == null) throw new HttpError(400, 'A milestone belongs to a dream.', 'invalid');
+  // Anything written under an Only-me dream is Only me, whatever was asked.
+  const dreamPrivate = assertOwnDream(db, scope, input.dreamId);
   if (input.sessionId != null) {
     const sess = db.prepare('SELECT 1 FROM coaching_sessions WHERE id = ? AND dreamer_id = ?').get(input.sessionId, scope.dreamerId);
     if (!sess) throw new HttpError(400, 'Unknown session.', 'invalid');
@@ -357,9 +520,9 @@ export function createJournal(
   const occurredAt = input.occurredAt ? pastDate(input.occurredAt) : now;
   const id = randomId();
   db.prepare(
-    `INSERT INTO journal_entries (id, dreamer_id, body, occurred_at, is_private, source, session_id, dream_id, category, author_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, scope.dreamerId, body, occurredAt, input.isPrivate ? 1 : 0, input.sessionId != null ? 'session' : 'self', input.sessionId ?? null, input.dreamId ?? null, input.category ?? null, scope.viewer.user.id, now, now);
+    `INSERT INTO journal_entries (id, dreamer_id, body, occurred_at, is_private, source, session_id, dream_id, category, kind, author_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, scope.dreamerId, body, occurredAt, input.isPrivate || dreamPrivate ? 1 : 0, input.sessionId != null ? 'session' : 'self', input.sessionId ?? null, input.dreamId ?? null, input.category ?? null, kind, scope.viewer.user.id, now, now);
   return q.getJournalEntry(db, scope, id);
 }
 
@@ -367,7 +530,7 @@ export function updateJournal(
   db: DB,
   scope: Scope,
   id: number,
-  patch: { body?: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string },
+  patch: { body?: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string; kind?: JournalKind },
 ): JournalEntry | null {
   const existing = q.getJournalEntry(db, scope, id);
   if (!existing) throw new HttpError(404, 'Entry not found.', 'not_found');
@@ -377,14 +540,27 @@ export function updateJournal(
   const body = patch.body?.trim();
   if (patch.body !== undefined && !body) throw new HttpError(400, 'An entry cannot be empty.', 'invalid');
   assertOwnDream(db, scope, patch.dreamId);
+  const dreamId = patch.dreamId !== undefined ? patch.dreamId : existing.dreamId;
+  // A milestone belongs to a dream: one whose dream tag is cleared becomes a note.
+  if (patch.kind === 'milestone' && dreamId == null) throw new HttpError(400, 'A milestone belongs to a dream.', 'invalid');
+  const kind: JournalKind = dreamId == null ? 'note' : (patch.kind ?? existing.kind);
+  // Under an Only-me dream (its own tag, or the progress update it is a note on) an entry is Only me: linking a
+  // shared entry to one makes it private in the same statement, and it cannot be shared while it sits there.
+  const parentDream = existing.progressId != null ? (db.prepare('SELECT dream_id FROM dream_progress WHERE id = ?').get(existing.progressId) as { dream_id: number } | undefined)?.dream_id : null;
+  const dreamPrivate = dreamIsPrivate(db, dreamId) || dreamIsPrivate(db, parentDream);
+  if (dreamPrivate && patch.isPrivate === false) throw dreamPrivateError();
+  const isPrivate = dreamPrivate ? true : patch.isPrivate;
   const occurredAt = patch.occurredAt ? pastDate(patch.occurredAt) : null;
   db.prepare(
-    `UPDATE journal_entries SET body = COALESCE(?, body), is_private = COALESCE(?, is_private),
+    `UPDATE journal_entries SET body = COALESCE(?, body), is_private = COALESCE(?, is_private), kind = ?,
+       hidden_with_dream = CASE WHEN ? THEN 0 ELSE hidden_with_dream END,
        dream_id = CASE WHEN ? = 1 THEN ? ELSE dream_id END, category = CASE WHEN ? = 1 THEN ? ELSE category END,
        occurred_at = COALESCE(?, occurred_at), updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?`,
   ).run(
     body ?? null,
-    patch.isPrivate === undefined ? null : patch.isPrivate ? 1 : 0,
+    isPrivate === undefined ? null : isPrivate ? 1 : 0,
+    kind,
+    patch.isPrivate === undefined ? 0 : 1,
     patch.dreamId !== undefined ? 1 : 0,
     patch.dreamId ?? null,
     patch.category !== undefined ? 1 : 0,
@@ -417,7 +593,8 @@ export function createAction(
   if (!title) throw new HttpError(400, 'Give the action a short title.', 'invalid');
   if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
   if (input.isPrivate && !scope.isOwner) throw new HttpError(403, 'Only the dreamer can mark actions private.', 'forbidden');
-  assertOwnDream(db, scope, input.dreamId);
+  // An action linked to an Only-me dream is Only me, whatever was asked.
+  const dreamPrivate = assertOwnDream(db, scope, input.dreamId);
   if (input.sessionId != null) {
     const s = db.prepare('SELECT 1 FROM coaching_sessions WHERE id = ? AND dreamer_id = ?').get(input.sessionId, scope.dreamerId);
     if (!s) throw new HttpError(400, 'Unknown session.', 'invalid');
@@ -427,7 +604,7 @@ export function createAction(
   db.prepare(
     `INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, scope.dreamerId, title, input.details?.trim() ?? '', input.dreamId ?? null, input.category ?? null, input.isPrivate ? 1 : 0, scope.viewer.user.id, input.sessionId ?? null, now, now);
+  ).run(id, scope.dreamerId, title, input.details?.trim() ?? '', input.dreamId ?? null, input.category ?? null, input.isPrivate || dreamPrivate ? 1 : 0, scope.viewer.user.id, input.sessionId ?? null, now, now);
   return q.getAction(db, scope, id);
 }
 
@@ -444,6 +621,11 @@ export function updateAction(
   const title = patch.title?.trim();
   if (patch.title !== undefined && !title) throw new HttpError(400, 'Give the action a short title.', 'invalid');
   assertOwnDream(db, scope, patch.dreamId);
+  // Linked to an Only-me dream an action is Only me: linking makes it private in the same statement, and it
+  // cannot be shared while it stays linked.
+  const dreamPrivate = dreamIsPrivate(db, patch.dreamId !== undefined ? patch.dreamId : existing.dreamId);
+  if (dreamPrivate && patch.isPrivate === false) throw dreamPrivateError();
+  const isPrivate = dreamPrivate ? true : patch.isPrivate;
   const now = nowIso();
   const status = patch.status ?? existing.status;
   const completedAt = status === 'completed' ? (existing.status === 'completed' ? existing.completedAt : now) : null;
@@ -451,7 +633,8 @@ export function updateAction(
   db.prepare(
     `UPDATE actions SET title = COALESCE(?, title), details = COALESCE(?, details),
        dream_id = CASE WHEN ? = 1 THEN ? ELSE dream_id END, category = CASE WHEN ? = 1 THEN ? ELSE category END,
-       is_private = COALESCE(?, is_private), status = ?, completed_at = ?, archived_at = ?, updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?`,
+       is_private = COALESCE(?, is_private), hidden_with_dream = CASE WHEN ? THEN 0 ELSE hidden_with_dream END,
+       status = ?, completed_at = ?, archived_at = ?, updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?`,
   ).run(
     title ?? null,
     patch.details?.trim() ?? null,
@@ -459,7 +642,8 @@ export function updateAction(
     patch.dreamId ?? null,
     patch.category !== undefined ? 1 : 0,
     patch.category ?? null,
-    patch.isPrivate === undefined ? null : patch.isPrivate ? 1 : 0,
+    isPrivate === undefined ? null : isPrivate ? 1 : 0,
+    patch.isPrivate === undefined ? 0 : 1,
     status,
     completedAt,
     archivedAt,
@@ -602,7 +786,8 @@ export function setSessionProgress(db: DB, scope: Scope, sessionId: number, drea
   const s = q.getSession(db, scope, sessionId);
   if (!s) throw new HttpError(404, 'Session not found.', 'not_found');
   if (!scope.isCoachFor) throw new HttpError(403, 'Only the coach can record session progress.', 'forbidden');
-  const dream = db.prepare('SELECT 1 FROM dreams WHERE id = ? AND dreamer_id = ?').get(dreamId, scope.dreamerId);
+  // Session values go on shared dreams only (in focus or not); an Only-me dream answers like an unknown id.
+  const dream = db.prepare('SELECT 1 FROM dreams WHERE id = ? AND dreamer_id = ? AND is_private = 0').get(dreamId, scope.dreamerId);
   if (!dream) throw new HttpError(400, 'Unknown dream.', 'invalid');
   const now = nowIso();
   db.transaction(() => {

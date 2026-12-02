@@ -1,7 +1,8 @@
 # Dream Coach
 
 A connected coaching tool for **Dreamers**, **Dream Coaches**, the **Director**
-of a Dream Team, and the **Admin** who looks after the platform. Dreamers track four dreams, action items, CARE / Wheel of Life
+of a Dream Team, and the **Admin** who looks after the platform. Dreamers keep a Dream Journal (as many dreams as they like, each with a
+timeline, progress and its own notes), action items, CARE / Wheel of Life
 ratings, and reflections — with granular, server-enforced privacy. Coaches run live
 one-on-one sessions in a spreadsheet-like workspace. The Director sees honest
 team-level metrics derived only from shared information.
@@ -58,10 +59,29 @@ Coach and Dreamer views on or off, and assign dreamers to coaches; the rest is s
 "Only an Admin can ...". There is always at least one Admin. An install from before the Admin view
 gives it, on its next start, to the earliest Director.
 
+Every dreamer has a **Dream Journal**: an open list of dreams that can be sorted, filtered and
+grouped (the choice is remembered on each device). A dream has a title, why it matters, a timeline
+(a target month, a rough timeframe, or "Someday"), an optional life area, a status (active, on
+hold, let go, living it), a progress percentage with history, and its own stream of notes, progress
+updates and milestones. Up to six **focus dreams** are the ones worked on in coaching sessions. A
+whole dream, or any single entry, can be **Only me**. The page that lists every reflection is
+called **Reflections**.
+
 Coaches and Directors also run **Groups** (Dream Circles and Dream Accelerators): dreamers apply,
-the facilitator starts a live session when the group meets, lets in the members who are present,
-and walks an editable flow that opens with each person's own check-in and closes with a 0–10
-rating of the session.
+the facilitator starts a live session when the group meets and lets in the members who are present.
+Sessions are built from reusable **Session plans** (Groups → Session plans): ready-made plans to
+copy, and an editor for parts (check-in, something to talk about, poll, wrap-up) that can be
+added, reordered, edited and locked "until I get to it". The live session is an **itinerary**: the
+part the facilitator is on is marked "We are here", dreamers follow along, may open any unlocked
+part, and return with **Back to the group**; the facilitator sees where each person is and can
+**Bring everyone here** or one person. **Polls** (one choice, several, 0 to 10, short answer) say
+who will see an answer before anyone answers, show live results, and are kept in the session
+record with the 0–10 wrap-up ratings.
+
+Upgrading a database from before the Dream Journal happens by itself at startup. The server first
+writes a full copy next to the database (`<database>.before-dream-journal-<time>.bak`; the volume
+needs room for it) and existing dreams, progress, notes and actions are kept as they were. See
+[docs/VERIFICATION.md](docs/VERIFICATION.md) for the rollback steps.
 
 Coaches and Directors each keep **KPIs** for their own role and log them over time. A Director
 sits down with a coach in a **Dream Team KPI review**: values, comments, shared notes and

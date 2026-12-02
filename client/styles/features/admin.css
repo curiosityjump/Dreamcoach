@@ -192,6 +192,11 @@
 @media (max-width: 640px) { .adm-stack-pad { padding: 4px 16px; } .card-pad .table-wrap:has(> .table-stack) { overflow: visible; } }
 @media (pointer: coarse), (max-width: 760px) { .svb-layout select, .adm-toolbar select { min-height: 44px; } }
 .svc-row .sva-card > .grow { flex: 1 1 0; }
+/* Review fix: on the narrowest phones the pill is its icon only (the words stay for screen readers), so the account menu stays on screen. */
+@media (max-width: 360px) {
+  .survey-pill { padding: 0 10px; }
+  .survey-pill span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* "Only an Admin can …": a quiet line where a control is switched off for the Director view. */
 .adm-only { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; color: var(--ink-2); font-size: 0.875rem; overflow-wrap: anywhere; }
 .adm-only svg { flex: none; margin-top: 3px; color: var(--muted); }

@@ -104,7 +104,7 @@ const DREAMER_DEFINITIONS: Definition[] = [
   { term: 'Self activity', def: 'The dreamer’s most recent self check-in or reflection, named as such, and how many check-ins they made in the last 30 days.' },
   { term: 'CARE', def: 'The average of the dreamer’s latest Contribution, Alignment, Relationships and Energy ratings, followed by the four ratings.' },
   { term: 'CARE change', def: 'The latest session’s CARE average minus the first session’s, counting only completed sessions that rated all four CARE areas. Shown once a dreamer has two such sessions.' },
-  { term: 'Dreams', def: 'The average of the latest progress on the dreamer’s four dreams (0–100%), and how many they have achieved.' },
+  { term: 'Dreams', def: 'The average of the latest progress on the dreamer’s focus dreams (0–100%), and how many of all their shared dreams they are living.' },
   { term: 'Active actions', def: 'Actions the dreamer is working on now.' },
 ];
 
