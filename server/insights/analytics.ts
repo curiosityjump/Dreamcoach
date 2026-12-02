@@ -831,10 +831,13 @@ export function exampleQuestions(ctx: Ctx): string[] {
   const open = cat.surveys.filter((s) => !s.anonymous && s.responses > 0);
   const sig = (x: { type: string; prompt: string }) => `${x.type}#${x.prompt.toLowerCase()}`;
   const pair = open.flatMap((a) => open.filter((b) => b.id !== a.id && (a.sentOn ?? '') < (b.sentOn ?? '') && a.questions.some((x) => b.questions.some((y) => sig(x) === sig(y)))).map((b) => [a, b] as const))[0];
+  // A group's own before-and-after surveys, when it has them: the owner's "hope ... from start to finish" question.
+  const hope = open.filter((x) => x.questions.some((k) => /\bhope/i.test(k.prompt))).sort((x, y) => ((x.sentOn ?? '') < (y.sentOn ?? '') ? -1 : 1));
+  if (group && hope.length >= 2) out.push(`On average, how did hope change for ${group.name} from start to finish?`);
   if (pair) out.push(`Between “${pair[0].title}” and “${pair[1].title}”, how did answers change for the people who answered both?`);
   if (cat.dreamers) out.push('How has the CARE average changed month by month?');
   const coach = [...cat.coaches].sort((a, b) => b.dreamers - a.dreamers)[0];
   if (coach) out.push(`What is the average dream progress for ${coach.firstName}’s dreamers?`);
   if (cat.dreamers) out.push('How many one-on-one sessions were completed each month?');
-  return out.slice(0, 5);
+  return out.slice(0, 6);
 }

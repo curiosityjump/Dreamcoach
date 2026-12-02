@@ -485,4 +485,7 @@ why, and what was traded off.
     `DC_AI_FAKE=1` swaps in a rule-based stand-in for tests and local runs; it is ignored when
     `NODE_ENV=production`.
 72. **The sample data has a finished Accelerator** ("Dream Accelerator: Winter cohort": five
-    members, six rated sessions) so that a start-to-finish question has something to show.
+    members, six rated sessions) and two short surveys its members took at the first and last
+    session, each asking "How hopeful do you feel about reaching your dream?". So the owner's
+    question about hope from start to finish is answered from those surveys, for the people
+    who answered both. `DEMO_DATA_VERSION` is 3, so existing sample data is refreshed on start.

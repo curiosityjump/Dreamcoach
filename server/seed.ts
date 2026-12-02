@@ -1671,6 +1671,25 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     });
   }
 
+  // The finished Accelerator asked its members how hopeful they felt at its first session and at its last.
+  // Fixed answers, in the order of the group's member list; null = did not answer.
+  const cohortIds = (db.prepare(`SELECT m.user_id AS id FROM group_members m JOIN groups g ON g.id = m.group_id WHERE g.name = 'Dream Accelerator: Winter cohort' AND m.status = 'member' ORDER BY m.rowid`).all() as { id: number }[]).map((m) => m.id);
+  ([['Winter cohort: at the start', 119, [4, 5, 6, 5, 4], [3, 4, 5, 4, 3]], ['Winter cohort: at the finish', 49, [7, 6, 8, 7, null], [6, 6, 8, 6, null]]] as [string, number, (number | null)[], (number | null)[]][]).forEach(([title, daysAgo, hope, clear]) => {
+    const when = new Date(Date.now() - daysAgo * 86400000).toISOString();
+    const sid = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at, closed_at) VALUES (?, ?, 'closed', 0, 1, ?, ?, ?, ?, ?)`)
+      .run(title, 'Two questions for the Dream Accelerator, asked at the first session and again at the last.', directorId, when, when, when, new Date(Date.parse(when) + 7 * 86400000).toISOString()).lastInsertRowid);
+    const mk = db.prepare(`INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required, qkey, config) VALUES (?, ?, 'scale', ?, '[]', ?, ?, 1, ?, '{"min":0,"max":10}')`);
+    const qHope = Number(mk.run(sid, 0, 'How hopeful do you feel about reaching your dream?', 'Not hopeful', 'Very hopeful', 'hope').lastInsertRowid);
+    const qClear = Number(mk.run(sid, 1, 'How clear is your next step?', 'Not clear', 'Very clear', 'clear').lastInsertRowid);
+    cohortIds.forEach((uid, i) => {
+      const did = hope[i] != null;
+      db.prepare('INSERT INTO survey_recipients (survey_id, user_id, org_id, sent_at, submitted_at) VALUES (?, ?, ?, ?, ?)').run(sid, uid, orgOf.get(uid) ?? null, when, did ? new Date(Date.parse(when) + 86400000).toISOString() : null);
+      if (!did) return;
+      db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)').run(sid, qHope, uid, JSON.stringify(hope[i]));
+      db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)').run(sid, qClear, uid, JSON.stringify(clear[i]));
+    });
+  });
+
   // A sample survey: sent three weeks ago to every dreamer, most have answered.
   const sent = new Date(Date.now() - 21 * 86400000).toISOString();
   const surveyId = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at) VALUES (?, ?, 'open', 0, 1, ?, ?, ?, ?)`)
@@ -1722,7 +1741,7 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
  * whose sample data was written by an older version is reseeded (sample data only; real accounts, orgs
  * and everything real people entered are never touched).
  */
-export const DEMO_DATA_VERSION = 2;
+export const DEMO_DATA_VERSION = 3;
 
 /** Seeds an empty database, or refreshes sample data written by an older version of the seed. */
 export function seedOrRefreshDemo(db: DB, force = false): SeedSummary | null {

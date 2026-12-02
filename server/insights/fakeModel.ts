@@ -45,7 +45,13 @@ function plan(question: string, cat: Catalog): ModelToolCall[] {
   const org = cat.orgs.find((o) => ql.includes(o.name.toLowerCase()));
   const coach = cat.coaches.find((c) => new RegExp(`\\b${c.firstName.toLowerCase().replace(/[^a-z ]/g, '')}\\b`).test(ql));
   const cohort = { ...(group ? { group_id: group.id } : {}), ...(org ? { org_id: org.id } : {}), ...(coach ? { coach_id: coach.id } : {}) };
-  if (/\bhope\b/.test(ql)) return [callTool('list_catalog', { search: 'hope' }), callTool('measure_change', { measure: 'satisfaction', cohort, period: { kind: group ? 'group_start_to_finish' : 'first_to_last' } })];
+  if (/\bhope\b/.test(ql)) {
+    // Not a stored score: use surveys that ask about it when at least two do, otherwise the closest stored measure.
+    const asking = cat.surveys.filter((s) => !s.anonymous && s.sentOn && s.questions.some((x) => /hope/i.test(x.prompt))).sort((x, y) => (x.sentOn! < y.sentOn! ? -1 : 1));
+    return [callTool('list_catalog', { search: 'hope' }), asking.length >= 2
+      ? callTool('compare_surveys', { survey_ids: asking.slice(0, 6).map((s) => s.id), matched: true })
+      : callTool('measure_change', { measure: 'satisfaction', cohort, period: { kind: group ? 'group_start_to_finish' : 'first_to_last' } })];
+  }
   if (/survey|answered both/.test(ql)) {
     const sent = cat.surveys.filter((s) => !s.anonymous && s.sentOn).sort((x, y) => (x.sentOn! < y.sentOn! ? -1 : 1));
     const named = sent.filter((s) => ql.includes(s.title.toLowerCase()));
@@ -70,7 +76,7 @@ function describe(d: any): string {
   if ('meanChange' in d) return d.peopleWithBothValues ? `For ${d.cohort}, ${d.measure} went from an average of ${d.meanAtStart} to ${d.meanAtEnd}, an average change of ${d.meanChange}, for the ${d.peopleWithBothValues} of ${d.peopleInCohort} people who have both a start and an end value.` : `Nobody in ${d.cohort} has both a start and an end value for ${d.measure}, so no change can be worked out yet.`;
   if (d.points) { const pts = d.points.filter((p: any) => p.mean != null); return pts.length ? `The average ${d.measure} for ${d.cohort} was ${pts[0].mean} in ${pts[0].label} and ${pts[pts.length - 1].mean} in ${pts[pts.length - 1].label}.` : `There are no shared values for ${d.measure} in that period.`; }
   if (d.rows) { const rows = d.rows.filter((r: any) => (r.mean ?? r.meanChange) != null); return rows.length ? `By ${d.by}: ${rows.map((r: any) => `${r.name} ${r.mean ?? r.meanChange}`).join(', ')}. These groups differ in size, so read this as context, not a ranking.` : 'There is nothing to compare yet.'; }
-  if (d.surveys && d.questions) { const x = d.questions.find((k: any) => k.changeInAverage != null); return x ? `Among the ${d.matchedPeople ?? 'people'} who answered both, the average for “${x.prompt}” changed by ${x.changeInAverage}.` : 'These surveys share no question with an average to compare.'; }
+  if (d.surveys && d.questions) { const x = d.questions.find((k: any) => k.changeInAverage != null && k.perSurvey.every((p: any) => p)); return x ? `Among the ${d.matchedPeople ?? 'people'} who answered both “${d.surveys[0].title}” and “${d.surveys[d.surveys.length - 1].title}”, the average for “${x.prompt}” went from ${x.perSurvey[0].average} to ${x.perSurvey[x.perSurvey.length - 1].average}, a change of ${x.changeInAverage}.` : 'These surveys share no question with an average to compare.'; }
   if (d.survey) return `${d.responses} of ${d.recipients} people answered “${d.survey.title}”.`;
   if ('total' in d) return `${d.total} in total for ${d.cohort}, from ${d.peopleWithAtLeastOne} of ${d.peopleInCohort} people.`;
   if ('peopleWithAValue' in d) return d.peopleWithAValue ? `The average ${d.measure} for ${d.cohort} is ${d.mean}, based on ${d.peopleWithAValue} of ${d.peopleInCohort} people (lowest ${d.min}, highest ${d.max}).` : `Nobody in ${d.cohort} has a shared value for ${d.measure}.`;
@@ -92,9 +98,10 @@ export function demoModel(): ModelClient {
         return calls.length ? toolTurn(...calls) : textTurn('There is nothing in the data yet to answer that with.');
       }
       const hope = /\bhope\b/i.test(question);
+      const surveyed = results.some((r) => r.ok && r.data.surveys);
       const body = results.filter((r) => !r.data.matches).map((r) => describe(r.data)).join(' ');
       const caveat = results.flatMap((r) => (r.data.caveats as string[] | undefined) ?? []).find((c) => /Small group|no sessions/.test(c));
-      return textTurn(`${hope ? 'Hope is not a score this app stores, so there is no hope score to report. The closest stored measures are satisfaction, commitment and the four CARE areas. Here is satisfaction instead, labelled as such. ' : ''}${body}${caveat ? ` Keep in mind: ${caveat}` : ''}`);
+      return textTurn(`${!hope ? '' : surveyed ? 'Hope is not one of the scores this app tracks in sessions, but two surveys asked about it, so this uses their answers. ' : 'Hope is not a score this app stores, so there is no hope score to report. The closest stored measures are satisfaction, commitment and the four CARE areas. Here is satisfaction instead, labelled as such. '}${body}${caveat ? ` Keep in mind: ${caveat}` : ''}`);
     },
   };
 }

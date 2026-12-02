@@ -58,8 +58,8 @@ test('"hope" is not a stored measure; a search finds the survey question that as
   const refused = runTool(ctx, 'summarize_measure', { measure: 'hope' });
   assert.equal(refused.ok, false);
   assert.match((refused.forModel as any).error, /not a stored measure.*satisfaction/);
-  // In the sample data nothing mentions hope at all.
-  assert.deepEqual(a.searchCatalog(a.catalog(demoCtx), 'hope')!.surveyQuestions, []);
+  // The sample data's finished Accelerator asked about hope at its start and at its finish.
+  assert.deepEqual(a.searchCatalog(a.catalog(demoCtx), 'hope')!.surveyQuestions.map((q) => q.survey).sort(), ['Winter cohort: at the finish', 'Winter cohort: at the start']);
 });
 
 test('a measure for a cohort: each person’s latest shared value', () => {
@@ -304,6 +304,15 @@ test('sample data: figures agree with the Director overview, the survey comparis
   assert.equal(change.peopleInCohort, 5);
   assert.ok(change.peopleWithBothValues >= 3, 'the example question has people to report on');
   assert.ok(a.exampleQuestions(demoCtx)[0]!.includes('Dream Accelerator: Winter cohort'));
+
+  // Hope, start to finish, for the four members who answered both (seeded 4 5 6 5 → 7 6 8 7; the fifth skipped the second).
+  const hopeIds = a.catalog(demoCtx).surveys.filter((s) => /^Winter cohort/.test(s.title)).map((s) => s.id);
+  const hope = model(a.compareSurveys(demoCtx, { surveyIds: hopeIds }));
+  assert.deepEqual([hope.matchedPeople, hope.questions[0].prompt, hope.questions[0].perSurvey.map((p: any) => [p.survey, p.answered, p.average]), hope.questions[0].changeInAverage],
+    [4, 'How hopeful do you feel about reaching your dream?', [['Winter cohort: at the start', 4, 5], ['Winter cohort: at the finish', 4, 7]], 2]);
+  const hopeAll = model(a.compareSurveys(demoCtx, { surveyIds: hopeIds, matched: false }));
+  assert.deepEqual(hopeAll.questions[0].perSurvey.map((p: any) => [p.answered, p.average]), [[5, 4.8], [4, 7]]);
+  assert.ok(a.exampleQuestions(demoCtx).includes('On average, how did hope change for Dream Accelerator: Winter cohort from start to finish?'));
 
   const ids = a.catalog(demoCtx).surveys.filter((s) => /program survey/i.test(s.title)).map((s) => s.id);
   const page = admin.compareSurveys(db, demo, ids, { matched: true });

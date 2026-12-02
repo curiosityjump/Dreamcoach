@@ -35,32 +35,41 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   await page.getByTestId('ask-input').fill('On average, how did hope score change for Dream Accelerator: Winter cohort from start to finish?');
   await page.getByTestId('ask-send').click();
   const answer = page.getByTestId('ask-answer');
-  await expect(answer).toContainText('Hope is not a score this app stores');
-  await expect(answer).toContainText(/satisfaction went from an average of [\d.]+ to [\d.]+/);
+  await expect(answer).toContainText('Hope is not one of the scores this app tracks in sessions');
+  await expect(answer).toContainText('went from 5 to 7, a change of 2');
   // The answer is announced once through the page's live region.
   await expect(page.getByTestId('ask-live')).toHaveAttribute('aria-live', 'polite');
-  await expect(page.getByTestId('ask-live')).toContainText('Answer: Hope is not a score');
+  await expect(page.getByTestId('ask-live')).toContainText('Answer: Hope is not one of the scores');
   // The numbers behind it, and exactly how they were reached.
   const result = page.getByTestId('ask-result');
-  await expect(result).toContainText('Change in satisfaction: Dream Accelerator: Winter cohort');
-  await expect(result.getByTestId('ask-figures')).toContainText('People with both values');
-  await expect(result.getByTestId('ask-figures')).toContainText('of 5');
-  await expect(result.getByTestId('ask-chart-bars')).toContainText('Start');
+  await expect(result).toContainText('Survey comparison: Winter cohort: at the start → Winter cohort: at the finish');
+  await expect(result.getByTestId('ask-table')).toContainText('How hopeful do you feel about reaching your dream?');
+  await expect(result.getByTestId('ask-table')).toContainText('+2');
+  await expect(result.getByTestId('ask-chart-bars')).toContainText('Winter cohort: at the finish');
   const how = result.getByTestId('ask-how');
   await expect(how.locator('dl')).toBeHidden();
   await how.locator('summary').click();
   await expect(how).toContainText('Sample data only');
-  await expect(how).toContainText('Group: Dream Accelerator: Winter cohort');
-  await expect(how).toContainText('its first session');
-  await expect(how).toContainText('Entries a dreamer marked private');
-  await expect(how).toContainText('5 people with both a start and an end value, of 5');
+  await expect(how).toContainText('4 people who answered every one of these surveys');
+  await expect(how).toContainText('written answers are not read');
+
+  // The same group on a stored score: figures, a before/after chart, and the group's dates.
+  await page.getByTestId('ask-input').fill('On average, how did satisfaction change for Dream Accelerator: Winter cohort from start to finish?');
+  await page.getByTestId('ask-send').click();
+  await expect(page.getByTestId('ask-turn')).toHaveCount(2);
+  const stored = page.getByTestId('ask-turn').nth(1);
+  await expect(stored.getByTestId('ask-figures')).toContainText('People with both values');
+  await stored.getByTestId('ask-how').locator('summary').click();
+  await expect(stored.getByTestId('ask-how')).toContainText('Group: Dream Accelerator: Winter cohort');
+  await expect(stored.getByTestId('ask-how')).toContainText('its first session');
+  await expect(stored.getByTestId('ask-how')).toContainText('Entries a dreamer marked private');
 
   // A follow-up in the same conversation; real names are shown to the Director, never stand-ins.
   await expect(page.getByLabel('Ask a follow-up')).toBeVisible();
   await page.getByTestId('ask-input').fill('Who improved the most in commitment?');
   await page.getByTestId('ask-input').press('Control+Enter');
-  await expect(page.getByTestId('ask-turn')).toHaveCount(2);
-  const second = page.getByTestId('ask-turn').nth(1);
+  await expect(page.getByTestId('ask-turn')).toHaveCount(3);
+  const second = page.getByTestId('ask-turn').nth(2);
   await expect(second.getByTestId('ask-answer')).not.toContainText(/Dreamer [A-Z]\b/);
   await expect(second.getByTestId('ask-table')).toContainText('Average of 11');
   await expect(second.getByTestId('ask-table').locator('tbody tr')).toHaveCount(12);
@@ -68,16 +77,16 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   // A change over time draws the shared line chart; a comparison draws bars.
   await page.getByTestId('ask-input').fill('How has the CARE average changed month by month?');
   await page.getByTestId('ask-send').click();
-  await expect(page.getByTestId('ask-turn')).toHaveCount(3);
+  await expect(page.getByTestId('ask-turn')).toHaveCount(4);
   await expect(page.getByTestId('ask-chart-line').locator('[role=img]')).toHaveAttribute('aria-label', /CARE average, average: \d+ points from/);
-  await expect(page.getByTestId('ask-turn').nth(2).getByTestId('ask-caveats')).toContainText('Keep in mind');
+  await expect(page.getByTestId('ask-turn').nth(3).getByTestId('ask-caveats')).toContainText('Keep in mind');
 
   // When the AI service declines, the message is plain and the question stays in the box.
   await page.getByTestId('ask-input').fill('fake:refuse this one');
   await page.getByTestId('ask-send').click();
   await expect(page.getByTestId('ask-error')).toContainText('declined to answer');
   await expect(page.getByTestId('ask-input')).toHaveValue('fake:refuse this one');
-  await expect(page.getByTestId('ask-turn')).toHaveCount(3);
+  await expect(page.getByTestId('ask-turn')).toHaveCount(4);
 
   // Nothing is kept: starting over, or leaving the page, clears the conversation.
   await page.getByTestId('ask-start-over').click();

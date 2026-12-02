@@ -80,7 +80,8 @@ test('status offers example questions built from the viewer’s own realm', asyn
   const demo = (await (await demoDirector(base)).get('/insights/status')).body;
   assert.deepEqual([demo.available, demo.maxQuestionChars, demo.perHour, demo.remainingThisHour], [true, INSIGHTS_MAX_QUESTION, 7, 7]);
   assert.match(demo.examples[0], /Dream Accelerator: Winter cohort from start to finish/);
-  assert.ok(demo.examples.some((e: string) => /Start of program survey.*Mid-program survey/.test(e)));
+  assert.ok(demo.examples.some((e: string) => /how did hope change for Dream Accelerator: Winter cohort/.test(e)));
+  assert.ok(demo.examples.some((e: string) => /^Between “.*” and “.*”, how did answers change/.test(e)));
   const real = (await (await realDirector(base)).get('/insights/status')).body;
   assert.match(real.examples[0], /Dream Accelerator: Fixture cohort/);
   assert.ok(real.examples.some((e: string) => /Fixture: before.*Fixture: after/.test(e)));
@@ -261,17 +262,28 @@ test('figures in the wording that no look-up produced are pointed out', async ()
   assert.match(r2.body.notes.join(' '), /mentions 12 without a look-up behind it/);
 });
 
-test('the owner’s example end to end with the rule-based stand-in: hope is not stored, the closest measure is shown as itself', async () => {
+test('the owner’s example end to end with the rule-based stand-in: hope comes from the cohort’s start and finish surveys, or is said not to be stored', async () => {
   const base = await serve({ model: demoModel() });
   const d = await demoDirector(base);
   const r = await d.post('/insights/ask', { question: 'On average, how did hope score change for Dream Accelerator: Winter cohort from start to finish?' });
   assert.equal(r.status, 200);
-  assert.match(r.body.answer, /^Hope is not a score this app stores/);
-  assert.match(r.body.answer, /satisfaction went from an average of [\d.]+ to [\d.]+/);
+  assert.match(r.body.answer, /^Hope is not one of the scores this app tracks in sessions, but two surveys asked about it/);
+  assert.match(r.body.answer, /Among the 4 who answered both .* went from 5 to 7, a change of 2\./);
   assert.equal(r.body.results.length, 1);
-  assert.equal(r.body.results[0].title, 'Change in satisfaction: Dream Accelerator: Winter cohort');
-  assert.match(r.body.results[0].method.notes.join(' '), /its first session.*its latest session/);
+  assert.equal(r.body.results[0].title, 'Survey comparison: Winter cohort: at the start → Winter cohort: at the finish');
+  assert.deepEqual(r.body.results[0].table.rows[0], ['How hopeful do you feel about reaching your dream?', '5 (4)', '7 (4)', '+2']);
+  assert.match(r.body.results[0].method.people, /4 people who answered every one of these surveys/);
   assert.deepEqual(r.body.notes, []);
+  // Where no survey asks about hope (the real fixture has one "hopeful" question in two surveys, so use a realm
+  // with none: drop to the closest stored measure, labelled as itself).
+  const none = await realDirector(base);
+  db.prepare(`UPDATE survey_questions SET prompt = 'How confident do you feel about your dreams?' WHERE prompt = 'How hopeful do you feel about your dreams?'`).run();
+  try {
+    const r0 = await none.post('/insights/ask', { question: 'How did hope score change for Dream Accelerator: Fixture cohort from start to finish?' });
+    assert.match(r0.body.answer, /^Hope is not a score this app stores, so there is no hope score to report\. The closest stored measures are/);
+    assert.equal(r0.body.results[0].title, 'Change in satisfaction: Dream Accelerator: Fixture cohort');
+    assert.match(r0.body.results[0].method.notes.join(' '), /its first session.*its latest session/);
+  } finally { db.prepare(`UPDATE survey_questions SET prompt = 'How hopeful do you feel about your dreams?' WHERE prompt = 'How confident do you feel about your dreams?'`).run(); }
   // Each example question offered on the page gets an answer with at least one table.
   for (const q of (await d.get('/insights/status')).body.examples) {
     const x = await d.post('/insights/ask', { question: q });
