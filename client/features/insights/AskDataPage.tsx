@@ -27,25 +27,29 @@ export function AskDataLink() {
 
 /* ---------- What is sent, and what never is ---------- */
 
+/** The plain summary, said once wherever the details are. */
+const SENT_SUMMARY = 'The AI service is sent what you can see here, including names and what dreamers chose to share; never anything marked private.';
+
 function WhatIsSent() {
   return (
     <div className="ask-sent">
       <div>
         <h3>Sent to the AI service</h3>
         <ul>
-          <li>The question you type, and the earlier questions and answers on this page.</li>
-          <li>The names of your orgs, groups, surveys, survey questions and KPIs, and coaches’ first names.</li>
-          <li>Totals, averages and counts that this app works out for your question.</li>
-          <li>When a question is about individuals: their numbers under a stand-in such as “Dreamer C”. This app puts the real name back on your screen.</li>
+          <li>Your question, and the earlier questions and answers on this page.</li>
+          <li>Names you see on your own screens: dreamers, coaches, orgs, groups, surveys and KPIs.</li>
+          <li>Figures this app works out for your question: totals, averages, counts and each person’s values.</li>
+          <li>What dreamers chose to share in writing: shared reflections and notes, check-in reflections, milestones, shared dreams (titles and descriptions), the “about me” on their profile, action titles, written survey and poll answers, and comments on session ratings.</li>
+          <li>What staff wrote on a dreamer’s record: coaches’ session focus and notes, and notes coaches added.</li>
+          <li>Answers to group session polls come with names, as you see them on the session page, even when the poll was set to anonymous. Anonymous surveys stay without names.</li>
         </ul>
       </div>
       <div>
         <h3>Never sent</h3>
         <ul>
-          <li>Dreamers’ names or anyone’s email. A dreamer’s full name in your question is swapped for a stand-in before it leaves; a first name on its own may not be, so leave names out where you can.</li>
-          <li>Anything a dreamer marked private, and Only-me dreams.</li>
-          <li>Anything people wrote: notes, reflections, journal entries, check-in text, written survey and poll answers.</li>
-          <li>Raw records. The AI never reads the database and cannot change anything.</li>
+          <li>Anything marked private, including notes on private entries, and Only-me dreams with everything in them.</li>
+          <li>Email addresses and passwords.</li>
+          <li>The database itself. The AI never reads it and cannot change anything.</li>
         </ul>
       </div>
     </div>
@@ -103,10 +107,24 @@ function ResultChart({ chart }: { chart: InsightChart }) {
 
 function ResultCard({ result }: { result: InsightResult }) {
   const numeric = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^[+−-]?\d+(\.\d+)?%?( points)?$/.test(v));
+  // A column of people's words (the last column of the text look-ups) is shown as a list rather than a table.
+  const lastCol = result.table.columns.length - 1;
+  const textCol = /text|answer/i.test(result.table.columns[lastCol] ?? '') && result.table.columns.length >= 3 ? lastCol : -1;
   return (
     <section className="ask-result" data-testid="ask-result" aria-label={result.title}>
       <h3 className="ask-result-title">{result.title}</h3>
-      {result.table.rows.length === 1 ? (
+      {textCol >= 0 ? (
+        // What people wrote: one entry per item, the words in full width, so nothing important sits off-screen on a phone.
+        <ol className="ask-quotes" data-testid="ask-quotes" aria-label={`Table: ${result.title}`}>
+          {result.table.rows.map((row, r) => (
+            <li key={r}>
+              <div className="ask-quote-meta">{row.filter((_, c) => c !== textCol && row[c] != null && row[c] !== '').join(' · ')}</div>
+              <p className="ask-quote-text">{row[textCol] ?? '—'}</p>
+            </li>
+          ))}
+          {result.table.rows.length === 0 && <li className="muted">Nothing to show.</li>}
+        </ol>
+      ) : result.table.rows.length === 1 ? (
         // One row of figures reads better as a short list than as a wide table, above all on a phone.
         <dl className="ask-figures" data-testid="ask-figures">
           {result.table.columns.map((c, i) => <div key={i}><dt>{c}</dt><dd>{result.table.rows[0]![i] ?? '—'}</dd></div>)}
@@ -118,7 +136,7 @@ function ResultCard({ result }: { result: InsightResult }) {
             <tbody>
               {result.table.rows.length === 0 && <tr><td colSpan={result.table.columns.length} className="muted">Nothing to show.</td></tr>}
               {result.table.rows.map((row, r) => (
-                <tr key={r}>{row.map((cell, c) => (c === 0 ? <th key={c} scope="row">{cell ?? '—'}</th> : <td key={c} className={numeric(cell) ? 'num' : undefined}>{cell ?? '—'}</td>))}</tr>
+                <tr key={r}>{row.map((cell, c) => (c === 0 ? <th key={c} scope="row">{cell ?? '—'}</th> : <td key={c} className={numeric(cell) ? 'num' : typeof cell === 'string' && cell.length > 80 ? 'ask-text' : undefined}>{cell ?? '—'}</td>))}</tr>
               ))}
             </tbody>
           </table>
@@ -174,7 +192,8 @@ export function AskDataPage() {
   const { auth } = useAuth();
   const status = useInsightsStatus();
   const ask = useAskData();
-  const ackKey = `dc-ask-data-ack-${auth?.user.id ?? 0}`;
+  // v2: what is sent changed (names and shared words now go), so everyone reads the notice again once.
+  const ackKey = `dc-ask-data-ack-v2-${auth?.user.id ?? 0}`;
   const [acknowledged, setAcknowledged] = useState(() => { try { return localStorage.getItem(ackKey) === '1'; } catch { return false; } });
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
@@ -234,7 +253,9 @@ export function AskDataPage() {
       {!acknowledged ? (
         <Card className="ask-intro" data-testid="ask-intro">
           <h2><IconLock /> Before you ask: what leaves this app</h2>
-          <p>Your question goes to an outside AI service (Anthropic’s Claude) to be understood and answered. Here is exactly what goes with it.</p>
+          <p>Your question goes to an outside AI service (Anthropic’s Claude) to be understood and answered.</p>
+          <p className="ask-sent-summary" data-testid="ask-sent-summary"><strong>{SENT_SUMMARY}</strong></p>
+          <p>Here is exactly what that means.</p>
           <WhatIsSent />
           <p className="muted small">Questions and answers are not saved by this app: they stay on this page and clear when you leave it. You can ask up to {s.perHour} questions an hour.</p>
           <Button variant="primary" size="lg" onClick={acknowledge} data-testid="ask-acknowledge">I understand, continue</Button>
@@ -271,7 +292,7 @@ export function AskDataPage() {
             />
             <div className="ask-form-foot">
               <span id={counterId} className={`small ${over ? 'ask-over' : 'muted'}`}>
-                {over ? `${draft.trim().length - max} characters too long. ` : ''}{s.remainingThisHour} of {s.perHour} questions left this hour
+                {over ? `${draft.trim().length - max} characters too long. ` : ''}{s.remainingThisHour} of {s.perHour} questions left this hour{s.demoRemainingToday != null ? ` · ${s.demoRemainingToday} left today for everyone trying the sample` : ''}
               </span>
               <span className="ask-form-buttons">
                 {turns.length > 0 && <Button variant="ghost" onClick={startOver} disabled={!!pending} data-testid="ask-start-over">Start over</Button>}
@@ -282,6 +303,7 @@ export function AskDataPage() {
 
           <details className="ask-how ask-sent-details" data-testid="ask-sent-details">
             <summary>What is sent to the AI service, and what never is</summary>
+            <p className="ask-sent-summary">{SENT_SUMMARY}</p>
             <WhatIsSent />
             <p className="muted small">Nothing you ask here is saved by this app. The conversation clears when you leave this page.</p>
           </details>

@@ -43,8 +43,18 @@ function plan(question: string, cat: Catalog): ModelToolCall[] {
   const measure = MEASURE_WORDS.find(([re]) => re.test(question))?.[1] ?? 'satisfaction';
   const group = cat.groups.find((g) => ql.includes(g.name.toLowerCase())) ?? (/accelerator/.test(ql) ? cat.groups.find((g) => g.kind === 'accelerator') : /circle/.test(ql) ? cat.groups.find((g) => g.kind === 'circle') : undefined);
   const org = cat.orgs.find((o) => ql.includes(o.name.toLowerCase()));
-  const coach = cat.coaches.find((c) => new RegExp(`\\b${c.firstName.toLowerCase().replace(/[^a-z ]/g, '')}\\b`).test(ql));
+  const coach = cat.coaches.find((c) => ql.includes(c.name.toLowerCase()) || new RegExp(`\\b${(c.name.split(' ')[0] ?? '').toLowerCase().replace(/[^a-z]/g, '')}’?s dreamers\\b`).test(ql));
+  const person = cat.people.find((p) => ql.includes(p.name.toLowerCase()));
   const cohort = { ...(group ? { group_id: group.id } : {}), ...(org ? { org_id: org.id } : {}), ...(coach ? { coach_id: coach.id } : {}) };
+  // Questions about people's own words.
+  if (/comment|poll/.test(ql) && group) return [callTool('group_session_feedback', { group_id: group.id })];
+  if (/written answer|wrote in the survey|survey comments/.test(ql)) {
+    const sent = cat.surveys.filter((x) => x.sentOn && x.questions.some((k) => /text/.test(k.type))).sort((x, y) => (x.sentOn! < y.sentOn! ? 1 : -1));
+    const named = sent.find((x) => ql.includes(x.title.toLowerCase())) ?? sent[0];
+    return named ? [callTool('survey_written_answers', { survey_id: named.id })] : [];
+  }
+  if (person && /shar|wrote|writ|say|said|note|reflect|doing/.test(ql)) return [callTool('person_shared_notes', { dreamer_id: person.dreamerId })];
+  if (/shared|wrote|write about|writing|reflection|in their own words|say about|said about/.test(ql)) return [callTool('shared_writing', { cohort })];
   if (/\bhope\b/.test(ql)) {
     // Not a stored score: use surveys that ask about it when at least two do, otherwise the closest stored measure.
     const asking = cat.surveys.filter((s) => !s.anonymous && s.sentOn && s.questions.some((x) => /hope/i.test(x.prompt))).sort((x, y) => (x.sentOn! < y.sentOn! ? -1 : 1));
@@ -69,9 +79,15 @@ function plan(question: string, cat: Catalog): ModelToolCall[] {
 
 function describe(d: any): string {
   if (d.error) return `That could not be looked up: ${d.error}`;
+  // People's own words: say how much there is and quote one short piece, as a model summarising would.
+  const quote = (t: string) => `“${t.length > 120 ? `${t.slice(0, 119)}…` : t}”`;
+  if (d.entries) return d.entries.length ? `${d.peopleWhoShared} of ${d.peopleInCohort} people in ${d.cohort} shared ${d.entriesFound} written ${d.entriesFound === 1 ? 'entry' : 'entries'}. The most recent, from ${d.entries[0].name}: ${quote(d.entries[0].text)}` : `Nobody in ${d.cohort} shared anything in writing for that.`;
+  if (d.person) return `${d.person.name} has ${d.writingFound} shared written ${d.writingFound === 1 ? 'entry' : 'entries'} and ${d.dreams.length} shared ${d.dreams.length === 1 ? 'dream' : 'dreams'}.${d.writing[0] ? ` Most recently: ${quote(d.writing[0].text)}` : ''}`;
+  if (d.survey && d.questions && d.about) { const all = d.questions.flatMap((x: any) => x.answers); return all.length ? `${all.length} written ${all.length === 1 ? 'answer' : 'answers'} to “${d.survey.title}”. For example: ${quote(all[0].text)}` : `Nobody wrote an answer in “${d.survey.title}”.`; }
+  if (d.group && d.written) return d.written.length ? `${d.written.length} comments and poll answers from ${d.group.name}. For example: ${quote(d.written[0].text)}` : `Nobody in ${d.group.name} left a comment or written poll answer.`;
   if ('meanChange' in d && d.people) {
     const top = [...d.people].sort((x: any, y: any) => y.change - x.change)[0];
-    return top ? `${top.who} moved the most on ${d.measure}, from ${top.start} to ${top.end}. Across ${d.peopleWithBothValues} people with both values the average change was ${d.meanChange}.` : `Nobody in ${d.cohort} has two values to compare.`;
+    return top ? `${top.name} moved the most on ${d.measure}, from ${top.start} to ${top.end}. Across ${d.peopleWithBothValues} people with both values the average change was ${d.meanChange}.` : `Nobody in ${d.cohort} has two values to compare.`;
   }
   if ('meanChange' in d) return d.peopleWithBothValues ? `For ${d.cohort}, ${d.measure} went from an average of ${d.meanAtStart} to ${d.meanAtEnd}, an average change of ${d.meanChange}, for the ${d.peopleWithBothValues} of ${d.peopleInCohort} people who have both a start and an end value.` : `Nobody in ${d.cohort} has both a start and an end value for ${d.measure}, so no change can be worked out yet.`;
   if (d.points) { const pts = d.points.filter((p: any) => p.mean != null); return pts.length ? `The average ${d.measure} for ${d.cohort} was ${pts[0].mean} in ${pts[0].label} and ${pts[pts.length - 1].mean} in ${pts[pts.length - 1].label}.` : `There are no shared values for ${d.measure} in that period.`; }

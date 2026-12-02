@@ -10,6 +10,6 @@ export function useAskData() {
   const qc = useQueryClient();
   return useMutation<InsightsAnswer, Error, InsightsAskInput>({
     mutationFn: (input) => post('/insights/ask', input),
-    onSuccess: (answer) => { qc.setQueryData<InsightsStatus>(['insights', 'status'], (s) => (s ? { ...s, remainingThisHour: answer.remainingThisHour } : s)); },
+    onSuccess: (answer) => { qc.setQueryData<InsightsStatus>(['insights', 'status'], (s) => (s ? { ...s, remainingThisHour: answer.remainingThisHour, demoRemainingToday: answer.demoRemainingToday } : s)); },
   });
 }

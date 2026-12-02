@@ -376,7 +376,7 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys a
   await ctx.close();
 });
 
-test('Admin on a phone: Orgs, People and Data fit, with exactly those three in the bar', async ({ browser }) => {
+test('Admin on a phone: Orgs, People, Data and Assistant fit, with exactly those four in the bar', async ({ browser }) => {
   test.setTimeout(180_000);
   const page = await signedIn(browser, 'director');
   const ctx = page.context();
@@ -385,7 +385,8 @@ test('Admin on a phone: Orgs, People and Data fit, with exactly those three in t
   await page.getByTestId('switch-view-admin').click();
   await expect(page).toHaveURL(/\/admin\/orgs$/);
   const bar = page.getByTestId('mobile-nav');
-  await expect(bar.locator(':scope > a')).toHaveText(['Orgs', 'People', 'Data']);
+  // Assistant is there because the e2e server has the stand-in AI model (DC_AI_FAKE=1); without a key it is not.
+  await expect(bar.locator(':scope > a')).toHaveText(['Orgs', 'People', 'Data', 'Assistant']);
   await expect(page.getByTestId('nav-more')).toHaveCount(0);
   const orgs = await api<{ id: number; name: string }[]>(ctx, 'get', '/admin/orgs');
   const invites = await api<{ org: { id: number } }[]>(ctx, 'get', '/admin/invites');
@@ -400,6 +401,7 @@ test('Admin on a phone: Orgs, People and Data fit, with exactly those three in t
     { path: '/admin/people', nav: 'People', open: true, then: async (p) => { await p.getByTestId('person-edit').first().click(); await expect(p.getByTestId('person-form')).toBeVisible(); } },
     { path: '/admin/data', nav: 'Data' },
     { path: '/admin/data?tab=import', nav: 'Data' },
+    { path: '/admin/assistant', nav: 'Assistant' },
     { path: '/who-can-see', nav: NONE },
     { path: '/surveys', nav: NONE },
   ]);

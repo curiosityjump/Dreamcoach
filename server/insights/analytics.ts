@@ -3,11 +3,12 @@
  *
  * Everything the assistant can learn about the programme comes out of this file, so the rules live here:
  *  - Realm: every query is tied to the viewer's realm (sample data or real people). No argument can change it.
- *  - Private rows never load: ratings and progress carry `is_private = 0`, dreams `is_private = 0` (Only-me dreams).
- *  - Numbers only: no notes, reflections, journal text, check-in text, comments, or free-text survey and poll answers
- *    are selected by any query here.
- *  - Dreamers are never named in what goes to the model (`forModel`): per-person rows carry a stable pseudonym
- *    ("Dreamer C"). Real names appear only in `display`, which goes to the Director's browser and never to the model.
+ *  - The rule (the owner's decision, DECISIONS #73): the assistant may be given what the signed-in Director can
+ *    already see on their own screens, names included, and never anything marked private.
+ *  - So ratings, progress, dreams, notes and check-ins are read through the same staff-facing readers the Director's
+ *    screens use (server/queries.ts with `staffScope`, which never loads a private row or an Only-me dream), and
+ *    surveys through the Surveys pages' own functions (server/admin.ts). No privacy rule is written here.
+ *  - Shared text (what people wrote) is read in sharedText.ts, through the same readers, with size caps.
  *  - Groups of fewer than SMALL_N people are flagged in the caveats.
  * Nothing here writes to the database.
  */
@@ -24,22 +25,23 @@ import type { InsightChart, InsightResult } from '../../shared/insights.ts';
 export const SMALL_N = 3;
 const MAX_MONTHS = 36;
 const MAX_COMPARE = 12;
+const MAX_PEOPLE_LISTED = 200;
 
 export interface Ctx { db: DB; viewer: Viewer; now?: Date }
 
 /** A problem with what was asked for (unknown id, missing argument). The message is safe to show the model. */
 export class AnalyticsError extends Error {}
 
-/** What a tool hands back: `forModel` is sent to the AI service; `display` goes only to the Director's browser. */
+/** What a tool hands back: `forModel` is sent to the AI service; `display` is the server's own table for the Director's page. */
 export interface ToolOutput { forModel: unknown; display: Omit<InsightResult, 'id'> | null }
 
 /* ---------- Small helpers ---------- */
 
-const demo = (ctx: Ctx) => (ctx.viewer.isDemo ? 1 : 0);
-const nowOf = (ctx: Ctx) => ctx.now ?? new Date();
+export const demo = (ctx: Ctx) => (ctx.viewer.isDemo ? 1 : 0);
+export const nowOf = (ctx: Ctx) => ctx.now ?? new Date();
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 const inList = (xs: unknown[]) => (xs.length ? xs.map(() => '?').join(',') : 'NULL');
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** 'YYYY-MM-DD' (or a full ISO time) to the day it names. */
@@ -49,8 +51,8 @@ export function toDay(v: string | null | undefined, what = 'date'): string | nul
   if (!DAY_RE.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) throw new AnalyticsError(`"${String(v).slice(0, 30)}" is not a ${what} I can read. Use YYYY-MM-DD.`);
   return day;
 }
-const dayStart = (day: string) => `${day}T00:00:00.000Z`;
-const dayEnd = (day: string) => `${day}T23:59:59.999Z`;
+export const dayStart = (day: string) => `${day}T00:00:00.000Z`;
+export const dayEnd = (day: string) => `${day}T23:59:59.999Z`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const fmtDay = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 const fmtMonth = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
@@ -64,38 +66,29 @@ export function stats(values: number[]): Stats {
   const median = s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
   return { n: s.length, mean: round1(s.reduce((a, b) => a + b, 0) / s.length), median: round1(median), min: round1(s[0]!), max: round1(s[s.length - 1]!) };
 }
-const smallNote = (n: number, what = 'people') => (n > 0 && n < SMALL_N ? [`Small group: this is based on only ${n} ${n === 1 ? what.replace(/people$/, 'person') : what}, so read it as individual stories, not a pattern.`] : []);
+export const smallNote = (n: number, what = 'people') => (n > 0 && n < SMALL_N ? [`Small group: this is based on only ${n} ${n === 1 ? what.replace(/people$/, 'person') : what}, so read it as individual stories, not a pattern.`] : []);
 
-/* ---------- People (pseudonyms) ---------- */
+/* ---------- People ---------- */
 
-export interface Person { dreamerId: number; userId: number; name: string; pseudonym: string; coachUserId: number | null }
+export interface Person { dreamerId: number; userId: number; name: string; coachUserId: number | null }
 
-const letters = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : letters(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
-
-/** Every dreamer in the viewer's realm, each with a pseudonym that stays the same from one question to the next. */
+/** Every dreamer in the viewer's realm: the people on the Director's Dreamers page. */
 export function directory(ctx: Ctx): Person[] {
   const rows = ctx.db
     .prepare(`SELECT d.id AS dreamerId, d.user_id AS userId, u.name, d.coach_user_id AS coachUserId FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ? ORDER BY d.id`)
-    .all(demo(ctx)) as Omit<Person, 'pseudonym'>[];
-  return rows.map((r, i) => ({ ...r, pseudonym: `Dreamer ${letters(i)}` }));
+    .all(demo(ctx)) as Person[];
+  return rows;
 }
 
 interface CoachRow { id: number; name: string; dreamers: number }
-function coaches(ctx: Ctx): (CoachRow & { firstName: string })[] {
+export function coaches(ctx: Ctx): CoachRow[] {
   const rows = ctx.db
     .prepare(
       `SELECT u.id, u.name, (SELECT COUNT(*) FROM dreamers d JOIN users du ON du.id = d.user_id WHERE d.coach_user_id = u.id AND du.is_demo = u.is_demo) AS dreamers
        FROM users u WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id)) ORDER BY u.name COLLATE NOCASE, u.id`,
     )
     .all(demo(ctx)) as CoachRow[];
-  const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
-  // Two coaches with the same first name get a last initial, so the model can tell them apart.
-  return rows.map((r) => {
-    const f = first(r.name);
-    const clash = rows.filter((o) => first(o.name).toLowerCase() === f.toLowerCase()).length > 1;
-    const last = r.name.trim().split(/\s+/).slice(1).pop();
-    return { ...r, firstName: clash && last ? `${f} ${last[0]!.toUpperCase()}.` : f };
-  });
+  return rows;
 }
 
 /* ---------- Cohorts ---------- */
@@ -113,7 +106,7 @@ export interface GroupInfo {
   notes: string[];
 }
 
-function groupInfo(ctx: Ctx, groupId: number): GroupInfo {
+export function groupInfo(ctx: Ctx, groupId: number): GroupInfo {
   const g = ctx.db.prepare('SELECT id, name, kind, created_at FROM groups WHERE id = ? AND is_demo = ?').get(groupId, demo(ctx)) as { id: number; name: string; kind: string; created_at: string } | undefined;
   if (!g) throw new AnalyticsError(`There is no group with id ${groupId}. Use an id from the catalog.`);
   const sessions = ctx.db.prepare('SELECT id, title, status, started_at, ended_at FROM group_sessions WHERE group_id = ? ORDER BY started_at, id').all(groupId) as { id: number; title: string; status: string; started_at: string; ended_at: string | null }[];
@@ -141,14 +134,13 @@ function groupInfo(ctx: Ctx, groupId: number): GroupInfo {
   };
 }
 
-export interface Cohort { people: Person[]; label: string; /** The label as sent to the model: coaches by first name only. */ modelLabel: string; filters: string[]; group: GroupInfo | null; notes: string[] }
+export interface Cohort { people: Person[]; label: string; filters: string[]; group: GroupInfo | null; notes: string[] }
 
 /** The dreamers a question is about. Ids are looked up inside the viewer's realm only; an id from elsewhere does not exist. */
 export function resolveCohort(ctx: Ctx, spec: CohortSpec = {}): Cohort {
   let people = directory(ctx);
   const filters: string[] = [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)'];
   const labels: string[] = [];
-  const modelLabels: string[] = [];
   const notes: string[] = [];
   let group: GroupInfo | null = null;
   if (spec.orgId != null) {
@@ -156,24 +148,24 @@ export function resolveCohort(ctx: Ctx, spec: CohortSpec = {}): Cohort {
     if (!org) throw new AnalyticsError(`There is no org with id ${spec.orgId}. Use an id from the catalog.`);
     const members = new Set((ctx.db.prepare('SELECT user_id FROM org_members WHERE org_id = ?').all(org.id) as { user_id: number }[]).map((m) => m.user_id));
     people = people.filter((p) => members.has(p.userId));
-    filters.push(`Org: ${org.name}`); labels.push(org.name); modelLabels.push(org.name);
+    filters.push(`Org: ${org.name}`); labels.push(org.name);
   }
   if (spec.coachId != null) {
     const coach = coaches(ctx).find((c) => c.id === spec.coachId);
     if (!coach) throw new AnalyticsError(`There is no coach with id ${spec.coachId}. Use an id from the catalog.`);
     people = people.filter((p) => p.coachUserId === coach.id);
-    filters.push(`Coach: ${coach.name} (current caseload)`); labels.push(`${coach.name}’s dreamers`); modelLabels.push(`${coach.firstName}’s dreamers`);
+    filters.push(`Coach: ${coach.name} (current caseload)`); labels.push(`${coach.name}’s dreamers`);
   }
   if (spec.groupId != null) {
     group = groupInfo(ctx, spec.groupId);
     const members = new Set(group.memberUserIds);
     people = people.filter((p) => members.has(p.userId));
     const noProfile = group.memberUserIds.length - directory(ctx).filter((p) => members.has(p.userId)).length;
-    filters.push(`Group: ${group.name} (current members; people who only applied are left out)`); labels.push(group.name); modelLabels.push(group.name);
+    filters.push(`Group: ${group.name} (current members; people who only applied are left out)`); labels.push(group.name);
     if (noProfile > 0) notes.push(`${plural(noProfile, 'member')} of ${group.name} ${noProfile === 1 ? 'has' : 'have'} no dreamer profile and ${noProfile === 1 ? 'is' : 'are'} left out.`);
   }
   if (!labels.length) filters.push('Everyone in the programme');
-  return { people, label: labels.length ? labels.join(' · ') : 'All dreamers', modelLabel: modelLabels.length ? modelLabels.join(' · ') : 'All dreamers', filters, group, notes };
+  return { people, label: labels.length ? labels.join(' · ') : 'All dreamers', filters, group, notes };
 }
 
 /* ---------- Measures ---------- */
@@ -198,52 +190,50 @@ export interface Obs { at: string; value: number; sessionId?: number }
 type ObsMap = Map<number, Obs[]>;
 
 /**
- * Every shared value of a measure for these people, oldest first, keyed by dreamer id.
- * The only place ratings, progress and session ratings are read: note the privacy conditions in each query.
+ * Every value of a measure for these people that the Director can see, oldest first, keyed by dreamer id.
+ * Ratings, progress and dreams come from the same readers the Director's dreamer pages use (server/queries.ts with
+ * `staffScope`), so a private entry, an Only-me dream and anything under it never load here either; no privacy rule
+ * is written in this file. Group session ratings have no private flag: the Director sees every one on the session page.
  */
 export function observations(ctx: Ctx, measure: MeasureKey, people: Person[], source: Source = 'any', group: GroupInfo | null = null): ObsMap {
   const out: ObsMap = new Map(people.map((p) => [p.dreamerId, []]));
   if (!people.length) return out;
-  const ids = people.map((p) => p.dreamerId);
-  const src = source === 'any' ? '' : ` AND r.source = '${source === 'session' ? 'session' : 'self'}'`;
+  const fromSource = (s: 'session' | 'self') => source === 'any' || s === source;
+  const scopeOf = (p: Person) => staffScope(ctx.viewer, p.dreamerId);
   if ((RATING_CATEGORIES as readonly string[]).includes(measure)) {
-    const rows = ctx.db
-      .prepare(`SELECT r.dreamer_id AS d, r.value, r.occurred_at AS at FROM ratings r WHERE r.is_private = 0 AND r.category = ? AND r.dreamer_id IN (${inList(ids)})${src} ORDER BY r.occurred_at, r.created_at, r.id`)
-      .all(measure, ...ids) as { d: number; value: number; at: string }[];
-    for (const r of rows) out.get(r.d)!.push({ at: r.at, value: r.value });
-  } else if (measure === 'care_average') {
-    const rows = ctx.db
-      .prepare(
-        `SELECT r.dreamer_id AS d, r.category, r.value, r.occurred_at AS at, r.session_id AS s, r.check_in_id AS c FROM ratings r
-         WHERE r.is_private = 0 AND r.category IN (${inList([...CARE_CATEGORIES])}) AND r.dreamer_id IN (${inList(ids)})${src} ORDER BY r.occurred_at, r.created_at, r.id`,
-      )
-      .all(...CARE_CATEGORIES, ...ids) as { d: number; category: RatingCategory; value: number; at: string; s: number | null; c: number | null }[];
-    // One occasion = one session or one check-in. It counts when all four areas were rated (and shared) in it.
-    const occasions = new Map<string, { d: number; at: string; vals: Map<string, number> }>();
-    for (const r of rows) {
-      const key = `${r.d}|${r.s != null ? `s${r.s}` : r.c != null ? `c${r.c}` : `t${r.at}`}`;
-      const o = occasions.get(key) ?? { d: r.d, at: r.at, vals: new Map() };
-      o.vals.set(r.category, r.value);
-      if (r.at > o.at) o.at = r.at;
-      occasions.set(key, o);
+    for (const p of people) {
+      for (const r of q.listRatings(ctx.db, scopeOf(p), { category: measure as RatingCategory })) if (fromSource(r.source)) out.get(p.dreamerId)!.push({ at: r.occurredAt, value: r.value });
     }
-    for (const o of occasions.values()) if (o.vals.size === CARE_CATEGORIES.length) out.get(o.d)!.push({ at: o.at, value: [...o.vals.values()].reduce((a, b) => a + b, 0) / CARE_CATEGORIES.length });
-    for (const list of out.values()) list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  } else if (measure === 'care_average') {
+    const care = new Set<string>(CARE_CATEGORIES);
+    for (const p of people) {
+      // One occasion = one session or one check-in. It counts when all four areas were rated (and shared) in it.
+      const occasions = new Map<string, { at: string; vals: Map<string, number> }>();
+      for (const r of q.listRatings(ctx.db, scopeOf(p))) {
+        if (!care.has(r.category) || !fromSource(r.source)) continue;
+        const key = r.sessionId != null ? `s${r.sessionId}` : r.checkInId != null ? `c${r.checkInId}` : `t${r.occurredAt}`;
+        const o = occasions.get(key) ?? { at: r.occurredAt, vals: new Map() };
+        o.vals.set(r.category, r.value);
+        if (r.occurredAt > o.at) o.at = r.occurredAt;
+        occasions.set(key, o);
+      }
+      const list = out.get(p.dreamerId)!;
+      for (const o of occasions.values()) if (o.vals.size === CARE_CATEGORIES.length) list.push({ at: o.at, value: [...o.vals.values()].reduce((a, b) => a + b, 0) / CARE_CATEGORIES.length });
+      list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    }
   } else if (measure === 'dream_progress') {
-    const rows = ctx.db
-      .prepare(
-        `SELECT r.dreamer_id AS d, r.dream_id AS dream, r.value, r.occurred_at AS at FROM dream_progress r JOIN dreams dr ON dr.id = r.dream_id
-         WHERE r.is_private = 0 AND dr.is_private = 0 AND dr.is_focus = 1 AND r.dreamer_id IN (${inList(ids)})${src} ORDER BY r.occurred_at, r.created_at, r.id`,
-      )
-      .all(...ids) as { d: number; dream: number; value: number; at: string }[];
-    // Replay: after each entry, the dreamer's value is the mean of each focus dream's latest progress so far.
-    const latest = new Map<number, Map<number, number>>();
-    for (const r of rows) {
-      const mine = latest.get(r.d) ?? new Map<number, number>();
-      mine.set(r.dream, r.value);
-      latest.set(r.d, mine);
-      const vals = [...mine.values()];
-      out.get(r.d)!.push({ at: r.at, value: vals.reduce((a, b) => a + b, 0) / vals.length });
+    for (const p of people) {
+      const scope = scopeOf(p);
+      // The focus dreams the Director sees on this person's page (an Only-me dream is never one of them).
+      const focus = new Set(q.listDreams(ctx.db, scope).filter((d) => d.isFocus).map((d) => d.id));
+      // Replay: after each entry, the dreamer's value is the mean of each focus dream's latest progress so far.
+      const latest = new Map<number, number>();
+      for (const r of q.listProgress(ctx.db, scope)) {
+        if (!focus.has(r.dreamId) || !fromSource(r.source)) continue;
+        latest.set(r.dreamId, r.value);
+        const vals = [...latest.values()];
+        out.get(p.dreamerId)!.push({ at: r.occurredAt, value: vals.reduce((a, b) => a + b, 0) / vals.length });
+      }
     }
   } else {
     const byUser = new Map(people.map((p) => [p.userId, p.dreamerId]));
@@ -282,8 +272,11 @@ export interface Catalog {
   dreamers: number;
   measures: { key: MeasureKey; label: string; scale: string; about: string }[];
   orgs: { id: number; name: string; dreamers: number }[];
-  groups: { id: number; name: string; kind: string; dreamerMembers: number; sessions: { title: string; day: string }[]; start: string; finish: string }[];
-  coaches: { id: number; firstName: string; dreamers: number }[];
+  groups: { id: number; name: string; kind: string; dreamerMembers: number; sessions: { id: number; title: string; day: string }[]; start: string; finish: string }[];
+  coaches: { id: number; name: string; dreamers: number }[];
+  /** The dreamers on the Director's Dreamers page: id (for person_shared_notes), name and coach. */
+  people: { dreamerId: number; name: string; coach: string | null }[];
+  peopleNote?: string;
   surveys: { id: number; title: string; status: string; anonymous: boolean; sentOn: string | null; responses: number; questions: { id: number; type: string; prompt: string; options?: string[] }[] }[];
   kpis: { id: number; name: string; unit: string; owner: string; cadence: string; target: number | null }[];
   activityKinds: string[];
@@ -293,7 +286,7 @@ export interface Catalog {
 export const ACTIVITY_KINDS = ['coaching_sessions', 'self_check_ins', 'actions_completed', 'group_sessions_attended'] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
-/** What exists in the viewer's realm: names of orgs, groups, surveys, questions and KPIs; coaches by first name. No dreamer names. */
+/** What exists in the viewer's realm, as the Director's own screens list it: orgs, groups, surveys, questions, KPIs, coaches and dreamers by name. */
 export function catalog(ctx: Ctx): Catalog {
   const people = directory(ctx);
   const dreamerUsers = new Set(people.map((p) => p.userId));
@@ -303,7 +296,7 @@ export function catalog(ctx: Ctx): Catalog {
   }));
   const groups = (ctx.db.prepare('SELECT id FROM groups WHERE is_demo = ? AND archived_at IS NULL ORDER BY name COLLATE NOCASE').all(demo(ctx)) as { id: number }[]).map(({ id }) => {
     const g = groupInfo(ctx, id);
-    return { id, name: g.name, kind: g.kind, dreamerMembers: g.memberUserIds.filter((u) => dreamerUsers.has(u)).length, sessions: g.sessions.map((s) => ({ title: s.title, day: s.day })), start: g.start, finish: g.finish };
+    return { id, name: g.name, kind: g.kind, dreamerMembers: g.memberUserIds.filter((u) => dreamerUsers.has(u)).length, sessions: g.sessions.map((s) => ({ id: s.id, title: s.title, day: s.day })), start: g.start, finish: g.finish };
   });
   const surveys = admin.listSurveys(ctx.db, ctx.viewer).filter((s) => s.status !== 'draft').slice(0, 30).map((s) => {
     const detail = admin.getSurvey(ctx.db, ctx.viewer, s.id);
@@ -316,14 +309,17 @@ export function catalog(ctx: Ctx): Catalog {
   const kpis = (ctx.db
     .prepare(`SELECT k.id, k.name, k.unit, k.cadence, k.target, k.user_id FROM kpis k JOIN users u ON u.id = k.user_id WHERE u.is_demo = ? AND k.archived_at IS NULL ORDER BY k.user_id, k.id`)
     .all(demo(ctx)) as { id: number; name: string; unit: string; cadence: string; target: number | null; user_id: number }[])
-    .map((k) => ({ id: k.id, name: k.name, unit: k.unit, owner: staff.find((c) => c.id === k.user_id)?.firstName ?? 'a team member', cadence: k.cadence, target: k.target }));
+    .map((k) => ({ id: k.id, name: k.name, unit: k.unit, owner: staff.find((c) => c.id === k.user_id)?.name ?? 'a team member', cadence: k.cadence, target: k.target }));
+  const coachName = new Map(staff.map((c) => [c.id, c.name]));
   return {
     data: ctx.viewer.isDemo ? 'sample data' : 'real people',
     today: nowOf(ctx).toISOString().slice(0, 10),
     dreamers: people.length,
     measures: MEASURE_KEYS.map((key) => ({ key, label: MEASURES[key].label, scale: scaleText(key), about: MEASURES[key].about })),
     orgs, groups,
-    coaches: staff.filter((c) => c.dreamers > 0).map((c) => ({ id: c.id, firstName: c.firstName, dreamers: c.dreamers })),
+    coaches: staff.filter((c) => c.dreamers > 0).map((c) => ({ id: c.id, name: c.name, dreamers: c.dreamers })),
+    people: people.slice(0, MAX_PEOPLE_LISTED).map((p) => ({ dreamerId: p.dreamerId, name: p.name, coach: p.coachUserId != null ? coachName.get(p.coachUserId) ?? null : null })),
+    ...(people.length > MAX_PEOPLE_LISTED ? { peopleNote: `Only the first ${MAX_PEOPLE_LISTED} of ${people.length} dreamers are listed here.` } : {}),
     surveys, kpis,
     activityKinds: [...ACTIVITY_KINDS],
     notStored: 'Only the measures listed here are stored as scores. Anything else (for example "hope", "confidence", "wellbeing") is not a stored score: look for a survey question that asks about it, and otherwise say it is not measured and name the closest measures.',
@@ -341,6 +337,7 @@ export function searchCatalog(cat: Catalog, term: string) {
     surveyQuestions: cat.surveys.flatMap((s) => s.questions.filter((x) => has(x.prompt)).map((x) => ({ surveyId: s.id, survey: s.title, questionId: x.id, prompt: x.prompt }))),
     surveys: cat.surveys.filter((s) => has(s.title)).map((s) => ({ id: s.id, title: s.title })),
     groups: cat.groups.filter((g) => has(g.name)).map((g) => ({ id: g.id, name: g.name })),
+    people: cat.people.filter((p) => has(p.name)).map((p) => ({ dreamerId: p.dreamerId, name: p.name })),
     orgs: cat.orgs.filter((o) => has(o.name)).map((o) => ({ id: o.id, name: o.name })),
     kpis: cat.kpis.filter((k) => has(k.name)).map((k) => ({ id: k.id, name: k.name })),
   };
@@ -369,7 +366,7 @@ export function summarizeMeasure(ctx: Ctx, args: SummaryArgs): ToolOutput {
   ];
   const title = `${MEASURES[m].label}: ${cohort.label}`;
   return {
-    forModel: { measure: m, scale: scaleText(m), cohort: cohort.modelLabel, peopleInCohort: cohort.people.length, peopleWithAValue: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, asOf, from, valuesDatedBetween: dates.length ? [dates[0]!.slice(0, 10), dates[dates.length - 1]!.slice(0, 10)] : null, caveats },
+    forModel: { measure: m, scale: scaleText(m), cohort: cohort.label, peopleInCohort: cohort.people.length, peopleWithAValue: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, asOf, from, valuesDatedBetween: dates.length ? [dates[0]!.slice(0, 10), dates[dates.length - 1]!.slice(0, 10)] : null, caveats },
     display: {
       title,
       table: { columns: ['People', 'Average', 'Median', 'Lowest', 'Highest'], rows: [[`${s.n} of ${cohort.people.length}`, withUnit(s.mean, m), withUnit(s.median, m), withUnit(s.min, m), withUnit(s.max, m)]] },
@@ -474,11 +471,11 @@ export function measureChange(ctx: Ctx, args: ChangeArgs): ToolOutput {
   const summaryRow = [`${nums.n} of ${cohort.people.length}`, withUnit(nums.meanStart, m), withUnit(nums.meanEnd, m), signed(nums.meanChange, unit), `${nums.wentUp} up · ${nums.stayedTheSame} same · ${nums.wentDown} down`];
   return {
     forModel: {
-      measure: m, scale: scaleText(m), cohort: cohort.modelLabel, peopleInCohort: cohort.people.length, peopleWithBothValues: nums.n,
+      measure: m, scale: scaleText(m), cohort: cohort.label, peopleInCohort: cohort.people.length, peopleWithBothValues: nums.n,
       meanAtStart: nums.meanStart, meanAtEnd: nums.meanEnd, meanChange: nums.meanChange, medianChange: nums.medianChange, smallestChange: nums.smallestChange, largestChange: nums.largestChange,
       wentUp: nums.wentUp, stayedTheSame: nums.stayedTheSame, wentDown: nums.wentDown,
       period: { from: paired.from, to: paired.to, how: paired.how }, leftOut: paired.excluded, caveats,
-      ...(args.includePeople ? { people: everyone.map((e) => ({ who: e.p.pseudonym, start: e.start, end: e.end, change: e.change })) } : {}),
+      ...(args.includePeople ? { people: everyone.map((e) => ({ dreamerId: e.p.dreamerId, name: e.p.name, start: e.start, end: e.end, change: e.change })) } : {}),
     },
     display: {
       title,
@@ -553,7 +550,7 @@ export function measureOverTime(ctx: Ctx, args: SeriesArgs): ToolOutput {
     ...(new Set(withData.map((p) => p.n)).size > 1 ? ['The number of people behind each point changes, so the line mixes “people changed” with “different people answered”. Ask for the change for the same people to separate the two.'] : []),
   ];
   return {
-    forModel: { measure: m, scale: scaleText(m), cohort: cohort.modelLabel, peopleInCohort: cohort.people.length, by: args.by, how, points: points.map((p) => ({ label: p.label, people: p.n, mean: p.mean })), caveats },
+    forModel: { measure: m, scale: scaleText(m), cohort: cohort.label, peopleInCohort: cohort.people.length, by: args.by, how, points: points.map((p) => ({ label: p.label, people: p.n, mean: p.mean })), caveats },
     display: {
       title: `${MEASURES[m].label} over time: ${cohort.label}`,
       table: { columns: [args.by === 'month' ? 'Month' : 'Session', 'People', 'Average'], rows: points.map((p) => [p.label, p.n, withUnit(p.mean, m)]) },
@@ -573,10 +570,10 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   const source = args.source ?? 'any';
   const mode = args.mode ?? 'latest';
   const cat = catalog(ctx);
-  const specs: { name: string; modelName: string; spec: CohortSpec }[] =
-    args.by === 'org' ? cat.orgs.map((o) => ({ name: o.name, modelName: o.name, spec: { orgId: o.id } }))
-    : args.by === 'group' ? cat.groups.map((g) => ({ name: g.name, modelName: g.name, spec: { groupId: g.id } }))
-    : coaches(ctx).filter((c) => c.dreamers > 0).map((c) => ({ name: c.name, modelName: c.firstName, spec: { coachId: c.id } }));
+  const specs: { name: string; spec: CohortSpec }[] =
+    args.by === 'org' ? cat.orgs.map((o) => ({ name: o.name, spec: { orgId: o.id } }))
+    : args.by === 'group' ? cat.groups.map((g) => ({ name: g.name, spec: { groupId: g.id } }))
+    : coaches(ctx).filter((c) => c.dreamers > 0).map((c) => ({ name: c.name, spec: { coachId: c.id } }));
   const notes: string[] = [];
   if (specs.length > MAX_COMPARE) notes.push(`Only the first ${MAX_COMPARE} of ${specs.length} are compared.`);
   const unit = MEASURES[m].unit;
@@ -591,9 +588,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const nums = changeNumbers(pairUp(cohort.people, obs, { kind: 'first_to_last' }, MEASURES[m].label.toLowerCase()).pairs);
     return { ...s, people: cohort.people.length, n: nums.n, value: nums.meanChange, cells: [withUnit(nums.meanStart, m), withUnit(nums.meanEnd, m), signed(nums.meanChange, unit)] as (string | null)[], model: { peopleWithBothValues: nums.n, meanAtStart: nums.meanStart, meanAtEnd: nums.meanEnd, meanChange: nums.meanChange } };
   });
-  // Built twice: the Director's copy names coaches in full, the model's copy by first name.
-  const caveatsFor = (nameOf: (r: (typeof rows)[number]) => string) => {
-    const small = rows.filter((r) => r.n > 0 && r.n < SMALL_N).map(nameOf);
+  const caveats = (() => {
+    const small = rows.filter((r) => r.n > 0 && r.n < SMALL_N).map((r) => r.name);
     return [
       ...(!rows.length ? [`There are no ${args.by === 'coach' ? 'coaches with dreamers' : `${args.by}s`} to compare.`] : []),
       ...(small.length ? [`Small groups (fewer than ${SMALL_N} people with a value): ${small.join(', ')}. A difference there may be one person.`] : []),
@@ -601,11 +597,10 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(args.by !== 'coach' ? [`A person who belongs to more than one ${args.by} is counted in each.`] : ['Dreamers are counted under their current coach, whoever coached them earlier.']),
       'These groups differ in size and in who is in them, so a difference between them is context for a conversation, not a ranking.',
     ];
-  };
-  const caveats = caveatsFor((r) => r.name);
+  })();
   const what = args.by === 'org' ? 'Org' : args.by === 'group' ? 'Group' : 'Coach';
   return {
-    forModel: { measure: m, scale: scaleText(m), by: args.by, mode, rows: rows.map((r) => ({ name: r.modelName, peopleInCohort: r.people, ...r.model })), caveats: caveatsFor((r) => r.modelName) },
+    forModel: { measure: m, scale: scaleText(m), by: args.by, mode, rows: rows.map((r) => ({ name: r.name, peopleInCohort: r.people, ...r.model })), caveats },
     display: {
       title: `${mode === 'latest' ? MEASURES[m].label : `Change in ${MEASURES[m].label.toLowerCase()}`} by ${what.toLowerCase()}`,
       table: { columns: mode === 'latest' ? [what, 'People', 'Average', 'Median', 'Lowest', 'Highest'] : [what, 'People with both values', 'Average at start', 'Average at end', 'Average change'], rows: rows.map((r) => [r.name, `${r.n} of ${r.people}`, ...r.cells]) },
@@ -624,14 +619,14 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
 
 /* ---------- Surveys (the app's own results and comparison logic) ---------- */
 
-const viaAdmin = <T,>(fn: () => T, what: string): T => {
+export const viaAdmin = <T,>(fn: () => T, what: string): T => {
   try { return fn(); } catch (e) {
     if (e instanceof HttpError) throw new AnalyticsError(e.status === 404 ? `There is no ${what} with that id. Use an id from the catalog.` : e.message);
     throw e;
   }
 };
-const TEXT_TYPES = ['short_text', 'long_text', 'date'];
-const orgFilter = (ctx: Ctx, orgId: number | null | undefined) => {
+export const TEXT_TYPES = ['short_text', 'long_text', 'date'];
+export const orgFilter = (ctx: Ctx, orgId: number | null | undefined) => {
   if (orgId == null) return { orgId: null, label: null as string | null };
   const org = ctx.db.prepare('SELECT id, name FROM orgs WHERE id = ? AND is_demo = ?').get(orgId, demo(ctx)) as { id: number; name: string } | undefined;
   if (!org) throw new AnalyticsError(`There is no org with id ${orgId}. Use an id from the catalog.`);
@@ -642,19 +637,18 @@ export function surveyResults(ctx: Ctx, args: { surveyId: number; orgId?: number
   const org = orgFilter(ctx, args.orgId);
   const r = viaAdmin(() => admin.surveyResults(ctx.db, ctx.viewer, args.surveyId, { orgId: org.orgId }), 'survey');
   if (r.survey.status === 'draft') throw new AnalyticsError('That survey has not been sent yet, so it has no results.');
-  // Numbers only: counts and averages. Written answers (and what people typed under "Other") never leave this function.
+  // Counts and averages here. What people wrote (and typed under "Other") is read by survey_written_answers (sharedText.ts).
   const questions = r.questions.map((x) => {
     const text = TEXT_TYPES.includes(x.question.type);
     return {
       questionId: x.question.id, prompt: x.question.prompt, type: x.question.type, answered: x.answered,
-      ...(text ? { note: 'Written answers are not available to the assistant; only how many people answered.' } : { average: x.average, min: x.min, max: x.max, counts: x.counts.map((c) => ({ option: c.option, count: c.count })) }),
+      ...(text ? { note: 'A written question: use survey_written_answers to read what people wrote.' } : { average: x.average, min: x.min, max: x.max, counts: x.counts.map((c) => ({ option: c.option, count: c.count })) }),
     };
   });
   const caveats = [
     ...(r.suppressed ? ['This survey is anonymous and fewer than five people in this filter answered, so the answers are withheld.'] : []),
     ...(r.responses < r.recipients ? [`${r.responses} of ${r.recipients} people answered; the rest are not counted.`] : []),
     ...smallNote(r.responses, 'responses'),
-    ...(questions.some((x) => 'note' in x) ? ['Written answers are not sent to the assistant. Read them on the survey’s Results page.'] : []),
   ];
   const breakdown = (x: (typeof r.questions)[number]) => (x.counts.length ? x.counts.filter((c) => c.count > 0).map((c) => `${c.option} ${c.count}`).join(' · ') || '—' : TEXT_TYPES.includes(x.question.type) ? 'Written answers (not shown here)' : '—');
   return {
@@ -733,12 +727,11 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
   const inRange = all.filter((e) => (!from || e.at >= dayStart(from)) && (!to || e.at <= dayEnd(to)));
   const entries = inRange.slice(-60);
   const s = stats(entries.map((e) => e.value));
-  const ownerFirst = coaches(ctx).find((c) => c.id === k.user_id)?.firstName ?? 'a team member';
   const first = entries[0]; const last = entries[entries.length - 1];
   const unit = k.unit ? ` ${k.unit}` : '';
   const caveats = [...(!entries.length ? ['No values have been logged for this KPI in this period.'] : []), ...(inRange.length > entries.length ? ['Only the latest 60 values are shown.'] : []), 'A KPI is one person’s own measure, logged by them (or in a KPI review).'];
   return {
-    forModel: { kpi: { id: k.id, name: k.name, unit: k.unit, owner: ownerFirst, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher' }, values: entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value })), count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, caveats },
+    forModel: { kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher' }, values: entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value })), count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, caveats },
     display: {
       title: `KPI: ${k.name} (${k.owner})`,
       table: { columns: ['Date', `Value${k.unit ? ` (${k.unit})` : ''}`], rows: entries.map((e) => [fmtDay(e.at), e.value]) },
@@ -775,9 +768,11 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   const lo = from ? dayStart(from) : '0000'; const hi = to ? dayEnd(to) : '9999';
   let events: { d: number; at: string }[] = [];
   if (kind === 'coaching_sessions') {
-    events = ctx.db.prepare(`SELECT dreamer_id AS d, occurred_at AS at FROM coaching_sessions WHERE status = 'completed' AND dreamer_id IN (${inList(ids)}) AND occurred_at >= ? AND occurred_at <= ?`).all(...ids, lo, hi) as typeof events;
+    // The sessions listed on each person's page.
+    events = ids.flatMap((id) => q.listSessions(ctx.db, staffScope(ctx.viewer, id)).filter((s) => s.status === 'completed' && s.occurredAt >= lo && s.occurredAt <= hi).map((s) => ({ d: id, at: s.occurredAt })));
   } else if (kind === 'actions_completed') {
-    events = ctx.db.prepare(`SELECT dreamer_id AS d, completed_at AS at FROM actions WHERE is_private = 0 AND status = 'completed' AND completed_at IS NOT NULL AND dreamer_id IN (${inList(ids)}) AND completed_at >= ? AND completed_at <= ?`).all(...ids, lo, hi) as typeof events;
+    // The app's own reader: private actions (and actions on an Only-me dream) never load for staff.
+    events = ids.flatMap((id) => q.listActions(ctx.db, staffScope(ctx.viewer, id), 'completed').filter((x) => x.completedAt && x.completedAt >= lo && x.completedAt <= hi).map((x) => ({ d: id, at: x.completedAt! })));
   } else if (kind === 'self_check_ins') {
     // The app's own reader decides which check-ins exist for staff (at least one shared entry); only dates are kept.
     events = ids.flatMap((id) => q.listCheckIns(ctx.db, staffScope(ctx.viewer, id), { from: from ? lo : undefined, to: to ? hi : undefined }).map((c) => ({ d: id, at: c.occurredAt })));
@@ -801,7 +796,7 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   const byMonth = keys.map((k) => ({ month: fmtMonth(k), count: months.get(k) ?? 0, at: `${k}-15T12:00:00.000Z` }));
   const caveats = [...cohort.notes, ...(!cohort.people.length ? ['Nobody matches these filters.'] : []), ...smallNote(cohort.people.length)];
   return {
-    forModel: { counting: kind, cohort: cohort.modelLabel, peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })), caveats },
+    forModel: { counting: kind, cohort: cohort.label, peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })), caveats },
     display: {
       title: `${ACTIVITY_LABEL[kind]}: ${cohort.label}`,
       table: { columns: ['Month', 'Count'], rows: [...byMonth.map((b) => [b.month, b.count] as (string | number)[]), ['Total', events.length]] },
@@ -837,7 +832,7 @@ export function exampleQuestions(ctx: Ctx): string[] {
   if (pair) out.push(`Between “${pair[0].title}” and “${pair[1].title}”, how did answers change for the people who answered both?`);
   if (cat.dreamers) out.push('How has the CARE average changed month by month?');
   const coach = [...cat.coaches].sort((a, b) => b.dreamers - a.dreamers)[0];
-  if (coach) out.push(`What is the average dream progress for ${coach.firstName}’s dreamers?`);
+  if (coach) out.push(`What is the average dream progress for ${coach.name}’s dreamers?`);
   if (cat.dreamers) out.push('How many one-on-one sessions were completed each month?');
   return out.slice(0, 6);
 }

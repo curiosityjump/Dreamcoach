@@ -141,6 +141,43 @@ Use two windows (one private/incognito) so the facilitator and a member are sign
 10. Sign in as **Hana** or **Lena** to see how a dreamer finds a group (account menu → *Groups*)
    and applies.
 
+## Tour 5 — Ask the data (sign in as Jordan, Director view)
+
+Needs `ANTHROPIC_API_KEY` on the server (or `DC_AI_FAKE=1` locally, a stand-in that is ignored in
+production). Without either, the button and the page are not there.
+
+1. On the Director's overview press **Ask the data**. Read the notice: the AI service is sent what
+   you can see here, including names and what dreamers chose to share; never anything marked
+   private. Press **I understand, continue**.
+2. Ask: *On average, how did hope change for Dream Accelerator: Winter cohort from start to
+   finish?* The answer says hope is not a stored score and uses the two Winter cohort surveys
+   that asked about it. Below it: the numbers, a chart, and **How this was worked out**.
+3. Follow up in the same conversation: *Who improved the most in commitment?*, then a written
+   question such as *What did the Winter cohort say in their reflections last month?*
+4. The page shows how many questions are left today for everyone trying the sample (200 a day).
+   Leaving the page clears the conversation.
+
+## Tour 6 — Add account and the Admin assistant (sign in as Jordan, Admin view)
+
+Switch view from the account menu to **Admin**.
+
+1. **People → Add account**: a name, an example email (the sample only takes addresses such as
+   `name@example.org`), **Generate one** for the password, pick views and an org, then **Add account**. A
+   welcome message with the sign-in link, email and password appears once, with **Copy**.
+2. **Assistant** (nav, or the link on People and Orgs; needs `ANTHROPIC_API_KEY` or
+   `DC_AI_FAKE=1`): **Confirm it's you** with `dream2026`. It stays open for 15 minutes in this
+   session; **Lock now** ends it.
+3. Type: *Create a new dreamer account with name 'sally jenkins' in org Oak Grove with a randomly
+   generated password, then give me the login info and the link to the login page in a
+   copy-pastable message to sally.* The assistant says there is no org named Oak Grove, offers to
+   create it, and asks for Sally's email. Answer: *Her email is sally.jenkins@example.org. Yes,
+   create the org.*
+4. Read the numbered plan (create the org, create the account) and the draft message, with
+   placeholders where the password and link will go. **Run** it, or **Cancel** to change nothing.
+5. After Run: each step's result and the message to Sally, with the real password and link, in a
+   box with **Copy**. It is shown once and cannot be recovered later.
+6. **Recent assistant actions** lists who ran what, never the password.
+
 ## The complete journey (as in the brief)
 
 1. As **Maya**, open Alicia → **Start session**; enter CARE, dream progress,

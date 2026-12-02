@@ -186,6 +186,8 @@ export function updatePerson(
     db.prepare('UPDATE users SET name = COALESCE(?, name), views = ?, role = ?, password_hash = COALESCE(?, password_hash) WHERE id = ?')
       .run(name ?? null, JSON.stringify(views), landing === 'admin' ? u.role : landing, patch.password ? hashPassword(patch.password) : null, userId);
     if (patch.password) db.prepare('DELETE FROM auth_sessions WHERE user_id = ? AND token <> ?').run(userId, viewer.token);
+    // Losing the Admin view ends any "Confirm it's you" on every session, so giving the view back later never revives it.
+    if (current.includes('admin') && !views.includes('admin')) db.prepare('UPDATE auth_sessions SET elevated_until = NULL WHERE user_id = ?').run(userId);
     if (views.includes('dreamer')) ensureDreamerProfile(db, userId, viewer.isDemo);
     if (patch.coachUserId !== undefined) db.prepare('UPDATE dreamers SET coach_user_id = ? WHERE user_id = ?').run(patch.coachUserId, userId);
     // Someone who can no longer coach keeps no caseload.
@@ -198,6 +200,60 @@ export function updatePerson(
       for (const id of wanted) ins.run(id, userId, nowIso());
     }
     enrollInOpenSurveys(db, userId);
+  })();
+  return toPerson(db, personRow(db, viewer, userId));
+}
+
+/* ---------- Add account (Admin) ---------- */
+
+/** Letters and digits that cannot be mistaken for each other when read aloud or copied by hand (no 0/o, 1/l/i). */
+const READABLE = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** A strong, readable password: three groups of four, about 59 bits (e.g. "k7qm-x4tp-9wcz"). Never stored or logged. */
+export function generatePassword(): string {
+  const group = () => Array.from({ length: 4 }, () => READABLE[crypto.randomInt(READABLE.length)]).join('');
+  return `${group()}-${group()}-${group()}`;
+}
+
+export interface NewAccountInput { name: string; email: string; password: string; views: Role[]; orgIds?: number[]; coachUserId?: number | null }
+
+/**
+ * An Admin creates an account directly (People › Add account, and the Admin assistant). Same rules as an invite
+ * sign-up: it joins the Admin's own realm, gets a dreamer profile when it has the Dreamer view, and is enrolled in
+ * open surveys meant for newcomers. Route guards make sure only the Admin view reaches this.
+ */
+/** Addresses reserved for examples (RFC 2606 / 6761) and the sample's own domain: never a real person's inbox. */
+export const isExampleEmail = (email: string) =>
+  /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|dreamcoach\.demo)$|\.(?:test|example|invalid|localhost|demo)$/i.test(email);
+
+export function createAccount(db: DB, viewer: Viewer, input: NewAccountInput): Person {
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  const views = cleanViews(input.views);
+  if (!name) throw new HttpError(400, 'A name is required.', 'invalid');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new HttpError(400, 'Enter a valid email address.', 'invalid');
+  if (input.password.length < 8) throw new HttpError(400, 'Use at least 8 characters for the password.', 'invalid');
+  if (!views.length) throw new HttpError(400, 'Choose at least one view.', 'invalid');
+  if (input.coachUserId != null && !views.includes('dreamer')) throw new HttpError(400, 'Only dreamers have a coach.', 'invalid');
+  checkCoach(db, viewer, input.coachUserId);
+  const orgIds = [...new Set(input.orgIds ?? [])];
+  for (const id of orgIds) orgRow(db, viewer, id);
+  // The sample (demo) realm's password is public. New accounts there use example addresses only, so the sample never
+  // holds a real person's email and cannot be used to check whether a real account exists (emails are unique across realms).
+  if (viewer.isDemo && !isExampleEmail(email)) {
+    throw new HttpError(400, 'In the sample data, new accounts use example addresses only, such as name@example.org or anything ending in .test or .demo.', 'demo_email');
+  }
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'There is already an account with that email.', 'email_taken');
+  // The stored landing view is one of dreamer / coach / director; an Admin-only account lands in Admin (see loadViewer).
+  const landing: Role = views.includes('dreamer') ? 'dreamer' : views.includes('coach') ? 'coach' : 'director';
+  const userId = db.transaction(() => {
+    const now = nowIso();
+    const id = Number(db.prepare('INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(email, hashPassword(input.password), name, landing, now, JSON.stringify(views), demoFlag(viewer)).lastInsertRowid);
+    const ins = db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)');
+    for (const orgId of orgIds) ins.run(orgId, id, now);
+    if (views.includes('dreamer')) ensureDreamerProfile(db, id, viewer.isDemo, input.coachUserId ?? null);
+    enrollInOpenSurveys(db, id);
+    return id;
   })();
   return toPerson(db, personRow(db, viewer, userId));
 }

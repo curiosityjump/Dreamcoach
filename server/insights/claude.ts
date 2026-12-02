@@ -69,8 +69,11 @@ export function claudeModel(): ModelClient | null {
           } catch (e) {
             // Refusal fallbacks and caching are extras. If this account or model does not take them, ask without.
             if (!(e instanceof Anthropic.BadRequestError)) throw e;
-            console.warn(`Ask the data: retrying without fallbacks and caching (${e.message.slice(0, 200)})`);
-            plain = true;
+            // Only a complaint about the extras switches them off for good. Any other bad request (a prompt that is too
+            // long, say) is retried once without them but does not turn them off for every later question.
+            const aboutExtras = /fallback|beta|cache_control|output_config|effort|thinking|not supported|unsupported|unknown|extra inputs/i.test(e.message);
+            console.warn(`AI service: retrying without fallbacks and caching (${e.message.slice(0, 200)})`);
+            if (aboutExtras) plain = true;
           }
         }
         return toTurn(await client.messages.create(base, options));

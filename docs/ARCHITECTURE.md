@@ -193,29 +193,68 @@ can show and announce the notice once.
 realm's own names; `POST /ask` takes one question plus the browser's copy of the conversation.
 
 ```
-question ──> ask.ts ── names swapped for stand-ins ──> model (claude.ts)
+question ──> ask.ts ──────────────────────────────> model (claude.ts)
                 │                                         │ tool calls (max 8)
-                │        tools.ts: validate (zod) ──> analytics.ts: read-only SQL,
-                │                                     realm from the session, private rows excluded
-                │  forModel (aggregates, stand-ins) ──────┘
-                └─ display (tables, chart, method, caveats, real names) ──> browser
+                │        tools.ts: validate (zod) ──> analytics.ts (numbers), sharedText.ts (words):
+                │                                     the Director's own readers, realm from the session
+                │  forModel (figures, names, shared text) ┘
+                └─ display (tables, chart, method, caveats) ──> browser
 ```
 
-- `analytics.ts` is the only code that reads data for this feature. Every query carries the
-  viewer's realm; ratings, progress and actions carry `is_private = 0`, dreams `is_private = 0`;
-  no query selects a free-text column. Survey results and the before/after comparison call the
-  same functions as the Surveys pages (`admin.surveyResults`, `admin.compareSurveys`).
-- Each tool returns two things: `forModel` (sent to the AI service) and `display` (sent only to
-  the Director's browser). The page renders `display` as it is.
+- `analytics.ts` and `sharedText.ts` are the only code that reads data for this feature, and they
+  write no privacy rule of their own: ratings, progress, dreams, journal entries, sessions, actions
+  and check-ins come from `server/queries.ts` with `staffScope` (what a Director's dreamer pages
+  use), surveys from `admin.surveyResults` / `admin.compareSurveys` (the Surveys pages), group
+  session comments and poll answers from `groups.getSession` as a Director sees it. People and ids
+  are looked up in the viewer's realm only. Text is capped (24,000 characters of people's text a
+  look-up, one shared budget for a person's look-up; 100,000 characters of tool results a
+  question) and labelled as people's words. The catalog goes into the prompt with `<` and `>`
+  escaped (`dataJson`), so a name cannot break out of its block.
+- Each tool returns two things: `forModel` (sent to the AI service) and `display` (the server's own
+  table, sent to the Director's browser). The page renders `display` as it is.
 - `claude.ts` is the single file that calls the Claude API (`@anthropic-ai/sdk`, model
   `claude-opus-5-5` unless `DC_AI_MODEL` is set, adaptive thinking, medium effort, server-side
   refusal fallback). `fakeModel.ts` holds the scripted and rule-based stand-ins used by tests.
 - Nothing is written to the database, and no schema change was needed.
 
-Sent to the AI service: the question and this conversation's earlier turns; names of orgs,
-groups, surveys, survey questions and KPIs; coaches' first names; aggregates; per-person numbers
-under stand-ins. Never sent: dreamers' names, emails, private rows, Only-me dreams, anything
-written by a person. Details and the reasons: DECISIONS #63 to #72.
+Sent to the AI service: what the signed-in Director can see on their own screens, including
+names and what dreamers chose to share. Never sent: anything marked private, Only-me dreams and
+everything in them, emails, passwords. The sample data uses the real model when a key is set, with
+a realm-wide daily cap. Details and the reasons: DECISIONS #71 to #80.
+
+## Add account and the Admin assistant (Admin view)
+
+`POST /api/admin/people` (`admin.createAccount`) and `POST /api/admin/people/generate-password` add
+an account in the Admin's own realm (`requireAdmin`). The assistant lives in `server/adminAssistant/`
+and `server/routes/adminAssistant.ts`, mounted inside the admin router:
+
+```
+GET/POST /api/admin/step-up, POST /step-up/lock     Confirm it's you (stepUp.ts)
+GET  /api/admin/assistant/status | /audit
+POST /api/admin/assistant/command   ──> assistant.ts ──> model (insights/claude.ts)
+                                         │  lookups (tools.ts, realm-scoped, read-only)
+                                         │  change tools ──> steps.ts resolveStep + dry run
+                                         └─ plans.ts storePlan (DB, 10 min, this session)
+POST /api/admin/assistant/plans/:id/run    plans.ts runPlan ──> steps.ts runSteps (one transaction,
+                                           the same admin.ts functions and guards as People/Orgs)
+POST /api/admin/assistant/plans/:id/cancel
+```
+
+- The model never writes: change tools only add steps to a stored plan. Each step is resolved
+  (names to ids in the viewer's realm) and dry-run in a rolled-back transaction before it is added.
+  Run executes the stored steps, not a regenerated plan, deletes the plan first so it runs once,
+  and rolls everything back if any step fails.
+- Passwords and invite links appear in the plan's message only as `{{password:N}}`,
+  `{{invite_link:N}}` and `{{login_url}}`; they are filled after Run and returned that once.
+- `requireElevated` (403 `step_up_required`) guards command and run; a wrong step-up password is
+  401 `bad_credentials`, so the client keeps the session. `updatePerson` clears `elevated_until` on
+  every session of someone who loses the Admin view. Each new command discards the session's
+  waiting plan.
+- Schema (additive, on start): `auth_sessions.elevated_until`, tables `step_up_failures` (wrong
+  passwords per session, sliding 15 minutes),
+  `admin_assistant_plans`, `admin_assistant_audit`. `fakeModel.ts` is the rule-based stand-in
+  (`DC_AI_FAKE=1`, never in production). Client: `client/features/admin/AdminAssistantPage.tsx`,
+  `AddAccountDialog.tsx`, `client/api/adminAssistantHooks.ts`.
 
 ## Migrations
 
@@ -239,6 +278,6 @@ Environment: `DC_PORT`, `DC_DB` (path), `DC_RESET_DB=1` (reseed the demo data on
 people are kept), `DC_SECURE_COOKIES=1` (when served over HTTPS), `DC_STATIC` (serve a client
 build from another folder), `DC_ADMIN_EMAIL` / `DC_ADMIN_PASSWORD` (create the first Director),
 `DC_SKIP_MIGRATION_BACKUP=1` (skip the copy made before the Dream Journal migration; not
-recommended), `ANTHROPIC_API_KEY` (turns on Ask the data; without it the feature is
+recommended), `ANTHROPIC_API_KEY` (turns on Ask the data and the Admin assistant; without it both are
 hidden), `DC_AI_MODEL` (default `claude-opus-5-5`), `DC_AI_HOURLY_CAP` (questions per person per hour,
-default 30), `DC_AI_FAKE=1` (a stand-in model for tests; ignored when `NODE_ENV=production`).
+default 30), `DC_AI_DEMO_DAILY_CAP` (questions per day for the whole sample data, default 200; 0 is not "off", it means the default), `DC_AI_FAKE=1` (a stand-in model for tests; ignored when `NODE_ENV=production`). `DC_AI_ADMIN_HOURLY_CAP` (Admin assistant requests per Admin per hour, default 20), `DC_AI_ADMIN_DEMO_DAILY_CAP` (Admin assistant requests per day for the whole sample data, default 200).

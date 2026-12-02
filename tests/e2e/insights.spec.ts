@@ -23,7 +23,8 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   const intro = page.getByTestId('ask-intro');
   await expect(intro).toContainText('Sent to the AI service');
   await expect(intro).toContainText('Never sent');
-  await expect(intro).toContainText('Anything a dreamer marked private');
+  await expect(page.getByTestId('ask-sent-summary')).toHaveText('The AI service is sent what you can see here, including names and what dreamers chose to share; never anything marked private.');
+  await expect(intro).toContainText('Anything marked private');
   await expect(page.getByTestId('ask-input')).toHaveCount(0);
   await page.getByTestId('ask-acknowledge').click();
   await expect(page.getByTestId('ask-input')).toBeFocused();
@@ -64,13 +65,13 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   await expect(stored.getByTestId('ask-how')).toContainText('its first session');
   await expect(stored.getByTestId('ask-how')).toContainText('Entries a dreamer marked private');
 
-  // A follow-up in the same conversation; real names are shown to the Director, never stand-ins.
+  // A follow-up in the same conversation; people are named, as on the Director's own screens.
   await expect(page.getByLabel('Ask a follow-up')).toBeVisible();
   await page.getByTestId('ask-input').fill('Who improved the most in commitment?');
   await page.getByTestId('ask-input').press('Control+Enter');
   await expect(page.getByTestId('ask-turn')).toHaveCount(3);
   const second = page.getByTestId('ask-turn').nth(2);
-  await expect(second.getByTestId('ask-answer')).not.toContainText(/Dreamer [A-Z]\b/);
+  await expect(second.getByTestId('ask-answer')).toContainText(/^[A-Z][a-z]+ [A-Z][a-z]+ moved the most on commitment/);
   await expect(second.getByTestId('ask-table')).toContainText('Average of 11');
   await expect(second.getByTestId('ask-table').locator('tbody tr')).toHaveCount(12);
 
@@ -81,12 +82,22 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   await expect(page.getByTestId('ask-chart-line').locator('[role=img]')).toHaveAttribute('aria-label', /CARE average, average: \d+ points from/);
   await expect(page.getByTestId('ask-turn').nth(3).getByTestId('ask-caveats')).toContainText('Keep in mind');
 
+  // A question about what people wrote: their shared words, in a table, with how it was read.
+  await page.getByTestId('ask-input').fill('What did Dream Accelerator: Winter cohort write about?');
+  await page.getByTestId('ask-send').click();
+  await expect(page.getByTestId('ask-turn')).toHaveCount(5);
+  const words = page.getByTestId('ask-turn').nth(4);
+  await expect(words.getByTestId('ask-answer')).toContainText('people in Dream Accelerator: Winter cohort shared');
+  await expect(words.getByTestId('ask-result')).toContainText('What people shared: Dream Accelerator: Winter cohort');
+  await words.getByTestId('ask-how').locator('summary').click();
+  await expect(words.getByTestId('ask-how')).toContainText('entries a dreamer marked private');
+
   // When the AI service declines, the message is plain and the question stays in the box.
   await page.getByTestId('ask-input').fill('fake:refuse this one');
   await page.getByTestId('ask-send').click();
   await expect(page.getByTestId('ask-error')).toContainText('declined to answer');
   await expect(page.getByTestId('ask-input')).toHaveValue('fake:refuse this one');
-  await expect(page.getByTestId('ask-turn')).toHaveCount(4);
+  await expect(page.getByTestId('ask-turn')).toHaveCount(5);
 
   // Nothing is kept: starting over, or leaving the page, clears the conversation.
   await page.getByTestId('ask-start-over').click();

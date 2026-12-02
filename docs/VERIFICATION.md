@@ -80,11 +80,21 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 ## Ask the data
 
 - [x] Figures match hand-worked values on a purpose-built fixture: mean, median, paired change, start to finish of a group, by month, by session, matched survey comparison (`tests/api/insights-analytics.test.ts`).
-- [x] Private rows, Only-me dreams and written text never reach a result or the model; dreamers' names and emails never reach the model (same file, and `insights-api.test.ts`).
+- [x] Nothing marked private reaches a result or the model: private rows, notes on private values, all-private check-ins, Only-me dreams and their notes, private actions; a private value that would move an average is left out as the Director's own pages leave it out; emails never sent (same file, and `insights-api.test.ts`).
+- [x] What the Director can see does reach the model: names, and every kind of shared text, matching the Director's own journal, Results and session readers; text is capped and treated as data (an instruction written into a reflection cannot widen a read).
 - [x] Sample data and real people never mix; tool arguments and the question cannot widen scope.
-- [x] Director view only (403 otherwise); hidden with no key; input, look-up and hourly limits; plain errors for refusal, timeout, busy service.
+- [x] Director view only (403 otherwise); hidden with no key; input, look-up, hourly and sample-data daily limits; plain errors for refusal, timeout, busy service.
 - [x] The page in a browser with the stand-in model, desktop and 390px phone (`tests/e2e/insights.spec.ts`, `mobile-layout.spec.ts`).
 - [ ] **Not verified: the real Claude API.** No key was available when this was built. The request shape, the model's choice of tools and the quality of its wording have never been exercised.
+
+## Add account and the Admin assistant
+
+- [x] Add account: Admin view only (403 in every other view), validated, 409 on a taken email, lands in the Admin's own realm, dreamer profile and coach when Dreamer is chosen, example addresses only in the sample data (`tests/api/admin-assistant-accounts.test.ts`).
+- [x] Confirm it's you: wrong password, lockout per session after 5 tries, expiry, Lock now, sign-out and view switch end it, losing the Admin view ends it, another session is not elevated (same file).
+- [x] Every assistant tool keeps the People and Orgs rules and the realm; plan then run executes exactly the stored plan once; Cancel and a later command discard it; another person, another session or an expired plan cannot run it; sensitive steps need their tick; last-Admin protection holds (`tests/api/admin-assistant.test.ts`).
+- [x] The owner's example end to end with a scripted model: the model never receives the password or login link, the returned message holds both; injected instructions in org and person names do not run; audit rows hold no secrets.
+- [x] The page in a browser with the stand-in model, desktop and 390px phone (`tests/e2e/admin-assistant.spec.ts`, `mobile-layout.spec.ts`).
+- [ ] **Not verified: the real Claude API** for the assistant either (same wrapper and model as Ask the data).
 
 
 | Scenario | Verified by |

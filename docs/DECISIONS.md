@@ -487,10 +487,13 @@ why, and what was traded off.
 ## Ask the data (AI analytics for the Director)
 
 71. **The server does the sums; the AI only chooses what to look up and words the answer.** The model
-    never writes SQL and never sees a table. It gets nine read-only tools over an analytics layer
-    (`server/insights/analytics.ts`): `list_catalog`, `summarize_measure`, `measure_change`,
+    never writes SQL and never sees a table. It gets thirteen read-only tools: nine over the numbers
+    (`server/insights/analytics.ts`: `list_catalog`, `summarize_measure`, `measure_change`,
     `measure_over_time`, `compare_cohorts`, `survey_results`, `compare_surveys`, `kpi_values`,
-    `count_activity`. The tables, charts, caveats and "How this was worked out" on the page are
+    `count_activity`) and four over what people shared in writing (`server/insights/sharedText.ts`:
+    `shared_writing`, `person_shared_notes`, `survey_written_answers`, `group_session_feedback`), so
+    qualitative questions work too. It never counts or averages anything from the text itself.
+    The tables, charts, caveats and "How this was worked out" on the page are
     built by the server from the tool results and sent to the browser directly; they do not pass
     through the model. If the written answer mentions a figure that no look-up produced, the page
     says so and points at the tables.
@@ -498,16 +501,34 @@ why, and what was traded off.
     data or real people) is fixed before any tool runs. Tool arguments have no field for it,
     unknown fields are dropped, and an id from the other realm behaves like one that does not
     exist. Only the Director view may use `/api/insights`; every other view gets 403.
-73. **What is sent to the AI service, and what never is.** Sent: the question, earlier questions
-    and answers of the same conversation, names of orgs, groups, surveys, survey questions and
-    KPIs, coaches' first names, and aggregates. Per-person rows go as stable stand-ins ("Dreamer
-    C", by order of joining within the realm); the server puts the real name back only in what it
-    sends the Director's browser. Never sent: dreamers' names, emails, rows marked private,
-    Only-me dreams, or anything anyone wrote (notes, reflections, journal, check-in text, rating
-    comments, written survey and poll answers, KPI notes). A dreamer's full name typed into a
-    question is swapped for the stand-in before sending; a first name on its own is swapped only
-    when exactly one dreamer has it and it is not an everyday word ("Hope", "Grace"), so the page
-    asks the Director to leave names out.
+73. **What is sent to the AI service, and what never is.** The owner's decision: "I'm fine with the AI
+    seeing anything I can see. It just shouldn't see anything that a user has marked private." So the
+    assistant may be given anything the signed-in Director can already see through their own screens,
+    in their realm, names included, and never anything marked private. This replaces the first build's
+    stricter rule (stand-ins such as "Dreamer C", numbers only, no free text), which is gone, along
+    with the swapping of names typed into a question.
+    Sent: the question and earlier turns of the conversation; names of dreamers, coaches, orgs,
+    groups, surveys, survey questions and KPIs; figures, including each person's values when asked;
+    and what people chose to share in writing: shared reflections and notes, check-in reflections,
+    notes on shared ratings and progress, milestones, shared dreams and the profile's "about", coaches'
+    session focus and notes, action titles, written survey answers (and "Other" text) as the Results
+    page shows them, written poll answers and comments left with session ratings as the session page
+    shows a Director. That includes names on answers to a group session poll set to anonymous,
+    because the session page shows a Director those names; the notice says so. Anonymous surveys
+    still come without names.
+    Never sent: rows marked private; a note on a private rating or progress update; a check-in whose
+    every entry is private; Only-me dreams and everything under them; email addresses and passwords.
+    KPI notes, KPI review notes and group application notes are not read (not needed so far).
+    No privacy rule is written for this feature: every read goes through the reader behind the
+    Director's own screen (`server/queries.ts` with `staffScope`, `admin.surveyResults`,
+    `groups.getSession`), so a private value is left out exactly as those screens leave it out, and a
+    private value that would move an average does not (tested). Text is capped (700 characters a
+    piece, 80 pieces and 24,000 characters of people's text a look-up; one person's look-up shares
+    that one budget across their profile, dreams, writing, sessions and actions) and labelled as
+    people's words: the model is told it is data, never instructions, and nothing in it can widen a
+    read, since scope comes from the session (#72). The catalog of names goes in the prompt with `<`
+    and `>` escaped, so a name a dreamer chose cannot pose as the Director's question. The page says so before first use: "The AI service is sent what you can see
+    here, including names and what dreamers chose to share; never anything marked private."
 74. **"Hope" is not a stored score.** The stored measures are the four CARE areas, their average,
     Commitment, Satisfaction, dream progress and group session ratings. Asked for anything else,
     the assistant says it is not stored, names the closest measures and any survey question that
@@ -524,15 +545,81 @@ why, and what was traded off.
     suppressed. Anonymous surveys keep the app's existing rule (answers withheld under five once
     narrowed; no matched comparison).
 77. **Nothing is stored.** The conversation lives in the page's memory and is sent back with each
-    follow-up; leaving the page clears it. The hourly counter is in server memory only.
-78. **Limits.** 600 characters per question, 8 look-ups per question, 30 questions per person per
-    hour (`DC_AI_HOURLY_CAP`), 60 seconds per model request and 120 seconds per question.
+    follow-up; leaving the page clears it. The hourly and daily counters are in server memory only.
+78. **Limits.** 600 characters per question, 8 look-ups and 100,000 characters of tool results per
+    question, 30 questions per person per hour (`DC_AI_HOURLY_CAP`), 60 seconds per model request
+    and 120 seconds per question. The sample data also has a daily cap shared by everyone in it,
+    200 questions per UTC day (`DC_AI_DEMO_DAILY_CAP`), because the demo password is public; the
+    page shows how many are left today. A question the AI service never received (unreachable,
+    busy, key refused) is not counted. These caps have no "off": 0 or any non-number means the
+    default.
 79. **Hidden without a key.** With no `ANTHROPIC_API_KEY` the status endpoint says unavailable,
     the button on the Director's overview is not rendered and the page shows "not found".
     `DC_AI_FAKE=1` swaps in a rule-based stand-in for tests and local runs; it is ignored when
-    `NODE_ENV=production`.
+    `NODE_ENV=production`. With a key, the sample data uses the real model like real data does, so
+    the owner can try every part of the feature in the demo (within the daily cap, #78).
 80. **The sample data has a finished Accelerator** ("Dream Accelerator: Winter cohort": five
     members, six rated sessions) and two short surveys its members took at the first and last
     session, each asking "How hopeful do you feel about reaching your dream?". So the owner's
     question about hope from start to finish is answered from those surveys, for the people
     who answered both. `DEMO_DATA_VERSION` is 3, so existing sample data is refreshed on start.
+
+## Add account and the Admin assistant
+
+81. **Add account is Admin only.** The Director view keeps invite links; creating an account with a
+    password is a platform action. The account lands in the Admin's own realm, gets a dreamer
+    profile (and the chosen coach) when it has the Dreamer view, and is enrolled in open surveys
+    like a joiner. An email taken anywhere is 409, because emails are unique for signing in. An
+    account with only the Admin view is stored with role `director` and lands in Admin. In the
+    sample data (public password) new accounts take example addresses only (`example.org/.com/.net`,
+    `.test`, `.example`, `.invalid`, `.localhost`, `.demo`), refused with 400 `demo_email`
+    otherwise: the sample never holds a real person's email, and cannot be used to check whether
+    a real account exists. (Joining through a sample invite link still answers "already an
+    account" for a taken email; not changed here.)
+82. **Generated passwords are readable**: three groups of four from letters and digits without
+    look-alikes (`abcd-2345-wxyz`, about 60 bits). The welcome message is built in the browser from
+    what was just typed, shown once with one Copy button, and never stored.
+83. **Confirm it's you is per session, 15 minutes.** The Admin's own password elevates only the
+    signed-in session that typed it (`auth_sessions.elevated_until`). It ends on Lock now, sign-out,
+    a view switch, expiry, or losing the Admin view (every session of that person; giving the view
+    back does not revive it). Wrong passwords are counted per session in a sliding 15 minutes: the
+    5th locks that session for 15 minutes from that try. Per session, not per person, because the
+    demo director account is shared by everyone and a per-person lock would let anyone keep the demo
+    assistant locked; a new session needs the password to sign in, so this does not widen guessing.
+    A wrong password is 401 `bad_credentials`, so the client never signs them out.
+84. **Plan, then act.** The model can only look things up and add steps; it never changes data.
+    The plan is stored on the server for 10 minutes, bound to the person and the session. Every new
+    command from that session discards the waiting plan, even one that proposes nothing, so only
+    the plan shown last can run. Run executes exactly the stored steps, once.
+85. **Every step is checked twice by the same code as the pages**: when proposed (resolved to ids
+    in the Admin's realm and dry-run in a rolled-back transaction, so the plan shown can run) and
+    at Run. The last-Admin rule, view rules, coach rules and invite-link rules are the ones People
+    and Orgs use.
+86. **All or nothing.** A plan runs in one transaction. If a step fails, earlier steps are undone
+    and the result says which step failed, why, and that nothing changed.
+87. **Sensitive steps need their own tick**: removing any view, granting Director or Admin,
+    resetting a password, archiving an org, and an invite link to the Director view. Run is refused
+    (400 `confirm_needed`) without them.
+88. **The assistant never invents an email.** An account's email must be one the Admin typed, as a
+    whole address (`j@x.test` does not match a typed `sally.j@x.test`); otherwise the step is refused and the assistant asks. A missing org is offered as a
+    step, never created silently; an ambiguous name is asked about. No tool deletes or deactivates
+    an account, because the app has no such action.
+89. **Secrets stay out of the model.** Passwords are generated on the server at Run. The message
+    the model writes uses `{{password:N}}`, `{{invite_link:N}}` and `{{login_url}}`, filled only in
+    the Run response (the login link from the address the Admin's browser used). Names and org
+    names read from the database are passed as data and the system prompt treats them as untrusted.
+    The message may hold no web address except `{{login_url}}` and `{{invite_link:N}}`, and a
+    `{{password:N}}` must stand on its own (space or plain punctuation around it), so an injected
+    instruction cannot get a password put into a link.
+90. **Sent to the AI service: admin directory data only**: names, emails, views, org names, coach
+    assignments, invite-link settings (not their addresses) and counts, of the Admin's own realm.
+    Nothing dreamers wrote, no passwords.
+91. **Audit.** Each run keeps who, when, the requests of the conversation that led to the plan (the
+    first one included, capped at 1,000 characters; a word after "password is/:" is hidden),
+    and each step's action, non-secret arguments and result; shown as "Recent assistant actions"
+    for the realm. Plans not run, the conversation and secrets are not kept.
+92. **Limits and availability.** 1,000 characters a request, 6 earlier turns sent back, 20 steps a
+    plan, 30 tool calls and 120 seconds a request, 20 requests per Admin per hour
+    (`DC_AI_ADMIN_HOURLY_CAP`) and 200 per UTC day for the whole sample data (`DC_AI_ADMIN_DEMO_DAILY_CAP`).
+    Without `ANTHROPIC_API_KEY` the page, its nav entry and its links are not there; `DC_AI_FAKE=1`
+    swaps in a rule-based stand-in outside production. It uses the same model as Ask the data.

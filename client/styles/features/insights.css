@@ -43,6 +43,13 @@
 .ask-table tbody th { text-align: left; font-size: 0.875rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink); padding: 9px 12px; border-bottom: 1px solid var(--border); white-space: normal; min-width: 130px; max-width: 320px; }
 .ask-table td { padding: 9px 12px; min-width: 72px; max-width: 260px; line-height: 1.4; }
 .ask-table tr:last-child th { border-bottom: 0; }
+.ask-table td.ask-text { min-width: 200px; max-width: 420px; white-space: pre-line; overflow-wrap: anywhere; }
+.ask-quotes { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+.ask-quotes > li { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.ask-quotes > li:last-child { border-bottom: 0; }
+.ask-quote-meta { font-size: 0.8125rem; color: var(--muted); margin-bottom: 4px; }
+.ask-quote-text { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.ask-sent-summary { margin: 8px 0; color: var(--ink); }
 .ask-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ask-figures { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
 .ask-figures > div { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 12px; min-width: 0; }

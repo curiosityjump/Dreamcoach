@@ -64,8 +64,9 @@ test('an account with every view switches to Admin, creates an org and grants a 
   for (const v of ['dreamer', 'coach', 'admin']) await expect(page.getByTestId(`switch-view-${v}`)).toBeVisible();
   await page.getByTestId('switch-view-admin').click();
   await expect(page).toHaveURL(/\/admin\/orgs$/);
-  // The Admin view's navigation is Orgs, People, Data and nothing from the program.
-  await expect(page.getByRole('navigation', { name: 'Main' }).first().getByRole('link')).toHaveText(['Orgs', 'People', 'Data']);
+  // The Admin view's navigation is Orgs, People, Data and nothing from the program (plus the Admin assistant,
+  // because playwright.config.ts runs the server with its stand-in AI model; without one it is not there).
+  await expect(page.getByRole('navigation', { name: 'Main' }).first().getByRole('link')).toHaveText(['Orgs', 'People', 'Data', 'Assistant']);
 
   await page.getByTestId('org-add').click();
   await page.getByTestId('org-name-input').fill(NEW_ORG);

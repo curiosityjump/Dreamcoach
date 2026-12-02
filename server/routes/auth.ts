@@ -80,7 +80,8 @@ authRouter.post('/view', requireAuth, (req, res) => {
   const v = req.viewer!;
   const parsed = z.object({ view: z.enum(['dreamer', 'coach', 'director', 'admin']) }).safeParse(req.body);
   if (!parsed.success || !v.views.includes(parsed.data.view)) return res.status(403).json({ error: 'That view is not enabled for your account.', code: 'forbidden' });
-  req.db.prepare('UPDATE auth_sessions SET active_view = ?, private_unlocked_until = NULL WHERE token = ?').run(parsed.data.view, v.token);
+  // Switching view also ends "Confirm it's you" (Admin assistant): it belongs to the Admin view it was given in.
+  req.db.prepare('UPDATE auth_sessions SET active_view = ?, private_unlocked_until = NULL, elevated_until = NULL WHERE token = ?').run(parsed.data.view, v.token);
   res.json(authState(req.db, loadViewer(req.db, v.token)!));
 });
 

@@ -29,6 +29,7 @@ import { DirectorOverviewPage } from '@/features/director/DirectorOverviewPage';
 import { DirectorDreamersPage } from '@/features/director/DirectorDreamersPage';
 import { DirectorCoachPage } from '@/features/director/DirectorCoachPage';
 import { NotFoundPage } from '@/features/shared/NotFoundPage';
+import { AdminAssistantPage } from '@/features/admin/AdminAssistantPage';
 import { JoinPage } from '@/features/auth/JoinPage';
 import { SetupPage } from '@/features/auth/SetupPage';
 import { OrgsPage } from '@/features/admin/OrgsPage';
@@ -128,6 +129,7 @@ const router = createBrowserRouter([
           { path: '/admin/orgs/:orgId', element: <OrgsPage /> },
           { path: '/admin/people', element: <PeoplePage /> },
           { path: '/admin/data', element: <DataPage /> },
+          { path: '/admin/assistant', element: <AdminAssistantPage /> },
         ]),
       },
       {

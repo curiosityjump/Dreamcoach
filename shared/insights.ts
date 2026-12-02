@@ -9,6 +9,8 @@ export interface InsightsStatus {
   maxQuestionChars: number;
   perHour: number;
   remainingThisHour: number;
+  /** Sample (demo) data only: questions left today for everyone trying the sample together. null for real data. */
+  demoRemainingToday: number | null;
   /** Example questions built from what exists in the viewer's realm. */
   examples: string[];
 }
@@ -35,18 +37,20 @@ export interface InsightResult {
   caveats: string[];
 }
 
-/** One earlier exchange, kept by the browser only. `modelText` is the answer as the AI wrote it (no real names). */
+/** One earlier exchange, kept by the browser only. `modelText` is the answer as the AI wrote it, with what it looked up. */
 export interface InsightsTurn { question: string; modelText: string }
 
 export interface InsightsAskInput { question: string; history?: InsightsTurn[] }
 
 export interface InsightsAnswer {
-  /** The answer in plain words, with real names put back for the Director. */
+  /** The answer in plain words. */
   answer: string;
-  /** The same answer as the AI wrote it (pseudonyms), to send back as history with the next question. */
+  /** The same answer with a note of what was looked up, to send back as history with the next question. */
   modelText: string;
   results: InsightResult[];
   /** Things to keep in mind about the whole answer (not tied to one table). */
   notes: string[];
   remainingThisHour: number;
+  /** As in InsightsStatus. */
+  demoRemainingToday: number | null;
 }

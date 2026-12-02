@@ -1,13 +1,14 @@
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar, Dropdown, LoadingPage, Modal } from '@/components/ui';
-import { IconBoard, IconBrand, IconBuilding, IconChart, IconChevronDown, IconChevronRight, IconCircleGroup, IconClipboard, IconCompass, IconDatabase, IconEye, IconHome, IconList, IconLogout, IconMessage, IconMore, IconPen, IconRotate, IconStar, IconTarget, IconUser, IconUsers, IconWheel } from '@/components/icons';
+import { IconBoard, IconBrand, IconBuilding, IconChart, IconChevronDown, IconChevronRight, IconCircleGroup, IconClipboard, IconCompass, IconDatabase, IconEye, IconHome, IconList, IconLogout, IconMessage, IconMore, IconPen, IconRotate, IconSparkle, IconStar, IconTarget, IconUser, IconUsers, IconWheel } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { PrivacyControl } from '@/features/shared/PrivacyControl';
 import type { Role } from '@shared/types';
 import { WHO_CAN_SEE_PATH, homeFor } from '@/app/routes';
 import { SkipLink } from '@/app/RouteEffects';
 import { useScrollCue } from '@/lib/page';
+import { useAssistantStatus } from '@/api/adminAssistantHooks';
 import { useRef, useState, type ReactNode } from 'react';
 
 /**
@@ -241,10 +242,14 @@ const ADMIN_NAV: NavItem[] = [
   { to: '/admin/people', label: 'People', icon: <IconUser /> },
   { to: '/admin/data', label: 'Data', icon: <IconDatabase /> },
 ];
+/** Shown only when the server has the AI service set up. */
+const ASSISTANT_NAV: NavItem = { to: '/admin/assistant', label: 'Assistant', icon: <IconSparkle /> };
 
 export function AdminShell() {
   const { auth } = useAuth();
   const { pathname } = useLocation();
+  const assistant = useAssistantStatus(auth?.user.role === 'admin');
+  const nav = assistant.data?.available ? [...ADMIN_NAV, ASSISTANT_NAV] : ADMIN_NAV;
   return (
     <RequireAuth roles={['admin']}>
       <div className="shell">
@@ -252,7 +257,7 @@ export function AdminShell() {
         <header className="topbar wide">
           <div className="topbar-inner">
             <Link to="/admin/orgs" className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile">Dream Coach</span></Link>
-            <TopNav items={ADMIN_NAV} path={pathname} />
+            <TopNav items={nav} path={pathname} />
             <div className="topbar-right">
               <SurveyPill />
               {auth?.isDemo && <span className="chip chip-gold hide-mobile" title="Sample data with fictional people">Demo</span>}
@@ -262,7 +267,7 @@ export function AdminShell() {
           </div>
         </header>
         <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
-        <MobileNav items={ADMIN_NAV} path={pathname} />
+        <MobileNav items={nav} path={pathname} />
       </div>
     </RequireAuth>
   );

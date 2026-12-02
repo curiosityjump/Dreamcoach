@@ -100,15 +100,50 @@ helps, and "How this was worked out": the data, filters, people count, dates and
 
 - The app works out every number itself; the AI service (Anthropic's Claude) chooses what to
   look up and writes the sentence. It cannot read the database or change anything.
-- Sent to the AI service: the question and earlier turns of the conversation, names of orgs,
-  groups, surveys, survey questions and KPIs, coaches' first names, and totals, averages and
-  counts. Individuals appear as stand-ins ("Dreamer C").
-- Never sent: dreamers' names, emails, anything marked private, Only-me dreams, or anything a
-  person wrote.
+- The AI service is sent what the Director can see on their own screens, including names and
+  what dreamers chose to share (shared notes and reflections, shared dreams and the profile's
+  "about", action titles, coaches' session notes, written survey and poll answers, comments on
+  session ratings), so questions about what people wrote work too. Answers to group session polls
+  go with names, as the session page shows them to a Director, even when the poll is anonymous.
+- Never sent: anything marked private, Only-me dreams and everything in them, emails or passwords.
+  Details: DECISIONS #73.
 - Limits: 600 characters a question, 8 look-ups a question, 30 questions per person per hour
-  (`DC_AI_HOURLY_CAP`). Nothing is saved; the conversation clears when the page is left.
+  (`DC_AI_HOURLY_CAP`), and 200 a day for the whole sample data (`DC_AI_DEMO_DAILY_CAP`), which
+  uses the real model when a key is set. Nothing is saved; the conversation clears when the page
+  is left.
 - Without a key the button and the page are not there. `DC_AI_MODEL` picks the model
   (default `claude-opus-5-5`).
+
+## Add account and the Admin assistant (Admin view)
+
+**People › Add account** (Admin view only) creates an account directly: name, email, a password
+(type one, or **Generate one** for a readable random one), the views, and optionally orgs and a
+coach. It lands in the Admin's own data (real or sample). With a generated password the page then
+shows a welcome message (sign-in link, email, password) with one **Copy** button, once only.
+
+With `ANTHROPIC_API_KEY` set, the Admin view also has an **Assistant** page (nav, and links on
+People and Orgs). The Admin types what they want ("Create a new dreamer account with name 'sally
+jenkins' in org Oak Grove with a randomly generated password, then give me the login info and the
+link to the login page in a copy-pastable message to sally.") and gets a numbered plan; nothing
+changes until they press **Run**.
+
+- **Confirm it's you** first: the Admin re-enters their own password, which keeps the assistant
+  open for 15 minutes in that signed-in session only (Lock now, signing out or switching view ends
+  it; 5 wrong passwords in 15 minutes pause that session for 15 minutes, never another one).
+- It can create, rename and archive orgs; create accounts; add or remove views; assign a coach;
+  reset a password; create or pause invite links; and write a message. It asks for an email rather
+  than making one up, and offers to create an org that does not exist. In the sample data, new
+  accounts take example addresses only (such as name@example.org, or ending in .test or .demo). Every step goes through the
+  same checks as the People and Orgs pages, and a plan runs all-or-nothing, exactly once.
+- Removing a view, anything about Director or Admin, resetting a password and archiving an org
+  each need their own tick before Run.
+- Sent to the AI service: **admin directory data only** (names, emails, views, org names and
+  invite-link settings, of the Admin's own data). Never sent: passwords (made on the server after
+  Run and shown once in the message), invite-link addresses, or anything dreamers wrote.
+- **Recent assistant actions** on the page lists who ran what and each step's result, never a
+  password. Limits: 1,000 characters a request, 20 steps a plan, 20 requests per Admin per hour
+  (`DC_AI_ADMIN_HOURLY_CAP`), and 200 a day for the whole sample data (`DC_AI_ADMIN_DEMO_DAILY_CAP`).
+  Details: DECISIONS #81 to #92.
 
 
 Every account uses the password **`dream2026`**. The login page lists them all;

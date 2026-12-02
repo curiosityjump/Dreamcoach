@@ -8,6 +8,7 @@ import { VIEW_LABEL, inviteUrl, useCreateLink, useCreateOrg, useDeleteLink, useI
 import { fmtDate, plural } from '@/lib/format';
 import type { InviteLink, OrgSummary, Role } from '@shared/types';
 import { AdminOnly, useAdminAccess, type AdminAccess } from './access';
+import { AssistantLink } from './AssistantLink';
 
 const BLOCKED: Record<NonNullable<InviteLink['blockedReason']>, string> = { inactive: 'Paused', expired: 'Expired', used_up: 'All uses taken', org_archived: 'Org archived' };
 
@@ -37,7 +38,7 @@ function OrgList() {
   return (
     <div className="page" data-testid="orgs-page">
       <PageHeader eyebrow={access.eyebrow} title="Orgs" lead="The communities and teams people belong to. Each org has its own invite links; dreamers only ever see their own org."
-        actions={<Button variant="primary" onClick={() => setAdding(true)} disabled={!access.isAdmin} data-testid="org-add"><IconPlus /> New org</Button>} />
+        actions={<>{access.isAdmin && <AssistantLink />}<Button variant="primary" onClick={() => setAdding(true)} disabled={!access.isAdmin} data-testid="org-add"><IconPlus /> New org</Button></>} />
       {!access.isAdmin && <AdminOnly what="create, rename or archive orgs" access={access} testid="orgs-admin-only" />}
       {!list.length ? (
         <Card><EmptyState icon={<IconUsers />} title="No orgs yet" action={access.isAdmin ? <Button variant="primary" onClick={() => setAdding(true)}>Create the first org</Button> : undefined}>{access.isAdmin ? 'Create an org for each community or team, then share its invite link.' : 'An Admin creates an org for each community or team. Its invite links appear here.'}</EmptyState></Card>

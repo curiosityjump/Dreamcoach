@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Avatar, Button, Card, Chip, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, TextInput } from '@/components/ui';
-import { IconEdit, IconSearch } from '@/components/icons';
+import { IconEdit, IconPlus, IconSearch } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -9,6 +9,8 @@ import { VIEW_LABEL, useOrgs, usePeople, useUpdatePerson } from '@/api/adminHook
 import { fmtDate } from '@/lib/format';
 import type { OrgSummary, Person, Role } from '@shared/types';
 import { AdminOnly, useAdminAccess, type AdminAccess } from './access';
+import { AddAccountDialog } from './AddAccountDialog';
+import { AssistantLink } from './AssistantLink';
 
 const VIEWS: Role[] = ['dreamer', 'coach', 'director', 'admin'];
 /** The views only an Admin grants or removes. */
@@ -23,6 +25,7 @@ export function PeoplePage() {
   const [search, setSearch] = useState('');
   const [view, setView] = useState<Role | ''>('');
   const [editing, setEditing] = useState<Person | null>(null);
+  const [adding, setAdding] = useState(false);
   const access = useAdminAccess();
   const shown = useMemo(() => {
     const s = search.trim().toLowerCase();
@@ -33,7 +36,8 @@ export function PeoplePage() {
     <div className="page" data-testid="people-page">
       <PageHeader eyebrow={access.eyebrow} title="People" lead={access.isAdmin
         ? 'Everyone with an account. Turn any view on or off, choose orgs and coaches, and set a new password for someone who is locked out.'
-        : 'Everyone with an account. Turn the Coach and Dreamer views on or off, choose orgs, and assign dreamers to coaches.'} />
+        : 'Everyone with an account. Turn the Coach and Dreamer views on or off, choose orgs, and assign dreamers to coaches.'}
+        actions={access.isAdmin ? <><AssistantLink /><Button variant="primary" onClick={() => setAdding(true)} data-testid="people-add"><IconPlus /> Add account</Button></> : undefined} />
       {!access.isAdmin && <AdminOnly what="grant or remove the Director and Admin views, or reset a password" access={access} testid="people-admin-only" />}
       <Card pad="sm" className="adm-toolbar">
         <label className="adm-search"><IconSearch /><input type="search" placeholder="Search by name or email" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search people" data-testid="people-search" /></label>
@@ -64,6 +68,7 @@ export function PeoplePage() {
           </table></div>
         )}
       </Card>
+      {adding && <AddAccountDialog orgs={(orgs.data ?? []).filter((o) => !o.archivedAt)} onClose={() => setAdding(false)} />}
       {editing && <PersonDialog person={editing} orgs={orgs.data ?? []} access={access} onClose={() => setEditing(null)} />}
     </div>
   );

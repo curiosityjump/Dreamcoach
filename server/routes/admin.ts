@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../auth.ts';
 import * as a from '../admin.ts';
 import { HttpError } from '../commands.ts';
 import { guardExistingLink, guardLinkViews, guardPersonPatch, requireAdmin } from '../access.ts';
+import { adminAssistantRouter, stepUpRouter } from './adminAssistant.ts';
 
 const role = z.enum(['dreamer', 'coach', 'director']);
 /** Every view, including Admin: for a person's views and (so the refusal can say why) an invite link's. */
@@ -26,6 +27,17 @@ adminRouter.post('/orgs', orgAdmin, (req, res) => res.status(201).json(a.createO
 adminRouter.patch('/orgs/:id', orgAdmin, (req, res) => res.json(a.updateOrg(req.db, req.viewer!, id(req.params.id), parse(z.object({ name: z.string().max(120).optional(), archived: z.boolean().optional() }), req.body))));
 
 adminRouter.get('/people', (req, res) => res.json(a.listPeople(req.db, req.viewer!, orgParam(req))));
+// Add account (Admin view only). The generated password is returned once and never stored or logged.
+const accountAdmin = requireAdmin('add accounts');
+adminRouter.post('/people/generate-password', accountAdmin, (_req, res) => res.json({ password: a.generatePassword() }));
+adminRouter.post('/people', accountAdmin, (req, res) => {
+  const body = parse(z.object({
+    name: z.string().trim().min(1, 'A name is required.').max(120), email: z.string().trim().email('Enter a valid email address.').max(200),
+    password: z.string().min(8, 'Use at least 8 characters for the password.').max(200),
+    views: z.array(anyView).min(1, 'Choose at least one view.'), orgIds: z.array(z.number().int()).max(50).optional(), coachUserId: z.number().int().nullable().optional(),
+  }), req.body);
+  res.status(201).json(a.createAccount(req.db, req.viewer!, body));
+});
 adminRouter.patch('/people/:id', (req, res) => {
   const body = parse(z.object({
     name: z.string().max(120).optional(), views: z.array(anyView).optional(), landingView: anyView.optional(),
@@ -54,6 +66,10 @@ adminRouter.patch('/invites/:id', (req, res) => {
   res.json(a.updateLink(req.db, req.viewer!, id(req.params.id), body));
 });
 adminRouter.delete('/invites/:id', (req, res) => { guardExistingLink(req.db, req.viewer!, id(req.params.id)); a.deleteLink(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
+
+// "Confirm it's you" and the Admin assistant (Admin view only; see routes/adminAssistant.ts).
+adminRouter.use(stepUpRouter);
+adminRouter.use('/assistant', adminAssistantRouter);
 
 // Surveys belong to the program: the Director view only.
 adminRouter.use('/surveys', requireRole('director'));
