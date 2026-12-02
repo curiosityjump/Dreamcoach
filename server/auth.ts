@@ -151,7 +151,7 @@ declare global {
   }
 }
 
-const ALL_VIEWS: Role[] = ['dreamer', 'coach', 'director'];
+const ALL_VIEWS: Role[] = ['dreamer', 'coach', 'director', 'admin'];
 export function parseViews(json: string | null | undefined, fallback: Role): Role[] {
   let list: unknown = [];
   try { list = JSON.parse(json ?? '[]'); } catch { /* fall through */ }

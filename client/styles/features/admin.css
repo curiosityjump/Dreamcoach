@@ -192,3 +192,8 @@
 @media (max-width: 640px) { .adm-stack-pad { padding: 4px 16px; } .card-pad .table-wrap:has(> .table-stack) { overflow: visible; } }
 @media (pointer: coarse), (max-width: 760px) { .svb-layout select, .adm-toolbar select { min-height: 44px; } }
 .svc-row .sva-card > .grow { flex: 1 1 0; }
+/* "Only an Admin can …": a quiet line where a control is switched off for the Director view. */
+.adm-only { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; color: var(--ink-2); font-size: 0.875rem; overflow-wrap: anywhere; }
+.adm-only svg { flex: none; margin-top: 3px; color: var(--muted); }
+.field .adm-only, .adm-link .adm-only { margin: 6px 0 0; }
+.adm-link .adm-only { flex-basis: 100%; }

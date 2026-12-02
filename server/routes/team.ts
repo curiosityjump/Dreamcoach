@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../auth.ts';
 import { HttpError } from '../commands.ts';
+import { notForAdminView } from '../access.ts';
 import * as t from '../team.ts';
 
 export const teamRouter = Router();
 teamRouter.use(requireRole('coach', 'director'));
+teamRouter.use(notForAdminView);
 
 const id = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n)) throw new HttpError(404, 'Not found.', 'not_found'); return n; };
 const parse = <S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> => {

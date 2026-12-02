@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, Client, uniqueMarker, type TestServer } from './helpers.ts';
+import { startServer, Client, loginAsAdmin, uniqueMarker, type TestServer } from './helpers.ts';
 import { ensureAdmin } from '../../server/admin.ts';
 import { resetAndSeed } from '../../server/seed.ts';
 import { openDatabase } from '../../server/db.ts';
@@ -10,6 +10,8 @@ let s: TestServer;
 before(async () => { s = await startServer(); });
 after(async () => { await s.close(); });
 const as = async (email: string) => { const c = new Client(s.base); await c.login(`${email}@dreamcoach.demo`); return c; };
+/** Data exports live in the Admin view; the sample Director holds both views. */
+const jordanAdmin = () => loginAsAdmin(s.base, 'director@dreamcoach.demo');
 const csv = async (c: Client, path: string) => { const r = await fetch(`${s.base}/api${path}`, { headers: { cookie: c.cookie } }); return { status: r.status, text: await r.text() }; };
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
 
@@ -190,8 +192,8 @@ test('kpis: coaches see only their own, dreamers nothing, realms never mix; a Di
   assert.equal((await jordan.get(`/kpis/${theirs.id}`)).status, 404);
   assert.equal((await jordan.get(`/kpis?userId=${theirs.owner.id}`)).status, 404);
   assert.equal((await jordan.post('/kpis/reviews', { subjectUserId: theirs.owner.id })).status, 404);
-  assert.ok(!(await csv(real, '/admin/data/exports/kpis.csv')).text.includes('dreamcoach.demo'));
-  assert.ok(!(await csv(jordan, '/admin/data/exports/kpis.csv')).text.includes('Orgs visited'));
+  assert.ok(!(await csv(await loginAsAdmin(s.base, 'kpi-owner@example.org', 'a-long-password-1'), '/admin/data/exports/kpis.csv')).text.includes('dreamcoach.demo'));
+  assert.ok(!(await csv(await jordanAdmin(), '/admin/data/exports/kpis.csv')).text.includes('Orgs visited'));
 });
 
 test('Dream Team KPI review: start, record values and comments, commitments, private notes, complete, reopen', async () => {
@@ -317,22 +319,22 @@ test('Dream Team KPI review: start, record values and comments, commitments, pri
 
 test('kpis: CSV exports for Directors, never with review notes', async () => {
   const jordan = await as('director');
-  const sets = (await jordan.get('/admin/data/exports')).body;
+  const sets = (await (await jordanAdmin()).get('/admin/data/exports')).body;
   const kpis = sets.find((x: any) => x.key === 'kpis'); const entries = sets.find((x: any) => x.key === 'kpi_entries');
   assert.ok(kpis.rows >= 16 && entries.rows >= 90);
   assert.deepEqual([kpis.filters, entries.filters], [['dates'], ['dates']]);
-  const k = (await csv(jordan, '/admin/data/exports/kpis.csv')).text.replace('﻿', '').split('\r\n');
+  const k = (await csv(await jordanAdmin(), '/admin/data/exports/kpis.csv')).text.replace('﻿', '').split('\r\n');
   assert.equal(k[0], 'Person,Email,Role,KPI,Description,Unit,Better when,Target,Cadence,Latest value,Latest entry,Status,Entries,Set by,Created,Archived');
   assert.ok(k.some((l) => l.startsWith('Maya Thompson,maya@dreamcoach.demo,coach,Days to first session,') && l.includes(',days,Lower,7,monthly,8,') && l.includes(',Off target,4,Maya Thompson,')));
   assert.ok(k.some((l) => l.startsWith('Priya Raman,') && l.includes('Sessions shadowed with new coaches') && l.includes(',Jordan Ellis,')));
-  const picked = (await csv(jordan, '/admin/data/exports/kpis.csv?columns=name,status')).text.replace('﻿', '').split('\r\n');
+  const picked = (await csv(await jordanAdmin(), '/admin/data/exports/kpis.csv?columns=name,status')).text.replace('﻿', '').split('\r\n');
   assert.equal(picked[0], 'KPI,Status');
-  const e = (await csv(jordan, '/admin/data/exports/kpi_entries.csv')).text.replace('﻿', '').split('\r\n');
+  const e = (await csv(await jordanAdmin(), '/admin/data/exports/kpi_entries.csv')).text.replace('﻿', '').split('\r\n');
   assert.equal(e[0], 'Person,Email,Role,KPI,Unit,When,Value,Note,Recorded,Logged by');
   assert.equal(e.length - 1, (s.db.prepare('SELECT COUNT(*) AS n FROM kpi_entries e JOIN kpis k ON k.id = e.kpi_id JOIN users u ON u.id = k.user_id WHERE u.is_demo = 1').get() as { n: number }).n);
   assert.ok(e.some((l) => l.startsWith('Maya Thompson,') && l.endsWith(',In a review,Jordan Ellis')));
   assert.ok(e.some((l) => l.includes('Out sick for two days.') && l.endsWith(',By the person,Daniel Okafor')));
-  const recent = (await jordan.get(`/admin/data/exports/kpi_entries/preview?from=${encodeURIComponent(new Date(Date.now() - 10 * 86400000).toISOString())}`)).body;
+  const recent = (await (await jordanAdmin()).get(`/admin/data/exports/kpi_entries/preview?from=${encodeURIComponent(new Date(Date.now() - 10 * 86400000).toISOString())}`)).body;
   assert.ok(recent.total > 0 && recent.total < entries.rows);
   assert.ok(![...k, ...e].join('\n').includes('ready to mentor'), 'private review notes are not exported');
   assert.equal((await (await as('maya')).get('/admin/data/exports/kpis/preview')).status, 403);
@@ -500,7 +502,7 @@ test('kpis: someone who has left the Dream Team is not found anywhere here, and 
   assert.ok(!(await jordan.get('/kpis/reviews?all=1')).body.some((r: any) => r.id === live.id));
   assert.ok(!(await jordan.get('/kpis/team')).body.some((m: any) => m.person.id === k.owner.id));
   // The history is still in the Directors' exports.
-  assert.ok((await csv(jordan, '/admin/data/exports/kpis.csv')).text.includes('Leaver sessions'));
+  assert.ok((await csv(await jordanAdmin(), '/admin/data/exports/kpis.csv')).text.includes('Leaver sessions'));
 
   s.db.prepare(`UPDATE users SET views = '["coach"]', role = 'coach' WHERE email = 'leaver@dreamcoach.demo'`).run();
   assert.deepEqual((await jordan.get(`/kpis/reviews/${live.id}`)).body.items.map((i: any) => [i.kpi.name, i.entry.value]), [['Leaver sessions', 3]]);

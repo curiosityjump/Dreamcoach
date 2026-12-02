@@ -959,6 +959,8 @@ export function resetAndSeed(db: DB): SeedSummary {
     );
 
     const directorId = insertUser(db, DIRECTOR, 'director', hash);
+    // The sample Director also runs the sample platform, so the demo shows both views.
+    db.prepare(`UPDATE users SET views = '["director","admin"]' WHERE id = ?`).run(directorId);
     const coachIds = new Map<string, number>();
     coachIds.set(DIRECTOR.email, directorId);
     for (const c of COACHES) coachIds.set(c.email, insertUser(db, c, 'coach', hash));

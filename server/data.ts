@@ -293,7 +293,7 @@ const IMPORTERS: Importer[] = [
       const existing = userByEmail(ctx, email);
       let userId: number; let message: string;
       if (existing) {
-        const merged = (['dreamer', 'coach', 'director'] as Role[]).filter((v) => views.includes(v) || parseViews(existing.views, existing.role as Role).includes(v));
+        const merged = (['dreamer', 'coach', 'director', 'admin'] as Role[]).filter((v) => views.includes(v) || parseViews(existing.views, existing.role as Role).includes(v));
         ctx.db.prepare('UPDATE users SET views = ? WHERE id = ?').run(JSON.stringify(merged), existing.id);
         userId = existing.id; message = `Updated ${existing.name} (already had an account).`;
       } else {

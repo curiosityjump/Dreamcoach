@@ -6,7 +6,7 @@
 import { Link } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Card, PageHeader } from '@/components/ui';
-import { IconEye, IconLock, IconUnlock, IconUsers } from '@/components/icons';
+import { IconBuilding, IconEye, IconLock, IconUnlock, IconUsers } from '@/components/icons';
 
 export function WhoCanSeePage() {
   const { auth } = useAuth();
@@ -15,7 +15,7 @@ export function WhoCanSeePage() {
     <div className="page page-narrow" data-testid="who-can-see-page">
       <PageHeader
         eyebrow="Privacy"
-        title={dreamer ? 'Who can see my entries?' : 'What you can see of a dreamer’s entries'}
+        title={dreamer ? 'Who can see my entries?' : auth?.user.role === 'admin' ? 'Who can see a dreamer’s entries' : 'What you can see of a dreamer’s entries'}
         lead={dreamer ? 'You choose, entry by entry. Here is what each choice means.' : 'Dreamers choose, entry by entry, what to share.'}
       />
       <div className="stack">
@@ -60,6 +60,17 @@ export function WhoCanSeePage() {
             <div>
               <h2 className="card-title">Surveys</h2>
               <p>Each survey says at the top whether answers are anonymous or carry your name, before you start.</p>
+            </div>
+          </div>
+        </Card>
+        <Card data-testid="who-admin">
+          <div className="who-row">
+            <span className="who-icon"><IconBuilding /></span>
+            <div>
+              <h2 className="card-title">Admin</h2>
+              <p>{dreamer
+                ? 'An Admin looks after accounts and orgs: your name, email, org and who your coach is. The Admin view cannot open your pages or read anything you wrote or rated, shared or private.'
+                : 'The Admin view looks after orgs, accounts, invite links and data. It shows names, emails, orgs and coach assignments, and nothing a dreamer wrote or rated. Reading shared entries takes the Director or Coach view.'}</p>
             </div>
           </div>
         </Card>

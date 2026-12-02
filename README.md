@@ -1,7 +1,7 @@
 # Dream Coach
 
-A connected coaching tool for **Dreamers**, **Dream Coaches**, and the **Director**
-of a Dream Team. Dreamers track four dreams, action items, CARE / Wheel of Life
+A connected coaching tool for **Dreamers**, **Dream Coaches**, the **Director**
+of a Dream Team, and the **Admin** who looks after the platform. Dreamers track four dreams, action items, CARE / Wheel of Life
 ratings, and reflections — with granular, server-enforced privacy. Coaches run live
 one-on-one sessions in a spreadsheet-like workspace. The Director sees honest
 team-level metrics derived only from shared information.
@@ -31,23 +31,32 @@ Reset the demo data at any time with `npm run seed`.
 
 There is one sign-in page (`/login`). A small **Demo** link on it opens `/demo`, which lists the
 sample accounts below. Sample data and real data live side by side but never see each other: a
-demo Director manages only the sample orgs and people, and a real Director only real ones.
+demo Admin or Director manages only the sample orgs and people, and a real one only real ones.
 
-To create the first real Director, open the app and follow **Set up your Director account** on the
-sign-in page (or go to `/setup`). It works once: as soon as a Director exists the page closes for
-good. Do this right after your first deploy, before sharing the address.
+To create the first real account, open the app and follow **Set up your account** on the sign-in
+page (or go to `/setup`). The account gets two views, **Admin** and **Director**. It works once: as
+soon as a real Director or Admin exists the page closes for good. Do this right after your first
+deploy, before sharing the address.
 
-If you prefer, you can create the Director from environment variables instead:
+If you prefer, you can create that account from environment variables instead:
 
 ```bash
 DC_ADMIN_EMAIL=you@example.org DC_ADMIN_PASSWORD='a-strong-password' npm start
 ```
 
 (Optional: `DC_ADMIN_NAME`.) The account is created once; after that, change views and passwords
-from **People** in the app. From there the Director creates **Orgs**, generates **invite links**
-per org (each link grants its own views: dreamer, coach or director), and everyone else creates
-their account through a link. The Director can pause, edit, reroute or re-address any link, enable
-views for anyone, filter metrics by org, and build and send **Surveys**.
+from **People** in the app.
+
+**Admin runs the platform; Director runs the program.** Switch between the two from the account
+menu. In the **Admin** view (Orgs, People, Data) you create, rename and archive **Orgs**, generate
+**invite links** per org (each link grants its own views: dreamer, coach or director, never admin),
+turn any view on or off for anyone, reset passwords, assign dreamers to coaches, and export or
+import data. The Admin view shows nothing a dreamer wrote or rated. In the **Director** view you
+run the program: metrics by org, dreamers, **Surveys**, groups, KPIs and projects. A Director who
+is not an Admin can still see Orgs and People, manage Dreamer and Coach invite links, turn the
+Coach and Dreamer views on or off, and assign dreamers to coaches; the rest is switched off with
+"Only an Admin can ...". There is always at least one Admin. An install from before the Admin view
+gives it, on its next start, to the earliest Director.
 
 Coaches and Directors also run **Groups** (Dream Circles and Dream Accelerators): dreamers apply,
 the facilitator starts a live session when the group meets, lets in the members who are present,
@@ -57,7 +66,8 @@ rating of the session.
 Coaches and Directors each keep **KPIs** for their own role and log them over time. A Director
 sits down with a coach in a **Dream Team KPI review**: values, comments, shared notes and
 commitments, plus private notes only Directors see. The team also has **Projects** (boards and
-tasks), and the Director has **Data** for CSV exports and guided imports.
+tasks). **Data** (CSV exports and guided imports) is in the Admin view; exports of coaching data
+also need the Director view on the same account.
 
 `npm run seed` and `DC_RESET_DB=1` reset the sample data only; real people, orgs and surveys are kept.
 
@@ -68,7 +78,7 @@ click one to fill the form.
 
 | Role | Account | Notes |
 |---|---|---|
-| Director | `director@dreamcoach.demo` — Jordan Ellis | Oversees 3 coaches / 11 dreamers; also coaches Sam Whitaker directly |
+| Director + Admin | `director@dreamcoach.demo` — Jordan Ellis | Oversees 3 coaches / 11 dreamers; also coaches Sam Whitaker directly. Switch to the Admin view from the account menu |
 | Dream Coach | `maya@dreamcoach.demo` — Maya Thompson | 5 dreamers (Alicia, Marcus, Tamsin, Owen, Lena) |
 | Dream Coach | `daniel@dreamcoach.demo` — Daniel Okafor | 3 dreamers (Darnell, Hana, Victor — paused) |
 | Dream Coach | `priya@dreamcoach.demo` — Priya Raman | 2 dreamers (Grace, Theo) |
@@ -118,7 +128,7 @@ picked up automatically), then in the service settings:
    every deploy.
 2. Add the variable `DC_SECURE_COOKIES=1` so session cookies are marked Secure
    (Railway serves over HTTPS).
-3. Open the site and use **Set up your Director account** on the sign-in page (once, right after deploying).
+3. Open the site and use **Set up your account** on the sign-in page (once, right after deploying).
 4. Optionally set `DC_RESET_DB=1` once to refresh the demo dataset, then remove it.
 
 The first request after a deploy may take a second while the demo data is seeded.

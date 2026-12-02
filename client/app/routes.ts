@@ -3,6 +3,7 @@ import type { AuthState } from '@shared/types';
 export function homeFor(a: AuthState): string {
   if (a.user.role === 'dreamer') return '/home';
   if (a.user.role === 'director') return '/director';
+  if (a.user.role === 'admin') return '/admin/orgs';
   return '/coach';
 }
 

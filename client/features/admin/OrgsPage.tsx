@@ -4,14 +4,14 @@ import { Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, Loading
 import { IconArchive, IconArrowLeft, IconEdit, IconPlus, IconRefresh, IconTrash, IconUsers } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
-import { useStaff } from '@/api/hooks';
 import { VIEW_LABEL, inviteUrl, useCreateLink, useCreateOrg, useDeleteLink, useInviteLinks, useOrgs, usePeople, useUpdateLink, useUpdateOrg, type LinkBody } from '@/api/adminHooks';
 import { fmtDate, plural } from '@/lib/format';
 import type { InviteLink, OrgSummary, Role } from '@shared/types';
+import { AdminOnly, useAdminAccess, type AdminAccess } from './access';
 
 const BLOCKED: Record<NonNullable<InviteLink['blockedReason']>, string> = { inactive: 'Paused', expired: 'Expired', used_up: 'All uses taken', org_archived: 'Org archived' };
 
-/** /director/orgs — every org, and (with :orgId) one org's people and invite links. */
+/** /admin/orgs and /director/orgs — every org, and (with :orgId) one org's people and invite links. Only the Admin view creates, renames or archives. */
 export function OrgsPage() {
   const { orgId } = useParams();
   return orgId ? <OrgDetail orgId={Number(orgId)} /> : <OrgList />;
@@ -24,25 +24,27 @@ function OrgList() {
   const { toast } = useToast();
   const [name, setName] = useState('');
   const [adding, setAdding] = useState(false);
+  const access = useAdminAccess();
   if (orgs.isLoading) return <LoadingPage />;
   const list = orgs.data ?? [];
   const submit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate({ name }, {
-      onSuccess: (o) => { toast(`${o.name} created.`); setName(''); setAdding(false); nav(`/director/orgs/${o.id}`); },
+      onSuccess: (o) => { toast(`${o.name} created.`); setName(''); setAdding(false); nav(`${access.base}/orgs/${o.id}`); },
       onError: (err) => toast(errorMessage(err), 'error'),
     });
   };
   return (
     <div className="page" data-testid="orgs-page">
-      <PageHeader eyebrow="Director" title="Orgs" lead="The communities and teams people belong to. Each org has its own invite links; dreamers only ever see their own org."
-        actions={<Button variant="primary" onClick={() => setAdding(true)} data-testid="org-add"><IconPlus /> New org</Button>} />
+      <PageHeader eyebrow={access.eyebrow} title="Orgs" lead="The communities and teams people belong to. Each org has its own invite links; dreamers only ever see their own org."
+        actions={<Button variant="primary" onClick={() => setAdding(true)} disabled={!access.isAdmin} data-testid="org-add"><IconPlus /> New org</Button>} />
+      {!access.isAdmin && <AdminOnly what="create, rename or archive orgs" access={access} testid="orgs-admin-only" />}
       {!list.length ? (
-        <Card><EmptyState icon={<IconUsers />} title="No orgs yet" action={<Button variant="primary" onClick={() => setAdding(true)}>Create the first org</Button>}>Create an org for each community or team, then share its invite link.</EmptyState></Card>
+        <Card><EmptyState icon={<IconUsers />} title="No orgs yet" action={access.isAdmin ? <Button variant="primary" onClick={() => setAdding(true)}>Create the first org</Button> : undefined}>{access.isAdmin ? 'Create an org for each community or team, then share its invite link.' : 'An Admin creates an org for each community or team. Its invite links appear here.'}</EmptyState></Card>
       ) : (
         <div className="grid grid-3">
           {list.map((o) => (
-            <Link key={o.id} to={`/director/orgs/${o.id}`} className="card card-pad card-link adm-org" data-testid="org-card">
+            <Link key={o.id} to={`${access.base}/orgs/${o.id}`} className="card card-pad card-link adm-org" data-testid="org-card">
               <div className="row-wrap" style={{ justifyContent: 'space-between' }}><h2 className="sva-h">{o.name}</h2>{o.archivedAt && <Chip className="chip-muted">Archived</Chip>}</div>
               <div className="adm-org-stats">
                 <span><b className="tnum">{o.dreamers}</b> {o.dreamers === 1 ? 'dreamer' : 'dreamers'}</span>
@@ -78,9 +80,10 @@ function OrgDetail({ orgId }: { orgId: number }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<InviteLink | 'new' | null>(null);
+  const access = useAdminAccess();
   if (orgs.isLoading) return <LoadingPage />;
   const org = orgs.data?.find((o) => o.id === orgId);
-  if (!org) return <div className="page page-narrow"><EmptyState title="We couldn’t find that org" action={<Link to="/director/orgs" className="btn">All orgs</Link>} /></div>;
+  if (!org) return <div className="page page-narrow"><EmptyState title="We couldn’t find that org" action={<Link to={`${access.base}/orgs`} className="btn">All orgs</Link>} /></div>;
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
   // Archiving switches every invite link off, so it comes with a way straight back.
   const archive = (on: boolean, undo = true) => updateOrg.mutate({ id: org.id, archived: on }, {
@@ -89,17 +92,19 @@ function OrgDetail({ orgId }: { orgId: number }) {
   });
   return (
     <div className="page" data-testid="org-detail">
-      <Link to="/director/orgs" className="row small hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All orgs</Link>
+      <Link to={`${access.base}/orgs`} className="row small hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All orgs</Link>
       <PageHeader eyebrow="Org" title={<>{org.name} {org.archivedAt && <Chip className="chip-muted">Archived</Chip>}</>}
         lead={`${plural(org.dreamers, 'dreamer')} · ${plural(org.coaches, 'coach', 'coaches')} · ${plural(org.members, 'member')}`}
         actions={<>
-          <Link to={`/director?org=${org.id}`} className="btn btn-secondary">Metrics</Link>
-          <Link to={`/director/dreamers?org=${org.id}`} className="btn btn-secondary">Dreamers</Link>
-          <Button variant="secondary" onClick={() => { setName(org.name); setRenaming(true); }} data-testid="org-rename"><IconEdit /> Rename</Button>
-          <Button variant="ghost" onClick={() => archive(!org.archivedAt)}>
+          {/* Metrics and dreamers are the program's: the Director view has them, the Admin view does not. */}
+          {!access.isAdmin && <Link to={`/director?org=${org.id}`} className="btn btn-secondary">Metrics</Link>}
+          {!access.isAdmin && <Link to={`/director/dreamers?org=${org.id}`} className="btn btn-secondary">Dreamers</Link>}
+          <Button variant="secondary" disabled={!access.isAdmin} onClick={() => { setName(org.name); setRenaming(true); }} data-testid="org-rename"><IconEdit /> Rename</Button>
+          <Button variant="ghost" disabled={!access.isAdmin} onClick={() => archive(!org.archivedAt)} data-testid="org-archive">
             <IconArchive /> {org.archivedAt ? 'Restore' : 'Archive'}
           </Button>
         </>} />
+      {!access.isAdmin && <AdminOnly what="rename or archive an org" access={access} testid="org-admin-only" />}
 
       <Card>
         <CardHead title="Invite links" sub="Anyone who creates an account through a link joins this org with the views the link grants."
@@ -107,18 +112,18 @@ function OrgDetail({ orgId }: { orgId: number }) {
         {!links.data?.length ? (
           <EmptyState title="No invite links yet" action={<Button variant="primary" onClick={() => setEditing('new')}>Create an invite link</Button>}>Create one link for residents and another for coaches, each with its own permissions.</EmptyState>
         ) : (
-          <div className="list">{links.data.map((l) => <LinkRow key={l.id} link={l} onEdit={() => setEditing(l)} />)}</div>
+          <div className="list">{links.data.map((l) => <LinkRow key={l.id} link={l} access={access} onEdit={() => setEditing(l)} />)}</div>
         )}
       </Card>
 
       <Card style={{ marginTop: 16 }}>
-        <CardHead title="People" sub="Everyone in this org" actions={<Link to={`/director/people?org=${org.id}`} className="btn btn-secondary btn-sm">Manage people</Link>} />
+        <CardHead title="People" sub="Everyone in this org" actions={<Link to={`${access.base}/people?org=${org.id}`} className="btn btn-secondary btn-sm">Manage people</Link>} />
         {!people.data?.length ? <EmptyState title="Nobody here yet">Share an invite link and people will appear as they sign up.</EmptyState> : (
           <div className="table-wrap"><table className="table table-stack">
             <thead><tr><th>Name</th><th>Views</th><th>Coach</th><th>Joined</th></tr></thead>
             <tbody>{people.data.map((p) => (
               <tr key={p.id}>
-                <td className="stack-title"><div style={{ minWidth: 0 }}>{p.dreamerId ? <Link to={`/dreamers/${p.dreamerId}`} className="hit">{p.name}</Link> : p.name}<div className="muted small" style={{ fontWeight: 400, overflowWrap: 'anywhere' }}>{p.email}</div></div></td>
+                <td className="stack-title"><div style={{ minWidth: 0 }}>{p.dreamerId && !access.isAdmin ? <Link to={`/dreamers/${p.dreamerId}`} className="hit">{p.name}</Link> : p.name}<div className="muted small" style={{ fontWeight: 400, overflowWrap: 'anywhere' }}>{p.email}</div></div></td>
                 <td data-label="Views"><div className="row-wrap">{p.views.map((v) => <Chip key={v}>{VIEW_LABEL[v]}</Chip>)}</div></td>
                 <td data-label="Coach">{p.coachName ?? <span className="muted">{p.views.includes('dreamer') ? 'No coach yet' : '—'}</span>}</td>
                 <td data-label="Joined" className="muted">{fmtDate(p.createdAt)}</td>
@@ -134,12 +139,12 @@ function OrgDetail({ orgId }: { orgId: number }) {
           <div className="row" style={{ justifyContent: 'flex-end' }}><ModalCancel /><Button variant="primary" type="submit" loading={updateOrg.isPending} disabled={!name.trim()}>Save</Button></div>
         </form>
       </Modal>
-      {editing && <LinkDialog org={org} orgs={orgs.data ?? []} link={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <LinkDialog org={org} orgs={orgs.data ?? []} link={editing === 'new' ? null : editing} access={access} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
+function LinkRow({ link, access, onEdit }: { link: InviteLink; access: AdminAccess; onEdit: () => void }) {
   const update = useUpdateLink();
   const remove = useDeleteLink();
   const { toast } = useToast();
@@ -147,6 +152,8 @@ function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
   const url = inviteUrl(link.token);
   const name = link.label || 'Invite link';
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
+  // A link that grants the Director view is the Admin's to change; a Director can still see it and copy it.
+  const locked = !access.isAdmin && link.views.includes('director');
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Select the link and copy it.', 'info'); }
   };
@@ -167,14 +174,15 @@ function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
       </div>
       <div className="row-wrap adm-link-actions">
         <Button size="sm" variant="secondary" onClick={copy} disabled={!!link.blockedReason} aria-label={`Copy ${name} address`} title={link.blockedReason ? 'This link is not accepting sign-ups, so there is nothing to share.' : undefined} data-testid="link-copy">Copy</Button>
-        <Button size="sm" variant="secondary" onClick={onEdit} aria-label={`Edit ${name}`} data-testid="link-edit"><IconEdit /> Edit</Button>
-        <Button size="sm" variant="secondary" loading={update.isPending} aria-label={`${link.active ? 'Pause' : 'Activate'} ${name}`} data-testid="link-toggle"
+        <Button size="sm" variant="secondary" onClick={onEdit} disabled={locked} aria-label={`Edit ${name}`} data-testid="link-edit"><IconEdit /> Edit</Button>
+        <Button size="sm" variant="secondary" loading={update.isPending} disabled={locked} aria-label={`${link.active ? 'Pause' : 'Activate'} ${name}`} data-testid="link-toggle"
           onClick={() => update.mutate({ id: link.id, active: !link.active }, { onSuccess: () => toast(link.active ? 'Link paused. It no longer accepts sign-ups.' : 'Link active again.'), onError: fail })}>
           {link.active ? 'Pause' : 'Activate'}
         </Button>
-        <Button size="sm" variant="ghost" icon aria-label={`New address for ${name}`} title="Give this link a new address" onClick={() => setConfirm('regenerate')}><IconRefresh /></Button>
-        <Button size="sm" variant="ghost" icon className="danger-gap" aria-label={`Delete ${name}`} onClick={() => setConfirm('delete')}><IconTrash /></Button>
+        <Button size="sm" variant="ghost" icon aria-label={`New address for ${name}`} title="Give this link a new address" disabled={locked} onClick={() => setConfirm('regenerate')}><IconRefresh /></Button>
+        <Button size="sm" variant="ghost" icon className="danger-gap" aria-label={`Delete ${name}`} disabled={locked} onClick={() => setConfirm('delete')}><IconTrash /></Button>
       </div>
+      {locked && <AdminOnly what="change a link that grants the Director view" access={access} testid="link-admin-only" />}
       <ConfirmDialog open={confirm === 'delete'} onClose={() => setConfirm(null)} danger title="Delete this invite link?" confirmLabel="Delete link" loading={remove.isPending}
         body="The address stops working right away. People who already joined through it keep their accounts."
         onConfirm={() => remove.mutate(link.id, { onSuccess: () => { toast('Link deleted.'); setConfirm(null); }, onError: fail })} />
@@ -185,10 +193,12 @@ function LinkRow({ link, onEdit }: { link: InviteLink; onEdit: () => void }) {
   );
 }
 
-function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSummary[]; link: InviteLink | null; onClose: () => void }) {
+function LinkDialog({ org, orgs, link, access, onClose }: { org: OrgSummary; orgs: OrgSummary[]; link: InviteLink | null; access: AdminAccess; onClose: () => void }) {
   const create = useCreateLink();
   const update = useUpdateLink();
-  const staff = useStaff();
+  // Everyone who can coach, from People (which both views may read) rather than a Director-only list.
+  const people = usePeople();
+  const coaches = (people.data ?? []).filter((x) => x.views.includes('coach') || x.views.includes('director'));
   const { toast } = useToast();
   const [label, setLabel] = useState(link?.label ?? '');
   const [views, setViews] = useState<Role[]>(link?.views ?? ['dreamer']);
@@ -211,7 +221,7 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
     const done = {
       onSuccess: () => {
         // A rerouted link leaves this org's list: say where it went and offer the way there.
-        if (moved) toast(`Link moved to ${moved.name}. New sign-ups join there.`, 'success', { action: { label: `Go to ${moved.name}`, onClick: () => nav(`/director/orgs/${moved.id}`) }, duration: 9000 });
+        if (moved) toast(`Link moved to ${moved.name}. New sign-ups join there.`, 'success', { action: { label: `Go to ${moved.name}`, onClick: () => nav(`${access.base}/orgs/${moved.id}`) }, duration: 9000 });
         else toast(link ? 'Link updated.' : 'Invite link created.');
         onClose();
       },
@@ -230,12 +240,13 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
           <div className="row-wrap">
             {(['dreamer', 'coach', 'director'] as Role[]).map((v) => (
               <label key={v} className="adm-check" data-testid={`link-view-${v}`}>
-                <input type="checkbox" checked={views.includes(v)} onChange={() => toggle(v)} /> {VIEW_LABEL[v]} view
+                <input type="checkbox" checked={views.includes(v)} disabled={v === 'director' && !access.isAdmin} onChange={() => toggle(v)} /> {VIEW_LABEL[v]} view
               </label>
             ))}
           </div>
           {!views.length && <div className="error" role="alert">Choose at least one view.</div>}
-          {views.includes('director') && <div className="hint">Director view gives full admin access. Share this link carefully.</div>}
+          {!access.isAdmin && <AdminOnly what="make a link that grants the Director view" access={access} testid="link-director-admin-only" />}
+          {views.includes('director') && <div className="hint">The Director view opens the whole program: every dreamer’s shared entries, team metrics and surveys. Share this link carefully. No link grants the Admin view.</div>}
         </div>
         <Field label="Org" htmlFor="link-org" hint={link ? 'Change this to reroute the link: new sign-ups join the org you pick.' : undefined}>
           <select id="link-org" value={orgId} onChange={(e) => setOrgId(Number(e.target.value))} data-testid="link-org">
@@ -246,7 +257,7 @@ function LinkDialog({ org, orgs, link, onClose }: { org: OrgSummary; orgs: OrgSu
           <Field label="Coach for new dreamers" htmlFor="link-coach" hint="Optional. You can always assign or change a coach later.">
             <select id="link-coach" value={coachId ?? ''} onChange={(e) => setCoachId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">No coach yet</option>
-              {(staff.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {coaches.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
         )}

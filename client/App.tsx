@@ -1,11 +1,11 @@
-import { createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiRequestError } from '@/api/client';
 import { AuthProvider } from '@/auth/AuthContext';
 import { ToastProvider } from '@/components/toast';
 import { GroupPage, GroupsPage } from '@/features/groups/GroupsPages';
 import { GroupSessionPage } from '@/features/groups/GroupSessionPage';
-import { AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
+import { AdminShell, AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
 import { AppErrorBoundary, RouteErrorPage } from '@/app/ErrorPage';
 import { RootLayout } from '@/app/RouteEffects';
 import { WhoCanSeePage } from '@/app/WhoCanSeePage';
@@ -99,7 +99,7 @@ const router = createBrowserRouter([
           { path: '/director/coaches/:coachId', element: <DirectorCoachPage /> },
           { path: '/projects', element: <ProjectsPage /> },
           { path: '/projects/:projectId', element: <ProjectBoardPage /> },
-          { path: '/director/data', element: <DataPage /> },
+          { path: '/director/data', element: <Navigate to="/admin/data" replace /> },
           { path: '/kpis', element: <MyKpisPage /> },
           { path: '/kpis/team', element: <KpiTeamPage /> },
           { path: '/kpis/people/:userId', element: <PersonKpisPage /> },
@@ -112,6 +112,17 @@ const router = createBrowserRouter([
           { path: '/director/surveys/compare', element: <SurveyComparePage /> },
           { path: '/director/surveys/:surveyId/edit', element: <SurveyBuilderPage /> },
           { path: '/director/surveys/:surveyId', element: <SurveyResultsPage /> },
+        ]),
+      },
+      {
+        // The Admin view: platform pages only. Orgs and People are the same pages the Director view opens, with more allowed.
+        element: <AdminShell />,
+        children: pages([
+          { path: '/admin', element: <RoleRedirect /> },
+          { path: '/admin/orgs', element: <OrgsPage /> },
+          { path: '/admin/orgs/:orgId', element: <OrgsPage /> },
+          { path: '/admin/people', element: <PeoplePage /> },
+          { path: '/admin/data', element: <DataPage /> },
         ]),
       },
       {

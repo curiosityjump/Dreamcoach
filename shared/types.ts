@@ -12,7 +12,7 @@
  */
 import type { RatingCategory, CareCategory } from './care';
 
-export type Role = 'dreamer' | 'coach' | 'director';
+export type Role = 'dreamer' | 'coach' | 'director' | 'admin';
 export type EntrySource = 'session' | 'self';
 export type ActionStatus = 'active' | 'completed' | 'archived';
 export type DreamerStatus = 'active' | 'paused' | 'completed';
@@ -449,6 +449,8 @@ export interface Person {
   orgs: OrgRef[];
   dreamerId: number | null;
   coachName: string | null;
+  /** The assigned coach's user id, for people with a dreamer profile. */
+  coachUserId?: number | null;
   createdAt: string;
 }
 

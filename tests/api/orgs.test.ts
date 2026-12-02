@@ -6,6 +6,8 @@ import { resetAndSeed } from '../../server/seed.ts';
 
 let s: TestServer;
 let admin: Client;
+/** The same account using its Admin view: platform work (orgs, passwords, Director and Admin views). */
+let plat: Client;
 before(async () => {
   s = await startServer();
   process.env.DC_ADMIN_EMAIL = 'admin@example.org';
@@ -13,6 +15,9 @@ before(async () => {
   ensureAdmin(s.db);
   admin = new Client(s.base);
   await admin.login('admin@example.org', 'admin-pass-2026');
+  plat = new Client(s.base);
+  await plat.login('admin@example.org', 'admin-pass-2026');
+  assert.equal((await plat.post('/auth/view', { view: 'admin' })).body.user.role, 'admin');
 });
 after(async () => { await s.close(); });
 
@@ -35,9 +40,9 @@ test('real and sample-data realms never see each other', async () => {
 });
 
 test('orgs, invite links and sign-up: dreamer link, coach link, reroute, deactivate', async () => {
-  const org = (await admin.post('/admin/orgs', { name: 'Union at 16th' })).body;
+  const org = (await plat.post('/admin/orgs', { name: 'Union at 16th' })).body;
   assert.equal(org.name, 'Union at 16th');
-  assert.equal((await admin.post('/admin/orgs', { name: 'union at 16th' })).status, 409);
+  assert.equal((await plat.post('/admin/orgs', { name: 'union at 16th' })).status, 409);
   const link = (await admin.post('/admin/invites', { orgId: org.id, label: 'Residents' })).body;
   assert.deepEqual(link.views, ['dreamer']);
   assert.equal(link.blockedReason, null);
@@ -85,7 +90,7 @@ test('orgs, invite links and sign-up: dreamer link, coach link, reroute, deactiv
   assert.deepEqual(dash.orgs.map((o: any) => o.name), ['Union at 16th']);
 
   // Reroute to another org, then deactivate.
-  const org2 = (await admin.post('/admin/orgs', { name: 'Maple Row' })).body;
+  const org2 = (await plat.post('/admin/orgs', { name: 'Maple Row' })).body;
   const rerouted = (await admin.patch(`/admin/invites/${dreamerLink.id}`, { orgId: org2.id })).body;
   assert.equal(rerouted.org.name, 'Maple Row');
   assert.equal((await anon.get(`/auth/invite/${dreamerLink.token}`)).body.orgName, 'Maple Row');
@@ -129,7 +134,7 @@ test('the director enables views for anyone; people switch between their views',
   // Landing view, director view for self-protection rules.
   assert.equal((await admin.patch(`/admin/people/${rosa.id}`, { landingView: 'director' })).status, 400);
   const me = (await admin.get('/auth/me')).body.user.id;
-  assert.equal((await admin.patch(`/admin/people/${me}`, { views: ['coach'] })).status, 400, 'a director cannot remove their own director view');
+  assert.equal((await plat.patch(`/admin/people/${me}`, { views: ['coach'] })).status, 400, 'a director cannot remove their own director view');
   // Granting the dreamer view to a coach creates their dreamer profile.
   const cory = people.find((p: any) => p.email === 'cory@example.org');
   const both = await admin.patch(`/admin/people/${cory.id}`, { views: ['dreamer', 'coach'], landingView: 'coach' });
@@ -141,7 +146,7 @@ test('the director enables views for anyone; people switch between their views',
   assert.equal((await c.get('/auth/me')).body.user.role, 'dreamer');
   // Org membership and password reset.
   const orgs = (await admin.get('/admin/orgs')).body;
-  const moved = await admin.patch(`/admin/people/${rosa.id}`, { orgIds: [orgs.find((o: any) => o.name === 'Maple Row').id], password: 'a-new-password-1' });
+  const moved = await plat.patch(`/admin/people/${rosa.id}`, { orgIds: [orgs.find((o: any) => o.name === 'Maple Row').id], password: 'a-new-password-1' });
   assert.deepEqual(moved.body.orgs.map((o: any) => o.name), ['Maple Row']);
   assert.equal((await c.get('/auth/me')).status, 401, 'a password reset signs the person out everywhere');
   await new Client(s.base).login('rosa@example.org', 'a-new-password-1');

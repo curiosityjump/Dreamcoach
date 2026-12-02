@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../auth.ts';
 import { HttpError } from '../commands.ts';
+import { notForAdminView } from '../access.ts';
 import * as g from '../groups.ts';
 
 export const groupsRouter = Router();
 groupsRouter.use(requireAuth);
+groupsRouter.use(notForAdminView);
 
 const id = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n)) throw new HttpError(404, 'Not found.', 'not_found'); return n; };
 const parse = <S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> => {
