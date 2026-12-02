@@ -436,3 +436,53 @@ why, and what was traded off.
     editor and the poll fields raise their small buttons, selects and close buttons to 44px on
     phones. Older screens, and the shared dialog close button and chips, keep their smaller look with an
     invisible 44px hit area (the existing rule in `components.css`).
+
+## Ask the data (AI analytics for the Director)
+
+63. **The server does the sums; the AI only chooses what to look up and words the answer.** The model
+    never writes SQL and never sees a table. It gets nine read-only tools over an analytics layer
+    (`server/insights/analytics.ts`): `list_catalog`, `summarize_measure`, `measure_change`,
+    `measure_over_time`, `compare_cohorts`, `survey_results`, `compare_surveys`, `kpi_values`,
+    `count_activity`. The tables, charts, caveats and "How this was worked out" on the page are
+    built by the server from the tool results and sent to the browser directly; they do not pass
+    through the model. If the written answer mentions a figure that no look-up produced, the page
+    says so and points at the tables.
+64. **Scope comes from the session, never from the model.** The viewer (and so the realm: sample
+    data or real people) is fixed before any tool runs. Tool arguments have no field for it,
+    unknown fields are dropped, and an id from the other realm behaves like one that does not
+    exist. Only the Director view may use `/api/insights`; every other view gets 403.
+65. **What is sent to the AI service, and what never is.** Sent: the question, earlier questions
+    and answers of the same conversation, names of orgs, groups, surveys, survey questions and
+    KPIs, coaches' first names, and aggregates. Per-person rows go as stable stand-ins ("Dreamer
+    C", by order of joining within the realm); the server puts the real name back only in what it
+    sends the Director's browser. Never sent: dreamers' names, emails, rows marked private,
+    Only-me dreams, or anything anyone wrote (notes, reflections, journal, check-in text, rating
+    comments, written survey and poll answers, KPI notes). A dreamer's full name typed into a
+    question is swapped for the stand-in before sending; a first name on its own is swapped only
+    when exactly one dreamer has it and it is not an everyday word ("Hope", "Grace"), so the page
+    asks the Director to leave names out.
+66. **"Hope" is not a stored score.** The stored measures are the four CARE areas, their average,
+    Commitment, Satisfaction, dream progress and group session ratings. Asked for anything else,
+    the assistant says it is not stored, names the closest measures and any survey question that
+    mentions it, and may show the closest measure labelled as itself.
+67. **A group's "start to finish".** Start is the day of the group's first session and finish the
+    day its latest session ended (creation day and today when it has not met; today while a
+    session is live). Members are the current members who have a dreamer profile; applicants are
+    left out. Each person's start value is their most recent shared value on or before the start
+    (their first after it when they had none); the end value is their most recent later value on
+    or before the finish. Only people with both count, and the change is the mean of each
+    person's own difference. Who was left out, and why, is always listed.
+68. **Fewer than three people is flagged, not hidden.** The Director may already see each
+    dreamer's values, so small groups are shown with a "small group" caveat rather than
+    suppressed. Anonymous surveys keep the app's existing rule (answers withheld under five once
+    narrowed; no matched comparison).
+69. **Nothing is stored.** The conversation lives in the page's memory and is sent back with each
+    follow-up; leaving the page clears it. The hourly counter is in server memory only.
+70. **Limits.** 600 characters per question, 8 look-ups per question, 30 questions per person per
+    hour (`DC_AI_HOURLY_CAP`), 60 seconds per model request and 120 seconds per question.
+71. **Hidden without a key.** With no `ANTHROPIC_API_KEY` the status endpoint says unavailable,
+    the button on the Director's overview is not rendered and the page shows "not found".
+    `DC_AI_FAKE=1` swaps in a rule-based stand-in for tests and local runs; it is ignored when
+    `NODE_ENV=production`.
+72. **The sample data has a finished Accelerator** ("Dream Accelerator: Winter cohort": five
+    members, six rated sessions) so that a start-to-finish question has something to show.

@@ -1804,6 +1804,19 @@ function seedGroups(db: DB): void {
     insAns.run(sid, 'arriving', id(who), JSON.stringify(word), ago(14, 18, 7), ago(14, 18, 7));
     insAns.run(sid, 'help', id(who), JSON.stringify(option(help)), ago(14, 18, 47), ago(14, 18, 47));
   });
+
+  // A finished Accelerator (six sessions, each rated by who came), so "from start to finish" has something to show.
+  const done = Number(db.prepare(`INSERT INTO groups (name, kind, description, facilitator_user_id, accepting, flow, is_demo, created_at) VALUES (?, 'accelerator', ?, ?, 0, ?, 1, ?)`)
+    .run('Dream Accelerator: Winter cohort', 'Six focused sessions, now finished.', id('daniel'), JSON.stringify(accelFlow), ago(125)).lastInsertRowid);
+  const cohort = ['hana', 'victor', 'tamsin', 'theo', 'sam'];
+  for (const who of cohort) insM.run(done, id(who), 'member', '', ago(124), ago(123));
+  const insS = db.prepare(`INSERT INTO group_sessions (group_id, title, status, flow, current_step, started_by, started_at, ended_at, plan_name) VALUES (?, ?, 'ended', '[]', 0, ?, ?, ?, '')`);
+  const insRated = db.prepare(`INSERT INTO group_session_attendees (session_id, user_id, status, requested_at, decided_at, checked_in_at, rating, rated_at, was_in) VALUES (?, ?, 'approved', ?, ?, ?, ?, ?, 1)`);
+  // One row per session: days ago, then each member's rating in the order above (null = was not there).
+  ([[119, 7, 6, 8, 7, 6], [105, 7, 7, 8, null, 7], [91, 8, 7, 9, 7, 7], [77, 8, null, 9, 8, 7], [63, 9, 8, 9, 8, 8], [49, 9, 8, 10, 9, 8]] as [number, ...(number | null)[]][]).forEach(([days, ...ratings], n) => {
+    const s = Number(insS.run(done, `Session ${n + 1}`, id('daniel'), ago(days), ago(days, 19)).lastInsertRowid);
+    ratings.forEach((r, k) => { if (r != null) insRated.run(s, id(cohort[k]!), ago(days), ago(days), ago(days), r, ago(days, 19)); });
+  });
 }
 
 /**

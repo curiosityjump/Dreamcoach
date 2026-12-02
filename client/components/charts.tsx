@@ -33,7 +33,7 @@ export function describeTrend(points: { at: string; value: number }[], unit = ''
   return `${what}: ${sorted.length} entries from ${day(first.at)} to ${day(last.at)}. Started at ${first.value}${unit}, now ${last.value}${unit}; lowest ${Math.min(...values)}${unit}, highest ${Math.max(...values)}${unit}.`;
 }
 
-export function TrendChart({ points, max = 10, color, height = 240, unit = '', emptyLabel = 'No entries yet', showGrid = true, highlightAt, ariaLabel, title = 'Chart' }: {
+export function TrendChart({ points, max = 10, color, height = 240, unit = '', emptyLabel = 'No entries yet', showGrid = true, highlightAt, ariaLabel, title = 'Chart', tip }: {
   points: TrendPoint[];
   max?: 10 | 100;
   color: string;
@@ -47,6 +47,8 @@ export function TrendChart({ points, max = 10, color, height = 240, unit = '', e
   ariaLabel?: string;
   /** What the chart is of ("Energy over time"), used to start the generated sentence. */
   title?: string;
+  /** The tooltip for a point, for charts whose points are not single session or check-in entries. */
+  tip?: (p: TrendPoint) => ReactNode;
 }) {
   if (!points.length) return <div className="empty" style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{emptyLabel}</div>;
   const data = [...points].sort((a, b) => ts(a.at) - ts(b.at)).map((p) => ({ ...p, t: ts(p.at) }));
@@ -65,6 +67,7 @@ export function TrendChart({ points, max = 10, color, height = 240, unit = '', e
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const p = payload[0]!.payload as TrendPoint & { t: number };
+              if (tip) return <TipBox>{tip(p)}</TipBox>;
               return (
                 <TipBox>
                   <div><b>{p.value}{unit}</b> · {p.source === 'session' ? 'Coaching session' : 'Self check-in'}{p.isPrivate ? ' · Private' : ''}</div>
