@@ -25,6 +25,8 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
   const [accounts, setAccounts] = useState<DemoAccount[]>([]);
   const form = useRef<HTMLFormElement>(null);
 
+  const [setup, setSetup] = useState(false);
+  useEffect(() => { if (!demo) get<{ needed: boolean }>('/auth/setup').then((r) => setSetup(r.needed)).catch(() => {}); }, [demo]);
   useEffect(() => { if (demo) get<DemoAccount[]>('/auth/demo-accounts').then(setAccounts).catch(() => {}); }, [demo]);
 
   if (auth) return <Navigate to={(loc.state as { from?: string } | null)?.from ?? homeFor(auth)} replace />;
@@ -90,6 +92,11 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
           </p>
         ) : (
           <>
+            {setup && (
+              <div className="callout" style={{ marginTop: 18 }} data-testid="setup-callout">
+                <IconInfo /><span>Dream Coach has no Director yet. <Link to="/setup"><b>Set up your Director account</b></Link> to get started.</span>
+              </div>
+            )}
             <div className="login-help">
               <p><b>Forgot your password?</b> Tell your coach. The program Director can set a new one for you.</p>
               <p><b>New here?</b> Your coach or community will send you an invite link to create your account.</p>

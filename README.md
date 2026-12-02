@@ -33,9 +33,11 @@ There is one sign-in page (`/login`). A small **Demo** link on it opens `/demo`,
 sample accounts below. Sample data and real data live side by side but never see each other: a
 demo Director manages only the sample orgs and people, and a real Director only real ones.
 
-A Director account is created from environment variables when the server starts (only if that
-email has no account yet). Further Directors are made in the app: enable the Director view for
-someone on the People page, or share a director invite link.
+To create the first real Director, open the app and follow **Set up your Director account** on the
+sign-in page (or go to `/setup`). It works once: as soon as a Director exists the page closes for
+good. Do this right after your first deploy, before sharing the address.
+
+If you prefer, you can create the Director from environment variables instead:
 
 ```bash
 DC_ADMIN_EMAIL=you@example.org DC_ADMIN_PASSWORD='a-strong-password' npm start
@@ -116,7 +118,7 @@ picked up automatically), then in the service settings:
    every deploy.
 2. Add the variable `DC_SECURE_COOKIES=1` so session cookies are marked Secure
    (Railway serves over HTTPS).
-3. Keep the `/data` volume attached: accounts live in the database there. To create a Director on a fresh database, set `DC_ADMIN_EMAIL` and `DC_ADMIN_PASSWORD`.
+3. Open the site and use **Set up your Director account** on the sign-in page (once, right after deploying).
 4. Optionally set `DC_RESET_DB=1` once to refresh the demo dataset, then remove it.
 
 The first request after a deploy may take a second while the demo data is seeded.
