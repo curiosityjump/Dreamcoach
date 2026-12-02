@@ -1717,6 +1717,27 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
   return summary;
 }
 
+/**
+ * Bump this whenever the sample data changes shape or gains a feature worth showing. On start, a database
+ * whose sample data was written by an older version is reseeded (sample data only; real accounts, orgs
+ * and everything real people entered are never touched).
+ */
+export const DEMO_DATA_VERSION = 2;
+
+/** Seeds an empty database, or refreshes sample data written by an older version of the seed. */
+export function seedOrRefreshDemo(db: DB, force = false): SeedSummary | null {
+  db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  const stored = Number((db.prepare(`SELECT value FROM app_meta WHERE key = 'demo_data_version'`).get() as { value: string } | undefined)?.value ?? 0);
+  const hasDemo = (db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_demo = 1').get() as { n: number }).n > 0;
+  let summary: SeedSummary | null = null;
+  if (force || !hasDemo || stored !== DEMO_DATA_VERSION) {
+    summary = resetAndSeed(db);
+    console.log(hasDemo ? `Refreshed the sample data (version ${stored} to ${DEMO_DATA_VERSION}):` : 'Seeded demo data:', summary);
+  }
+  db.prepare(`INSERT INTO app_meta (key, value) VALUES ('demo_data_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(DEMO_DATA_VERSION));
+  return summary;
+}
+
 /** Two sample team projects so the Projects area has something to show. */
 function seedProjects(db: DB, directorId: number): void {
   const staff = db.prepare(`SELECT id, email FROM users WHERE is_demo = 1 AND role IN ('coach','director')`).all() as { id: number; email: string }[];
