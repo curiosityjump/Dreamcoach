@@ -163,7 +163,7 @@ async function opensAtTop(page: Page, from: string, linkName: string | RegExp) {
 
 test.describe.configure({ mode: 'serial' });
 
-let group: { id: number; session: number } | null = null;
+let group: { id: number; session: number; plan: number } | null = null;
 
 test('dreamer on a phone: every page fits, the bar marks where you are, and the check-in save bar stays clear', async ({ browser }) => {
   test.setTimeout(180_000);
@@ -182,17 +182,21 @@ test('dreamer on a phone: every page fits, the bar marks where you are, and the 
   const s = await api<{ id: number }>(coach.context(), 'post', `/groups/${g.id}/sessions`, {});
   await api(ctx, 'post', `/groups/sessions/${s.id}/join`, {});
   await api(coach.context(), 'patch', `/groups/sessions/${s.id}/attendees/${me.user.id}`, { status: 'approved' });
-  group = { id: g.id, session: s.id };
+  // Alicia looks around at a later part whose poll the coach has opened: the "Back to the group" bar and a poll are on screen.
+  await api(coach.context(), 'post', `/groups/sessions/${s.id}/blocks/help/poll`, { action: 'open' });
+  await api(ctx, 'post', `/groups/sessions/${s.id}/position`, { blockId: 'help' });
+  const plan = await api<{ id: number }>(coach.context(), 'post', '/groups/plans', { starter: 'circle-classic' });
+  group = { id: g.id, session: s.id, plan: plan.id };
   await coach.context().close();
 
   await walk(page, [
     { path: '/home', nav: 'Home' },
-    { path: '/dreams', nav: 'Dreams' },
-    { path: `/dreams/${dreams[0]!.id}`, nav: 'Dreams' },
+    { path: '/dreams', nav: 'Dream Journal' },
+    { path: `/dreams/${dreams[0]!.id}`, nav: 'Dream Journal' },
     { path: '/actions', nav: 'Actions' },
     { path: '/care', nav: 'CARE' },
     { path: '/care/energy', nav: 'CARE' },
-    { path: '/journal', nav: 'Journal' },
+    { path: '/journal', nav: 'Reflections' },
     { path: '/check-in', nav: NONE },
     { path: '/sessions', nav: MORE },
     { path: `/sessions/${past.id}`, nav: MORE },
@@ -204,6 +208,43 @@ test('dreamer on a phone: every page fits, the bar marks where you are, and the 
     { path: '/who-can-see', nav: NONE },
     { path: '/home', nav: 'Home', open: true, then: async (p) => { await p.getByTestId('nav-more').click(); await expect(p.getByTestId('more-sheet')).toBeVisible(); } },
   ]);
+
+  // Looking around in a live session: the "Back to the group" bar sits on top of the bottom bar, inside the screen,
+  // and the open poll under it can still be reached.
+  await page.goto(`/groups/session/${s.id}`);
+  await expect(page.getByTestId('back-to-group-bar')).toBeVisible();
+  await expect(page.getByTestId('poll-send')).toBeVisible();
+  expect(await page.evaluate(layoutProblems, '[data-testid=back-to-group-bar]'), 'back-to-group bar').toEqual([]);
+  const backBar = (await page.getByTestId('back-to-group-bar').boundingBox())!;
+  const backBtn = (await page.getByTestId('back-to-group').boundingBox())!;
+  const bottomNav = (await page.getByTestId('mobile-nav').boundingBox())!;
+  expect(backBtn.height, 'Back to the group is a full-size touch target').toBeGreaterThanOrEqual(44);
+  expect(backBar.y + backBar.height, 'the bar ends where the bottom bar starts').toBeLessThanOrEqual(bottomNav.y + 1);
+  expect(backBtn.x + backBtn.width, 'Back to the group is inside the screen').toBeLessThanOrEqual(390);
+  for (const b of await page.getByTestId('it-part-btn').all()) expect((await b.boundingBox())!.height, 'itinerary headers are full-size touch targets').toBeGreaterThanOrEqual(44);
+
+  // Dream Journal: the Filters dialog, the add dialog with "Pick a month" open and a card's More menu all fit, and
+  // the docked "Add a dream" bar sits on the bottom bar without covering the last card's buttons.
+  await page.goto('/dreams');
+  await expect(page.getByTestId('dream-card').first()).toBeVisible();
+  await page.getByTestId('dream-filters-open').click();
+  await expect(page.getByTestId('dream-filters-dialog')).toBeVisible();
+  expect(await page.evaluate(layoutProblems, '.dd-filters-dialog'), 'dream filters dialog').toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('dream-add-docked').click();
+  await page.getByTestId('dream-timeline-month').check({ force: true });
+  await expect(page.getByTestId('dream-timeline-year-select')).toBeVisible();
+  expect(await page.evaluate(layoutProblems, '.dd-month-row'), 'add-a-dream dialog with a month picked').toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('dream-menu').first().click();
+  await expect(page.getByTestId('dream-menu-edit')).toBeVisible();
+  expect(await page.evaluate(layoutProblems, '.menu-floating'), 'a dream card’s More menu').toEqual([]);
+  await page.keyboard.press('Escape');
+  const addBar = (await page.locator('.dd-add-bar').boundingBox())!;
+  const dreamsNav = (await page.getByTestId('mobile-nav').boundingBox())!;
+  expect(addBar.y + addBar.height, 'the Add a dream bar ends where the bottom bar starts').toBeLessThanOrEqual(dreamsNav.y + 1);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(lastControlProblem), 'end of the dream list, with the Add bar docked').toBeNull();
 
   // Check-in with an area and a dream open: the save bar's text and button sit side by side, and the bar
   // sits on top of the bottom bar without covering the end of the form.
@@ -226,7 +267,7 @@ test('dreamer on a phone: every page fits, the bar marks where you are, and the 
   // Leaving the unsaved check-in asks first; this test is about layout, so start clean.
   await page.context().close();
   const fresh = await signedIn(browser, 'alicia');
-  await opensAtTop(fresh, '/journal', 'Dreams');
+  await opensAtTop(fresh, '/journal', 'Dream Journal');
   await opensAtTop(fresh, '/care', 'Home');
   await fresh.context().close();
 });
@@ -246,13 +287,21 @@ test('coach on a phone: caseload, a dreamer, the session workspace, groups, proj
   await walk(page, [
     { path: '/coach', nav: 'My dreamers' },
     { path: `/dreamers/${dreamer}`, nav: 'My dreamers' },
+    { path: `/dreamers/${dreamer}/dreams`, nav: 'My dreamers' },
     { path: `/dreamers/${dreamer}/sessions`, nav: 'My dreamers' },
     { path: `/dreamers/${dreamer}/actions`, nav: 'My dreamers' },
     { path: `/dreamers/${dreamer}/history`, nav: 'My dreamers' },
     { path: `/dreamers/${dreamer}/reflections`, nav: 'My dreamers' },
     { path: `/dreamers/${dreamer}/session/${open.id}`, nav: 'My dreamers' },
     { path: '/groups', nav: 'Groups' },
-    ...(group ? [{ path: `/groups/${group.id}`, nav: 'Groups' }, { path: `/groups/session/${group.session}`, nav: 'Groups' }] : []),
+    { path: '/groups/plans', nav: 'Groups' },
+    ...(group ? [
+      { path: `/groups/plans/${group.plan}`, nav: 'Groups', then: async (p: Page) => { await p.getByTestId('plan-row-edit').nth(1).click(); await expect(p.getByTestId('plan-row-form')).toBeVisible(); } },
+      { path: `/groups/${group.id}`, nav: 'Groups' },
+      { path: `/groups/session/${group.session}`, nav: 'Groups' },
+      { path: `/groups/session/${group.session}`, nav: 'Groups', open: true, then: async (p: Page) => { await p.getByTestId('session-edit-flow').click(); await p.getByTestId('plan-row-edit').nth(2).click(); await expect(p.getByTestId('plan-row-form')).toBeVisible(); } },
+      { path: `/groups/session/${group.session}`, nav: 'Groups', open: true, then: async (p: Page) => { await p.getByTestId('quick-poll').click(); await expect(p.getByTestId('quick-poll-form')).toBeVisible(); } },
+    ] : []),
     { path: '/projects', nav: 'Projects' },
     { path: `/projects/${projects[0]!.id}`, nav: 'Projects' },
     { path: `/projects/${projects[0]!.id}`, nav: 'Projects', open: true, then: async (p) => { await p.getByTestId('project-menu').click(); await expect(p.getByTestId('project-delete')).toBeInViewport(); } },
@@ -264,6 +313,7 @@ test('coach on a phone: caseload, a dreamer, the session workspace, groups, proj
 
   if (created) await api(ctx, 'delete', `/dreamers/${dreamer}/sessions/${open.id}`);
   if (group) await api(ctx, 'patch', `/groups/sessions/${group.session}`, { status: 'ended' });
+  if (group) await api(ctx, 'delete', `/groups/plans/${group.plan}`);
   await ctx.close();
 });
 
@@ -295,6 +345,7 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys, 
     { path: `/kpis/people/${coach}`, nav: 'KPIs' },
     { path: '/projects', nav: MORE },
     { path: '/groups', nav: MORE },
+    { path: '/groups/plans', nav: MORE },
     { path: '/coach', nav: MORE },
     { path: '/surveys', nav: MORE },
     { path: '/director', nav: 'Team', open: true, then: async (p) => { await p.getByTestId('nav-more').click(); await expect(p.getByTestId('more-sheet')).toBeVisible(); } },

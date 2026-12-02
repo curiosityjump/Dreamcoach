@@ -31,7 +31,9 @@ one `npm start`, no external services.
 │  SQLite  data/dreamcoach.db                                      │
 │  programs · users · dreamers · dreams · coaching_sessions ·      │
 │  check_ins · ratings · dream_progress · journal_entries ·        │
-│  actions · auth_sessions · login_attempts                        │
+│  actions · auth_sessions · login_attempts · groups ·             │
+│  group_sessions · group_session_attendees · session_plans ·      │
+│  group_poll_answers (and orgs, surveys, KPIs, projects)          │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -40,10 +42,17 @@ one `npm start`, no external services.
 - **users** — one row per person; `role` is `dreamer | coach | director`.
 - **dreamers** — the dreamer profile: assigned coach (`coach_user_id`, may be the
   Director), program, status, joined date, short "about".
-- **programs** — name, dates, and the four dream-slot labels + guidance, so other
-  programs can use different dream horizons.
-- **dreams** — exactly four per dreamer (slot 1–4). `achieved_at` is derived from
-  *shared* progress reaching 100%.
+- **programs** — name and dates. (`slot_labels` / `slot_guidance` remain in the table from
+  before the Dream Journal and are no longer read.)
+- **dreams** — the Dream Journal: any number per dreamer. Title, why it matters
+  (`description`), a timeline (`target_month` 'YYYY-MM' or a rough `horizon`; neither means
+  "Someday"; the timeframe shown is derived, see `shared/dreams.ts`), optional `life_area`,
+  `status` (`active | on_hold | let_go`), `is_focus` (up to six: the dreams worked on in
+  coaching), `is_private` ("Only me"), `sort_order` (canonical order, never sent to clients),
+  `created_by`. `achieved_at` is derived from *shared* progress reaching 100% (any progress, on
+  an Only-me dream) and shows as status "achieved". Dreams from before the Dream Journal keep
+  their small ids; new ones get random ids. Databases with the old four-slot table are rebuilt
+  once at startup (`openDatabase`), keeping every row.
 - **coaching_sessions** — one per one-on-one: coach (credited to whoever completes
   it), status (`in_progress` → `completed`), `occurred_at`, running `notes` and
   `focus` (visible to the dreamer), and `actions_reviewed` (the one session-flow
@@ -57,7 +66,7 @@ one `npm start`, no external services.
   values upserts; a session value the dreamer has made private sits beside it,
   untouched by staff writes (DECISIONS #14).
 - **dream_progress** — same shape for 0–100% progress per dream.
-- **journal_entries** — reflections. Standalone, attached to a check-in, attached
+- **journal_entries** — reflections, and with `kind = 'milestone'` the milestones of a dream. Standalone, attached to a check-in, attached
   to one rating (`rating_id`) or one progress entry (`progress_id`), each with its
   own `is_private`. Optional dream/category tags. When staff remove an entry, its
   note is detached into a standalone entry rather than deleted with it.
@@ -66,6 +75,17 @@ one `npm start`, no external services.
 - **auth_sessions** — opaque token (httpOnly cookie), idle expiry,
   `private_unlocked_until`.
 - **login_attempts** — failure counter and lockout per email / per unlock.
+- **session_plans**, **group_poll_answers** — live group sessions. A plan is an
+  ordered list of parts (JSON; check-in, content, poll, wrap-up) in a coach's or
+  Director's own library; a group's usual plan (`groups.flow`) and each session
+  (`group_sessions.flow`, which also holds locks and poll state) are *copies*,
+  never pointers. Poll answers are one row per person per poll part of a session.
+  `group_session_attendees.at_block` is where someone is looking (NULL = following
+  the facilitator). `group_sessions.facilitator_user_id` is who ran the session (with
+  Directors, the only people who see names on poll answers and ratings);
+  `group_session_attendees.was_in` marks someone who was let in at some point. The room a
+  facilitator gets carries `flowRev`, which a save of edited parts must send back. Parsing and validation: `server/groupPlans.ts`; the room each
+  viewer may see is built, and stripped, in `server/groups.ts`.
 
 Rows a dreamer can make private (ratings, progress, journal entries, actions,
 check-ins) get random ids (`server/ids.ts`), so the gaps in what staff can see
@@ -108,6 +128,13 @@ includePrivate = isOwner && viewer.session.private_unlocked_until > now
   staff and hidden-mode payloads. Write responses are built through the same
   Scope, so a hidden-mode response never carries a private body.
 
+- A whole dream can be Only me. Its progress, notes, milestones and linked actions are then
+  private rows too (`hidden_with_dream` marks the ones that were shared, so the dreamer can share
+  them again in one step), so the filters above cover them with no extra condition. Dream reads
+  carry `(d.is_private = 0 OR ? = 1)`; writes that name a dream check it is visible to the
+  viewer, so for staff an Only-me dream id behaves exactly like an unknown one. Triggers
+  (`GUARD_TRIGGERS` in `db.ts`) make a shared row under an Only-me dream impossible.
+
 The client never filters privacy itself; it renders what the server returns. The
 `tests/api/privacy.test.ts` suite asserts all of the above end-to-end, including
 that director aggregates are byte-identical before and after private-only writes.
@@ -120,6 +147,26 @@ the dreamer's pages (and the Director's numbers) the next time they are viewed. 
 Present view polls its session every few seconds so edits appear live during a
 screen-share.
 
+A live group session is kept in step by polling, not by a stream: while a session is live each
+browser asks for its room every two seconds and sends the version it already holds (a hash of
+that viewer's own payload); when nothing that viewer may see has changed the answer is a few
+bytes. This survives phones that sleep and proxies that buffer or cut idle connections
+(DECISIONS #48). `group_sessions.current_step` is the facilitator's position (an index into the
+session's own copy of the parts); each attendee's `at_block` is NULL while they follow and a
+part id while they look around; "bring here" clears it and bumps `brought_seq` so the client
+can show and announce the notice once.
+
+## Migrations
+
+`openDatabase` (`server/db.ts`) creates missing tables and adds missing columns every time the
+server starts; each step checks first, so starting twice changes nothing. Additive steps (new
+tables, new columns with defaults) never touch existing rows. The one rebuild, `dreams` losing
+its four-slot `slot` column, copies every row with its id and dates (slot 1 and 2 become "within
+a year", 3 "3–5 years", 4 "5+ years or lifetime"; all four start as focus dreams) and is preceded
+by a full copy of the database file (DECISIONS #57). `programs.slot_labels` / `slot_guidance`
+stay in the table, unread, so that nothing has to be dropped. Stored session flows from before
+plans (steps of type checkin / content / wrapup) are read as parts without being rewritten.
+
 ## Running
 
 - `npm run dev` — API (`:3000`) + Vite dev server (`:5173`, proxying `/api`).
@@ -127,5 +174,8 @@ screen-share.
 - `npm run seed` — reset the database to the demo dataset.
 - `npm run typecheck`, `npm run test:api`, `npm run test:e2e`.
 
-Environment: `DC_PORT`, `DC_DB` (path), `DC_RESET_DB=1` (wipe + reseed on start),
-`DC_SECURE_COOKIES=1` (when served over HTTPS).
+Environment: `DC_PORT`, `DC_DB` (path), `DC_RESET_DB=1` (reseed the demo data on start; real
+people are kept), `DC_SECURE_COOKIES=1` (when served over HTTPS), `DC_STATIC` (serve a client
+build from another folder), `DC_ADMIN_EMAIL` / `DC_ADMIN_PASSWORD` (create the first Director),
+`DC_SKIP_MIGRATION_BACKUP=1` (skip the copy made before the Dream Journal migration; not
+recommended).

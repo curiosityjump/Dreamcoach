@@ -39,7 +39,7 @@ function totalsGroups(t: DirectorOverview['totals'], coaches: CoachSummary[]): {
       items: [
         { key: 'achieved', label: 'Dreams achieved', value: t.dreamsAchieved, sub: 'across the team' },
         // Said on the tile, because the monthly line below counts session entries only and can end a point or two away.
-        { key: 'dream-progress', label: 'Average dream progress', value: pct(t.avgDreamProgress), sub: 'every dream’s latest value, from sessions and self check-ins' },
+        { key: 'dream-progress', label: 'Average dream progress', value: pct(t.avgDreamProgress), sub: 'each focus dream’s latest value, from sessions and self check-ins' },
         { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(t.avgCommitment)} <span className="dir-slash">/</span> {num(t.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
         { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={t.careChange} size="lg" />, sub: t.careChange ? `average across ${plural(t.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
         { key: 'follow-through', label: 'Follow-through', value: t.followThrough ? pct(t.followThrough.rate) : '—', sub: t.followThrough ? `of ${plural(t.followThrough.n, 'action')} older than 30 days completed` : 'no actions older than 30 days yet' },

@@ -162,7 +162,7 @@
 }
 
 .cv-tabs { margin: 18px 0 20px; }
-.cv-tabs .tab { min-height: 42px; display: inline-flex; align-items: center; }
+.cv-tabs .tab { min-height: 44px; display: inline-flex; align-items: center; }
 /* Phones: all five tabs share the width so none is cut off (the strip has no visible scrollbar). */
 @media (max-width: 560px) {
   .cv-tabs { gap: 0; }
@@ -312,3 +312,17 @@
 .cv-filter-text { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-days { display: flex; flex-direction: column; gap: 20px; }
 .cv-day-head { font-family: var(--font-body); letter-spacing: 0; font-size: 0.8125rem; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+
+/* ---------- Dream Journal (staff dreamer page) ---------- */
+.cv-all-dreams { margin: 10px 0 0; font-size: 0.875rem; }
+.cv-all-dreams a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.cv-dream-pick { max-width: 420px; margin-bottom: 14px; }
+.cv-dream-pick select { width: 100%; min-height: 44px; font-size: 1rem; }
+.cv-history-title .dd-chips { margin-bottom: 6px; }
+
+/* Review fix: six tabs do not fit one row on a phone. They wrap to two rows of three, so none is cut off. */
+@media (max-width: 480px) {
+  .cv-tabs { flex-wrap: wrap; overflow: visible; border-bottom: 0; }
+  .cv-tabs .tab { flex: 1 0 33.33%; min-height: 44px; margin-bottom: 0; border-bottom: 2px solid var(--border); }
+  .cv-tabs .tab[aria-selected='true'], .cv-tabs .tab.active { border-bottom-color: var(--accent); }
+}

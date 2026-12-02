@@ -137,15 +137,30 @@ test('imports: preview saves nothing; people, session history, actions and tasks
   assert.deepEqual(people.find((p: any) => p.email === 'alicia@dreamcoach.demo').views, ['dreamer', 'coach'], 'existing people gain the views and org');
 
   // Dreams, then session history as from a spreadsheet.
-  assert.equal((await dir.post('/admin/data/imports/dreams', { rows: [{ email: 'ana@example.org', slot: '1', title: 'Open a bakery' }, { email: 'ana@example.org', slot: '9', title: 'x' }], dryRun: false })).body.ok, 1);
+  assert.equal((await dir.post('/admin/data/imports/dreams', { rows: [{ email: 'ana@example.org', slot: '1', title: 'Open a bakery' }, { email: 'ana@example.org', slot: '2', title: 'Learn to swim', timeframe: '1–3 years', life_area: 'Health & energy' }, { email: 'ana@example.org', slot: '9', title: 'x' }], dryRun: false })).body.ok, 2);
+  // Without a focus number a row matches by title (updating) or adds a dream; it never needs a slot.
+  const alps = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 50, 1)).toISOString().slice(0, 7);
+  const byTitle = (await dir.post('/admin/data/imports/dreams', { dryRun: false, rows: [
+    { email: 'ana@example.org', title: ' learn to SWIM ', description: 'Lengths, not doggy paddle.' },
+    { email: 'ana@example.org', title: 'See the Alps', target_month: alps, focus: 'no' },
+    { email: 'ana@example.org', title: 'Both', target_month: alps, timeframe: 'someday' },
+    { email: 'ana@example.org', title: 'Bad area', life_area: 'Gardening' },
+  ] })).body;
+  assert.deepEqual(byTitle.rows.map((r: any) => r.status), ['ok', 'ok', 'error', 'error']);
+  assert.deepEqual(
+    (await ana.get('/dreamers/me/dreams')).body.map((d: any) => [d.title, d.description, d.timeframe, d.targetMonth, d.lifeArea, d.isFocus, d.createdBy?.name]),
+    [['Open a bakery', '', 'someday', null, null, true, 'Jordan Ellis'], ['Learn to swim', 'Lengths, not doggy paddle.', 'years_1_3', null, 'health', true, 'Jordan Ellis'], ['See the Alps', '', 'years_3_5', alps, null, false, 'Jordan Ellis']],
+  );
   const sess = (await dir.post('/admin/data/imports/sessions', { dryRun: false, rows: [
     { email: 'ana@example.org', date: '2026-01-10', contribution: '5', alignment: '6', relationships: '7', energy: '4', commitment: '8', satisfaction: '6', dream_1: '10%', dream_2: '0', notes: 'First session.' },
     { email: 'ana@example.org', date: '2026-02-12', energy: '7', dream_1: '100' },
     { email: 'ana@example.org', date: '2026-02-12', energy: '9' },
     { email: 'ana@example.org', date: '2026-03-01', energy: '11' },
     { email: 'nobody@example.org', date: '2026-03-01' },
+    { email: 'ana@example.org', date: '2026-03-05', energy: '6', dream_3: '20' },
   ] })).body;
-  assert.deepEqual(sess.rows.map((r: any) => r.status), ['ok', 'ok', 'skip', 'error', 'error']);
+  assert.deepEqual(sess.rows.map((r: any) => r.status), ['ok', 'ok', 'skip', 'error', 'error', 'error']);
+  assert.match(sess.rows[5].message, /no focus dream 3/);
   const grid = (await ana.get('/dreamers/me/grid')).body;
   assert.equal(grid.sessions.length, 2);
   assert.equal(grid.sessions[0].ratings.energy, 4);

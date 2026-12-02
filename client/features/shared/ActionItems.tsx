@@ -9,8 +9,8 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, isCareCategory, type CareCategory } from '@shared/care';
-import type { ActionItem, ActionStatus, Dream } from '@shared/types';
-import { useCreateAction, useDeleteAction, useDreams, useUpdateAction, type DreamerRef } from '@/api/hooks';
+import type { ActionItem, ActionStatus } from '@shared/types';
+import { useCreateAction, useDeleteAction, useUpdateAction, type DreamerRef } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useToast, type ToastOptions } from '@/components/toast';
@@ -22,7 +22,8 @@ import { privacyDefault, rememberPrivacy } from '@/features/dreamer/CareShared';
 import { PRIVATE_HIDDEN_MSG, showPrivateOption } from './PrivacyControl';
 
 export type ActionMode = 'dreamer' | 'staff';
-type DreamRef = Pick<Dream, 'id' | 'title' | 'slot'>;
+import { DreamOptions, ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
+import type { DreamRef } from '@/features/dreams/dreamList';
 
 export interface ActionListProps {
   /** 'me' for the dreamer's own pages, numeric id for staff pages. */
@@ -97,26 +98,17 @@ export interface ActionComposerHandle {
 
 const STATUS_LABEL: Record<ActionStatus, string> = { active: 'Active', completed: 'Completed', archived: 'Set aside' };
 
-interface DreamLabel { title: string; slotLabel: string }
+interface DreamLabel { title: string }
 
 /**
- * Callers pass `{ id, title, slot }`; the program's slot label ("6–12 month dream")
- * makes selects much easier to scan, so enrich from the (already cached) dreams query.
+ * Dream titles by id, for the tag on an action row.
  */
-function useDreamLabels(dreamerRef: DreamerRef, dreams: DreamRef[]) {
-  const full = useDreams(dreamerRef);
-  return useMemo(() => {
-    const map = new Map<number, DreamLabel>();
-    for (const d of dreams) {
-      const fetched = full.data?.find((x) => x.id === d.id);
-      const given = (d as Partial<Dream>).slotLabel;
-      map.set(d.id, { title: d.title, slotLabel: fetched?.slotLabel ?? given ?? `Dream ${d.slot}` });
-    }
-    return map;
-  }, [dreams, full.data]);
+function useDreamLabels(_dreamerRef: DreamerRef, dreams: DreamRef[]) {
+  return useMemo(() => new Map<number, DreamLabel>(dreams.map((d) => [d.id, { title: d.title }])), [dreams]);
 }
 
-const sortDreams = (dreams: DreamRef[]) => [...dreams].sort((a, b) => a.slot - b.slot);
+/** Dreams come in the server's order (focus dreams first, then as added). */
+const sortDreams = (dreams: DreamRef[]) => dreams;
 
 /** The pair of optional link controls (dream + CARE area). Shared by the composer and the edit form. */
 function LinkSelects({ dreams, labels, dreamId, category, onDreamId, onCategory, disabled, compact, idPrefix }: {
@@ -142,9 +134,7 @@ function LinkSelects({ dreams, labels, dreamId, category, onDreamId, onCategory,
       data-testid="action-dream-select"
     >
       <option value="">{compact ? 'Link to a dream' : 'Not linked to a dream'}</option>
-      {dreams.map((d) => (
-        <option key={d.id} value={d.id}>{labels.get(d.id)?.slotLabel ?? `Dream ${d.slot}`} · {d.title}</option>
-      ))}
+      <DreamOptions dreams={dreams} selectedId={dreamId} />
     </select>
   );
   const categorySelect = (
@@ -217,6 +207,8 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
   const typingRef = useRef(typing);
   typingRef.current = typing;
   // A private draft goes under cover when private entries are hidden (it can still be added) and comes back when shown.
+  // An action linked to a dream that is only for the dreamer is Only me too.
+  const dreamOnlyMe = mode === 'dreamer' && !!sorted.find((d) => d.id === dreamId)?.isPrivate;
   const [covered, uncover] = useCovered(mode === 'dreamer' && isPrivate && typing);
 
   // The page's preselection changed (a filter, say): an empty form takes it; one being typed keeps its own links.
@@ -353,9 +345,9 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
             <IconPlus /> Add details
           </button>
         )}
-        {!covered && <LinkSelects dreams={sorted} labels={labels} dreamId={dreamId} category={category} onDreamId={setDreamId} onCategory={setCategory} compact idPrefix={`${id}-link`} />}
+        {!covered && <LinkSelects dreams={sorted} labels={labels} dreamId={dreamId} category={category} onDreamId={(v) => { setDreamId(v); if (mode === 'dreamer' && sorted.find((d) => d.id === v)?.isPrivate) setIsPrivate(true); }} onCategory={setCategory} compact idPrefix={`${id}-link`} />}
         {mode === 'dreamer' && !covered && (
-          <span data-testid="action-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" labels={['Action shared with coach', 'Action private']} /></span>
+          <span data-testid="action-privacy-toggle"><PrivacyToggle value={isPrivate || dreamOnlyMe} onChange={setIsPrivate} disabled={dreamOnlyMe} size="sm" labels={['Action shared with coach', 'Action private']} explain={dreamOnlyMe ? ONLY_ME_DREAM_LINE : undefined} /></span>
         )}
         {onCancel && (
           <Button type="button" variant="ghost" size="sm" className="da-composer-cancel" onClick={onCancel} disabled={saving > 0} data-testid="action-cancel">
@@ -608,7 +600,7 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
             {shown.status === 'active' && <button type="button" className="menu-item" onClick={setAside} data-testid="action-archive"><IconArchive /> Set aside</button>}
             {shown.status === 'completed' && <button type="button" className="menu-item" onClick={() => onCheck(false, 'menu')} data-testid="action-reopen"><IconRotate /> Reopen</button>}
             {shown.status === 'archived' && <button type="button" className="menu-item" onClick={restore} data-testid="action-restore"><IconRotate /> Restore</button>}
-            {isDreamer && (shown.isPrivate
+            {isDreamer && !dream?.isPrivate && (shown.isPrivate
               ? <button type="button" className="menu-item" onClick={() => setConfirmShare(true)} data-testid="action-share"><IconUnlock /> Share with coach</button>
               : <button type="button" className="menu-item" onClick={makePrivate} data-testid="action-make-private"><IconLock /> Make private</button>)}
             {isDreamer && (
@@ -731,6 +723,7 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
             />
           </Field>
           <LinkSelects dreams={dreams} labels={labels} dreamId={dreamId} category={category} onDreamId={setDreamId} onCategory={setCategory} disabled={pending} idPrefix={`${id}-link`} />
+          {dreams.find((d) => d.id === dreamId)?.isPrivate && <div className="muted tiny" data-testid="action-edit-only-me">{ONLY_ME_DREAM_LINE}</div>}
         </>
       )}
       <div className="da-edit-actions">

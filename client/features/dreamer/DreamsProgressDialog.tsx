@@ -13,6 +13,8 @@ import { useToast, type ToastOptions } from '@/components/toast';
 import { PRIVATE_HIDDEN_MSG, UnlockDialog, askShowPrivate } from '@/features/shared/PrivacyControl';
 import { ShareChoice, WhoCanSee, markHiddenPrivate, privacyDefault, rememberPrivacy } from './CareShared';
 import type { Dream } from '@shared/types';
+import { timelineLabel } from '@shared/dreams';
+import { ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
 import { CoveredDraft, useCoveredParts } from './drafts';
 
 export const DREAM_COLOR = 'var(--gold)';
@@ -43,7 +45,10 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
   const value = chosen ?? (refreshing ? null : dream.progress ?? 0);
   const [note, setNote] = useState('');
   // Starts with the sharing choice last saved for a progress update on this device.
-  const [isPrivate, setIsPrivate] = useState(() => privacyDefault('progress'));
+  const [chosenPrivate, setIsPrivate] = useState(() => privacyDefault('progress'));
+  // Everything under a dream that is only for the dreamer is Only me too.
+  const onlyMeDream = dream.isPrivate;
+  const isPrivate = onlyMeDream || chosenPrivate;
   const [notePrivate, setNotePrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -62,15 +67,16 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
     try {
       await create.mutateAsync({ progress: [{ dreamId: dream.id, value, isPrivate, note: hasNote ? note.trim() : undefined, notePrivate: hasNote ? notePrivate || isPrivate : undefined }] });
       const anyPrivate = isPrivate || (hasNote && notePrivate);
-      const shared = value >= 100 ? 'Progress saved — this dream is achieved. Take a moment to celebrate.' : 'Progress updated.';
+      const shared = value >= 100 ? 'Progress saved. You’re living this dream. Take a moment to celebrate.' : 'Progress updated.';
       // Say what is private: the update itself, or only its note (the coach sees the number then).
       const privateMessage = value < 100
         ? isPrivate ? 'Saved as private — only you can see this update.' : 'Progress updated. Your note is private — only you can see it.'
+        : onlyMeDream ? 'Saved. This dream is marked as lived. Only you can see it.'
         : isPrivate
-          ? 'Saved as private — a 100% only you can see. Your dream is marked achieved when a shared update reaches 100%.'
-          : 'Saved — your note is private, and this dream is achieved. Celebrate it.';
+          ? 'Saved as private — a 100% only you can see. Your dream is marked as lived when a shared update reaches 100%.'
+          : 'Saved — your note is private, and this dream is marked as lived. Celebrate it.';
       privacyToast(toast, anyPrivate, !!auth?.privateUnlocked, shared, privateMessage, isPrivate ? undefined : `${shared} Your private note is hidden right now.`);
-      rememberPrivacy('progress', isPrivate);
+      if (!onlyMeDream) rememberPrivacy('progress', isPrivate);
       if (isPrivate) markHiddenPrivate(auth, [`dream:${dream.id}`]);
       onSaved?.(value);
       onClose();
@@ -96,10 +102,12 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
       }
     >
       <div className="stack dd-dialog" data-testid="progress-dialog">
-        <div>
-          <div className="eyebrow dd-eyebrow">{dream.slotLabel}</div>
-          <h3 className="dd-dialog-title">{dream.title}</h3>
-        </div>
+        {!(covered.has('all') && onlyMeDream) && (
+          <div>
+            <div className="eyebrow dd-eyebrow">{timelineLabel(dream)}</div>
+            <h3 className="dd-dialog-title">{dream.title}</h3>
+          </div>
+        )}
         {covered.has('all') ? <CoveredDraft onShowPrivate={() => setAsking(true)} testId="progress-dialog-covered" /> : (
           <>
             <Field label="How far along are you?" hint={refreshing ? undefined : dream.progress == null ? 'This is the first progress you record for this dream.' : `Last recorded at ${dream.progress}%${dream.progressIsPrivate ? ' (private)' : ''}.`}>
@@ -113,15 +121,20 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
               </div>
               {mustChoose && <div className="muted small" data-testid="progress-dialog-choose">Your latest update is private. Choose the number to share — or make this update private.</div>}
             </Field>
-            {reachesHundred && (isPrivate ? (
+            {reachesHundred && (onlyMeDream ? (
+              <div className="callout callout-gold" data-testid="progress-dialog-celebrate">
+                <IconSparkle />
+                <span>100% means you are living this dream. Saving will mark it as lived.</span>
+              </div>
+            ) : isPrivate ? (
               <div className="callout callout-private" data-testid="progress-dialog-celebrate">
                 <IconLock />
-                <span>A private 100% is yours alone — only you will see it. Your dream is marked achieved when a shared update reaches 100%.</span>
+                <span>A private 100% is yours alone — only you will see it. Your dream is marked as lived when a shared update reaches 100%.</span>
               </div>
             ) : (
               <div className="callout callout-gold" data-testid="progress-dialog-celebrate">
                 <IconSparkle />
-                <span>100% means this dream is achieved. Saving will mark it so — worth celebrating.</span>
+                <span>100% means you are living this dream. Saving will mark it so — worth celebrating.</span>
               </div>
             ))}
             {covered.has('note') ? <CoveredDraft onShowPrivate={() => setAsking(true)} testId="progress-dialog-covered-note" /> : (
@@ -130,11 +143,12 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
               </Field>
             )}
             <div className="dd-privacy-rows">
-              <ShareChoice caption="This progress update" testId="progress-private" value={isPrivate} onChange={setIsPrivate} labels={['Progress update shared with coach', 'Progress update private']} />
+              <ShareChoice caption="This progress update" testId="progress-private" value={isPrivate} onChange={setIsPrivate} disabled={onlyMeDream} labels={['Progress update shared with coach', 'Progress update private']} />
               {hasNote && !isPrivate && !covered.has('note') && (
                 <ShareChoice caption="Your note" testId="progress-note-private" value={notePrivate} onChange={setNotePrivate} labels={['Note shared with coach', 'Note private']} />
               )}
-              {isPrivate && <div className="muted tiny">Private updates stay out of your coach’s views entirely.{hasNote ? ' Your note travels with the update, so it is private too.' : ''}</div>}
+              {onlyMeDream && <div className="muted tiny" data-testid="progress-only-me-line">{ONLY_ME_DREAM_LINE}</div>}
+              {isPrivate && !onlyMeDream && <div className="muted tiny">Private updates stay out of your coach’s views entirely.{hasNote ? ' Your note travels with the update, so it is private too.' : ''}</div>}
               <WhoCanSee />
             </div>
           </>

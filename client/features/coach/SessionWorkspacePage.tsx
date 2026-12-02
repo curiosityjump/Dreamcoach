@@ -12,13 +12,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
-import type { ActionItem, CheckIn, CoachingSession, JournalEntry, SessionGrid } from '@shared/types';
+import { DreamDialogs, useDreamActions } from '@/features/dreams/DreamMenu';
+import type { ActionItem, CheckIn, CoachingSession, Dream, JournalEntry, SessionGrid } from '@shared/types';
 import { useActions, useCheckIns, useDeleteSession, useDreams, useGrid, useJournal, useOverview, useSession, useSetSessionProgress, useSetSessionRating, useUpdateSession } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { presentPath, staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
 import { Avatar, Bar, Button, Card, CardHead, CategoryChip, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, SourceChip, TextArea, TextInput } from '@/components/ui';
-import { IconArrowLeft, IconCalendar, IconCheck, IconClock, IconEdit, IconInfo, IconPresent, IconRotate, IconTrash } from '@/components/icons';
+import { IconArrowLeft, IconCalendar, IconCheck, IconClock, IconEdit, IconInfo, IconPresent, IconRotate, IconStar, IconTrash } from '@/components/icons';
 import { isTouch } from '@/lib/page';
 import { dayKey, fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, relativeTime, toLocalInputValue } from '@/lib/format';
 import { ActionComposer, ActionList, type ActionComposerHandle, type OpenActionEdit } from '@/features/shared/ActionItems';
@@ -177,6 +178,8 @@ function SessionDateEditor({ value, onChange, busy }: { value: string; onChange:
 }
 
 /* ---------- Page ---------- */
+
+const NO_DREAMS: Dream[] = [];
 
 export function SessionWorkspacePage() {
   const params = useParams();
@@ -501,8 +504,11 @@ export function SessionWorkspacePage() {
   };
 
   /* ---- derived ---- */
-  const dreamList = useMemo(() => [...(grid.data?.dreams ?? dreams.data ?? [])].sort((a, b) => a.slot - b.slot), [grid.data?.dreams, dreams.data]);
-  const dreamRefs = useMemo(() => (dreams.data ?? dreamList).map((d) => ({ id: d.id, title: d.title, slot: d.slot })), [dreams.data, dreamList]);
+  // The grid's dream rows, in the server's order: focus dreams, then dreams out of focus that hold a session value.
+  const dreamList = useMemo(() => grid.data?.dreams ?? [], [grid.data?.dreams]);
+  const focusRows = useMemo(() => dreamList.filter((d) => d.isFocus), [dreamList]);
+  const dreamRefs = useMemo(() => dreams.data ?? dreamList, [dreams.data, dreamList]);
+  const dreamActions = useDreamActions(id, 'staff');
   const allActions = actions.data ?? [];
   // In the order they were chosen, as they were agreed in the conversation.
   const sessionActions = useMemo(
@@ -593,7 +599,7 @@ export function SessionWorkspacePage() {
   }, [s, grid.data, overview.data]);
 
   const careDone = !!s && CARE_CATEGORIES.every((c) => s.ratings[c] != null);
-  const progressDone = !!s && dreamList.length > 0 && dreamList.every((d) => s.progress[d.id] != null);
+  const progressDone = !!s && focusRows.length > 0 && focusRows.every((d) => s.progress[d.id] != null);
   const commitmentDone = s?.ratings.commitment != null;
   const satisfactionDone = s?.ratings.satisfaction != null;
   const focusDone = (focus.text.trim().length > 0) || sessionActions.length > 0;
@@ -617,10 +623,10 @@ export function SessionWorkspacePage() {
 
   // How far a step with several values has got ("3 of 4"), for the summary before completing.
   const careCount = s ? CARE_CATEGORIES.filter((c) => s.ratings[c] != null).length : 0;
-  const progressCount = s ? dreamList.filter((d) => s.progress[d.id] != null).length : 0;
+  const progressCount = s ? focusRows.filter((d) => s.progress[d.id] != null).length : 0;
   const steps: { n: number; label: string; hint: string; done: boolean; part?: string; manual?: boolean; go: () => void; testId: string }[] = [
     { n: 1, label: 'CARE ratings', hint: 'The four areas, 0–10', done: careDone, part: careCount > 0 ? `${careCount} of ${CARE_CATEGORIES.length} filled in` : undefined, go: () => focusCell('rating-contribution'), testId: 'step-care' },
-    { n: 2, label: 'Dream progress', hint: 'Where each dream stands today', done: progressDone, part: progressCount > 0 ? `${progressCount} of ${dreamList.length} filled in` : undefined, go: () => focusCell(dreamList[0] ? `progress-${dreamList[0].id}` : 'rating-contribution'), testId: 'step-dreams' },
+    { n: 2, label: 'Dream progress', hint: 'Where each dream stands today', done: progressDone, part: progressCount > 0 ? `${progressCount} of ${focusRows.length} filled in` : undefined, go: () => focusCell(dreamList[0] ? `progress-${dreamList[0].id}` : 'rating-contribution'), testId: 'step-dreams' },
     { n: 3, label: 'Review previous actions', hint: 'Celebrate, complete, or set aside', done: reviewed, manual: true, go: focusReview, testId: 'step-review' },
     { n: 4, label: 'Commitment', hint: 'How committed right now, 0–10', done: !!commitmentDone, go: () => focusCell('rating-commitment'), testId: 'step-commitment' },
     { n: 5, label: 'New focus & actions', hint: 'What matters for the coming period', done: focusDone, go: () => { scrollTo(newRef.current); window.setTimeout(() => document.getElementById('cs-focus')?.focus({ preventScroll: true }), 350); }, testId: 'step-focus' },
@@ -784,6 +790,11 @@ export function SessionWorkspacePage() {
               }
             />
             <SessionGridView grid={grid.data} currentSessionId={sid} editable={editable} showDeltas onRating={onRating} onProgress={onProgress} />
+            <div className="cs-focus-row">
+              <Button variant="ghost" size="sm" onClick={() => dreamActions.open({ kind: 'focus' })} data-testid="session-focus-dreams"><IconStar /> Choose focus dreams</Button>
+              <span className="muted small">The dream rows are {focusRows.length === 0 ? 'the focus dreams' : `the ${focusRows.length === 1 ? 'focus dream' : `${focusRows.length} focus dreams`}`}{dreamList.length > focusRows.length ? ', plus earlier dreams that still hold a value' : ''}.</span>
+            </div>
+            <DreamDialogs actions={dreamActions} dreams={dreams.data ?? NO_DREAMS} onAdded={() => toast('Dream added.', 'success')} />
             <p className="cs-hint muted small" data-testid="grid-hint">
               {editable ? (
                 <>

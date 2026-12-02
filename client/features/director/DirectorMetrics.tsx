@@ -103,7 +103,7 @@ export function summaryStatGroups(s: CoachSummary): { label: string; items: Stat
       label: 'Caseload outcomes',
       items: [
         { key: 'achieved', label: 'Dreams achieved', value: s.dreamsAchieved, sub: 'in this caseload' },
-        { key: 'dream-progress', label: 'Average dream progress', value: pct(s.avgDreamProgress), sub: 'every dream’s latest value, from sessions and self check-ins' },
+        { key: 'dream-progress', label: 'Average dream progress', value: pct(s.avgDreamProgress), sub: 'each focus dream’s latest value, from sessions and self check-ins' },
         { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(s.avgCommitment)} <span className="dir-slash">/</span> {num(s.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
         { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={s.careChange} size="lg" />, sub: s.careChange ? `average across ${plural(s.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
         { key: 'follow-through', label: 'Follow-through', value: s.followThrough ? pct(s.followThrough.rate) : '—', sub: s.followThrough ? `of ${plural(s.followThrough.n, 'action')} older than 30 days completed` : s.dreamers === 0 ? 'no dreamers assigned' : 'no actions older than 30 days yet' },
@@ -134,7 +134,7 @@ const DEFINITIONS: Definition[] = [
   { term: 'Active between sessions', def: 'Active dreamers with at least one self check-in or reflection in the last 30 days, out of all active dreamers. Paused dreamers are left out of both participation and engagement.' },
   { term: 'CARE change', def: 'For each dreamer with two or more completed sessions that rated all four CARE areas: the latest session’s CARE average minus the first session’s. Shown as the average, with the number of dreamers counted beside it.' },
   { term: 'Average commitment / satisfaction', def: 'Mean of each dreamer’s most recent Commitment and Satisfaction ratings (0–10).' },
-  { term: 'Average dream progress', def: 'Mean of the latest recorded progress of every dream (0–100%), whether it was recorded in a session or a self check-in. Dreams achieved counts dreams marked as achieved.' },
+  { term: 'Average dream progress', def: 'Mean of the latest recorded progress of each dreamer’s focus dreams (0–100%), from sessions and self check-ins. Dreams not in focus are left out. Dreams achieved counts shared dreams whose progress reached 100%, in or out of focus.' },
   { term: 'Follow-through', def: 'Among actions created more than 30 days ago, the share completed (“73% of 157” means 157 such actions). Actions that were set aside are reconsidered priorities, not failures — they simply are not counted as completed.' },
   { term: 'Month trends', def: 'Entries are counted in the month they were recorded. The CARE and dream-progress lines average the coaching-session entries recorded that month, whoever had a session, so self check-ins never move them. A dashed line marks a month when dreamers joined: their starting values can lower that month’s average although nobody went backwards. The tiles and the wheel use every dreamer’s latest value from any source, self check-ins included, so they can differ a little from the last point of a line.' },
 ];

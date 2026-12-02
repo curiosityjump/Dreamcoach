@@ -9,7 +9,7 @@
 import { useMemo, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, isRatingCategory, type RatingCategory } from '@shared/care';
-import type { ActionItem, CoachingSession, Dream, JournalEntry, ProgressEntry, RatingEntry, TimelineItem } from '@shared/types';
+import type { ActionItem, CoachingSession, JournalEntry, ProgressEntry, RatingEntry, TimelineItem } from '@shared/types';
 import { useDeleteJournal, useUpdateJournal, type DreamerRef } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -17,12 +17,13 @@ import { useToast, type ToastOptions } from '@/components/toast';
 import { PRIVATE_HIDDEN_MSG, showPrivateOption } from './PrivacyControl';
 import { staffDreamerPath } from '@/app/routes';
 import { Button, CategoryChip, Chip, ConfirmDialog, Dropdown, EmptyState, PrivacyToggle, PrivateChip, SourceChip, TextArea } from '@/components/ui';
-import { IconArchive, IconCheck, IconClock, IconEdit, IconInfo, IconLock, IconMessage, IconMore, IconPen, IconPlus, IconStar, IconTrash, IconUnlock } from '@/components/icons';
+import { IconArchive, IconCheck, IconClock, IconEdit, IconFlag, IconInfo, IconLock, IconMessage, IconMore, IconPen, IconPlus, IconStar, IconTrash, IconUnlock } from '@/components/icons';
 import { dayHeading, dayKey, firstName, fmtDateTime, fmtTime } from '@/lib/format';
 import { CoveredDraft, useKeptDraft } from '@/features/dreamer/drafts';
 
 export type TimelineMode = 'dreamer' | 'staff';
-type DreamRef = Pick<Dream, 'id' | 'title' | 'slot'>;
+import { DreamOptions, ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
+import type { DreamRef } from '@/features/dreams/dreamList';
 
 
 /* ======================================================================
@@ -35,7 +36,7 @@ export interface TimelineFeedProps {
   /** dreamer: entries are editable (own journal), privacy visible. staff: read-only, no privacy UI. */
   mode: TimelineMode;
   /** For labelling dream links. */
-  dreams?: Pick<Dream, 'id' | 'title' | 'slot'>[];
+  dreams?: DreamRef[];
   /** Group items under day headings (default true; in `compact` mode the default is false). */
   groupByDay?: boolean;
   /** Show at most this many items (with no "more" control — callers paginate). */
@@ -315,7 +316,9 @@ export interface JournalEntryCardProps {
   entry: JournalEntry;
   dreamerRef: DreamerRef;
   mode: TimelineMode;
-  dreams?: Pick<Dream, 'id' | 'title' | 'slot'>[];
+  dreams?: DreamRef[];
+  /** Leave the dream tag out (on the dream's own page). */
+  hideDreamTag?: boolean;
   /** Hide the date line (when a parent already shows it). */
   hideDate?: boolean;
   compact?: boolean;
@@ -330,7 +333,7 @@ type JournalDraft = { body: string; isPrivate: boolean; dreamId: number | null; 
 const journalDraftPrivate = (d: JournalDraft) => d.isPrivate;
 
 /** One reflection: body, tags (dream/category), source, privacy chip; in dreamer mode: edit, toggle privacy, delete. */
-export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, compact, dateFormat = 'full' }: JournalEntryCardProps) {
+export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDreamTag, hideDate, compact, dateFormat = 'full' }: JournalEntryCardProps) {
   const { auth } = useAuth();
   const { toast } = useToast();
   const update = useUpdateJournal(dreamerRef);
@@ -414,18 +417,20 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
               {when}
               {/* A reflection written on its own is a "Reflection"; "Self check-in" is kept for what was written in one. */}
               {/* A dreamer's own note on a session-recorded value is theirs, not the coach's record. */}
-              <SourceChip
+              {/* A milestone says what it is with its own chip: "Reflection" beside it would be a second name for one thing. */}
+              {!(shown.kind === 'milestone' && standalone) && <SourceChip
                 source={shown.source}
                 reflection={standalone}
                 coachName={shown.source === 'session' && coachAuthored ? shown.author.name : undefined}
                 label={shown.source === 'session' && !coachAuthored && attached ? (isDreamer ? 'Your note on a session value' : `${shown.author.name.split(' ')[0]}’s note on a session value`) : undefined}
-              />
+              />}
               {contextText && (
                 isDreamer && shown.ratingId != null && shown.category
                   ? <Link to={`/care/${shown.category}`} className="dj-entry-context" data-testid="journal-entry-context">{contextText}</Link>
                   : <span className="dj-entry-context" data-testid="journal-entry-context">{contextText}</span>
               )}
-              {dream && <DreamChip dream={dream} link={isDreamer} />}
+              {shown.kind === 'milestone' && <Chip className="chip-gold dj-chip-milestone" data-testid="journal-entry-milestone"><IconFlag /> Milestone</Chip>}
+              {dream && !hideDreamTag && <DreamChip dream={dream} link={isDreamer} />}
               {shown.category && <CategoryChip category={shown.category} />}
               {!isDreamer && coachAuthored && shown.source !== 'session' && <Chip className="chip-muted">Written by {firstName(shown.author.name)}</Chip>}
               {isPrivate && <PrivateChip compact={compact} />}
@@ -446,7 +451,7 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
             )}
           >
             <button type="button" className="menu-item" onClick={() => setDraft({ body: shown.body, isPrivate: shown.isPrivate, dreamId: shown.dreamId, category: shown.category })} data-testid="journal-entry-edit"><IconEdit /> Edit</button>
-            {!privateWithParent && (shown.isPrivate
+            {!privateWithParent && !(isDreamer && dream?.isPrivate) && (shown.isPrivate
               ? <button type="button" className="menu-item" onClick={() => setConfirmShare(true)} data-testid="journal-entry-share"><IconUnlock /> Share with coach</button>
               : <button type="button" className="menu-item" onClick={makePrivate} data-testid="journal-entry-make-private"><IconLock /> Make private</button>)}
             <div className="divider" />
@@ -476,7 +481,7 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDate, co
             ? `The ${parentNoun} it belongs to stays; only the note is removed. This cannot be undone.`
             : isPrivate
               ? 'It will be gone for good. This cannot be undone.'
-              : <>It will be gone for good. If you’d rather keep it to yourself, <b>Make private</b> keeps it in your journal where only you can see it.</>}
+              : <>It will be gone for good. If you’d rather keep it to yourself, <b>Make private</b> keeps it where only you can see it.</>}
           confirmLabel="Delete"
           danger
           loading={remove.isPending}
@@ -514,7 +519,9 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
   const trimmed = body.trim();
   // Cancel with rewritten words asks first; it sits beside Save.
   const cancel = () => { if (trimmed !== entry.body.trim()) setConfirmCancel(true); else onCancel(); };
-  const sortedDreams = useMemo(() => [...(dreams ?? [])].sort((a, b) => a.slot - b.slot), [dreams]);
+  const sortedDreams = dreams ?? [];
+  // Tagged with a dream that is only for the dreamer, the entry is Only me too.
+  const dreamOnlyMe = !!sortedDreams.find((d) => d.id === dreamId)?.isPrivate;
   const categoryOptions: RatingCategory[] = entry.category && !CARE_CATEGORIES.includes(entry.category as (typeof CARE_CATEGORIES)[number]) ? [...CARE_CATEGORIES, entry.category] : [...CARE_CATEGORIES];
 
   const submit = (e?: FormEvent) => {
@@ -523,7 +530,7 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
     if (!trimmed) { setError('A reflection can’t be empty. Delete it instead if you no longer want it.'); return; }
     const changes: Parameters<typeof onSave>[0] = {};
     if (trimmed !== entry.body) changes.body = trimmed;
-    if (isPrivate !== entry.isPrivate) changes.isPrivate = isPrivate;
+    if (isPrivate !== entry.isPrivate && !dreamOnlyMe) changes.isPrivate = isPrivate;
     if (!attached && dreamId !== entry.dreamId) changes.dreamId = dreamId;
     if (!attached && category !== entry.category) changes.category = category;
     if (Object.keys(changes).length === 0) { onCancel(); return; }
@@ -563,7 +570,7 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
               data-testid="journal-entry-edit-dream"
             >
               <option value="">No dream tag</option>
-              {sortedDreams.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+              <DreamOptions dreams={sortedDreams} selectedId={dreamId} />
             </select>
             <select
               className={`dj-select${category ? ' is-set' : ''}`}
@@ -584,7 +591,7 @@ function JournalEditForm({ entry, draft, onChange, covered, dreams, attached, pr
           ? entry.isPrivate
             ? <Chip className="chip-private" title={`It stays private if you share the ${privateParent}; its own switch comes back then.`} data-testid="journal-entry-edit-privacy-with"><IconLock /> Private note</Chip>
             : <Chip className="chip-private" title={`Share the ${privateParent} to share this note too.`} data-testid="journal-entry-edit-privacy-with"><IconLock /> Private with its {privateParent}</Chip>
-          : <span data-testid="journal-entry-edit-privacy"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" labels={attached ? ['Note shared with coach', 'Note private'] : ['Reflection shared with coach', 'Reflection private']} /></span>}
+          : <span data-testid="journal-entry-edit-privacy"><PrivacyToggle value={isPrivate || dreamOnlyMe} onChange={setIsPrivate} disabled={dreamOnlyMe} size="sm" labels={attached ? ['Note shared with coach', 'Note private'] : ['Reflection shared with coach', 'Reflection private']} explain={dreamOnlyMe ? ONLY_ME_DREAM_LINE : undefined} /></span>}
         <div className="dj-edit-actions">
           <Button type="button" variant="ghost" size="sm" onClick={cancel} disabled={pending} data-testid="journal-entry-edit-cancel">Cancel</Button>
           <Button type="submit" variant="primary" size="sm" disabled={pending || !trimmed} loading={pending} data-testid="journal-entry-edit-save">Save</Button>

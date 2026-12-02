@@ -20,8 +20,10 @@ import type {
   DirectorOverview,
   Dream,
   DreamHistory,
+  DreamPatch,
   DreamerOverview,
   JournalEntry,
+  JournalKind,
   ProgressEntry,
   RatingEntry,
   SessionGrid,
@@ -52,7 +54,6 @@ export const useRatings = (id: DreamerRef, category?: RatingCategory) =>
   useQuery<RatingEntry[]>({ queryKey: dk(id, 'ratings', category ?? 'all'), queryFn: () => get(`/dreamers/${id}/ratings${category ? `?category=${category}` : ''}`) });
 export const useCategoryHistory = (id: DreamerRef, category: RatingCategory | null) =>
   useQuery<CategoryHistory>({ queryKey: dk(id, 'care', category), queryFn: () => get(`/dreamers/${id}/care/${category}`), enabled: !!category });
-export const useProgressEntries = (id: DreamerRef) => useQuery<ProgressEntry[]>({ queryKey: dk(id, 'progress'), queryFn: () => get(`/dreamers/${id}/progress`) });
 export const useActions = (id: DreamerRef, status: 'active' | 'completed' | 'archived' | 'all' = 'all') =>
   useQuery<ActionItem[]>({ queryKey: dk(id, 'actions', status), queryFn: () => get(`/dreamers/${id}/actions?status=${status}`) });
 export const useJournal = (id: DreamerRef, opts: { standalone?: boolean; dreamId?: number; category?: RatingCategory } = {}) => {
@@ -87,7 +88,7 @@ export const useStaff = () => useQuery<User[]>({ queryKey: ['director', 'staff']
 /* ---------- Mutations ---------- */
 // A dreamer's write answers with what a read would show right now, so a row that is private while
 // private entries are hidden comes back as null: base toasts and follow-ups on the request, not the reply.
-function useDreamerMutation<TVars, TData>(id: DreamerRef, fn: (vars: TVars) => Promise<TData>, onSuccess?: (data: TData, vars: TVars) => void) {
+export function useDreamerMutation<TVars, TData>(id: DreamerRef, fn: (vars: TVars) => Promise<TData>, onSuccess?: (data: TData, vars: TVars) => void) {
   const invalidate = useInvalidateDreamer();
   return useMutation<TData, Error, TVars>({
     mutationFn: fn,
@@ -105,12 +106,12 @@ export const useUpdateProgress = (id: DreamerRef) =>
   useDreamerMutation<{ progressId: number; value?: number; isPrivate?: boolean; note?: string | null; notePrivate?: boolean; occurredAt?: string }, ProgressEntry | null>(id, ({ progressId, ...body }) => patch(`/dreamers/${id}/progress/${progressId}`, body));
 export const useDeleteProgress = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (progressId) => del(`/dreamers/${id}/progress/${progressId}`));
 
-export const useUpdateDream = (id: DreamerRef) => useDreamerMutation<{ dreamId: number; title?: string; description?: string }, Dream>(id, ({ dreamId, ...body }) => patch(`/dreamers/${id}/dreams/${dreamId}`, body));
+export const useUpdateDream = (id: DreamerRef) => useDreamerMutation<{ dreamId: number } & DreamPatch, Dream | null>(id, ({ dreamId, ...body }) => patch(`/dreamers/${id}/dreams/${dreamId}`, body));
 
 export const useCreateJournal = (id: DreamerRef) =>
-  useDreamerMutation<{ body: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string; sessionId?: number | null }, JournalEntry | null>(id, (input) => post(`/dreamers/${id}/journal`, input));
+  useDreamerMutation<{ body: string; kind?: JournalKind; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string; sessionId?: number | null }, JournalEntry | null>(id, (input) => post(`/dreamers/${id}/journal`, input));
 export const useUpdateJournal = (id: DreamerRef) =>
-  useDreamerMutation<{ journalId: number; body?: string; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string }, JournalEntry | null>(id, ({ journalId, ...body }) => patch(`/dreamers/${id}/journal/${journalId}`, body));
+  useDreamerMutation<{ journalId: number; body?: string; kind?: JournalKind; isPrivate?: boolean; dreamId?: number | null; category?: RatingCategory | null; occurredAt?: string }, JournalEntry | null>(id, ({ journalId, ...body }) => patch(`/dreamers/${id}/journal/${journalId}`, body));
 export const useDeleteJournal = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (journalId) => del(`/dreamers/${id}/journal/${journalId}`));
 
 export const useCreateAction = (id: DreamerRef) =>

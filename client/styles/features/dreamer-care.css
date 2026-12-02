@@ -242,3 +242,6 @@
 .dci-footer .btn-primary { flex: none; }
 @media (max-width: 760px) { .dci-page { padding-bottom: var(--dock-bottom); } }
 @media (max-width: 359px) { .dci-footer .btn-primary { flex: 1 1 100%; } }
+
+/* Dream Journal: "More dreams" in the check-in picker. */
+.dci-more-dreams { min-height: 36px; padding: 4px 12px; font-size: 0.8125rem; border: 1px dashed var(--border-strong); background: transparent; }

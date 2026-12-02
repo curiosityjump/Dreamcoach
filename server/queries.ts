@@ -3,10 +3,11 @@
  * `is_private = 0 OR include` filter in SQL, so private rows never load for a
  * viewer who may not see them.
  */
-import type { DB } from './db.ts';
+import { DREAM_ORDER, type DB } from './db.ts';
 import { initials } from './auth.ts';
 import { INC, type Scope } from './privacy.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
+import { isDreamArea, isDreamHorizon, timeframeOf } from '../shared/dreams.ts';
 import type {
   ActionItem,
   CategoryHistory,
@@ -29,11 +30,6 @@ import type {
 
 /* ---------- row shapes ---------- */
 
-interface UserLite {
-  id: number;
-  name: string;
-  role: Role;
-}
 
 interface RatingRow {
   id: number;
@@ -72,6 +68,7 @@ interface JournalRow {
   progress_id: number | null;
   dream_id: number | null;
   category: RatingCategory | null;
+  kind: 'note' | 'milestone';
   author_id: number;
   a_name: string;
   a_role: Role;
@@ -166,6 +163,7 @@ export function mapJournal(r: JournalRow, scope: Scope): JournalEntry {
     progressId: r.progress_id,
     dreamId: r.dream_id,
     category: r.category,
+    kind: r.kind === 'milestone' ? 'milestone' : 'note',
     author: { id: r.author_id, name: r.a_name, role: r.a_role },
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -259,14 +257,12 @@ const SESSION_SELECT = `
 
 export function getProgram(db: DB, id: number): Program {
   const r = db.prepare('SELECT * FROM programs WHERE id = ?').get(id) as {
-    id: number; name: string; description: string; slot_labels: string; slot_guidance: string; starts_on: string; ends_on: string;
+    id: number; name: string; description: string; starts_on: string; ends_on: string;
   };
   return {
     id: r.id,
     name: r.name,
     description: r.description,
-    slotLabels: JSON.parse(r.slot_labels),
-    slotGuidance: JSON.parse(r.slot_guidance),
     startsOn: r.starts_on,
     endsOn: r.ends_on,
   };
@@ -302,35 +298,57 @@ export function getDreamerProfile(db: DB, dreamerId: number): DreamerProfile | n
 
 /* ---------- Dreams ---------- */
 
+/**
+ * Every dream of this dreamer that the viewer may see, in canonical order. An Only-me dream is loaded only for
+ * its owner while private entries are shown; for everyone else it does not exist (it is never counted,
+ * averaged, ordered by or serialized).
+ */
 export function listDreams(db: DB, scope: Scope): Dream[] {
-  const program = db.prepare('SELECT program_id FROM dreamers WHERE id = ?').get(scope.dreamerId) as { program_id: number };
-  const labels: string[] = JSON.parse(
-    (db.prepare('SELECT slot_labels FROM programs WHERE id = ?').get(program.program_id) as { slot_labels: string }).slot_labels,
-  );
-  const rows = db.prepare('SELECT * FROM dreams WHERE dreamer_id = ? ORDER BY slot').all(scope.dreamerId) as {
-    id: number; dreamer_id: number; slot: 1 | 2 | 3 | 4; title: string; description: string; achieved_at: string | null; created_at: string; updated_at: string;
+  const inc = INC(scope);
+  const rows = db
+    .prepare(
+      `SELECT d.*, u.name AS cb_name, u.role AS cb_role FROM dreams d LEFT JOIN users u ON u.id = d.created_by
+       WHERE d.dreamer_id = ? AND (d.is_private = 0 OR ? = 1) ORDER BY ${DREAM_ORDER('d')}`,
+    )
+    .all(scope.dreamerId, inc) as {
+    id: number; dreamer_id: number; title: string; description: string; horizon: string | null; target_month: string | null; life_area: string | null;
+    status: 'active' | 'on_hold' | 'let_go'; is_focus: number; is_private: number; achieved_at: string | null;
+    created_by: number | null; cb_name: string | null; cb_role: Role | null; created_at: string; updated_at: string;
   }[];
   const progress = db
     .prepare(
-      `SELECT dream_id, value, occurred_at, is_private FROM dream_progress
+      `SELECT dream_id, value, occurred_at, is_private, updated_at FROM dream_progress
        WHERE dreamer_id = ? AND (is_private = 0 OR ? = 1) ORDER BY occurred_at DESC, created_at DESC, id DESC`,
     )
-    .all(scope.dreamerId, INC(scope)) as { dream_id: number; value: number; occurred_at: string; is_private: number }[];
+    .all(scope.dreamerId, inc) as { dream_id: number; value: number; occurred_at: string; is_private: number; updated_at: string }[];
   const actions = db
     .prepare(
       `SELECT dream_id, COUNT(*) AS n FROM actions WHERE dreamer_id = ? AND status = 'active' AND dream_id IS NOT NULL AND (is_private = 0 OR ? = 1) GROUP BY dream_id`,
     )
-    .all(scope.dreamerId, INC(scope)) as { dream_id: number; n: number }[];
+    .all(scope.dreamerId, inc) as { dream_id: number; n: number }[];
   const actionMap = new Map(actions.map((a) => [a.dream_id, a.n]));
+  // When each dream last had something written in its journal (a visible entry tagged with it).
+  const written = db
+    .prepare(`SELECT j.dream_id, MAX(j.updated_at) AS t FROM journal_entries j WHERE j.dreamer_id = ? AND j.dream_id IS NOT NULL AND ${JOURNAL_VISIBLE('j')} GROUP BY j.dream_id`)
+    .all(scope.dreamerId, inc, inc, inc) as { dream_id: number; t: string }[];
+  const writtenMap = new Map(written.map((w) => [w.dream_id, w.t]));
+  const now = new Date();
   return rows.map((d) => {
     const entries = progress.filter((p) => p.dream_id === d.id);
+    const horizon = isDreamHorizon(d.horizon) ? d.horizon : null;
+    const lastActivityAt = [d.updated_at, writtenMap.get(d.id), ...entries.map((e) => e.updated_at)].reduce<string>((max, t) => (t && t > max ? t : max), d.updated_at);
     return {
       id: d.id,
       dreamerId: d.dreamer_id,
-      slot: d.slot,
-      slotLabel: labels[d.slot - 1] ?? `Dream ${d.slot}`,
       title: d.title,
       description: d.description,
+      horizon,
+      targetMonth: d.target_month,
+      timeframe: timeframeOf(horizon, d.target_month, now),
+      lifeArea: isDreamArea(d.life_area) ? d.life_area : null,
+      status: d.achieved_at ? 'achieved' : d.status,
+      isFocus: !!d.is_focus,
+      isPrivate: !!d.is_private,
       progress: entries[0]?.value ?? null,
       progressAt: entries[0]?.occurred_at ?? null,
       previousProgress: entries[1]?.value ?? null,
@@ -338,7 +356,9 @@ export function listDreams(db: DB, scope: Scope): Dream[] {
       achievedAt: d.achieved_at,
       createdAt: d.created_at,
       updatedAt: d.updated_at,
+      lastActivityAt,
       activeActions: actionMap.get(d.id) ?? 0,
+      createdBy: d.created_by != null && d.cb_name != null && d.cb_role != null ? { id: d.created_by, name: d.cb_name, role: d.cb_role } : null,
     };
   });
 }
@@ -391,7 +411,7 @@ export function listProgress(db: DB, scope: Scope, opts: { dreamId?: number; ses
   if (opts.checkInId != null) { where.push('x.check_in_id = ?'); params.push(opts.checkInId); }
   // Same-moment entries (one session or check-in) keep dream order, since ids carry no order.
   const rows = db
-    .prepare(`${PROGRESS_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.occurred_at ASC, (SELECT d.slot FROM dreams d WHERE d.id = x.dream_id), x.created_at ASC, x.id ASC`)
+    .prepare(`${PROGRESS_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.occurred_at ASC, (SELECT d.sort_order FROM dreams d WHERE d.id = x.dream_id), x.created_at ASC, x.id ASC`)
     .all(...params) as ProgressRow[];
   return rows.map(mapProgress);
 }
@@ -505,8 +525,15 @@ export function getSession(db: DB, scope: Scope, sessionId: number): CoachingSes
 }
 
 export function getGrid(db: DB, scope: Scope): SessionGrid {
-  const dreams = listDreams(db, scope).map((d) => ({ id: d.id, slot: d.slot, slotLabel: d.slotLabel, title: d.title }));
-  return { dreams, sessions: listSessions(db, scope) };
+  // Rows of the session grid: the focus dreams in order, then any other visible dream that still holds a value in
+  // one of these sessions, so a number never disappears from the grid when a dream leaves focus.
+  const sessions = listSessions(db, scope);
+  const withValue = new Set(sessions.flatMap((s) => Object.keys(s.progress).map(Number)));
+  const all = listDreams(db, scope);
+  const dreams = [...all.filter((d) => d.isFocus), ...all.filter((d) => !d.isFocus && withValue.has(d.id))].map((d) => ({
+    id: d.id, title: d.title, horizon: d.horizon, targetMonth: d.targetMonth, timeframe: d.timeframe, status: d.status, achievedAt: d.achievedAt, isFocus: d.isFocus,
+  }));
+  return { dreams, sessions };
 }
 
 /* ---------- Check-ins ---------- */

@@ -5,6 +5,7 @@ import { resolveScope } from '../privacy.ts';
 import * as q from '../queries.ts';
 import * as cmd from '../commands.ts';
 import { isRatingCategory, isCareCategory, RATING_CATEGORIES, CARE_CATEGORIES } from '../../shared/care.ts';
+import { DREAM_AREAS, DREAM_HORIZONS, isTargetMonth } from '../../shared/dreams.ts';
 import type { DreamerOverview } from '../../shared/types.ts';
 
 export const dreamersRouter = Router();
@@ -43,6 +44,19 @@ dreamersRouter.get('/:id/timeline', (req, res) => {
 
 /* ---------- Dreams ---------- */
 
+const say = (message: string) => ({ errorMap: () => ({ message }) });
+const dreamFields = {
+  title: z.string({ required_error: 'A dream needs a title.', invalid_type_error: 'A dream needs a title.' }).max(200, 'Keep the title under 200 characters.'),
+  description: z.string().max(4000, 'Keep this under 4,000 characters.'),
+  targetMonth: z.string().refine(isTargetMonth, 'Choose a month like 2027-06.').nullable(),
+  horizon: z.enum(DREAM_HORIZONS, say('Choose one of the timeframes.')).nullable(),
+  lifeArea: z.enum(DREAM_AREAS, say('Choose one of the life areas.')).nullable(),
+  isFocus: z.boolean(),
+  isPrivate: z.boolean(),
+};
+const dreamInputSchema = z.object(dreamFields).partial().required({ title: true });
+const dreamPatchSchema = z.object({ ...dreamFields, status: z.enum(['active', 'on_hold', 'let_go'], say('Choose active, on hold or let go.')), restoreShared: z.boolean() }).partial();
+
 dreamersRouter.get('/:id/dreams', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
@@ -62,9 +76,24 @@ dreamersRouter.get('/:id/dreams/:dreamId/history', (req, res) => {
 dreamersRouter.patch('/:id/dreams/:dreamId', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ title: z.string().max(200).optional(), description: z.string().max(4000).optional() }).safeParse(req.body);
+  const body = dreamPatchSchema.safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
   res.json(cmd.updateDream(req.db, scope, Number(req.params.dreamId), body.data));
+});
+
+dreamersRouter.post('/:id/dreams', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  const body = dreamInputSchema.safeParse(req.body ?? {});
+  if (!body.success) return bad(res, body.error);
+  res.status(201).json(cmd.createDream(req.db, scope, body.data));
+});
+
+dreamersRouter.delete('/:id/dreams/:dreamId', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  cmd.deleteDream(req.db, scope, Number(req.params.dreamId));
+  res.json({ ok: true });
 });
 
 /* ---------- Ratings & CARE history ---------- */
@@ -103,7 +132,7 @@ const checkInSchema = z.object({
     .optional(),
   progress: z
     .array(z.object({ dreamId: z.number().int(), value: z.number().min(0).max(100), isPrivate: z.boolean().optional(), note: z.string().max(4000).optional(), notePrivate: z.boolean().optional() }))
-    .max(4)
+    .max(50)
     .optional(),
   reflection: z.object({ body: z.string().max(8000), isPrivate: z.boolean().optional() }).nullable().optional(),
 });
@@ -146,6 +175,7 @@ dreamersRouter.post('/:id/journal', (req, res) => {
       category: ratingCategory.nullable().optional(),
       occurredAt: z.string().datetime().optional(),
       sessionId: z.number().int().nullable().optional(),
+      kind: z.enum(['note', 'milestone']).optional(),
     })
     .safeParse(req.body);
   if (!body.success) return bad(res, body.error);
@@ -286,7 +316,7 @@ dreamersRouter.patch('/:id/journal/:jid', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
   const body = z
-    .object({ body: z.string().max(8000).optional(), isPrivate: z.boolean().optional(), dreamId: z.number().int().nullable().optional(), category: ratingCategory.nullable().optional(), occurredAt: z.string().datetime().optional() })
+    .object({ body: z.string().max(8000).optional(), isPrivate: z.boolean().optional(), dreamId: z.number().int().nullable().optional(), category: ratingCategory.nullable().optional(), occurredAt: z.string().datetime().optional(), kind: z.enum(['note', 'milestone']).optional() })
     .safeParse(req.body);
   if (!body.success) return bad(res, body.error);
   res.json(cmd.updateJournal(req.db, scope, Number(req.params.jid), body.data));

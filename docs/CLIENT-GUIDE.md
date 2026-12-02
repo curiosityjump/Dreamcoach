@@ -124,13 +124,16 @@ Coaching sessions have a `number` ("Session 6") and `occurredAt`.
 See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes:
 
 **Dreamer** (`features/dreamer`, ref `'me'`)
-- `HomePage` — greeting, privacy status hint, four dreams with progress bars, latest
+- `HomePage` — greeting, privacy status hint, the focus dreams with progress bars, latest
   CARE snapshot (small wheel), active actions (quick complete), "Check in" and
   "Write" CTAs, recent activity, next/last session.
-- `DreamsPage` + `DreamDetailPage` — the four dreams (slot label + guidance from
-  `dreamer.program`), edit title/description inline, update progress with optional
-  note + privacy, history chart, entries list with notes, related actions and
-  reflections.
+- `DreamsPage` + `DreamDetailPage` — the Dream Journal: an open list of dreams with sort / filter / group
+  (remembered per device), add and edit in `features/dreams/DreamFormDialog`, and one dream's own journal
+  (notes, progress updates, milestones in one stream) with its actions. Shared pieces live in
+  `client/features/dreams/` (`dreamList.ts` is the pure sort/filter/group logic; `DreamMenu.tsx` holds the
+  More menu, `useDreamActions` and `<DreamDialogs>`, which a page renders once). The staff Dreams tab
+  (`StaffDreamsTab`) reuses the same list and never mentions privacy. Labels and timeframe helpers come
+  from `shared/dreams.ts`. The old `/journal` page is now called **Reflections**.
 - `ActionsPage` — Active / Completed / Set aside tabs; add, edit, complete, reopen,
   archive/restore, privacy per action, link to dream or CARE category; filters.
 - `CarePage` — interactive Wheel of Life (click a quadrant → rate), latest values
@@ -199,4 +202,6 @@ typing. `client/features/dreamer/drafts.tsx` holds the conventions:
   private.
 - Dialogs are portaled; `Modal` stops form submits at its root and only the
   topmost dialog answers Escape and Tab.
-
+- A dream's title can now be private (an Only-me dream). A page that keeps the last list while it reloads
+  (`useLastKnown`) must drop dreams with `isPrivate` the moment private entries are hidden, and a dream's own
+  page covers itself (title and tab title too) while keeping its drafts mounted underneath (`hidden` + `inert`).

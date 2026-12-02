@@ -25,7 +25,7 @@ to fill the form.
 
 ## Tour 1 — the dreamer (sign in as Alicia)
 
-1. **Home** — greeting, the four dreams with progress and how far each has moved
+1. **Home** — greeting, the focus dreams with progress and how far each has moved
    since a coaching session (labelled, e.g. "▲ 6 pts vs S8"; after a newer self update it reads "since S9"), the CARE wheel
    from her latest readings, active actions (check one off right here), the last
    coaching session with Maya's focus and notes, and a recent activity feed.
@@ -49,7 +49,7 @@ to fill the form.
    Maya recorded in a session, or make any entry private.
 6. **Check in** (the button at the top of Home, or *Full check-in* on CARE) — pick any subset of areas and dreams, rate them, add
    notes, write a reflection; every piece has its own privacy switch. Save.
-7. **Journal** — write a reflection (tag it with a dream or area), switch between
+7. **Reflections** (formerly Journal) — write a reflection (tag it with a dream or area), switch between
    *Reflections* and *Everything*, search and filter.
 8. **Sessions** (in the navigation) — the months-side-by-side grid of every
    coaching session plus Maya's notes and the actions chosen each time.
@@ -118,19 +118,27 @@ to fill the form.
 
 Use two windows (one private/incognito) so the facilitator and a member are signed in together.
 
-1. Sign in as **Maya** → **Groups** → *Thursday Dream Circle*. Lena's application is waiting:
-   accept it. Look at the **Session flow** and try *Edit* — the check-in stays first and the
-   wrap-up last; everything between is yours.
-2. Click **Start a session**. On the right is the door, the room, and members who haven't joined.
-3. In the other window sign in as **Alicia**. Her home page says the circle is meeting now:
+1. Sign in as **Maya** → **Groups** → **Session plans**. Her own plans are at the top and the
+   ready-made plans below. Open one: add a part, move it with the arrows, edit a poll, save.
+2. Open *Thursday Dream Circle* (Lena's application is waiting: accept it). The **Session plan**
+   card is what every session starts from; *Use a different plan* swaps it for one from the library.
+3. Click **Start a session**, choose a plan, and start. On the left is today's itinerary with
+   "We are here" on the first part; on the right the door and the room.
+4. In the other window sign in as **Alicia**. Her home page says the circle is meeting now:
    open it and **Ask to join**. She waits at the door and sees none of the session yet.
-4. As Maya, **Let in** Alicia (and *Mark present* someone who "left their phone at home").
-5. As Alicia, **Do my check-in** — it is her ordinary check-in, private parts included — and she
-   lands back in the session. Maya sees "1 of 2 checked in", never the ratings.
-6. As Maya, step through the flow with **Next**; Alicia's screen follows within a few seconds.
-7. At **Wrap up**, Alicia rates the session 0–10 with a comment. Maya sees it arrive, then
-   **End the session**; attendance and the average stay in the group's history.
-8. Sign in as **Hana** or **Lena** to see how a dreamer finds a group (account menu → *Groups*)
+5. As Maya, **Let in** Alicia (and *Mark present* someone who "left their phone at home"). Alicia
+   lands on the part the group is on. Her check-in is her ordinary check-in, private parts
+   included; Maya sees "1 of 2 checked in", never the ratings.
+6. As Maya, press **Next**: Alicia's screen follows within a couple of seconds. Open the poll and
+   answer it as Alicia: the notice above it says who will see her answer. Close it to show results.
+7. As Alicia, tap another open part: she is now "looking around" and a **Back to the group** bar
+   appears. Locked parts show a lock and do not open. Maya sees where Alicia is and can press
+   **Bring everyone here** (or *Bring here* beside her name); Alicia sees a short notice.
+8. As Maya, try **Quick poll**: it is added after the current part and everyone is moved to it.
+9. At **Wrap up**, Alicia rates the session 0–10 with a comment. Maya sees it arrive, then
+   **End the session**. The record keeps attendance, ratings and every poll's answers, and
+   *Save as a plan* (the ⋯ menu) turns what was run into a reusable plan.
+10. Sign in as **Hana** or **Lena** to see how a dreamer finds a group (account menu → *Groups*)
    and applies.
 
 ## The complete journey (as in the brief)
@@ -145,8 +153,31 @@ Use two windows (one private/incognito) so the facilitator and a member are sign
    entry are not, and nothing hints at them.
 7. As **Alicia**: **Show private** (wrong password → refused; right password →
    shown), then **Hide private**.
-8. Open **CARE → Energy** and **Journal → Everything** for the history and timeline.
+8. Open **CARE → Energy** and **Reflections → Everything** for the history and timeline.
 9. As **Jordan**, **Team** and **All dreamers** reflect the new session; no private
    content appears anywhere.
 
 This exact journey runs automatically in `npm run test:e2e`.
+
+## Dream Journal walk-through (Alicia)
+
+Sign in as `alicia@dreamcoach.demo` and open **Dream Journal** (phone: **Dreams**).
+
+1. The list holds every dream she keeps, grouped by timeframe. **Add a dream** never replaces one: add
+   "Walk the Camino", choose **Pick a month**, and it appears as a new card.
+2. **Sort by** Progress, **Group by** Status, then filter **Status → On hold**: the list changes at once, and
+   the choice is still there after a reload (remembered on this device). On a phone the filters sit behind
+   the **Filters** button.
+3. **Focus dreams (4/6)** shows which dreams she works on with her coach; these are the dream rows of a
+   coaching session.
+4. Press **Show private**: one more dream appears with an **Only me** chip ("Start my own events
+   business"). Her coach and the Director never see it or anything in it. **More → Share with my coach**
+   brings it into their view; **More → Make Only me** takes any dream out again.
+5. Open a dream: **Journal for this dream** is one stream of notes, progress updates and milestones. Add a
+   milestone dated last week, then use the Milestones filter.
+6. **More → I'm living this dream** marks a dream as lived (a 100% update with a date).
+7. As `maya@dreamcoach.demo`, open Alicia → **Dreams**: the same list without the Only-me dream. Add a
+   dream together, **Put in focus**, and it becomes a row in the session grid.
+
+A database that already held demo data before the Dream Journal shows only the four focus dreams until the
+demo data is reset.

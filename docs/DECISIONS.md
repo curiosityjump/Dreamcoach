@@ -277,9 +277,11 @@ why, and what was traded off.
     on their home page and ask to join; the facilitator lets in the people actually present (and
     can mark someone present who has no phone out). Until someone is let in they see that a
     session is on, not its content. One live session per group. Screens follow each other by
-    polling every four seconds; there are no websockets to keep the deployment simple.
+    polling every two seconds with a version check (see the live-session entries at the end);
+    there are no websockets to keep the deployment simple.
 
-35. **The flow is fixed at both ends and free in the middle.** Every session opens with the
+35. *(Replaced by the session-plan entries at the end: the check-in and wrap-up are now optional
+    and can sit anywhere.)* **The flow is fixed at both ends and free in the middle.** Every session opens with the
     check-in and closes with the wrap-up; the facilitator adds, removes, reorders and rewrites
     the content steps. The group keeps a usual flow; each session copies it at the start and can
     be changed mid-session without touching the group's.
@@ -309,3 +311,127 @@ why, and what was traded off.
     comment, with shared notes, commitments, and private notes that only Directors receive. The
     person reviewed reads it and ticks their commitments. A completed review shows the numbers as
     they stood then, can be reopened, and cannot be deleted.
+
+41. **The Dream Journal replaces the four dream slots.** A dreamer keeps an open-ended list of
+    dreams and adds one whenever it comes to them; nothing is overwritten to make room. Each dream
+    has a title, why it matters, a timeline (a target month, a rough timeframe, or "Someday"), an
+    optional life area, a status and its own running journal of progress updates, notes and
+    milestones. The old slots became rough timeframes (6–12 month and Program dream: within a
+    year; 3–5 year dream: 3–5 years; Lifetime dream: 5+ years or lifetime) and no dates were
+    invented. New dreamers start with an empty journal instead of four placeholders. The old page
+    called "Journal" is now "Reflections", so "Dream Journal" means one thing.
+
+42. **A dream can be "Only me".** This supersedes #1's "easy to add later" and extends #23 (new
+    dreams get random ids). An Only-me dream, and everything in it, does not exist for staff.
+    Making a dream Only me makes its progress updates, notes, milestones and linked actions private
+    in the database, marking the ones that were shared so they can be shared again in one step;
+    every existing `is_private = 0` filter then keeps working unchanged, and database triggers
+    refuse a shared row under an Only-me dream whatever code wrote it. For staff, such a dream's id
+    answers exactly like an id that does not exist. An Only-me dream cannot be a focus dream.
+
+43. **"Living it" stays derived.** As in #10, a dream is achieved when a shared progress update
+    reaches 100%, dated by the earliest one ("I'm living this dream" simply saves that update).
+    On an Only-me dream any 100% counts, for the dreamer alone. "On hold" and "Let go" are stored;
+    a dream with history is never deleted, it is let go and stays in the journal.
+
+44. **Focus dreams are the coaching set.** Up to six shared, active dreams can be in focus; the
+    four dreams everyone had became their focus dreams, so staff screens showed the same thing the
+    day after the change. The session grid lists focus dreams, then any other shared dream that
+    still holds a value in a session. "Dream progress" averages (coach and Director) are over
+    focus dreams; "Dreams achieved" counts every shared dream. The dreamer or their coach chooses
+    the focus dreams; only the dreamer makes a dream Only me or removes it.
+
+45. **Session plans are copies, never pointers.** A plan is an ordered list of parts (check-in,
+    something to talk about, poll, wrap-up; at most one check-in and one wrap-up, both optional).
+    A library plan, a group's usual plan and a session each hold their own copy, so editing a
+    live session never changes a plan and editing a plan never changes a past session. A session
+    can be saved back as a new plan, over the plan it started from, or as the group's usual plan.
+    The library is personal (a Director does not see coaches' plans); the ready-made plans are
+    constants in code, the same in both realms, and are only ever copied.
+
+46. **Locks, positions and bringing people back.** Each part can be "locked until I get to it".
+    Dreamers get a locked part's title and type and nothing else (stripped on the server). The
+    part the group is on is always open; a part stays open once the group has been on it unless
+    the facilitator locks it again. The facilitator's position is the session's; each attendee
+    either follows it or is looking at one other open part. Tapping a part on the facilitator's
+    own screen is only a preview: the group moves with Next, Back or "Move the group here".
+    "Bring everyone here" / "Bring here" returns people to the group and they are told so, on
+    screen and through an assertive live region.
+
+47. **Polls say who sees the answer before anyone answers.** One choice, several, 0 to 10 or a
+    short answer; one answer per person, changeable while the poll is open. The facilitator and
+    Directors always see names (as with wrap-up ratings). The facilitator chooses per poll
+    whether the room sees results (as they come in, after closing, or never) and whether names
+    are shown to the room (off by default: this is the only place dreamers can see each other's
+    names). Those settings are frozen once the poll has been opened, so a promise made to someone
+    who answered cannot change; clearing the answers unfreezes them. Poll answers cannot be marked
+    private and are not in the data export.
+
+48. **Live sessions poll every two seconds; no server-sent events.** Each request carries the
+    version (a hash of the viewer's own payload) and gets a few bytes back when nothing they can
+    see has changed. Phones drop streams whenever the screen sleeps, so a refetch path is needed
+    anyway, and a long-lived stream behind the host's proxy adds idle-timeout and buffering risk.
+    After ten seconds without a good answer the room shows "Trying to reconnect".
+
+## After the review of the Dream Journal and live sessions
+
+49. **Names on poll answers (and on wrap-up ratings) stay with whoever ran the session.** Each
+    session records its facilitator when it starts (`group_sessions.facilitator_user_id`). That
+    person and the Directors see who answered what; a coach who takes the group over later sees
+    what the room saw (totals, and names only where the poll showed names). The notice a dreamer
+    reads before answering names that facilitator, so the promise holds after a handover.
+    Sessions from before this was recorded read as run by the group's facilitator. *Not changed:*
+    a coach who no longer runs a group cannot open its past sessions.
+50. **Editing a live session's parts needs the list as it stands.** The room carries `flowRev`
+    (a fingerprint of the parts as written); a save built on an older one is refused (409 `stale`)
+    instead of merged, because the save replaces the whole list. Removing a poll that has answers
+    needs an explicit yes (`deleteAnswers`, 409 `has_answers` without it; the editor warns and
+    asks). When the part the group is on is removed, the group steps back to the part before it,
+    never forward onto a part that is still locked.
+51. **An answer stays in the result once given.** Taking someone out of the room no longer
+    removes their answer from the tally (a shrinking bar showed the room how they had answered).
+52. **A locked poll goes to dreamers as "Poll".** A poll's title is its question, so the title is
+    held back with the rest until the part opens (in the room and in the group page preview).
+53. **Results can be hidden from the room at any time, never widened.** "Hide the results from
+    the group" sets a poll to "only me" even after people have answered; nothing can turn sharing
+    on, or names on, while a poll holds answers.
+54. **"Without names" comes with a plain warning in a small room** (under five people let in):
+    the notice adds that people may work out who answered what. Holding results back until some
+    number of answers would not fix it (each new answer still moves one bar).
+55. **Saving a session as a new plan is a copy; plan names are unique per library.** The session
+    keeps pointing at the plan it started from. A new plan whose name is taken gets " (2)"; a
+    rename onto another plan's name is refused.
+56. **Hidden private things are hinted at from the device, not the server.** In hidden mode the
+    server still tells a dreamer exactly what it tells their coach (#6). So that an Only-me dream
+    does not look lost after signing in again, the Dream Journal shows "Any dreams you marked
+    Only me are hidden on this screen. Show" until the device has seen (with private entries
+    showing) that there are none; a dream's journal shows the same kind of line when this device
+    knows it holds private entries. What the device remembers is yes/no per person, in
+    localStorage, never content. The Sharing filter stays visible while hidden; "Only me" asks
+    for the password first.
+57. **The Dream Journal migration keeps a full copy first.** Before the one-way rebuild of
+    `dreams`, the server writes `<database>.before-dream-journal-<time>.bak` next to the database
+    and refuses to start if it cannot (override: `DC_SKIP_MIGRATION_BACKUP=1`). Rollback steps
+    are in VERIFICATION.md.
+58. **Left as designed, for the owner to confirm:** a coach may set a shared dream to On hold or
+    Let go (spec D13: the coach types while the dreamer talks); sharing a dream again does not put
+    it back in focus (the share dialog now says so); making a dream Only me also takes the
+    coach's own session numbers, notes and actions for it out of the coach's record until it is
+    shared again (the confirm dialog now says so).
+59. **What staff see with any number of dreams.** The coaching session grid, Present view and the
+    dreamer's Home show the focus dreams (up to six); the staff Dreams tab lists every shared
+    dream with the same sort, filter and group controls; Director numbers count shared, active
+    dreams and never an Only-me one. Imports and exports address focus dreams by number
+    (1 to 6) or any dream by title.
+60. **Names: "Dream Journal" and "Reflections".** The list of dreams is the Dream Journal
+    (`/dreams`; "Dreams" on the phone bar). The older page that lists every reflection and note
+    keeps its address (`/journal`) and is called Reflections ("Reflect" on the phone bar), so
+    the two are never both called a journal.
+61. **Old columns are left in place, unread.** `programs.slot_labels` and `slot_guidance` stay in
+    the table (dropping a column is a rebuild for no gain) and `group_sessions.current_step`
+    is still the facilitator's position. The client-side leftovers of the four slots and of the
+    single shared step (the slot edit dialog, the flow editor, the `FlowStep` type) are removed.
+62. **Small controls are a full 44px on touch screens in the new screens.** The Dream Journal,
+    a dream's page, the staff Dreams tab, the group page, the session room and record, the plan
+    editor and the poll fields raise their small buttons, selects and close buttons to 44px on
+    phones. Older screens keep their 40px small buttons with a 44px hit area for now.
