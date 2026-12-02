@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export type DB = Database.Database;
 
@@ -363,9 +364,51 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_by INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  completed_at TEXT
+  completed_at TEXT,
+  due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline')),  -- a date is a target unless someone says it is a deadline
+  rev INTEGER NOT NULL DEFAULT 1,                                                      -- goes up with every content change (the overwrite check)
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, column_id, position);
+-- Ideas for later: a team-wide parking place, off the boards and out of every list.
+CREATE TABLE IF NOT EXISTS team_ideas (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_team_ideas_realm ON team_ideas(is_demo, created_at);
+-- Each coach's and Director's own top 3 of open team tasks.
+CREATE TABLE IF NOT EXISTS team_priorities (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  rank INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 3),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, rank),
+  UNIQUE (user_id, task_id)
+);
+-- Think out loud's bot guard: a person who reached the hourly cap is paused until a Director resumes them.
+CREATE TABLE IF NOT EXISTS team_ai_pauses (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  paused_at TEXT NOT NULL,
+  calls INTEGER NOT NULL
+);
+-- Think out loud's caps (per person per hour, and per day for the whole demo realm): who asked and when, nothing else.
+-- No words and no plan are kept. Rows older than two days are dropped as new ones come in.
+CREATE TABLE IF NOT EXISTS team_ai_calls (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL,          -- milliseconds since 1970
+  hourly INTEGER NOT NULL DEFAULT 1  -- 0 once a Director resumed the person (still counts toward the demo's day)
+);
+CREATE INDEX IF NOT EXISTS idx_team_ai_calls_user ON team_ai_calls(user_id, hourly, at);
+CREATE INDEX IF NOT EXISTS idx_team_ai_calls_realm ON team_ai_calls(is_demo, at);
 CREATE TABLE IF NOT EXISTS task_comments (
   id INTEGER PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -560,6 +603,12 @@ export function openDatabase(file: string): DB {
   for (const t of ['journal_entries', 'dream_progress', 'actions']) {
     if (!cols(t).includes('hidden_with_dream')) db.exec(`ALTER TABLE ${t} ADD COLUMN hidden_with_dream INTEGER NOT NULL DEFAULT 0`);
   }
+  // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
+  // had; each date starts as a target and each task at rev 1.
+  if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);
+  if (!cols('tasks').includes('rev')) db.exec('ALTER TABLE tasks ADD COLUMN rev INTEGER NOT NULL DEFAULT 1');
+  if (!cols('tasks').includes('updated_by')) db.exec('ALTER TABLE tasks ADD COLUMN updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  ensureChecklistIds(db);
   db.exec(GUARD_TRIGGERS);
   // "Achieved" is derived from the shared history (DECISIONS #10). Earlier versions followed the latest write, so a
   // database they wrote can hold a badge that no longer matches its rows; derive it again (dreams that match are
@@ -579,6 +628,54 @@ function backupBeforeDreamJournal(db: DB, file: string): string | null {
   }
   console.log(`Dream Journal migration: the database as it was is kept at ${target}`);
   return target;
+}
+
+/** A short random id for a checklist step, unique within its task. */
+export function newStepId(taken: Iterable<string> = []): string {
+  const used = new Set(taken);
+  for (;;) {
+    const id = randomUUID().slice(0, 8);
+    if (!used.has(id)) return id;
+  }
+}
+
+/**
+ * Gives every checklist step a stable id. Returns the same array when nothing was missing. Texts, ticks and order are
+ * never changed; a step without usable text is left exactly as it is apart from the id.
+ */
+export function withStepIds<T extends object>(items: T[]): { items: (T & { id: string })[]; changed: boolean } {
+  const used = new Set<string>();
+  let changed = false;
+  const out = items.map((it) => {
+    const item = (it && typeof it === 'object' ? it : { text: String(it ?? ''), done: false }) as T & { id?: unknown };
+    if (item !== it) changed = true;
+    if (typeof item.id === 'string' && item.id && !used.has(item.id)) { used.add(item.id); return item as T & { id: string }; }
+    changed = true;
+    const id = newStepId(used);
+    used.add(id);
+    return { ...item, id };
+  });
+  return { items: out, changed };
+}
+
+/**
+ * Adds ids to checklist steps written before steps had them (and by the seed). Idempotent; `rev` and `updated_at`
+ * do not move, and a checklist that cannot be read is left alone.
+ */
+export function ensureChecklistIds(db: DB): number {
+  const rows = db.prepare(`SELECT id, checklist FROM tasks WHERE checklist NOT IN ('[]', '')`).all() as { id: number; checklist: string }[];
+  const upd = db.prepare('UPDATE tasks SET checklist = ? WHERE id = ?');
+  let n = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      let list: unknown;
+      try { list = JSON.parse(r.checklist); } catch { continue; }
+      if (!Array.isArray(list)) continue;
+      const { items, changed } = withStepIds(list as object[]);
+      if (changed) { upd.run(JSON.stringify(items), r.id); n++; }
+    }
+  })();
+  return n;
 }
 
 export function nowIso(): string {

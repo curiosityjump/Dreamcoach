@@ -34,7 +34,7 @@ import { SetupPage } from '@/features/auth/SetupPage';
 import { OrgsPage } from '@/features/admin/OrgsPage';
 import { PeoplePage } from '@/features/admin/PeoplePage';
 import { AdminSurveysPage, SurveyBuilderPage, SurveyResultsPage } from '@/features/surveys/AdminSurveysPage';
-import { ProjectBoardPage, ProjectsPage } from '@/features/team/TeamPages';
+import { IdeasPage, PrioritiesPage, ProjectBoardPage, ProjectsPage, ThinkOutLoudPage } from '@/features/team/TeamPages';
 import { MyKpisPage, PersonKpisPage } from '@/features/kpis/KpiPages';
 import { KpiTeamPage } from '@/features/kpis/KpiTeamPage';
 import { KpiReviewPage } from '@/features/kpis/KpiReviewPage';
@@ -101,6 +101,9 @@ const router = createBrowserRouter([
           { path: '/director/dreamers', element: <DirectorDreamersPage /> },
           { path: '/director/coaches/:coachId', element: <DirectorCoachPage /> },
           { path: '/projects', element: <ProjectsPage /> },
+          { path: '/projects/think', element: <ThinkOutLoudPage /> },
+          { path: '/projects/ideas', element: <IdeasPage /> },
+          { path: '/projects/priorities', element: <PrioritiesPage /> },
           { path: '/projects/:projectId', element: <ProjectBoardPage /> },
           { path: '/director/data', element: <DataPage /> },
           { path: '/kpis', element: <MyKpisPage /> },

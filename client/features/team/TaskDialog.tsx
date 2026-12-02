@@ -6,17 +6,20 @@ import { errorMessage } from '@/api/client';
 import { useAddComment, useDeleteComment, useDeleteTask, useTaskComments, type TaskBody } from '@/api/teamHooks';
 import { useUser } from '@/auth/AuthContext';
 import { fmtDate, relativeTime } from '@/lib/format';
-import type { ChecklistItem, ProjectDetail, Task, TaskPriority, TeamMember } from '@shared/types';
-import { InlineText, PRIORITIES, PRIORITY_LABEL, colorStyle, fmtDue, isPastDue } from './teamShared';
-
-export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
-/** Saves a change to a task; `optimistic` is shown at once. Resolves false (after a toast) when the save failed. */
-export type SaveTask = (task: Task, body: TaskBody, optimistic?: Partial<Task>) => Promise<boolean>;
+import type { TaskField, TaskFields } from '@shared/taskMerge';
+import { IMPORTANCE_WORDS, fmtDay } from '@shared/teamDates';
+import type { ProjectDetail, Task, TaskPriority, TeamMember } from '@shared/types';
+import { DueChip, RetargetPrompt, TimeSensitive } from './dueUi';
+import { changedBy, type Clash, type SaveState, type SaveTask, type TaskOp } from './taskSave';
+import { InlineText, PRIORITIES, colorStyle, todayKey } from './teamShared';
+import { TopThreeControl } from './topThree';
 
 const MAX_LABELS = 10;
 
-export function TaskDialog({ project, task, members, saveState, save, onMove, canMoveUp, canMoveDown, onClose }: {
-  project: ProjectDetail; task: Task; members: TeamMember[]; saveState: SaveState; save: SaveTask;
+export function TaskDialog({ project, task, members, saveState, save, op, clash, onClashDone, onMove, canMoveUp, canMoveDown, onClose }: {
+  project: ProjectDetail; task: Task; members: TeamMember[]; saveState: SaveState; save: SaveTask; op: TaskOp;
+  /** Someone changed the same field of this task while I was editing it (not the description: that shows by its box). */
+  clash: Clash | null; onClashDone: () => void;
   onMove: (dir: -1 | 1) => void; canMoveUp: boolean; canMoveDown: boolean; onClose: () => void;
 }) {
   const { user } = useUser();
@@ -25,37 +28,44 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
   const [confirmDelete, setConfirmDelete] = useState(false);
   const column = project.columns.find((c) => c.id === task.columnId);
   const done = !!column?.isDone;
-  const commit = (body: TaskBody, optimistic?: Partial<Task>) => save(task, body, optimistic);
+  const commit = (body: TaskBody, optimistic?: Partial<Task>, base?: Partial<TaskFields>) => save(task, body, optimistic, base);
+  const by = changedBy(task);
 
-  /* Description: typed text is a draft until it is saved; a refetch never replaces it, and a failed save keeps it. */
+  /* Title: the edit remembers the title it began from, so a change someone else made meanwhile is never overwritten. */
+  const titleBase = useRef(task.title);
+
+  /* Description: typed text is a draft until it is saved; a refetch never replaces it, and a failed save keeps it.
+     `descBase` is the description the draft builds on: when the task's description is no longer that, someone else
+     has edited it, and the draft waits for a choice instead of saving over theirs. */
   const [desc, setDesc] = useState<string | null>(null);
-  const descRef = useRef<{ draft: string | null; saving: string | null }>({ draft: null, saving: null });
+  const descBase = useRef(task.description);
+  // On a phone the banner sits below the side panel: bring it into view when it appears.
+  const clashRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (clash) clashRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [clash]);
+  const descRef = useRef<{ draft: string | null; saving: string | null; clash: boolean }>({ draft: null, saving: null, clash: false });
+  const descClash = desc != null && task.description !== descBase.current && desc.trim() !== task.description;
   descRef.current.draft = desc;
-  const saveDesc = async (text: string) => {
+  descRef.current.clash = descClash;
+  const [showTheirs, setShowTheirs] = useState(false);
+  const saveDesc = async (text: string, overTheirs = false) => {
     if (descRef.current.saving === text) return;
     if (text.trim() === task.description) { setDesc((cur) => (cur === text ? null : cur)); return; }
+    if (descRef.current.clash && !overTheirs) return; // waits for the choice in the banner
+    const base = overTheirs ? task.description : descBase.current;
     descRef.current.saving = text;
-    const ok = await commit({ description: text }, { description: text.trim() });
+    descBase.current = text.trim();
+    const outcome = await commit({ description: text }, { description: text.trim() }, { description: base });
     descRef.current.saving = null;
-    if (ok) setDesc((cur) => (cur === text ? null : cur));
+    if (outcome === 'saved') { setShowTheirs(false); setDesc((cur) => (cur === text ? null : cur)); }
+    else descBase.current = base;
   };
   // Closing with Escape never blurs the field, so whatever is still unsaved goes out as the dialog closes.
   const saveDescRef = useRef(saveDesc);
   saveDescRef.current = saveDesc;
   useEffect(() => () => { const d = descRef.current.draft; if (d != null) void saveDescRef.current(d); }, []);
+  const copyTheirs = () => { void navigator.clipboard?.writeText(task.description).then(() => toast('Copied.'), () => toast('Couldn’t copy. Select the text instead.', 'info')); };
 
-  /* Due date: typing a year passes through several valid dates, so it settles for a moment before saving. */
-  const [due, setDue] = useState<string | null>(null);
-  const dueTimer = useRef<number | undefined>(undefined);
-  const saveDue = async (value: string) => {
-    window.clearTimeout(dueTimer.current);
-    const next = value || null;
-    if (next !== task.dueOn) await commit({ dueOn: next }, { dueOn: next });
-    setDue((cur) => (cur === value ? null : cur));
-  };
-  useEffect(() => () => window.clearTimeout(dueTimer.current), []);
-
-  /* Labels */
+  /* Labels: one at a time, so two people adding labels both keep theirs. */
   const [label, setLabel] = useState('');
   const addLabel = (raw: string) => {
     const l = raw.trim().slice(0, 30);
@@ -63,32 +73,54 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
     setLabel('');
     if (task.labels.some((x) => x.toLowerCase() === l.toLowerCase())) return;
     if (task.labels.length >= MAX_LABELS) { toast(`A task can carry up to ${MAX_LABELS} labels.`, 'info'); return; }
-    const labels = [...task.labels, l];
-    void commit({ labels }, { labels });
+    void op(task, { kind: 'label', op: 'add', label: l }, { labels: [...task.labels, l] });
   };
-  const removeLabel = (l: string) => { const labels = task.labels.filter((x) => x !== l); void commit({ labels }, { labels }); };
+  const removeLabel = (l: string) => void op(task, { kind: 'label', op: 'remove', label: l }, { labels: task.labels.filter((x) => x !== l) });
   const suggestions = project.labels.filter((l) => !task.labels.includes(l)).slice(0, 8);
 
-  /* Checklist */
+  /* Checklist: every change is to one step, by its id. */
   const [item, setItem] = useState('');
-  const setChecklist = (checklist: ChecklistItem[]) => commit({ checklist }, { checklist });
   const addItem = async (e: FormEvent) => {
     e.preventDefault();
     const text = item.trim();
     if (!text) return;
     setItem('');
-    const ok = await setChecklist([...task.checklist, { text, done: false }]);
+    const ok = await op(task, { kind: 'checklist', op: 'add', text });
     if (!ok) setItem((cur) => cur || text);
   };
+  const stepWith = (id: string, change: { text?: string; done?: boolean }) => ({ checklist: task.checklist.map((c) => (c.id === id ? { ...c, ...change } : c)) });
   const ticked = task.checklist.filter((i) => i.done).length;
-  // Everything else saves as it changes; only a half-typed comment, label or step could be lost by closing.
+  // Everything else saves as it changes; only a half-typed comment, label or step, or a description waiting for a choice, could be lost by closing.
   const [commentDraft, setCommentDraft] = useState(false);
-  const dirty = commentDraft || !!label.trim() || !!item.trim();
+  const dirty = commentDraft || !!label.trim() || !!item.trim() || descClash;
 
   const del = () => remove.mutate(task.id, {
     onSuccess: () => { toast('Task deleted.'); setConfirmDelete(false); onClose(); },
     onError: (err) => toast(errorMessage(err), 'error'),
   });
+
+  /* What a clash says, field by field: their value, and mine. */
+  const today = todayKey();
+  const person = (id: number | null | undefined) => (id == null ? 'no one' : members.find((m) => m.id === id)?.name ?? 'someone else');
+  const said = (f: TaskField, v: Partial<TaskFields>): string => {
+    switch (f) {
+      case 'title': return `“${v.title}”`;
+      case 'assigneeId': return person(v.assigneeId);
+      case 'dueOn': return v.dueOn ? fmtDay(v.dueOn, today) : 'no date';
+      case 'dueKind': return v.dueKind === 'deadline' ? 'a deadline' : 'a target';
+      case 'priority': return IMPORTANCE_WORDS[v.priority ?? 'normal'];
+      default: return '';
+    }
+  };
+  const FIELD_WORDS: Record<TaskField, string> = { title: 'the title', description: 'the description', assigneeId: 'who this is assigned to', dueOn: 'the date', dueKind: 'the kind of date', priority: 'the importance' };
+  const theirFields = clash ? { title: clash.theirs.title, assigneeId: clash.theirs.assignee?.id ?? null, dueOn: clash.theirs.dueOn, dueKind: clash.theirs.dueKind, priority: clash.theirs.priority } : {};
+  const useMine = () => {
+    if (!clash) return;
+    const mine = clash.mine as TaskBody;
+    const optimistic: Partial<Task> = { ...('title' in mine ? { title: mine.title } : {}), ...('dueOn' in mine ? { dueOn: mine.dueOn } : {}), ...('dueKind' in mine ? { dueKind: mine.dueKind } : {}), ...('priority' in mine ? { priority: mine.priority } : {}), ...('assigneeId' in mine ? { assignee: members.find((m) => m.id === mine.assigneeId) ?? null } : {}) };
+    onClashDone();
+    void commit(mine, optimistic);
+  };
 
   const head = (
     <span className="tm-dialog-head" style={colorStyle(project.color)}>
@@ -103,11 +135,15 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
   );
 
   return (
-    <Modal open onClose={onClose} title={head} size="lg" dirty={dirty} discardTitle="Close without adding what you typed?" discardBody="A comment, label or checklist step you started has not been added yet. Everything else is saved.">
+    <Modal open onClose={onClose} title={head} size="lg" dirty={dirty}
+      discardTitle={descClash ? 'Close without saving your description?' : 'Close without adding what you typed?'}
+      discardBody={descClash ? `${by} edited the description while you were writing, so yours has not been saved. Closing now drops what you wrote.` : 'A comment, label or checklist step you started has not been added yet. Everything else is saved.'}>
       <div className="tm-task" data-testid="task-dialog">
         <div className="tm-task-title">
           <InlineText value={task.title} label="Edit title" maxLength={300} className="tm-task-title-text" testId="task-title"
-            onSave={(title) => commit({ title }, { title })} />
+            onEdit={(v) => { titleBase.current = v; }}
+            onSave={(title) => commit({ title }, { title }, { title: titleBase.current }).then((o) => o !== 'failed')} />
+          {!done && <div className="tm-task-flags"><TimeSensitive task={task} done={done} /></div>}
         </div>
 
         <div className="tm-task-side">
@@ -127,28 +163,19 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
               {members.map((m) => <option key={m.id} value={m.id}>{m.id === user.id ? `${m.name} (me)` : m.name}</option>)}
             </select>
           </label>
-          <div className="tm-prop tm-prop-mwide">
-            <label htmlFor="tm-task-due">Due date</label>
-            <div className="row">
-              <input id="tm-task-due" type="date" value={due ?? task.dueOn ?? ''} data-testid="task-due"
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setDue(v);
-                  window.clearTimeout(dueTimer.current);
-                  if (v) dueTimer.current = window.setTimeout(() => void saveDue(v), 700);
-                }}
-                onBlur={() => { if (due != null) void saveDue(due); }} />
-              {(due ?? task.dueOn) && <Button variant="ghost" size="sm" onClick={() => { setDue(''); void saveDue(''); }} data-testid="task-due-clear">Clear</Button>}
-            </div>
-            {task.dueOn && !done && isPastDue(task.dueOn) && <span className="tm-pastdue tiny">Was due {fmtDue(task.dueOn)}</span>}
+          <div className="tm-prop tm-prop-mwide" data-testid="task-due">
+            <span>Date</span>
+            <div><DueChip task={task} done={done} emptyLabel="Add a date" /></div>
+            <RetargetPrompt task={task} done={done} short />
           </div>
           <label className="tm-prop">
-            <span>Priority</span>
+            <span>Importance</span>
             <select value={task.priority} data-testid="task-priority"
               onChange={(e) => { const priority = e.target.value as TaskPriority; void commit({ priority }, { priority }); }}>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+              {PRIORITIES.map((p) => <option key={p} value={p}>{IMPORTANCE_WORDS[p]}</option>)}
             </select>
           </label>
+          {!done && <TopThreeControl task={task} />}
           <div className="tm-prop tm-prop-wide">
             <span id="tm-labels-title">Labels</span>
             {task.labels.length > 0 && (
@@ -182,11 +209,41 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
         </div>
 
         <div className="tm-task-main">
+          {clash && (
+            <div className="tm-clash" role="status" data-testid="task-clash" ref={clashRef}>
+              <IconInfo />
+              <div className="tm-clash-text">
+                {clash.fields.map((f) => <p key={f}>{clash.by} changed {FIELD_WORDS[f]} to {said(f, theirFields)} while you were editing.</p>)}
+                <div className="row-wrap">
+                  <Button variant="secondary" size="sm" onClick={onClashDone} data-testid="clash-keep">Keep {clash.by}’s</Button>
+                  <Button variant="secondary" size="sm" onClick={useMine} data-testid="clash-mine">Use mine: {clash.fields.map((f) => said(f, clash.mine)).join(', ')}</Button>
+                </div>
+              </div>
+            </div>
+          )}
           <section className="tm-block">
             <label className="tm-block-title" htmlFor="tm-task-desc">Description</label>
             <TextArea id="tm-task-desc" value={desc ?? task.description} maxLength={8000} rows={3} placeholder="Add more detail, links or context…" data-testid="task-description"
-              onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null) void saveDesc(desc); }} />
-            {desc != null && saveState === 'error' && <div className="tm-keep small"><IconInfo /> This has not been saved yet. Your text is still here — click outside the box to try again.</div>}
+              onChange={(e) => { if (desc == null) descBase.current = task.description; setDesc(e.target.value); }} onBlur={() => { if (desc != null) void saveDesc(desc); }} />
+            {descClash ? (
+              <div className="tm-clash" role="status" data-testid="desc-clash">
+                <IconInfo />
+                <div className="tm-clash-text">
+                  <p>{by} also edited this description. Your text is still here.</p>
+                  <div className="row-wrap">
+                    <Button variant="secondary" size="sm" aria-expanded={showTheirs} onClick={() => setShowTheirs((v) => !v)} data-testid="desc-show-theirs">{showTheirs ? `Hide ${by}’s version` : `Show ${by}’s version`}</Button>
+                    <Button variant="secondary" size="sm" onClick={() => void saveDesc(desc!, true)} data-testid="desc-save-mine">Save mine instead</Button>
+                    <Button variant="secondary" size="sm" onClick={() => { setShowTheirs(false); setDesc(null); }} data-testid="desc-use-theirs">Use {by}’s</Button>
+                  </div>
+                  {showTheirs && (
+                    <div className="tm-clash-theirs" data-testid="desc-theirs">
+                      <p>{task.description || <span className="muted">(empty)</span>}</p>
+                      <Button variant="ghost" size="sm" onClick={copyTheirs}>Copy</Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : desc != null && saveState === 'error' && <div className="tm-keep small"><IconInfo /> This has not been saved yet. Your text is still here — click outside the box to try again.</div>}
           </section>
 
           <section className="tm-block">
@@ -198,11 +255,14 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
               <>
                 <div className="tm-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin={0} aria-valuemax={task.checklist.length} aria-valuenow={ticked}><span style={{ width: `${(ticked / task.checklist.length) * 100}%` }} /></div>
                 <ul className="tm-checklist">
-                  {task.checklist.map((c, i) => (
-                    <li key={`${i}-${c.text}`} className={c.done ? 'is-done' : undefined} data-testid="checklist-item">
-                      <Check checked={c.done} label={c.text} onChange={(v) => void setChecklist(task.checklist.map((x, j) => (j === i ? { ...x, done: v } : x)))} />
-                      <span className="grow">{c.text}</span>
-                      <Button variant="ghost" size="sm" icon aria-label={`Remove “${c.text}”`} onClick={() => void setChecklist(task.checklist.filter((_, j) => j !== i))}><IconX /></Button>
+                  {task.checklist.map((c) => (
+                    <li key={c.id} className={c.done ? 'is-done' : undefined} data-testid="checklist-item">
+                      <Check checked={c.done} label={c.text} onChange={(v) => void op(task, { kind: 'checklist', op: 'toggle', itemId: c.id, done: v }, stepWith(c.id, { done: v }))} />
+                      <span className="grow tm-step-text">
+                        <InlineText value={c.text} label="Edit step" maxLength={200} testId="checklist-text"
+                          onSave={(text) => op(task, { kind: 'checklist', op: 'rename', itemId: c.id, text }, stepWith(c.id, { text }))} />
+                      </span>
+                      <Button variant="ghost" size="sm" icon aria-label={`Remove “${c.text}”`} onClick={() => void op(task, { kind: 'checklist', op: 'remove', itemId: c.id }, { checklist: task.checklist.filter((x) => x.id !== c.id) })}><IconX /></Button>
                     </li>
                   ))}
                 </ul>
@@ -217,7 +277,7 @@ export function TaskDialog({ project, task, members, saveState, save, onMove, ca
           <Comments taskId={task.id} onDraft={setCommentDraft} />
 
           <div className="tm-task-foot">
-            <span className="muted tiny">Added by {task.createdBy.name} on {fmtDate(task.createdAt)} · updated {relativeTime(task.updatedAt)}</span>
+            <span className="muted tiny">Added by {task.createdBy.name} on {fmtDate(task.createdAt)} · updated {relativeTime(task.updatedAt)}{task.updatedBy ? ` by ${task.updatedBy.name}` : ''}</span>
             <Button variant="ghost" size="sm" className="tm-danger-link" onClick={() => setConfirmDelete(true)} data-testid="task-delete"><IconTrash /> Delete task</Button>
           </div>
         </div>

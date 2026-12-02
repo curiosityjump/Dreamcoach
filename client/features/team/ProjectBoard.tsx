@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { Avatar, Button, Card, Chip, Check, ConfirmDialog, Dropdown, EmptyState, Field, LoadingPage, Modal, ModalCancel, Segmented, TextInput } from '@/components/ui';
-import { IconArchive, IconArrowLeft, IconCalendar, IconCheck, IconChevronDown, IconEdit, IconFlag, IconInfo, IconList, IconMessage, IconMore, IconPlus, IconSearch, IconTrash, IconX } from '@/components/icons';
+import { IconArchive, IconArrowLeft, IconCheck, IconChevronDown, IconEdit, IconFlag, IconList, IconMessage, IconMore, IconPlus, IconSearch, IconTrash, IconX } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { ApiRequestError, errorMessage } from '@/api/client';
-import { useAddColumn, useCreateTask, useDeleteColumn, useDeleteProject, useProject, useTeamMembers, useUpdateColumn, useUpdateProject, useUpdateTask } from '@/api/teamHooks';
+import { useAddColumn, useCreateTask, useDeleteColumn, useDeleteProject, useOrderColumn, useProject, useTeamMembers, useUpdateColumn, useUpdateProject } from '@/api/teamHooks';
 import { useUser } from '@/auth/AuthContext';
 import { plural } from '@/lib/format';
+import { IMPORTANCE_WORDS } from '@shared/teamDates';
 import type { ProjectColumn, ProjectDetail, Task } from '@shared/types';
-import { InlineText, PRIORITY_LABEL, PRIORITY_RANK, ProjectDialog, colorStyle, fmtDue, isPastDue } from './teamShared';
-import { TaskDialog, type SaveState, type SaveTask } from './TaskDialog';
+import { DateSheetHost, DueChip, TimeSensitive } from './dueUi';
+import { Prioritizer } from './Prioritizer';
+import { useTaskSaver, type Clash } from './taskSave';
+import { InlineText, PRIORITY_RANK, ProjectDialog, colorStyle } from './teamShared';
+import { TaskDialog } from './TaskDialog';
+import { TopBadges } from './topThree';
 
 type View = 'board' | 'list';
 interface Filters { assignee: string; labels: string[]; hideDone: boolean; search: string }
@@ -57,18 +61,15 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   const { user } = useUser();
   const { toast } = useToast();
   const nav = useNavigate();
-  const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const members = useTeamMembers();
   const updateProject = useUpdateProject();
   const deleteProject = useDeleteProject();
-  const updateTask = useUpdateTask();
   const addColumn = useAddColumn(project.id);
   const moveColumn = useUpdateColumn(project.id);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [dialog, setDialog] = useState<'edit' | 'column' | 'delete' | null>(null);
   const [columnName, setColumnName] = useState('');
-  const [saveState, setSaveState] = useState<SaveState>('idle');
   const fail = (err: unknown) => toast(errorMessage(err), 'error');
 
   const [fallbackView] = useState(defaultView);
@@ -81,31 +82,19 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   const doneIds = useMemo(() => new Set(columns.filter((c) => c.isDone).map((c) => c.id)), [columns]);
   const tasks = useMemo(() => [...project.tasks].sort(byPosition), [project.tasks]);
 
-  /* ---------- Saving tasks: shown at once, confirmed by the server, rolled back with its message ---------- */
-  const key = ['team', 'project', project.id];
-  const pending = useRef(0);
-  const patchTask = (taskId: number, patch: Partial<Task>) =>
-    qc.setQueryData<ProjectDetail>(key, (p) => p && { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? { ...t, ...patch } : t)) });
-  const save: SaveTask = async (task, body, optimistic) => {
-    pending.current += 1;
-    setSaveState('saving');
-    await qc.cancelQueries({ queryKey: key });
-    if (optimistic) patchTask(task.id, optimistic);
-    try {
-      const saved = await updateTask.mutateAsync({ id: task.id, ...body });
-      pending.current -= 1;
-      // While another change is still on its way, a refetch or this answer would briefly undo it on screen.
-      if (pending.current > 0) await qc.cancelQueries({ queryKey: key });
-      else { patchTask(task.id, saved); setSaveState('saved'); }
+  /* ---------- Saving tasks: shown at once, confirmed by the server, never over someone else's change (taskSave.ts) ---------- */
+  const openId = useRef<number | null>(null);
+  /** Both of us changed the same thing on the open task: the dialog shows the choice. */
+  const [clash, setClash] = useState<Clash | null>(null);
+  const { save, op, state: saveState, setState: setSaveState } = useTaskSaver({
+    onClash: (c) => {
+      if (openId.current !== c.theirs.id) return false;
+      // A description clash shows itself in the dialog, beside the text that is still in the box.
+      const fields = c.fields.filter((f) => f !== 'description');
+      if (fields.length) setClash({ ...c, fields });
       return true;
-    } catch (err) {
-      pending.current -= 1;
-      setSaveState('error');
-      toast(errorMessage(err), 'error');
-      void qc.invalidateQueries({ queryKey: key });
-      return false;
-    }
-  };
+    },
+  });
   /** Put a task in a column, before another task (null = at the end). */
   const move = (task: Task, columnId: number, beforeId: number | null) => {
     const others = tasks.filter((t) => t.columnId === columnId && t.id !== task.id);
@@ -125,9 +114,9 @@ function ProjectView({ project }: { project: ProjectDetail }) {
     if (!target || target.id === task.columnId) return;
     const from = task.columnId;
     const end = (columnId: number) => positionBefore(tasks.filter((t) => t.columnId === columnId && t.id !== task.id), null);
-    void save(task, { columnId: target.id, beforeTaskId: null }, { columnId: target.id, position: end(target.id) }).then((ok) => {
-      if (!ok) return;
-      toast(done ? `Done: ${task.title}` : `Back in ${target.name}: ${task.title}`, 'success', {
+    void save(task, { columnId: target.id, beforeTaskId: null }, { columnId: target.id, position: end(target.id) }).then((outcome) => {
+      if (outcome !== 'saved') return;
+      toast(done ? `Done: ${task.title}${task.topFor.length ? '. It leaves top 3 lists while it is done' : ''}` : `Back in ${target.name}: ${task.title}`, 'success', {
         action: { label: 'Undo', onClick: () => void save({ ...task, columnId: target.id }, { columnId: from, beforeTaskId: null }, { columnId: from, position: task.position }) },
       });
     });
@@ -155,7 +144,8 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   /* ---------- The open task (?task=<id>) ---------- */
   const taskParam = params.get('task');
   const openTask = taskParam ? tasks.find((t) => t.id === Number(taskParam)) : undefined;
-  const openTaskId = (taskId: number | null) => { setSaveState('idle'); setParam('task', taskId == null ? null : String(taskId)); };
+  openId.current = openTask?.id ?? null;
+  const openTaskId = (taskId: number | null) => { setSaveState('idle'); setClash(null); setParam('task', taskId == null ? null : String(taskId)); };
   useEffect(() => {
     if (taskParam && !openTask) { toast('That task is no longer in this project.', 'info'); setParam('task', null); }
   }, [taskParam, !openTask]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -241,14 +231,17 @@ function ProjectView({ project }: { project: ProjectDetail }) {
         </div>
       )}
 
-      {view === 'board'
-        ? <Board project={project} columns={columns} tasks={tasks} matches={matches} filters={filters} onOpen={openTaskId} onMove={move} onDone={onDone} />
-        : <TaskList project={project} columns={columns} tasks={visible} total={tasks.length} matches={matches} onOpen={openTaskId} onDone={onDone} onClear={() => setFilters(NO_FILTERS)} />}
+      <DateSheetHost save={save} find={(taskId) => tasks.find((t) => t.id === taskId)}>
+        {view === 'board'
+          ? <Board project={project} columns={columns} tasks={tasks} matches={matches} filters={filters} onOpen={openTaskId} onMove={move} onDone={onDone} />
+          : <TaskList project={project} columns={columns} tasks={visible} total={tasks.length} matches={matches} onOpen={openTaskId} onDone={onDone} onClear={() => setFilters(NO_FILTERS)} />}
 
-      {openTask && (
-        <TaskDialog key={openTask.id} project={project} task={openTask} members={members.data ?? []} saveState={saveState} save={save}
-          onMove={moveOpen} canMoveUp={at > 0} canMoveDown={at >= 0 && at < siblings.length - 1} onClose={() => openTaskId(null)} />
-      )}
+        {openTask && (
+          <TaskDialog key={openTask.id} project={project} task={openTask} members={members.data ?? []} saveState={saveState} save={save} op={op}
+            clash={clash?.theirs.id === openTask.id ? clash : null} onClashDone={() => setClash(null)}
+            onMove={moveOpen} canMoveUp={at > 0} canMoveDown={at >= 0 && at < siblings.length - 1} onClose={() => openTaskId(null)} />
+        )}
+      </DateSheetHost>
       {dialog === 'edit' && <ProjectDialog project={project} onClose={() => setDialog(null)} />}
       <Modal open={dialog === 'column'} onClose={() => { setDialog(null); setColumnName(''); }} title="Add a column" dirty={!!columnName.trim() && !addColumn.isPending}>
         <form className="stack" onSubmit={submitColumn}>
@@ -307,6 +300,8 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
   const update = useUpdateColumn(project.id);
   const remove = useDeleteColumn(project.id);
   const create = useCreateTask(project.id);
+  const order = useOrderColumn(project.id);
+  const [ordering, setOrdering] = useState(false);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
   const list = useRef<HTMLDivElement>(null);
@@ -358,6 +353,7 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
             onClick={() => update.mutate({ columnId: column.id, isDone: !column.isDone }, { onSuccess: () => toast(column.isDone ? `Tasks in ${column.name} are open again.` : `Tasks in ${column.name} now count as done.`), onError: fail })}>
             <IconCheck /> {column.isDone ? 'Stop counting as done' : 'Mark as the done column'}
           </button>
+          <button type="button" className="menu-item" disabled={tasks.length < 2} data-testid="column-order" onClick={() => setOrdering(true)}><IconList /> Put in order…</button>
           <button type="button" className="menu-item" disabled={index === 0} data-testid="column-left" onClick={() => update.mutate({ columnId: column.id, position: index - 1 }, { onError: fail })}><IconArrowLeft /> Move left</button>
           <button type="button" className="menu-item" disabled={index === count - 1} data-testid="column-right" onClick={() => update.mutate({ columnId: column.id, position: index + 1 }, { onError: fail })}><IconArrowLeft style={{ transform: 'scaleX(-1)' }} /> Move right</button>
           <button type="button" className="menu-item menu-item-danger" data-testid="column-delete" onClick={() => remove.mutate(column.id, { onSuccess: () => toast('Column deleted.'), onError: fail })}><IconTrash /> Delete column</button>
@@ -384,7 +380,7 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
 
       {adding ? (
         <form className="tm-add-form" onSubmit={submit} ref={form}>
-          <TextInput autoFocus ref={input} enterKeyHint="done" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What needs doing?" aria-label={`New task in ${column.name}`} data-testid="add-task-input"
+          <TextInput autoFocus ref={input} enterKeyHint="done" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What’s the task?" aria-label={`New task in ${column.name}`} data-testid="add-task-input"
             onKeyDown={(e) => { if (e.key === 'Escape') { setAdding(false); setTitle(''); } }}
             onBlur={() => { if (!title.trim()) setAdding(false); }} />
           <div className="row">
@@ -395,13 +391,17 @@ function BoardColumn({ project, column, index, count, tasks, matches, filters, d
       ) : (
         <button type="button" className="tm-add" onClick={() => setAdding(true)} data-testid="add-task"><IconPlus /> Add a task</button>
       )}
+      {ordering && (
+        <Prioritizer title={`Put ${column.name} in order`} doneLabel="Use this order" items={tasks.map((t) => ({ id: t.id, title: t.title, sub: t.assignee?.name }))}
+          onClose={() => setOrdering(false)}
+          onDone={(taskIds) => order.mutateAsync({ columnId: column.id, taskIds }).then(() => { setOrdering(false); toast(`${column.name} is in the new order, for everyone.`); }, fail)} />
+      )}
     </section>
   );
 }
 
 function TaskCard({ task: t, done, dragging, onOpen, onDone, onDragStart }: { task: Task; done: boolean; dragging: boolean; onOpen: () => void; onDone?: SetDone; onDragStart: () => void }) {
   const ticked = t.checklist.filter((c) => c.done).length;
-  const pastDue = !done && isPastDue(t.dueOn);
   const flagged = t.priority === 'high' || t.priority === 'urgent';
   return (
     // The whole card opens the task for a mouse or finger; the title is the real button for keyboards and screen readers.
@@ -414,11 +414,13 @@ function TaskCard({ task: t, done, dragging, onOpen, onDone, onDragStart }: { ta
         <button type="button" className="tm-card-title" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{t.title}</button>
       </div>
       <div className="tm-card-meta">
-        {flagged && <span className={`tm-meta tm-priority tm-priority-${t.priority}`} title={`${PRIORITY_LABEL[t.priority]} priority`}><IconFlag /> {PRIORITY_LABEL[t.priority]}<span className="sr-only"> priority</span></span>}
-        {t.dueOn && <span className={`tm-meta tm-due${pastDue ? ' tm-pastdue' : ''}`} data-testid="task-card-due"><IconCalendar /> <span className="sr-only">Due </span>{fmtDue(t.dueOn)}{pastDue && <span className="sr-only"> (past due)</span>}</span>}
+        <TimeSensitive task={t} done={done} />
+        {flagged && <span className="tm-meta tm-priority" title={`Importance: ${IMPORTANCE_WORDS[t.priority]}`}><IconFlag /> <span className="sr-only">Importance: </span>{IMPORTANCE_WORDS[t.priority]}</span>}
+        <span data-testid="task-card-due" className="tm-card-due"><DueChip task={t} done={done} short /></span>
         {t.checklist.length > 0 && <span className="tm-meta tnum" title="Checklist"><IconCheck /> {ticked}/{t.checklist.length}<span className="sr-only"> checklist steps done</span></span>}
         {t.comments > 0 && <span className="tm-meta tnum" title={plural(t.comments, 'comment')}><IconMessage /> {t.comments}<span className="sr-only"> {t.comments === 1 ? 'comment' : 'comments'}</span></span>}
         <span className="grow" />
+        {!done && <TopBadges topFor={t.topFor} />}
         {t.assignee && <span title={t.assignee.name}><Avatar initials={t.assignee.initials} size="sm" /><span className="sr-only">Assigned to {t.assignee.name}</span></span>}
       </div>
     </div>
@@ -429,7 +431,7 @@ function TaskCard({ task: t, done, dragging, onOpen, onDone, onDragStart }: { ta
 
 type SortKey = 'status' | 'due' | 'priority';
 
-const SORT_LABEL: Record<SortKey, string> = { status: 'Status', due: 'Due date', priority: 'Priority' };
+const SORT_LABEL: Record<SortKey, string> = { status: 'Status', due: 'Date', priority: 'Importance' };
 
 function TaskList({ project, columns, tasks, total, matches, onOpen, onDone, onClear }: {
   project: ProjectDetail; columns: ProjectColumn[]; tasks: Task[]; total: number; matches: (t: Task) => boolean;
@@ -500,7 +502,7 @@ function TaskList({ project, columns, tasks, total, matches, onOpen, onDone, onC
       </div>
       <div className="table-wrap">
         <table className={`table tm-table table-stack${grouped ? ' is-grouped' : ''}`}>
-          <thead><tr><th>Task</th>{head('status', 'Status')}<th>Assignee</th>{head('due', 'Due')}{head('priority', 'Priority')}<th>Labels</th></tr></thead>
+          <thead><tr><th>Task</th>{head('status', 'Status')}<th>Assignee</th>{head('due', 'Date')}{head('priority', 'Importance')}<th>Labels</th></tr></thead>
           {groups.map((g) => (
             <tbody key={g.column?.id ?? 'all'}>
               {g.column && (
@@ -510,7 +512,6 @@ function TaskList({ project, columns, tasks, total, matches, onOpen, onDone, onC
               )}
               {g.rows.map((t) => {
                 const col = column.get(t.columnId);
-                const pastDue = !col?.isDone && isPastDue(t.dueOn);
                 const flagged = t.priority === 'high' || t.priority === 'urgent';
                 return (
                   <tr key={t.id} className="clickable" onClick={() => onOpen(t.id)} data-testid="task-row">
@@ -519,11 +520,12 @@ function TaskList({ project, columns, tasks, total, matches, onOpen, onDone, onC
                         {onDone && <span className="tm-tick" onClick={(e) => e.stopPropagation()} data-testid="task-tick"><Check checked={!!col?.isDone} label={`Mark “${t.title}” as done`} onChange={(v) => onDone(t, v)} /></span>}
                         <button type="button" className={`tm-rowbtn${col?.isDone ? ' is-done' : ''}`} onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.title}</button>
                       </span>
+                      {!col?.isDone && <span className="tm-row-badges"><TimeSensitive task={t} done={false} /><TopBadges topFor={t.topFor} /></span>}
                     </td>
                     <td className="tm-cell-status"><Chip className={col?.isDone ? 'chip-success' : undefined}>{col?.isDone && <IconCheck />}{col?.name ?? '—'}</Chip></td>
                     <td className={t.assignee ? undefined : 'tm-cell-quiet'}>{t.assignee ? <span className="row tm-nowrap"><Avatar initials={t.assignee.initials} size="sm" /> {t.assignee.name}</span> : <span className="muted">Unassigned</span>}</td>
-                    <td className={`tm-nowrap${t.dueOn ? '' : ' tm-cell-quiet'}`}>{t.dueOn ? <span className={pastDue ? 'tm-pastdue' : undefined}><span className="tm-phone-only">Due </span>{fmtDue(t.dueOn)}{pastDue && ' · past due'}</span> : <span className="muted">—</span>}</td>
-                    <td className={`tm-nowrap${flagged ? '' : ' tm-cell-quiet'}`}>{flagged ? <span className={`tm-meta tm-priority tm-priority-${t.priority}`}><IconFlag /> {PRIORITY_LABEL[t.priority]}</span> : <span className="muted">{PRIORITY_LABEL[t.priority]}</span>}</td>
+                    <td className={`tm-nowrap${t.dueOn ? '' : ' tm-cell-quiet'}`} data-testid="task-row-due">{t.dueOn ? <DueChip task={t} done={!!col?.isDone} short /> : <span className="muted">—</span>}</td>
+                    <td className={`tm-nowrap${flagged ? '' : ' tm-cell-quiet'}`}>{flagged ? <span className="tm-meta tm-priority"><IconFlag /> {IMPORTANCE_WORDS[t.priority]}</span> : <span className="muted">{IMPORTANCE_WORDS[t.priority]}</span>}</td>
                     <td className={t.labels.length ? undefined : 'tm-cell-quiet'}><div className="row-wrap">{t.labels.map((l) => <Chip key={l} className="tm-label">{l}</Chip>)}</div></td>
                   </tr>
                 );

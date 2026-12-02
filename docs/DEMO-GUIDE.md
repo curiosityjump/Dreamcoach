@@ -181,3 +181,38 @@ Sign in as `alicia@dreamcoach.demo` and open **Dream Journal** (phone: **Dreams*
 
 A database that already held demo data before the Dream Journal shows only the four focus dreams until the
 demo data is reset.
+
+## Team projects tour (Maya, then Jordan)
+
+Projects are for coaches and the Director only. Sign in as `maya@dreamcoach.demo` and open
+**Projects**.
+
+1. **My tasks** comes first. Passed targets are folded under **Ready when you are**; open it, give
+   one task **Tomorrow** with a single tap (Undo is in the message), then try **Fresh start**: the
+   rest get new targets spread over the next two weeks, deadlines are left alone, and Undo puts
+   them back.
+2. **My top 3** shows Maya's two picks. **Add a task** picks another (a fourth says which one
+   would drop off), the arrows reorder, and **Help me choose** asks "Which comes first?" for two
+   tasks at a time (up to seven tasks); nothing changes until you accept the result. **Team top
+   3** shows everyone's lists.
+3. Open **Dream Series graduation**. Dates read "Target Dec 14" or "Deadline Dec 9"; **Choose a
+   guest speaker** is the one red **Time-sensitive** chip (Critical, deadline missed), and the
+   project card says "1 missed deadline" as a fact. No "overdue" or "urgent" anywhere.
+4. Tap any date: one sheet with quick picks (Today, Tomorrow, Next week, In two weeks, In a month),
+   a month calendar, **This is a deadline**, and **No date**. Every pick saves at once with Undo.
+5. A column's menu has **Put in order**: the same two-at-a-time questions sort the column for the
+   whole team.
+6. **Ideas for later** holds three sample ideas. Add one, open it, and **Move to a project** puts
+   it in a column as a task; **Start a project from it** turns another into a project.
+7. **Think out loud** (shown when the server has `ANTHROPIC_API_KEY`). The panel at the top says
+   exactly what is sent and that nothing about dreamers ever is. Write a few sentences about the
+   graduation (for example "the deposit for the room is paid now, and I'd like to film the evening
+   one day"), press **Sort it out**, untick anything you don't want, or write what to change and
+   **Revise the plan**. An update to an existing task shows its checklist and dates before and
+   after. **Set it up** lists what was made, with links. Demo accounts share a daily allowance.
+8. Open the same task in two windows (Maya and Daniel), tick different steps in each: both ticks
+   stay. Change the description in both: the second save shows both texts and lets you keep
+   either.
+9. Sign in as **Jordan** (`director@dreamcoach.demo`). The Director sees the same projects and
+   lists. If someone uses Think out loud more than the hourly limit, an alert on **Projects** says
+   who was paused, with **Resume**.

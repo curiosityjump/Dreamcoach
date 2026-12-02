@@ -205,3 +205,40 @@ typing. `client/features/dreamer/drafts.tsx` holds the conventions:
 - A dream's title can now be private (an Only-me dream). A page that keeps the last list while it reloads
   (`useLastKnown`) must drop dreams with `isPrivate` the moment private entries are hidden, and a dream's own
   page covers itself (title and tab title too) while keeping its drafts mounted underneath (`hidden` + `inert`).
+
+## Team projects (coaches and the Director)
+
+Everything under `/projects` lives in `client/features/team/` with styles in `client/styles/features/team.css`
+(`tm-` prefix). The reasoning is in `docs/DECISIONS.md` #63–72; the rules below are what a page must keep to.
+
+- **Saving a task goes through `useTaskSaver()` (`taskSave.ts`), never a bare PATCH.** It queues changes per task,
+  sends the `rev` the edit started from, and on a 409 lets `shared/taskMerge.ts` decide: someone changed
+  something else → sent again silently; both changed the same thing → a *clash*, shown as a choice
+  (`TaskDialog`'s banners), with nothing overwritten. A draft that began earlier (title, description) passes the
+  value it began from as `base`. Checklist steps and labels are single-item operations (`op(...)`), keyed by the
+  step's id. A PATCH must never carry `labels` or `checklist`.
+- **Dates.** A date is a Target or a Deadline, and the words come only from `shared/teamDates.ts`
+  (`dueState`, `dueWords`, `isTimeSensitive`). Show a date with `DueChip` (`dueUi.tsx`); inside a
+  `DateSheetHost` it is a button that opens the one `DateSheet`, and `RetargetPrompt` / `FreshStart` use the same
+  save with the same Undo toast. No "past due", "was due", "overdue" or "urgent" in the UI: a passed target is
+  "Ready when you are" in violet, a missed deadline is amber, and red is only the "Time-sensitive" chip. The stored
+  priority values are shown as importance with `IMPORTANCE_WORDS`.
+- **Top 3** (`topThree.tsx`): `useMyTop()` is the only writer (it sends the person's whole list, with Undo);
+  `TopBadges`, `TopSlots`, `TopThreeControl` show it. Nobody edits someone else's list.
+- **Prioritizer** (`Prioritizer.tsx`): give it `{ id, title, sub }[]`; it asks every pair once
+  (`shared/prioritize.ts`), shows the result, and calls `onDone(orderedIds)` only when the person presses the
+  button. Used for "Help me choose" (top 3) and a column's "Put in order…".
+- **Ideas for later** (`IdeasPage.tsx`) are not tasks: they appear on no board, list or count.
+- **Think out loud** (`ThinkOutLoudPage.tsx`): the "What is sent" panel is always on screen above the button and
+  its wording matches what `server/teamThink.ts` really sends; change them together. The draft and the plan in
+  progress live in `localStorage` under `dc.think.<userId>` and are cleared after set-up. Only the plan's core
+  fields go back to the server (`core()`), plus, for an update, `removeItemIds` taken from the same
+  `previewUpdate` the card showed and `rev` from its `before` picture (a task changed since is left out). On a
+  revision, items the person unticked stay unticked when the same item comes back (`sameKey`). The entry button
+  is rendered only when `/team/think/status` says `ai` or `sample` (`sample` is the test planner, never in
+  production).
+- **Dates** (`dueUi.tsx`): one date toast at a time; an older date toast's Undo does nothing once the same page
+  has made a newer date change. Fresh start sends each task's `rev` and says which tasks kept their date.
+- **Prioritizer** `current` prop: the ids the list holds now; the result names any that would come off.
+- End-to-end tests: `tests/e2e/team-flow.spec.ts`; the phone walk in `tests/e2e/mobile-layout.spec.ts` covers the
+  date sheet, the Prioritizer, ideas, the team's top 3 and both Think out loud steps.

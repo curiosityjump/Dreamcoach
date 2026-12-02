@@ -56,6 +56,32 @@ personal information. This document is honest about the gap.
 10. **Dependencies.** Pin and scan dependencies; set up CI running typecheck,
     API tests and the E2E suite.
 
+## Think out loud: what goes to an outside service
+
+Think out loud (team projects, staff only) is the one feature that sends content to a third
+party. When a coach or Director presses "Sort it out", the server sends Anthropic's API the
+person's own words, today's date, the team's first names and roles, and the team's open projects,
+tasks and ideas for later (capped; see DECISIONS #69). It is off unless `ANTHROPIC_API_KEY` is
+set; with it, the demo realm uses the model too, limited to 200 plans a day for all demo accounts
+together (DECISIONS #72).
+
+- **Never sent:** task comments, and anything from the dreamer side of the app. The context is
+  built from the team tables only.
+- **Names:** every word of every dreamer's name (first name, last name, a one-word name, any
+  order, case or accents) and their email address is kept out. A task, step, idea, project name,
+  column or label that mentions a dreamer is sent only as a placeholder; in the person's own words
+  each name becomes "[name removed]". **Limit:** a nickname, a misspelt name or a description of
+  someone without their name is not caught, and a teammate's name that a dreamer shares is kept.
+  The screen says what is sent and asks staff to leave dreamers out. Treat the box like an email
+  to an outside supplier.
+- **Stored:** nothing on the server between plan and set-up, and nothing from a request in the
+  logs; the caps keep only who asked and when (`team_ai_calls`, two days). The draft and the plan
+  in progress are kept in the person's browser until set-up. Anthropic's own retention applies to
+  what it receives.
+- **Abuse and cost:** 60 requests per person per hour, then a pause until a Director resumes
+  (DECISIONS #71); 200 a day for the whole demo; one request at a time per person; a request is
+  held to 300,000 characters and its body to 512 KB.
+
 ## Functional limitations of the prototype
 
 - Invite links are bearer links: anyone holding an active link can create an account with the views

@@ -1,4 +1,4 @@
-/** Small pieces the team project pages share: colours, due-date helpers, inline text editing and the project form. */
+/** Small pieces the team project pages share: colours, today's date, inline text editing and the project form. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Field, Modal, ModalCancel, TextArea, TextInput } from '@/components/ui';
 import { IconCheck } from '@/components/icons';
@@ -7,7 +7,7 @@ import { errorMessage } from '@/api/client';
 import { useOrgs } from '@/api/adminHooks';
 import { PROJECT_COLORS, useCreateProject, useUpdateProject, type ProjectBody } from '@/api/teamHooks';
 import { useUser } from '@/auth/AuthContext';
-import { dayKey, fmtDate } from '@/lib/format';
+import { dayKey } from '@/lib/format';
 import type { ProjectDetail, ProjectSummary, TaskPriority } from '@shared/types';
 
 /* ---------- Colours (all from tokens.css) ---------- */
@@ -22,34 +22,22 @@ const COLOR_VARS: Record<string, { color: string; tint: string; label: string }>
 export const projectColor = (name: string) => COLOR_VARS[name] ?? COLOR_VARS.teal!;
 export const colorStyle = (name: string) => ({ '--tm-color': projectColor(name).color, '--tm-tint': projectColor(name).tint }) as React.CSSProperties;
 
-/* ---------- Dates and priority ---------- */
+/* ---------- Dates and importance ---------- */
+/** Today in this browser's time zone, YYYY-MM-DD. Every date helper in shared/teamDates.ts takes it as `today`. */
 export const todayKey = () => dayKey(new Date().toISOString());
-const addDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d.toISOString()); };
-/** A YYYY-MM-DD due date as "Dec 4" (or Today / Tomorrow / Yesterday). */
-export function fmtDue(dueOn: string): string {
-  if (dueOn === todayKey()) return 'Today';
-  if (dueOn === addDays(1)) return 'Tomorrow';
-  if (dueOn === addDays(-1)) return 'Yesterday';
-  return fmtDate(`${dueOn}T12:00:00`);
-}
-export const isPastDue = (dueOn: string | null) => dueOn != null && dueOn < todayKey();
-export type DueGroup = 'overdue' | 'week' | 'later' | 'none';
-export function dueGroup(dueOn: string | null): DueGroup {
-  if (!dueOn) return 'none';
-  if (dueOn < todayKey()) return 'overdue';
-  return dueOn <= addDays(6) ? 'week' : 'later';
-}
+/** The stored priority values, in the order the Importance select lists them. Shown with IMPORTANCE_WORDS. */
 export const PRIORITIES: TaskPriority[] = ['low', 'normal', 'high', 'urgent'];
-export const PRIORITY_LABEL: Record<TaskPriority, string> = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' };
 export const PRIORITY_RANK: Record<TaskPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+export const taskPath = (t: { projectId: number; id: number }) => `/projects/${t.projectId}?task=${t.id}`;
 
 /* ---------- Click-to-edit text ---------- */
 /**
  * Text that turns into an input when clicked. Enter or leaving the field saves, Escape cancels.
  * `onSave` resolves false when the save failed: the field then stays open with what was typed.
  */
-export function InlineText({ value, onSave, label, className = '', maxLength, testId, children }: {
-  value: string; onSave: (v: string) => Promise<boolean>; label: string; className?: string; maxLength?: number; testId?: string; children?: ReactNode;
+export function InlineText({ value, onSave, onEdit, label, className = '', maxLength, testId, children }: {
+  value: string; onSave: (v: string) => Promise<boolean>; /** Called as editing begins, with the text it began from. */ onEdit?: (v: string) => void;
+  label: string; className?: string; maxLength?: number; testId?: string; children?: ReactNode;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,7 +55,7 @@ export function InlineText({ value, onSave, label, className = '', maxLength, te
   };
   if (draft == null) {
     return (
-      <button type="button" className={`tm-inline ${className}`} onClick={() => setDraft(value)} title={label} aria-label={`${value} — ${label}`} data-testid={testId}>
+      <button type="button" className={`tm-inline ${className}`} onClick={() => { onEdit?.(value); setDraft(value); }} title={label} aria-label={`${value} — ${label}`} data-testid={testId}>
         {children ?? value}
       </button>
     );
@@ -92,15 +80,18 @@ const COLUMN_PRESETS = [
   { key: 'review', label: 'To do / In progress / Review / Done', columns: ['To do', 'In progress', 'Review', 'Done'] },
 ] as const;
 
-export function ProjectDialog({ project, onClose, onSaved }: { project?: ProjectSummary | null; onClose: () => void; onSaved?: (p: ProjectDetail) => void }) {
+export function ProjectDialog({ project, start, onClose, onSaved }: {
+  project?: ProjectSummary | null; /** A new project that starts from an idea: its name and description are filled in. */ start?: { name: string; description: string };
+  onClose: () => void; onSaved?: (p: ProjectDetail) => void;
+}) {
   const { user } = useUser();
   const isDirector = user.role === 'director';
   const orgs = useOrgs(isDirector);
   const create = useCreateProject();
   const update = useUpdateProject();
   const { toast } = useToast();
-  const [name, setName] = useState(project?.name ?? '');
-  const [description, setDescription] = useState(project?.description ?? '');
+  const [name, setName] = useState(project?.name ?? start?.name ?? '');
+  const [description, setDescription] = useState(project?.description ?? start?.description ?? '');
   const [color, setColor] = useState(project?.color ?? 'teal');
   const [orgId, setOrgId] = useState<number | null>(project?.org?.id ?? null);
   const [preset, setPreset] = useState<'simple' | 'review' | 'custom'>('simple');
@@ -108,7 +99,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
   const customColumns = [...new Set(custom.split(',').map((c) => c.trim()).filter(Boolean))];
   const columnsOk = preset !== 'custom' || customColumns.length >= 2;
   const busy = create.isPending || update.isPending;
-  const dirty = !busy && (name.trim() !== (project?.name ?? '') || description.trim() !== (project?.description ?? '') || !!custom.trim());
+  const dirty = !busy && (name.trim() !== (project?.name ?? start?.name ?? '') || description.trim() !== (project?.description ?? start?.description ?? '') || !!custom.trim());
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const body: ProjectBody = { name, description, color, ...(isDirector ? { orgId } : {}) };

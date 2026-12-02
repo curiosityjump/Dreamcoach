@@ -305,6 +305,23 @@ test('coach on a phone: caseload, a dreamer, the session workspace, groups, proj
     { path: '/projects', nav: 'Projects' },
     { path: `/projects/${projects[0]!.id}`, nav: 'Projects' },
     { path: `/projects/${projects[0]!.id}`, nav: 'Projects', open: true, then: async (p) => { await p.getByTestId('project-menu').click(); await expect(p.getByTestId('project-delete')).toBeInViewport(); } },
+    // Team projects: the date sheet, the Prioritizer, ideas, the team's top 3 and Think out loud (both steps).
+    { path: `/projects/${projects[0]!.id}`, nav: 'Projects', open: true, then: async (p) => { await p.getByTestId('due-chip').first().click(); await expect(p.getByTestId('date-sheet')).toBeVisible(); await expect(p.getByTestId('date-none')).toBeInViewport(); } },
+    { path: '/projects', nav: 'Projects', then: async (p) => { await p.getByTestId('ready-toggle').click(); await expect(p.getByTestId('retarget').first()).toBeVisible(); } },
+    { path: '/projects', nav: 'Projects', open: true, then: async (p) => { await p.getByTestId('top-help').click(); await expect(p.getByTestId('prioritizer')).toBeVisible(); } },
+    { path: '/projects/ideas', nav: 'Projects' },
+    { path: '/projects/ideas', nav: 'Projects', open: true, then: async (p) => { await p.getByTestId('idea-row').first().click(); await expect(p.getByTestId('idea-dialog')).toBeVisible(); } },
+    { path: '/projects/priorities', nav: 'Projects' },
+    { path: '/projects/think', nav: 'Projects' },
+    { path: '/projects/think', nav: 'Projects', then: async (p) => {
+      await p.getByTestId('think-example').click();
+      await p.getByTestId('think-sort').click();
+      await expect(p.getByTestId('think-item').first()).toBeVisible();
+      await expect(p.getByTestId('think-apply')).toBeInViewport(); // the bar sits above the bottom nav
+      // Leave no plan behind for the pages that follow.
+      p.once('dialog', (d) => void d.accept());
+    } },
+    { path: '/projects/think', nav: 'Projects', then: async (p) => { await p.getByTestId('think-start-over').click(); await expect(p.getByTestId('think-write')).toBeVisible(); } },
     { path: '/kpis', nav: 'My KPIs' },
     { path: '/surveys', nav: 'Surveys' },
     { path: '/who-can-see', nav: NONE },

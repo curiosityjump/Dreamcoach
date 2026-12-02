@@ -436,3 +436,145 @@ why, and what was traded off.
     editor and the poll fields raise their small buttons, selects and close buttons to 44px on
     phones. Older screens, and the shared dialog close button and chips, keep their smaller look with an
     invisible 44px hit area (the existing rule in `components.css`).
+
+## Team projects: calm dates, top 3, ideas, safe edits, Think out loud
+
+These are for staff (coach and Director views) only. Dreamers never see them and nothing a
+dreamer wrote flows into them. Sample-data and real accounts stay apart (the other realm's ids
+are 404).
+
+63. **A date is a target unless someone says it is a deadline.** `tasks.due_kind` is `target`
+    (the default) or `deadline`. A passed target is a calm nudge ("Ready when you are · target
+    was Dec 4"); a missed deadline is stated as a fact ("Missed deadline · Dec 4"); the only red
+    is "Time-sensitive": an open Critical task whose deadline is within two days or missed. The
+    words come from one place (`shared/teamDates.ts`). Every date that existed before this
+    release became a target; nothing was re-dated. Project counts keep `missedDeadlines` and
+    `pastTargets` apart and use the viewer's own calendar day.
+64. **"Priority" is shown as "Importance".** Nice to have / Normal / Important / Critical, so it
+    is not confused with a person's top 3 and "Urgent" leaves the screen. The stored values
+    (`low`, `normal`, `high`, `urgent`) and the CSV words did not change.
+65. **Top 3 informs; it changes nothing else.** Each coach and Director ranks up to three open
+    team tasks. Only the owner changes their list (there is no route to anyone else's); everyone
+    on the team sees everyone's. Done tasks, archived projects and people no longer on the team
+    drop out when lists are read, and ranks close up; nothing is deleted when a task is marked
+    done, so moving it back (or Undo) puts it back in every list where it was, until that person
+    sets their list again. Deleting a task removes it for good. "Help me choose" compares the
+    tasks already in my top 3 as well as my own open tasks, and its result names anything that
+    would come off before anything changes.
+66. **Ideas for later are a parking place, not a second board.** Title, notes, an optional
+    "belongs with" project. They never appear on boards, in My tasks, in counts or in a top 3.
+    The way back is "Move to a project" (the idea becomes a task in an open column, keeps who
+    had the idea as its creator, and leaves the list).
+67. **Two people editing one task can no longer overwrite each other silently.** Every content
+    change moves `tasks.rev` on by one. A change to title, description, person, date, date kind
+    or importance carries the `rev` it started from: a different one is answered with 409 and
+    the task as it is now, and nothing is written; a missing one (a page opened before this
+    release) is answered with "This page is out of date. Reload it to keep editing." Moves
+    (drag and drop, putting a column in order) need no `rev` and stay last-write-wins. Checklist
+    steps have stable ids and are changed one step at a time, labels one label at a time, so
+    two people ticking different steps both win. Ideas follow the same `rev` rule. Fresh start
+    (several dates at once) sends each task's `rev` too: a task someone changed since, a deadline
+    or a finished task is left as it is and named back ("kept its date"), and Undo sends the revs
+    the first call returned, so it never writes an old date over a newer change. "Today" for
+    counts and Fresh start is the person's own day (the browser sends its UTC offset).
+68. **Think out loud proposes; the person decides; the server sets up.** Someone writes or
+    dictates what is on their mind, the model proposes a plan in the app's own terms (new
+    project, task, checklist steps, an update to an existing task, a note on a task, an idea for
+    later, a place in the writer's own top 3), and nothing is created until they press "Set it
+    up". Set-up runs on the server in one transaction through the same functions the screens
+    use, as that person. An item whose target has gone is left out with a reason; an unexpected
+    failure makes nothing. Nothing is stored between the two steps: the plan lives in the
+    browser.
+69. **What Think out loud sends, and the line it does not cross.** Sent to Anthropic: the
+    person's words, today's date, the team's first names and roles, and the team's open work:
+    up to 12 unarchived projects with their descriptions and columns, up to 40 open tasks each
+    and 150 in all (title, column, person's first name, date and kind, importance, labels, whose
+    top 3 it is in, description clipped to 300 characters, the whole checklist with ticks up to
+    60,000 characters of steps in all), up to 30 ideas, and the writer's own top 3. A request is
+    held to 300,000 characters in all (earlier plans in a revision are dropped oldest first) and
+    a request body to 512 KB. Never sent: task comments, and anything about dreamers (names,
+    dreams, check-ins, sessions, surveys, groups, KPIs). The code that builds it
+    (`server/teamThink.ts`) reads only the team tables, plus dreamers' names and emails for one
+    purpose: keeping them out. Every word of every dreamer's name counts on its own (first name,
+    last name, a one-word name), in any order, case or accents ("Quixano, Zelda", "Jose Nandu");
+    a word that is also part of a teammate's name is not matched, and a few everyday words that
+    are also names (Will, May, Grace…) count only with a capital letter. A task title, step,
+    description, idea, project name, column or label that mentions a dreamer is not sent at all:
+    the line goes out as a placeholder ("(step 3 left out: it mentions a dreamer)") so the dream
+    or check-in detail around the name stays home. In what the person writes, and in earlier
+    plans and feedback, each name is replaced with "[name removed]". The screen says what is sent
+    and how many mentions were left out. A test proves no dreamer's name, email, dream, entry,
+    session note, survey, group or KPI text reaches the planner.
+70. **The model and its settings follow HappyHome's.** Claude Opus 5.5 (`claude-opus-5-5`) at
+    medium effort, the answer constrained by a JSON schema (structured output), one request, not
+    streamed, 16,000 output tokens at most. A request the safety classifiers decline is retried
+    by the API on the fallback model Anthropic recommends (`fallbacks: "default"`); if that also
+    declines, the person is asked to word it differently. The model is told never to invent
+    dates, people or details. Nothing from a request is logged, only the kind of failure.
+    The feature needs `ANTHROPIC_API_KEY`; without it the status is `off` and the button is
+    hidden.
+71. **A bot guard, not a budget.** 60 plan requests per person per hour (`DC_AI_HOURLY`), and
+    one at a time per person. Calls are counted in `team_ai_calls` (who and when, nothing else;
+    rows older than two days are dropped), so a restart or deploy does not reset the count.
+    Reaching the cap pauses that person (`team_ai_pauses`) until a Director of the same realm
+    presses Resume on the alert; a Director can resume themselves, so a team with one Director
+    cannot lock itself out. A paused person can still set up a plan they already have: set-up
+    makes no model call and goes through the normal rules.
+72. **The demo uses the real model too, with a daily cap for the whole demo.** The owner wants
+    every feature in the demo. With `ANTHROPIC_API_KEY` set, sample-data accounts get the same
+    model as real ones. Because the demo password is public, the demo realm as a whole may make
+    200 plans per UTC day (`DC_AI_DEMO_DAILY`), on top of each person's hourly cap; after that
+    every demo account gets "The demo has had its share of Think out loud for today. It will be
+    back tomorrow." Nobody is paused by it, and the real realm is not affected. The built-in
+    test planner (`server/teamThinkSample.ts`) is for tests only: a server uses it only when
+    `DC_AI_FAKE=1` is set and `NODE_ENV` is not `production`.
+73. **An update from Think out loud never overwrites newer work or drops unseen steps.** Each
+    "update" carries the `rev` of the "before" picture the person approved. If the task changed
+    since, the item is left out ("This task changed since the plan was made. Sort it out again
+    to see it as it is now."), unless all it does is add checklist steps, which is still safe.
+    A checklist step the planner saw only as a placeholder or clipped is mapped back to its own
+    words (keeping id and tick), and a step it did not see word for word is never taken off: it
+    is put back where it was. Only steps the planner really saw and left out appear under
+    "Comes off", and only those the person saw there are removed. When a plan is revised, items
+    the person unticked stay unticked if they come back.
+74. **Dates are set in one sheet, from the date itself.** Tapping a date chip (on a card, a list
+    row, My tasks or the task window) opens the same sheet: quick picks (Today, Tomorrow, Next
+    week, In two weeks, In a month), a month calendar, the "This is a deadline" switch and "No
+    date". Each pick saves at once and says what changed with Undo; only one date message shows
+    at a time, and an older Undo does nothing once something newer happened. Passed targets get
+    one-tap chips (Tomorrow, Next week, In two weeks) where they are listed. Fresh start spreads
+    new targets over the next ten working days (top 3 first, then importance, then the oldest
+    target) and never touches a deadline (`shared/teamDates.ts`, unit-tested).
+75. **The Prioritizer asks two at a time and changes nothing until accepted.** "Which comes
+    first?" for every pair, up to seven tasks (21 questions); most comparisons won goes first, a
+    tie goes to whoever won their own comparison, and a three-way circle is settled by asking which
+    goes first. Back undoes one answer. It serves two places: Help me choose (my top 3, including
+    what is already in it, naming what would come off) and Put in order (a column, shared with the
+    team). The logic is `shared/prioritize.ts`, ported from the reference project with its tests.
+76. **What was adapted from HappyHome, and what was left out.** The owner asked for six things
+    from the household app HappyHome (`../happyhome`, read as a reference only, never changed).
+    Each was translated into Dream Coach's terms rather than copied: HappyHome keeps documents and
+    rules on the client; here the rules are on the server (SQL, zod routes) and the client calls
+    them.
+    - *Think out loud:* same flow (write, Sort it out, untick or revise with history, Set it up,
+      list of what was made), same model and settings, same hourly bot guard with a Director
+      Resume. Its plan kinds became project / task / steps / update / comment / idea / priority;
+      its context became projects with columns, tasks with checklists and ideas (HappyHome sends
+      things, contacts and adventures, which have no counterpart). Added here: the dreamer privacy
+      line (#69), a `rev` on updates (#73), the demo's daily cap (#72) and a database-backed count.
+      The cap is 60 an hour rather than HappyHome's 100, for a smaller team.
+    - *Prioritizer:* ported as is (`shared/prioritize.ts`), used for the top 3 and for a column.
+    - *Top 3:* HappyHome's ranked Priorities list per person, shared with the team. HappyHome's
+      per-person ratings of a task (importance and urgency 1–5, a "wanted by" date, @mentions) were
+      left out: one shared Importance per task and comments already cover this for a small
+      professional team, and a second urgency scale would undo #63.
+    - *Calm urgency:* target vs deadline, "Ready when you are", red only for Time-sensitive, Fresh
+      start, retarget chips (#63, #74). HappyHome's "✓ Done on small jobs", the week planner and its
+      time-travel "today" override were left out; a team board already has a done column, and the
+      person's own day comes from the browser (#67).
+    - *Ideas for later:* HappyHome's "idea" status became its own list (#66) because a task here
+      always lives in a project column.
+    - *Two people, one task:* not in HappyHome; built here (#67) because the 20-second refresh let
+      two people overwrite each other.
+    Not brought over at all: HappyHome's helper links, photos, timers, household roles and its
+    document store and client-side storage.

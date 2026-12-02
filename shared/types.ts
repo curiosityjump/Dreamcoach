@@ -669,7 +669,11 @@ export interface MySurveyDetail extends MySurvey {
 export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent';
 export interface TeamMember { id: number; name: string; initials: string }
 export interface ProjectColumn { id: number; name: string; position: number; isDone: boolean }
-export interface ChecklistItem { text: string; done: boolean }
+/** A date is a target (when we would like it; the default) or a deadline (it has to happen by then). */
+export type DueKind = 'target' | 'deadline';
+/** `id` is stable for the life of the step, so two people can tick different steps at once. */
+export interface ChecklistItem { id: string; text: string; done: boolean }
+export interface TopFor { member: TeamMember; rank: 1 | 2 | 3 }
 export interface Task {
   id: number;
   projectId: number;
@@ -679,6 +683,8 @@ export interface Task {
   assignee: TeamMember | null;
   /** YYYY-MM-DD */
   dueOn: string | null;
+  dueKind: DueKind;
+  /** Shown as "Importance": Nice to have / Normal / Important / Critical. */
   priority: TaskPriority;
   labels: string[];
   checklist: ChecklistItem[];
@@ -688,6 +694,11 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  /** Goes up by one with every content change. A content edit sends the rev it started from. */
+  rev: number;
+  updatedBy: TeamMember | null;
+  /** Whose top 3 this task is in, best rank first. */
+  topFor: TopFor[];
 }
 export interface ProjectSummary {
   id: number;
@@ -699,14 +710,102 @@ export interface ProjectSummary {
   createdAt: string;
   taskCount: number;
   openTasks: number;
-  /** Open tasks past their due date. */
+  /** Open tasks past their date (missedDeadlines + pastTargets). */
   overdue: number;
+  /** Open tasks whose deadline has passed. */
+  missedDeadlines: number;
+  /** Open tasks whose target has passed. */
+  pastTargets: number;
   myOpenTasks: number;
 }
 export interface ProjectDetail extends ProjectSummary { columns: ProjectColumn[]; tasks: Task[]; labels: string[] }
 export interface TaskComment { id: number; author: TeamMember; body: string; createdAt: string }
 /** A task with where it lives, for "my tasks". */
 export interface MyTask extends Task { projectName: string; projectColor: string; columnName: string; done: boolean }
+
+export type ChecklistOp =
+  | { op: 'add'; text: string }
+  | { op: 'toggle'; itemId: string; done: boolean }
+  | { op: 'rename'; itemId: string; text: string }
+  | { op: 'remove'; itemId: string };
+export interface LabelOp { op: 'add' | 'remove'; label: string }
+
+/** An idea for later: off the boards and out of every list until someone moves it into a project. */
+export interface TeamIdea { id: number; title: string; notes: string; project: { id: number; name: string } | null; createdBy: TeamMember; createdAt: string; updatedAt: string; rev: number }
+export interface MemberPriorities { member: TeamMember; tasks: (MyTask & { rank: 1 | 2 | 3 })[] }
+/** `mine` = my task ids in rank order. `members` = every current team member, the viewer first. */
+export interface TeamPriorities { mine: number[]; members: MemberPriorities[] }
+
+/* Think out loud */
+export type ThinkKind = 'project' | 'task' | 'steps' | 'update' | 'comment' | 'idea' | 'priority';
+/** What the planner returns for one item. Empty string / 0 / false / [] mean "not set". */
+export interface ThinkItemCore {
+  /** i1, i2 … */
+  ref: string;
+  kind: ThinkKind;
+  /** Project name, task or idea title; for steps / update / comment / priority: the existing task's title. */
+  title: string;
+  /** Project description, task description, idea notes, comment text, or text to add to a description. */
+  notes: string;
+  /** Half a sentence on why this kind. */
+  why: string;
+  /** project: task titles. task: checklist steps. steps: steps to add. update: the complete revised checklist ([] = leave it). */
+  tasks: string[];
+  /** An existing project (task, idea). */
+  projectId: number;
+  /** The ref of a new project in this plan (task). */
+  projectRef: string;
+  /** An existing task (steps, update, comment, priority). */
+  taskId: number;
+  /** The ref of a new task in this plan (priority). */
+  taskRef: string;
+  /** Column name for a new task; '' = the first column. */
+  column: string;
+  /** YYYY-MM-DD, only if the person said or clearly implied it. */
+  when: string;
+  /** True only if that date is a real deadline. */
+  deadline: boolean;
+  /** A team member's first name, only if the person said who. */
+  who: string;
+  importance: '' | TaskPriority;
+  labels: string[];
+  /** 1–3 for kind 'priority', else 0. */
+  rank: number;
+}
+export interface TaskSnapshot { id: number; rev: number; projectId: number; projectName: string; title: string; description: string; checklist: ChecklistItem[]; dueOn: string | null; dueKind: DueKind; assignee: TeamMember | null; priority: TaskPriority }
+/** A plan item as the browser gets it: the planner's item plus what the server looked up. */
+export interface ThinkItem extends ThinkItemCore {
+  /** Why this item cannot be set up. Shown, and the item cannot be ticked. */
+  problem?: string;
+  /** Gentle notes, e.g. "No one called Sam is on the team, so this stays unassigned." */
+  notes2?: string[];
+  /** The existing task as it is now (steps / update / comment / priority). */
+  before?: TaskSnapshot;
+  /** The existing project's name. */
+  projectName?: string;
+  /** `who`, when it names exactly one team member. */
+  assignee?: TeamMember | null;
+}
+export interface ThinkPlan { summary: string; questions: string[]; items: ThinkItem[] }
+/**
+ * What went to the planner, as counts for the screen. `namesRemoved`: mentions of dreamers that were left out (a name
+ * taken out of what the person wrote, or a task, step or idea line left out because it mentions a dreamer).
+ */
+export interface ThinkSent { projects: number; tasks: number; ideas: number; members: number; namesRemoved: number }
+/**
+ * off = not connected (no key on the server); ai = the real model; sample = a simple test planner that only a
+ * non-production server with DC_AI_FAKE=1 uses (nothing leaves the server). `demoPerDay`: for sample-data accounts,
+ * how many plans the whole demo may make in a day.
+ */
+export interface ThinkStatus { mode: 'off' | 'ai' | 'sample'; paused: boolean; perHour: number; textMax: number; demoPerDay?: number }
+/**
+ * An item sent back for set-up. `removeItemIds` (update only): the checklist steps the person saw under "Comes off".
+ * `rev` (update only): the task's rev in the "before" picture the person approved; a task changed since is left out.
+ */
+export type ThinkApplyItem = ThinkItemCore & { removeItemIds?: string[]; rev?: number };
+export interface ThinkMade { kind: ThinkKind; label: string; href: string }
+export interface ThinkSkipped { ref: string; title: string; reason: string }
+export interface ThinkAlert { member: TeamMember; pausedAt: string; calls: number }
 
 /* ---------- Data: CSV export and import (Director) ---------- */
 

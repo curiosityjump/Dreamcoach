@@ -79,6 +79,42 @@ sits down with a coach in a **Dream Team KPI review**: values, comments, shared 
 commitments, plus private notes only Directors see. The team also has **Projects** (boards and
 tasks), and the Director has **Data** for CSV exports and guided imports.
 
+**Projects** are for coaches and the Director only; dreamers never see them. Dates are calm: a date
+is a **target** unless someone marks it a **deadline**, a passed target reads "Ready when you are ·
+target was Dec 4", and the only red is **Time-sensitive** (a Critical task whose deadline is within
+two days or missed). Tapping a date opens one sheet with quick picks (Tomorrow, Next week, In two
+weeks), a month calendar and the target/deadline switch, and every change has Undo. **My tasks**
+folds passed targets under "Ready when you are" with one-tap new targets and **Fresh start**. Each
+person keeps a **top 3** that the whole team can see, with **Help me choose** (two tasks at a time, up to
+seven tasks) to rank it or to put a column in order. **Ideas for later** is a parking
+place off the boards, with **Move to a project** when one is ready. Two people editing the same
+task no longer overwrite each other: a clash is shown with both versions, and checklist ticks are
+saved one step at a time.
+
+### Think out loud (optional: `ANTHROPIC_API_KEY`)
+
+Set `ANTHROPIC_API_KEY` on the server to turn on **Projects → Think out loud** for coaches and the
+Director (sample-data accounts too). Without it the button is hidden and nothing is ever sent.
+Someone writes or dictates what is on their mind; **Sort it out** proposes a plan in the app's
+terms (a new project with tasks, a task in an existing project, checklist steps, an update to an
+existing task shown as before and after, a note on a task, an idea for later, a place in their own
+top 3), each with a short reason. They untick what they don't want or say what to change, and
+**Set it up** makes it through the normal server rules. Nothing is stored until then.
+
+What is sent to Anthropic (model `claude-opus-5-5`) on each **Sort it out**: the person's words,
+today's date, the team's first names and roles, and the team's open project work: up to 12
+unarchived projects (name, description, columns), up to 40 open tasks each and 150 in all (title,
+column, assignee's first name, date and whether it is a target or deadline, importance, labels,
+whose top 3 it is in, description up to 300 characters, the checklist with ticks), up to 30 ideas
+for later, the person's own top 3, and when revising, the earlier plans and feedback. **Never
+sent:** task comments and anything about dreamers (names, emails, dreams, check-ins, sessions,
+surveys, groups, KPIs). A project, task, step, idea or label that mentions a dreamer by name goes
+out only as a placeholder, and names in the person's own words are replaced with "[name removed]".
+The screen shows the same list before anything is sent. Optional limits: `DC_AI_HOURLY` (plans per
+person per hour before that person is paused until a Director presses Resume; default 60) and
+`DC_AI_DEMO_DAILY` (plans per day for all sample-data accounts together; default 200). See
+DECISIONS #63–#76.
+
 `npm run seed` and `DC_RESET_DB=1` reset the sample data only; real people, orgs and surveys are kept.
 
 ## Demo accounts
@@ -121,6 +157,7 @@ them; coaches and the Director never receive them.
 | `npm start` | Serve API + built client on one port (`DC_PORT`, default 3000) |
 | `npm run seed` | Reset `data/dreamcoach.db` to the demo dataset |
 | `npm run typecheck` | TypeScript for client and server |
+| `npm run test:unit` | Unit tests for the shared logic (dates, ranking, top 3, merge, plans) |
 | `npm run test:api` | API & privacy tests (node:test) against an in-memory database |
 | `npm run test:e2e` | Playwright end-to-end journey (starts its own server on :3100) |
 
@@ -140,6 +177,7 @@ picked up automatically), then in the service settings:
    (Railway serves over HTTPS).
 3. Open the site and use **Set up your Director account** on the sign-in page (once, right after deploying).
 4. Optionally set `DC_RESET_DB=1` once to refresh the demo dataset, then remove it.
+5. Optionally set `ANTHROPIC_API_KEY` to turn on Think out loud (see above for what is sent).
 
 The first request after a deploy may take a second while the demo data is seeded.
 

@@ -39,13 +39,17 @@ test('projects: board, tasks, moves, checklists, comments, my tasks; coaches inc
   await maya.patch(`/team/tasks/${a.id}`, { columnId: doing.id, beforeTaskId: b.id });
   board = (await maya.get(`/team/projects/${p.id}`)).body;
   assert.deepEqual(board.tasks.filter((t: any) => t.columnId === doing.id).map((t: any) => t.title), ['Buy seeds', 'Book the lot']);
-  const finished = (await maya.patch(`/team/tasks/${a.id}`, { columnId: done.id, checklist: [{ text: 'Tomatoes', done: true }] })).body;
+  // Checklist steps have ids and are changed one at a time (a whole-array PATCH is refused as an out-of-date page).
+  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { columnId: done.id, checklist: [{ text: 'Tomatoes', done: true }] })).body.code, 'stale_client');
+  assert.equal((await maya.post(`/team/tasks/${a.id}/checklist`, { op: 'toggle', itemId: a.checklist[0].id, done: true })).body.checklist[0].done, true);
+  const finished = (await maya.patch(`/team/tasks/${a.id}`, { columnId: done.id })).body;
   assert.ok(finished.completedAt);
   assert.equal(finished.checklist[0].done, true);
   assert.equal((await maya.get(`/team/projects/${p.id}`)).body.overdue, 0, 'done tasks are never overdue');
   assert.equal((await maya.patch(`/team/tasks/${a.id}`, { columnId: doing.id })).body.completedAt, null);
-  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { assigneeId: 99999 })).status, 400);
-  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { dueOn: 'soon' })).status, 400);
+  const rev = (await maya.get(`/team/projects/${p.id}`)).body.tasks.find((t: any) => t.id === a.id).rev;
+  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { rev, assigneeId: 99999 })).body.code, 'invalid');
+  assert.equal((await maya.patch(`/team/tasks/${a.id}`, { rev, dueOn: 'soon' })).body.code, 'invalid');
   // Comments.
   const comments = (await maya.post(`/team/tasks/${a.id}/comments`, { body: 'Ordered online.' })).body;
   assert.equal(comments.length, 1);
@@ -67,7 +71,7 @@ test('projects: board, tasks, moves, checklists, comments, my tasks; coaches inc
   const admin = await as('admin@example.org', 'admin-pass-2026');
   assert.equal((await admin.get('/team/projects')).body.length, 0);
   assert.equal((await admin.get(`/team/projects/${p.id}`)).status, 404);
-  assert.equal((await admin.patch(`/team/tasks/${c.id}`, { title: 'x' })).status, 404);
+  assert.equal((await admin.patch(`/team/tasks/${c.id}`, { title: 'x', rev: 1 })).status, 404);
   assert.equal((await maya.del(`/team/tasks/${c.id}`)).status, 200);
   assert.equal((await maya.patch(`/team/projects/${p.id}`, { archived: true })).body.archivedAt !== null, true);
 });
@@ -173,13 +177,18 @@ test('imports: preview saves nothing; people, session history, actions and tasks
   assert.equal((await dir.post('/admin/data/imports/actions', { dryRun: false, rows: [{ email: 'ana@example.org', title: 'Visit three bakeries', dream_slot: '1' }, { email: 'ana@example.org', title: 'x', status: 'someday' }] })).body.ok, 1);
   assert.ok((await ana.get('/dreamers/me/actions?status=active')).body.some((a: any) => a.title === 'Visit three bakeries' && !a.isPrivate));
   const tasks = (await dir.post('/admin/data/imports/tasks', { dryRun: false, rows: [
-    { project: 'Imported project', title: 'One', status: 'Done', assignee_email: 'maya@dreamcoach.demo', due_on: '2027-01-01', priority: 'high', labels: 'A; B' },
+    { project: 'Imported project', title: 'One', status: 'Done', assignee_email: 'maya@dreamcoach.demo', due_on: '2027-01-01', due_kind: 'Deadline', priority: 'high', labels: 'A; B' },
     { project: 'Imported project', title: 'Two', status: 'Nope' },
+    { project: 'Imported project', title: 'Three', due_on: '2027-02-01' },
+    { project: 'Imported project', title: 'Four', due_kind: 'someday' },
   ] })).body;
-  assert.deepEqual(tasks.rows.map((r: any) => r.status), ['ok', 'error']);
+  assert.deepEqual(tasks.rows.map((r: any) => r.status), ['ok', 'error', 'ok', 'error']);
   const proj = (await dir.get('/team/projects')).body.find((p: any) => p.name === 'Imported project');
   const board = (await dir.get(`/team/projects/${proj.id}`)).body;
   assert.deepEqual([board.tasks[0].labels, board.tasks[0].assignee.name, !!board.tasks[0].completedAt], [['A', 'B'], 'Maya Thompson', true]);
-  assert.ok((await csv(dir, '/admin/data/exports/tasks.csv')).text.includes('Imported project,One,Done,Maya Thompson'));
+  assert.deepEqual(board.tasks.map((t: any) => [t.title, t.dueKind]), [['One', 'deadline'], ['Three', 'target']], 'date kind imports; target is the default');
+  const exported = (await csv(dir, '/admin/data/exports/tasks.csv')).text;
+  assert.ok(exported.includes('Imported project,One,Done,Maya Thompson,maya@dreamcoach.demo,2027-01-01,deadline,high'));
+  assert.ok(exported.split('\r\n')[0]!.includes('Due,Date kind,Priority'));
   assert.equal((await (await as('maya@dreamcoach.demo')).post('/admin/data/imports/orgs', { rows: [{ name: 'X' }], dryRun: false })).status, 403);
 });

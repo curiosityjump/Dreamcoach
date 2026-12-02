@@ -7,6 +7,7 @@
  */
 import type { Statement } from 'better-sqlite3';
 import type { DB } from './db.ts';
+import { ensureChecklistIds } from './db.ts';
 import { hashPassword } from './auth.ts';
 import { randomId } from './ids.ts';
 import { starterPlan, toPlanBlock } from './groupPlans.ts';
@@ -1592,6 +1593,10 @@ export function clearDemoData(db: DB): void {
   const demoDreamers = `(SELECT d.id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = 1)`;
   const demoUsers = `(SELECT id FROM users WHERE is_demo = 1)`;
   db.exec(`
+    DELETE FROM team_ideas WHERE is_demo = 1;
+    DELETE FROM team_priorities WHERE user_id IN ${demoUsers};
+    DELETE FROM team_ai_pauses WHERE user_id IN ${demoUsers};
+    DELETE FROM team_ai_calls WHERE user_id IN ${demoUsers};
     DELETE FROM projects WHERE is_demo = 1;
     DELETE FROM groups WHERE is_demo = 1;
     DELETE FROM session_plans WHERE is_demo = 1;
@@ -1717,7 +1722,11 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
   return summary;
 }
 
-/** Two sample team projects so the Projects area has something to show. */
+/**
+ * Two sample team projects so the Projects area has something to show: targets and deadlines (one missed, one
+ * time-sensitive), a few passed targets for "Ready when you are", checklists, top 3 lists and ideas for later.
+ * Dates are relative to today; nothing is drawn at random.
+ */
 function seedProjects(db: DB, directorId: number): void {
   const staff = db.prepare(`SELECT id, email FROM users WHERE is_demo = 1 AND role IN ('coach','director')`).all() as { id: number; email: string }[];
   const who = (first: string) => staff.find((s) => s.email.startsWith(first))?.id ?? null;
@@ -1726,31 +1735,54 @@ function seedProjects(db: DB, directorId: number): void {
   const day = (days: number) => iso(days).slice(0, 10);
   const insP = db.prepare('INSERT INTO projects (name, description, color, is_demo, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)');
   const insC = db.prepare('INSERT INTO project_columns (project_id, name, position, is_done) VALUES (?, ?, ?, ?)');
-  const insT = db.prepare('INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, priority, labels, checklist, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  const make = (name: string, description: string, color: string, columns: string[], tasks: [number, string, string | null, number | null, string, string[], [string, boolean][]?][]) => {
+  const insT = db.prepare('INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, due_kind, priority, labels, checklist, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  interface Extra { deadline?: boolean; description?: string }
+  type SeedTask = [number, string, string | null, number | null, string, string[], [string, boolean][]?, Extra?];
+  const ids = new Map<string, number>();
+  const projects = new Map<string, number>();
+  const make = (name: string, description: string, color: string, columns: string[], tasks: SeedTask[]) => {
     const pid = Number(insP.run(name, description, color, directorId, iso(-40)).lastInsertRowid);
+    projects.set(name, pid);
     const cols = columns.map((c, i) => Number(insC.run(pid, c, i, i === columns.length - 1 ? 1 : 0).lastInsertRowid));
-    tasks.forEach(([c, title, assignee, due, priority, labels, checklist], i) => {
+    tasks.forEach(([c, title, assignee, due, priority, labels, checklist, extra], i) => {
       const done = c === columns.length - 1;
-      const id = Number(insT.run(pid, cols[c], title, '', assignee ? who(assignee) : null, due == null ? null : day(due), priority, JSON.stringify(labels), JSON.stringify((checklist ?? []).map(([text, d]) => ({ text, done: d }))), i + 1, directorId, iso(-30 + i), iso(-3), done ? iso(-5) : null).lastInsertRowid);
+      const id = Number(insT.run(pid, cols[c], title, extra?.description ?? '', assignee ? who(assignee) : null, due == null ? null : day(due), extra?.deadline ? 'deadline' : 'target', priority, JSON.stringify(labels), JSON.stringify((checklist ?? []).map(([text, d]) => ({ text, done: d }))), i + 1, directorId, iso(-30 + i), iso(-3), done ? iso(-5) : null).lastInsertRowid);
+      ids.set(title, id);
       if (i === 1) db.prepare('INSERT INTO task_comments (task_id, author_id, body, created_at) VALUES (?, ?, ?, ?)').run(id, who('maya') ?? directorId, 'Venue confirmed for the 14th. I will send the invitation draft tomorrow.', iso(-2));
     });
   };
   make('Dream Series graduation', 'Plan the end-of-program celebration for this year’s dreamers.', 'gold', ['To do', 'In progress', 'Review', 'Done'], [
-    [0, 'Order certificates', 'priya', 12, 'normal', ['Event']],
-    [1, 'Book the community room', 'maya', 3, 'high', ['Event'], [['Call the venue', true], ['Confirm date', true], ['Pay the deposit', false]]],
+    [0, 'Order certificates', 'priya', 12, 'normal', ['Event'], undefined, { description: 'One certificate for each person finishing the program this year. The print shop asks for the final list a week ahead.' }],
+    [1, 'Book the community room', 'maya', 3, 'high', ['Event'], [['Call the venue', true], ['Confirm date', true], ['Pay the deposit', false]], { deadline: true, description: 'The room holds eighty people and has its own sound system. The venue keeps the date for us until the deposit is paid.' }],
     [1, 'Collect one-line dream stories from each dreamer', 'daniel', 9, 'normal', ['Stories']],
-    [2, 'Draft the program for the evening', 'director', 6, 'normal', ['Event']],
+    [2, 'Draft the program for the evening', 'director', 6, 'normal', ['Event'], undefined, { description: 'About ninety minutes from welcome to closing. Leave room for a guest speaker and for the certificates.' }],
     [0, 'Invite family members', null, 15, 'low', ['Outreach']],
     [3, 'Set the date', 'director', -6, 'high', ['Event']],
-    [0, 'Choose a guest speaker', 'director', -2, 'urgent', ['Event']],
+    [0, 'Choose a guest speaker', 'director', -2, 'urgent', ['Event'], undefined, { deadline: true }],
+    [0, 'Send the invitation draft', 'maya', -3, 'normal', ['Outreach']],
+    [0, 'Choose the photos for the slideshow', 'maya', -8, 'low', ['Event']],
   ]);
-  make('Coach onboarding', 'Everything a new Dream Coach needs in their first month.', 'teal', ['To do', 'In progress', 'Done'], [
+  make('Coach onboarding', 'What a new Dream Coach gets to know in their first month.', 'teal', ['To do', 'In progress', 'Done'], [
     [0, 'Write the one-on-one session guide', 'director', 20, 'normal', ['Docs']],
-    [1, 'Record a sample session walkthrough', 'maya', 10, 'normal', ['Training']],
+    [1, 'Record a sample session walkthrough', 'maya', 10, 'normal', ['Training'], [['Write the outline', true], ['Record', false], ['Trim and upload', false]]],
     [2, 'Create accounts for new coaches', 'director', -10, 'normal', ['Admin']],
     [0, 'Shadowing schedule for week one', 'daniel', 14, 'low', ['Training']],
+    [0, 'Confirm shadowing pairs', 'daniel', -4, 'normal', ['Training']],
   ]);
+  ensureChecklistIds(db);
+
+  // Top 3: Maya two, Daniel one, the Director two (one shared with Maya); Priya none, so the empty state shows.
+  const insTop = db.prepare('INSERT INTO team_priorities (user_id, task_id, rank, updated_at) VALUES (?, ?, ?, ?)');
+  const top = (first: string, titles: string[]) => { const uid = who(first); if (uid) titles.forEach((t, i) => insTop.run(uid, ids.get(t)!, i + 1, iso(-1))); };
+  top('maya', ['Book the community room', 'Record a sample session walkthrough']);
+  top('daniel', ['Collect one-line dream stories from each dreamer']);
+  top('director', ['Draft the program for the evening', 'Book the community room']);
+
+  // Ideas for later.
+  const insI = db.prepare('INSERT INTO team_ideas (title, notes, project_id, is_demo, created_by, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)');
+  insI.run('Film a short highlights video of the evening', 'Two or three minutes, for next year’s welcome session. A phone on a tripod would be enough.', projects.get('Dream Series graduation')!, who('maya') ?? directorId, iso(-6), iso(-6));
+  insI.run('Peer shadowing between coaches each quarter', '', projects.get('Coach onboarding')!, who('daniel') ?? directorId, iso(-12), iso(-12));
+  insI.run('A yearly get-together for past participants', 'Somewhere informal. Worth asking the venue about a summer date.', null, directorId, iso(-20), iso(-20));
 }
 
 /**

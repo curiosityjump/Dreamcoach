@@ -176,12 +176,12 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'tasks', label: 'Project tasks', description: 'Tasks from the team’s projects.', filters: ['dates'],
-    columns: [col('project', 'Project'), col('title', 'Task'), col('status', 'Status'), col('assignee', 'Assignee'), col('assignee_email', 'Assignee email'), col('due_on', 'Due'), col('priority', 'Priority'), col('labels', 'Labels'), col('description', 'Description'), col('created_at', 'Created'), col('completed_at', 'Completed')],
+    columns: [col('project', 'Project'), col('title', 'Task'), col('status', 'Status'), col('assignee', 'Assignee'), col('assignee_email', 'Assignee email'), col('due_on', 'Due'), col('due_kind', 'Date kind'), col('priority', 'Priority'), col('labels', 'Labels'), col('description', 'Description'), col('created_at', 'Created'), col('completed_at', 'Completed')],
     rows: (db, v, f) => {
       const where = ['p.is_demo = ?']; const params: unknown[] = [demo(v)];
       if (f.from) { where.push('t.created_at >= ?'); params.push(f.from); }
       if (f.to) { where.push('t.created_at <= ?'); params.push(f.to); }
-      return (db.prepare(`SELECT p.name AS project, t.title, c.name AS status, a.name AS assignee, a.email AS assignee_email, t.due_on, t.priority, t.labels, t.description, t.created_at, t.completed_at
+      return (db.prepare(`SELECT p.name AS project, t.title, c.name AS status, a.name AS assignee, a.email AS assignee_email, t.due_on, t.due_kind, t.priority, t.labels, t.description, t.created_at, t.completed_at
         FROM tasks t JOIN projects p ON p.id = t.project_id JOIN project_columns c ON c.id = t.column_id LEFT JOIN users a ON a.id = t.assignee_id WHERE ${where.join(' AND ')} ORDER BY p.name, c.position, t.position`).all(...params) as Row[])
         .map((r) => ({ ...r, labels: (JSON.parse(r.labels as string) as string[]).join('; ') }));
     },
@@ -469,7 +469,7 @@ const IMPORTERS: Importer[] = [
   },
   {
     key: 'tasks', label: 'Project tasks', description: 'Add tasks to team projects. A project that does not exist yet is created.',
-    columns: [{ key: 'project', label: 'Project', required: true }, { key: 'title', label: 'Task', required: true }, { key: 'status', label: 'Status', hint: 'A column name; default is the first column.' }, { key: 'assignee_email', label: 'Assignee email' }, { key: 'due_on', label: 'Due date', hint: 'YYYY-MM-DD' }, { key: 'priority', label: 'Priority', hint: 'low, normal, high or urgent' }, { key: 'labels', label: 'Labels', hint: 'Separate with ;' }, { key: 'description', label: 'Description' }],
+    columns: [{ key: 'project', label: 'Project', required: true }, { key: 'title', label: 'Task', required: true }, { key: 'status', label: 'Status', hint: 'A column name; default is the first column.' }, { key: 'assignee_email', label: 'Assignee email' }, { key: 'due_on', label: 'Due date', hint: 'YYYY-MM-DD' }, { key: 'due_kind', label: 'Date kind', hint: 'target or deadline; default is target' }, { key: 'priority', label: 'Priority', hint: 'low, normal, high or urgent' }, { key: 'labels', label: 'Labels', hint: 'Separate with ;' }, { key: 'description', label: 'Description' }],
     run: (ctx, row) => {
       const name = need(row, 'project', 'Project');
       let p = ctx.db.prepare('SELECT id FROM projects WHERE name = ? COLLATE NOCASE AND is_demo = ?').get(name, demo(ctx.viewer)) as { id: number } | undefined;
@@ -486,11 +486,13 @@ const IMPORTERS: Importer[] = [
       if (!['low', 'normal', 'high', 'urgent'].includes(priority)) throw new Error(`Priority “${priority}” is not low, normal, high or urgent.`);
       const due = opt(row, 'due_on');
       if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due)))) throw new Error(`Due date “${due}” is not a date (use YYYY-MM-DD).`);
+      const dueKind = (opt(row, 'due_kind') || 'target').toLowerCase();
+      if (!['target', 'deadline'].includes(dueKind)) throw new Error(`Date kind “${dueKind}” is not target or deadline.`);
       const assignee = opt(row, 'assignee_email') ? staffByEmail(ctx, opt(row, 'assignee_email').toLowerCase()) : null;
       const now = nowIso();
       const pos = ((ctx.db.prepare('SELECT MAX(position) AS m FROM tasks WHERE column_id = ?').get(column.id) as { m: number | null }).m ?? 0) + 1;
-      ctx.db.prepare('INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, priority, labels, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(p.id, column.id, need(row, 'title', 'Task').slice(0, 300), opt(row, 'description'), assignee, due || null, priority, JSON.stringify(opt(row, 'labels').split(';').map((l) => l.trim()).filter(Boolean).slice(0, 10)), pos, ctx.viewer.user.id, now, now, column.is_done ? now : null);
+      ctx.db.prepare('INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, due_kind, priority, labels, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(p.id, column.id, need(row, 'title', 'Task').slice(0, 300), opt(row, 'description'), assignee, due || null, dueKind, priority, JSON.stringify(opt(row, 'labels').split(';').map((l) => l.trim()).filter(Boolean).slice(0, 10)), pos, ctx.viewer.user.id, now, now, column.is_done ? now : null);
       return 'Task added.';
     },
   },

@@ -167,15 +167,38 @@ by a full copy of the database file (DECISIONS #57). `programs.slot_labels` / `s
 stay in the table, unread, so that nothing has to be dropped. Stored session flows from before
 plans (steps of type checkin / content / wrapup) are read as parts without being rewritten.
 
+The team-projects update is additive: `tasks` gains `due_kind` (default `target`), `rev`
+(default 1) and `updated_by`; `team_ideas`, `team_priorities`, `team_ai_pauses` and `team_ai_calls`
+are new tables (`CREATE TABLE IF NOT EXISTS`). The only rows it writes are checklists whose steps had no id: each step gets one
+(`ensureChecklistIds`), with texts, ticks and order untouched and `rev` / `updated_at` left
+alone. `tests/api/team-migration.test.ts` runs it twice on a database built from the previous
+schema.
+
+## Team projects
+
+`server/team.ts` holds projects, columns, tasks, comments, ideas for later and top 3 lists;
+`server/routes/team.ts` validates with zod and is open to the coach and Director views only.
+Content changes to a task carry a `rev` (DECISIONS #67); checklist steps and labels are changed
+one at a time. Think out loud is three files: `server/teamThink.ts` (what is sent, redaction,
+checking the plan, set-up, the bot guard), `server/teamAi.ts` (the one call to Claude, through
+`@anthropic-ai/sdk`) and `server/teamThinkSample.ts` (a test planner, only with `DC_AI_FAKE=1` outside production). Pure logic
+shared with the client lives in `shared/`: `teamDates.ts` (date words, quick picks, Fresh
+start), `prioritize.ts` (pairwise ranking), `priorities.ts` (top 3), `taskMerge.ts` (what to do
+on a conflict) and `thinkPlan.ts` (the before and after of an update); `tests/unit/` covers them.
+
 ## Running
 
 - `npm run dev` — API (`:3000`) + Vite dev server (`:5173`, proxying `/api`).
 - `npm run build && npm start` — one process on `:3000` serving the built client.
 - `npm run seed` — reset the database to the demo dataset.
-- `npm run typecheck`, `npm run test:api`, `npm run test:e2e`.
+- `npm run typecheck`, `npm run test:unit`, `npm run test:api`, `npm run test:e2e`.
 
 Environment: `DC_PORT`, `DC_DB` (path), `DC_RESET_DB=1` (reseed the demo data on start; real
 people are kept), `DC_SECURE_COOKIES=1` (when served over HTTPS), `DC_STATIC` (serve a client
 build from another folder), `DC_ADMIN_EMAIL` / `DC_ADMIN_PASSWORD` (create the first Director),
 `DC_SKIP_MIGRATION_BACKUP=1` (skip the copy made before the Dream Journal migration; not
-recommended).
+recommended), `ANTHROPIC_API_KEY` (turns on Think out loud, for real and sample-data accounts),
+`DC_AI_HOURLY` (plan requests per person per hour before the pause; default 60),
+`DC_AI_DEMO_DAILY` (plans per UTC day for all sample-data accounts together; default 200),
+`DC_AI_FAKE=1` (tests only, ignored when `NODE_ENV=production`: a local test planner instead of
+the model).
