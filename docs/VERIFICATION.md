@@ -77,7 +77,15 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | No private data in reporting | Aggregates from filtered reads | API test (director totals identical before/after private writes), E2E 9 |
 | Metrics that mean what they say | Engaged and Participation over active dreamers; sessions credited to who ran them, outcomes to the current caseload; last self activity names check-in vs reflection; unassigned dreamers surfaced; UTC months everywhere | API tests in `metrics.test.ts` (paused dreamers, engagement sources, crediting, last activity, unassigned, UTC months) |
 
-## Connected experience
+## Ask the data
+
+- [x] Figures match hand-worked values on a purpose-built fixture: mean, median, paired change, start to finish of a group, by month, by session, matched survey comparison (`tests/api/insights-analytics.test.ts`).
+- [x] Private rows, Only-me dreams and written text never reach a result or the model; dreamers' names and emails never reach the model (same file, and `insights-api.test.ts`).
+- [x] Sample data and real people never mix; tool arguments and the question cannot widen scope.
+- [x] Director view only (403 otherwise); hidden with no key; input, look-up and hourly limits; plain errors for refusal, timeout, busy service.
+- [x] The page in a browser with the stand-in model, desktop and 390px phone (`tests/e2e/insights.spec.ts`, `mobile-layout.spec.ts`).
+- [ ] **Not verified: the real Claude API.** No key was available when this was built. The request shape, the model's choice of tools and the quality of its wording have never been exercised.
+
 
 | Scenario | Verified by |
 |---|---|

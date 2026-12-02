@@ -186,6 +186,37 @@ session's own copy of the parts); each attendee's `at_block` is NULL while they 
 part id while they look around; "bring here" clears it and bumps `brought_seq` so the client
 can show and announce the notice once.
 
+## Ask the data (Director)
+
+`/api/insights` (`server/routes/insights.ts`, Director view only) answers plain-language questions.
+`GET /status` says whether the AI service is set up and offers example questions built from the
+realm's own names; `POST /ask` takes one question plus the browser's copy of the conversation.
+
+```
+question ──> ask.ts ── names swapped for stand-ins ──> model (claude.ts)
+                │                                         │ tool calls (max 8)
+                │        tools.ts: validate (zod) ──> analytics.ts: read-only SQL,
+                │                                     realm from the session, private rows excluded
+                │  forModel (aggregates, stand-ins) ──────┘
+                └─ display (tables, chart, method, caveats, real names) ──> browser
+```
+
+- `analytics.ts` is the only code that reads data for this feature. Every query carries the
+  viewer's realm; ratings, progress and actions carry `is_private = 0`, dreams `is_private = 0`;
+  no query selects a free-text column. Survey results and the before/after comparison call the
+  same functions as the Surveys pages (`admin.surveyResults`, `admin.compareSurveys`).
+- Each tool returns two things: `forModel` (sent to the AI service) and `display` (sent only to
+  the Director's browser). The page renders `display` as it is.
+- `claude.ts` is the single file that calls the Claude API (`@anthropic-ai/sdk`, model
+  `claude-opus-5-5` unless `DC_AI_MODEL` is set, adaptive thinking, medium effort, server-side
+  refusal fallback). `fakeModel.ts` holds the scripted and rule-based stand-ins used by tests.
+- Nothing is written to the database, and no schema change was needed.
+
+Sent to the AI service: the question and this conversation's earlier turns; names of orgs,
+groups, surveys, survey questions and KPIs; coaches' first names; aggregates; per-person numbers
+under stand-ins. Never sent: dreamers' names, emails, private rows, Only-me dreams, anything
+written by a person. Details and the reasons: DECISIONS #63 to #72.
+
 ## Migrations
 
 `openDatabase` (`server/db.ts`) creates missing tables and adds missing columns every time the
@@ -208,4 +239,6 @@ Environment: `DC_PORT`, `DC_DB` (path), `DC_RESET_DB=1` (reseed the demo data on
 people are kept), `DC_SECURE_COOKIES=1` (when served over HTTPS), `DC_STATIC` (serve a client
 build from another folder), `DC_ADMIN_EMAIL` / `DC_ADMIN_PASSWORD` (create the first Director),
 `DC_SKIP_MIGRATION_BACKUP=1` (skip the copy made before the Dream Journal migration; not
-recommended).
+recommended), `ANTHROPIC_API_KEY` (turns on Ask the data; without it the feature is
+hidden), `DC_AI_MODEL` (default `claude-opus-5-5`), `DC_AI_HOURLY_CAP` (questions per person per hour,
+default 30), `DC_AI_FAKE=1` (a stand-in model for tests; ignored when `NODE_ENV=production`).

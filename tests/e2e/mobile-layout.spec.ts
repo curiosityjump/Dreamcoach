@@ -339,6 +339,16 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys a
     { path: '/director/surveys', nav: 'Surveys' },
     { path: '/director/surveys/new', nav: 'Surveys' },
     ...(sent ? [{ path: `/director/surveys/${sent.id}`, nav: 'Surveys' }] : []),
+    // Ask the data: the "what leaves this app" card first, then an answer with its figures, chart, table and disclosure open.
+    { path: '/director/insights', nav: NONE },
+    { path: '/director/insights', nav: NONE, then: async (p) => {
+      if (await p.getByTestId('ask-acknowledge').count()) await p.getByTestId('ask-acknowledge').click();
+      await p.getByTestId('ask-input').fill('Who improved the most in commitment?');
+      await p.getByTestId('ask-send').click();
+      await expect(p.getByTestId('ask-answer')).toBeVisible();
+      await p.getByTestId('ask-how').first().locator('summary').click();
+      for (const el of [p.getByTestId('ask-send'), p.getByTestId('ask-how').first().locator('summary')]) expect((await el.boundingBox())!.height, 'Ask the data: full-size touch targets').toBeGreaterThanOrEqual(44);
+    } },
     { path: '/kpis/team', nav: 'KPIs' },
     { path: '/kpis', nav: 'KPIs' },
     { path: `/kpis/people/${coach}`, nav: 'KPIs' },

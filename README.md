@@ -91,7 +91,25 @@ also need the Director view on the same account.
 
 `npm run seed` and `DC_RESET_DB=1` reset the sample data only; real people, orgs and surveys are kept.
 
-## Demo accounts
+## Ask the data (Director)
+
+With `ANTHROPIC_API_KEY` set on the server, the Director's overview shows an **Ask the data**
+button. The Director types a question ("On average, how did satisfaction change for the Winter
+cohort from start to finish?") and gets a short answer, the numbers behind it, a chart where it
+helps, and "How this was worked out": the data, filters, people count, dates and caveats.
+
+- The app works out every number itself; the AI service (Anthropic's Claude) chooses what to
+  look up and writes the sentence. It cannot read the database or change anything.
+- Sent to the AI service: the question and earlier turns of the conversation, names of orgs,
+  groups, surveys, survey questions and KPIs, coaches' first names, and totals, averages and
+  counts. Individuals appear as stand-ins ("Dreamer C").
+- Never sent: dreamers' names, emails, anything marked private, Only-me dreams, or anything a
+  person wrote.
+- Limits: 600 characters a question, 8 look-ups a question, 30 questions per person per hour
+  (`DC_AI_HOURLY_CAP`). Nothing is saved; the conversation clears when the page is left.
+- Without a key the button and the page are not there. `DC_AI_MODEL` picks the model
+  (default `claude-opus-5-5`).
+
 
 Every account uses the password **`dream2026`**. The login page lists them all;
 click one to fill the form.

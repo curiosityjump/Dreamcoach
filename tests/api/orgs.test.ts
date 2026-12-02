@@ -264,7 +264,7 @@ test('surveys: build, send by org and view, answer, results, export, close', asy
   // The sample-data director cannot see real surveys, and vice versa.
   const demo = await demoDirector();
   assert.equal((await demo.get(`/admin/surveys/${sv.id}`)).status, 404);
-  assert.equal((await demo.get('/admin/surveys')).body.length, 3);
+  assert.equal((await demo.get('/admin/surveys')).body.length, 5);
   assert.equal((await admin.get('/admin/surveys')).body.length, 2);
 });
 
