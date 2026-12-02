@@ -12,7 +12,7 @@ test('groups: apply, accept, live session with approved joins, flow, check-in ma
   const made = await priya.post('/groups', { name: 'Saturday Accelerator', kind: 'accelerator', description: 'Six weeks.' });
   assert.equal(made.status, 201);
   const gid = made.body.id;
-  assert.deepEqual(made.body.flow.map((f: any) => f.type), ['checkin', 'content', 'content', 'content', 'wrapup']);
+  assert.deepEqual(made.body.flow.map((f: any) => f.type), ['checkin', 'content', 'poll', 'content', 'content', 'wrapup']);
   assert.equal(made.body.facilitator.name, 'Priya Raman');
 
   const theo = await as('theo'); const grace = await as('grace'); const sam = await as('sam');
@@ -36,10 +36,18 @@ test('groups: apply, accept, live session with approved joins, flow, check-in ma
   await (await as('director')).patch(`/groups/${gid}/members/${uid('Sam')}`, { status: 'declined' });
   assert.equal((await sam.get('/groups')).body.find((x: any) => x.id === gid).myStatus, 'declined');
 
-  // The facilitator edits the flow: check-in and wrap-up always stay first and last.
+  // The facilitator edits the plan: parts are kept exactly as sent; a check-in and a wrap-up are optional, one of each at most.
   const flow = [{ id: 'x', type: 'content', title: 'Hot seat', body: 'One dream, ten minutes.' }, { id: 'wrapup', type: 'wrapup', title: 'Closing', body: '' }];
   detail = (await priya.patch(`/groups/${gid}`, { flow })).body;
+  assert.deepEqual(detail.flow.map((f: any) => [f.type, f.title, f.startsLocked]), [['content', 'Hot seat', false], ['wrapup', 'Closing', true]]);
+  const twoCheckins = await priya.patch(`/groups/${gid}`, { flow: [{ type: 'checkin', title: '' }, { type: 'checkin', title: '' }] });
+  assert.deepEqual([twoCheckins.status, twoCheckins.body.error], [400, 'A plan can have one check-in.']);
+  const untitled = await priya.patch(`/groups/${gid}`, { flow: [{ type: 'content', title: '  ' }] });
+  assert.deepEqual([untitled.status, untitled.body.error], [400, 'Give every part a title.']);
+  assert.equal((await priya.get(`/groups/${gid}`)).body.flow.length, 2, 'a refused edit changes nothing');
+  detail = (await priya.patch(`/groups/${gid}`, { flow: [{ type: 'checkin', title: '' }, ...flow] })).body;
   assert.deepEqual(detail.flow.map((f: any) => [f.type, f.title]), [['checkin', 'Check in'], ['content', 'Hot seat'], ['wrapup', 'Closing']]);
+  assert.deepEqual((await theo.get(`/groups/${gid}`)).body.flow.map((f: any) => [f.title, f.body]), [['Check in', ''], ['Hot seat', 'One dream, ten minutes.'], ['Closing', '']], 'a dreamer’s preview shows a locked part by title only');
 
   // Start: members see it is live; a non-member cannot reach it.
   assert.equal((await theo.post(`/groups/${gid}/sessions`, {})).status, 403);
@@ -65,6 +73,7 @@ test('groups: apply, accept, live session with approved joins, flow, check-in ma
   assert.equal((await priya.patch(`/groups/sessions/${sid}/attendees/${uid('Sam')}`, { status: 'approved' })).status, 400, 'only members attend');
   const inRoom = (await theo.get(`/groups/sessions/${sid}`)).body;
   assert.deepEqual([inRoom.me.status, inRoom.flow.length, inRoom.currentStep, inRoom.approvedCount], ['approved', 3, 0, 1]);
+  assert.deepEqual([inRoom.currentBlockId, inRoom.me.following, inRoom.me.atBlockId], [inRoom.flow[0].id, true, inRoom.flow[0].id], 'let in means with the group');
   assert.equal((await grace.get(`/groups/sessions/${sid}`)).body.flow.length, 0);
 
   // Step 1: the ordinary check-in, private if the dreamer wishes; the room only learns "checked in".
@@ -77,9 +86,16 @@ test('groups: apply, accept, live session with approved joins, flow, check-in ma
   // The facilitator moves through the flow and may change it mid-session.
   assert.equal((await theo.patch(`/groups/sessions/${sid}`, { currentStep: 2 })).status, 403);
   assert.equal((await priya.patch(`/groups/sessions/${sid}`, { currentStep: 1 })).body.currentStep, 1);
-  const edited = (await priya.patch(`/groups/sessions/${sid}`, { flow: [...room.flow.slice(0, 2), { id: 'new', type: 'content', title: 'Pairs', body: '' }, room.flow[2]], currentStep: 99 })).body;
+  // The wrap-up is locked until the group gets to it.
+  const early = await theo.post(`/groups/sessions/${sid}/rating`, { value: 9 });
+  assert.deepEqual([early.status, early.body.code], [403, 'locked']);
+  const edited = (await priya.patch(`/groups/sessions/${sid}`, { flowRev: (await priya.get(`/groups/sessions/${sid}`)).body.flowRev, flow: [...room.flow.slice(0, 2), { id: 'new', type: 'content', title: 'Pairs', body: '' }, room.flow[2]], currentStep: 99 })).body;
   assert.deepEqual(edited.flow.map((f: any) => f.title), ['Check in', 'Hot seat', 'Pairs', 'Closing']);
   assert.equal(edited.currentStep, 3, 'the step is kept inside the flow');
+  const gone = await priya.patch(`/groups/sessions/${sid}`, { flowRev: (await priya.get(`/groups/sessions/${sid}`)).body.flowRev, flow: edited.flow.filter((f: any) => f.id !== 'new') });
+  assert.deepEqual(gone.body.flow.map((f: any) => f.title), ['Check in', 'Hot seat', 'Closing']);
+  const missing = await priya.patch(`/groups/sessions/${sid}`, { currentBlockId: 'new' });
+  assert.deepEqual([missing.status, missing.body.error], [400, 'That part is no longer in this session.']);
   assert.equal((await priya.get(`/groups/${gid}`)).body.flow.length, 3, 'editing a session leaves the group’s usual flow alone');
   // Wrap-up.
   assert.equal((await theo.post(`/groups/sessions/${sid}/rating`, { value: 11 })).status, 400);

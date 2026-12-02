@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Avatar, Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Segmented, TextArea, TextInput } from '@/components/ui';
-import { IconArrowLeft, IconArrowRight, IconCheck, IconEdit, IconPlay, IconPlus, IconUsers } from '@/components/icons';
+import { IconArrowLeft, IconArrowRight, IconBook, IconCheck, IconEdit, IconPlay, IconPlus, IconUsers } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useOrgs } from '@/api/adminHooks';
 import { useTeamMembers } from '@/api/teamHooks';
-import { KIND_NAME, RATING_WINDOW, useAddMember, useApply, useCandidates, useCreateGroup, useDecideMember, useGroup, useGroups, useLeave, useStartSession, useUpdateGroup, type GroupBody, type GroupDetailView as GroupDetail } from '@/api/groupHooks';
+import { KIND_NAME, RATING_WINDOW, useAddMember, useApply, useCandidates, useCreateGroup, useDecideMember, useGroup, useGroups, useLeave, useUpdateGroup, type GroupBody, type GroupDetailView as GroupDetail } from '@/api/groupHooks';
 import { fmtDate, fmtDateLong, plural } from '@/lib/format';
 import { staffDreamerPath } from '@/app/routes';
-import { FlowEditor } from './FlowEditor';
-import type { GroupKind, GroupSummary } from '@shared/types';
+import { PartList } from './blockMeta';
+import { PlanEditorDialog } from './PlanEditor';
+import { PlanPickerDialog, StartSessionDialog } from './PlanPicker';
+import type { GroupKind, GroupSummary, PlanBlock } from '@shared/types';
 
 export const sessionRoomPath = (sid: number) => `/groups/session/${sid}`;
 const KIND_BLURB: Record<GroupKind, string> = {
@@ -114,8 +116,8 @@ export function GroupsPage() {
     <div className="page" data-testid="groups-page">
       <PageHeader
         title="Groups"
-        lead={staff ? 'Dream Circles and Dream Accelerators. Accept applications, shape the session flow, and run the session when the group meets.' : 'Dream Circles and Dream Accelerators are small groups led by a Dream Coach. Apply to one that fits, and join in the app when it meets.'}
-        actions={staff ? <Button variant="primary" onClick={() => setCreating(true)} data-testid="new-group"><IconPlus /> New group</Button> : undefined}
+        lead={staff ? 'Dream Circles and Dream Accelerators. Accept applications, choose a session plan, and run the session when the group meets.' : 'Dream Circles and Dream Accelerators are small groups led by a Dream Coach. Apply to one that fits, and join in the app when it meets.'}
+        actions={staff ? <><Link to="/groups/plans" className="btn btn-secondary" data-testid="plans-link"><IconBook /> Session plans</Link><Button variant="primary" onClick={() => setCreating(true)} data-testid="new-group"><IconPlus /> New group</Button></> : undefined}
       />
       {!list.length ? (
         <Card><EmptyState icon={<IconUsers />} title={staff ? 'No groups yet' : 'No groups are open right now'}>{staff ? 'Start a Dream Circle or a Dream Accelerator and dreamers can apply to it.' : 'When a Dream Circle or Accelerator opens, you’ll find it here.'}</EmptyState></Card>
@@ -205,7 +207,7 @@ export function GroupPage() {
   if (!group.data) return <div className="page page-narrow"><Card><EmptyState icon={<IconUsers />} title="Group not found" action={<Link to="/groups" className="btn btn-secondary">All groups</Link>}>It may have been archived, or it isn’t open to you.</EmptyState></Card></div>;
   const g = group.data;
   return (
-    <div className={`page${g.canManage ? '' : ' page-narrow'}`} data-testid="group-page">
+    <div className={`page gs-touch${g.canManage ? '' : ' page-narrow'}`} data-testid="group-page">
       <Link to="/groups" className="gs-back"><IconArrowLeft /> Groups</Link>
       {g.canManage ? <ManageGroup g={g} /> : <ViewGroup g={g} />}
     </div>
@@ -299,9 +301,7 @@ function ViewGroup({ g }: { g: GroupDetail }) {
       {g.flow.length > 0 && (
         <Card data-testid="group-flow-preview">
           <CardHead title="What a session looks like" sub={g.description ? undefined : `${g.facilitator.name} will tell you when and where the group meets.`} />
-          <ol className="gs-flow">
-            {g.flow.map((s) => (<li key={s.id} className={`gs-flow-step gs-flow-${s.type}`}><div className="gs-flow-title">{s.title}</div>{s.body && <div className="muted small">{s.body}</div>}</li>))}
-          </ol>
+          <PartList blocks={g.flow} bodies />
         </Card>
       )}
       <ConfirmDialog open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Leave this group?" body="You can apply again later if it’s still open." confirmLabel="Leave" danger loading={leave.isPending}
@@ -313,13 +313,14 @@ function ViewGroup({ g }: { g: GroupDetail }) {
 /** The facilitator's (or Director's) view. */
 function ManageGroup({ g }: { g: GroupDetail }) {
   const { toast } = useToast();
-  const nav = useNavigate();
   const update = useUpdateGroup(g.id);
   const decide = useDecideMember(g.id);
-  const start = useStartSession(g.id);
   const add = useAddMember(g.id);
   const [editing, setEditing] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<{ blocks: PlanBlock[]; name: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [pick, setPick] = useState('');
   const [removing, setRemoving] = useState<{ userId: number; name: string } | null>(null);
@@ -328,7 +329,7 @@ function ManageGroup({ g }: { g: GroupDetail }) {
   const applied = g.people.filter((p) => p.status === 'applied');
   const members = g.people.filter((p) => p.status === 'member');
   const declined = g.people.filter((p) => p.status === 'declined');
-  const begin = () => start.mutate({}, { onSuccess: (s) => nav(sessionRoomPath(s.id)), onError: fail });
+  const begin = () => setStarting(true);
   const restore = () => update.mutate({ archived: false }, { onSuccess: () => toast('Group restored.'), onError: fail });
   const mine = (candidates.data ?? []).filter((c) => c.mine);
   const others = (candidates.data ?? []).filter((c) => !c.mine);
@@ -349,7 +350,7 @@ function ManageGroup({ g }: { g: GroupDetail }) {
           <Button variant="secondary" onClick={() => setEditing(true)} data-testid="group-edit"><IconEdit /> Details</Button>
           {g.liveSessionId != null
             ? <Link to={sessionRoomPath(g.liveSessionId)} className="btn btn-primary" data-testid="open-session"><IconPlay /> Open the live session</Link>
-            : !g.archivedAt && <Button variant="primary" loading={start.isPending} onClick={begin} data-testid="start-session"><IconPlay /> Start a session</Button>}
+            : !g.archivedAt && <Button variant="primary" onClick={begin} data-testid="start-session"><IconPlay /> Start a session</Button>}
         </>}
       />
       {g.archivedAt && <Card soft className="gs-archived"><div className="split"><span className="muted split-text">This group is archived. Dreamers no longer see it.</span><span className="split-actions"><Button size="sm" variant="secondary" onClick={restore}>Restore</Button></span></div></Card>}
@@ -410,7 +411,7 @@ function ManageGroup({ g }: { g: GroupDetail }) {
             {!g.sessions.length && (
               <div className="split gs-none" data-testid="group-no-sessions">
                 <div className="split-text"><b>No sessions yet.</b><div className="muted small">{g.archivedAt ? 'Restore the group to start one.' : 'Start one when the group is together. Members ask to join and you let them in.'}</div></div>
-                {!g.archivedAt && <div className="split-actions"><Button variant="secondary" loading={start.isPending} onClick={begin}><IconPlay /> Start a session</Button></div>}
+                {!g.archivedAt && <div className="split-actions"><Button variant="secondary" onClick={begin}><IconPlay /> Start a session</Button></div>}
               </div>
             )}
             {g.sessions.length > 0 && (
@@ -428,16 +429,22 @@ function ManageGroup({ g }: { g: GroupDetail }) {
           </Card>
         </div>
         <Card className="gs-flow-card" data-testid="group-flow">
-          <CardHead title="Session flow" sub="Every session starts from this. You can still change it during a session." actions={<Button size="sm" variant="secondary" onClick={() => setFlowOpen(true)} data-testid="edit-flow"><IconEdit /> Edit</Button>} />
-          <ol className="gs-flow">
-            {g.flow.map((s) => (<li key={s.id} className={`gs-flow-step gs-flow-${s.type}`}><div className="gs-flow-title">{s.title}</div>{s.body && <div className="muted small">{s.body}</div>}</li>))}
-          </ol>
+          <CardHead title="Session plan" sub="Every session starts from this unless you choose another plan. Sessions already held keep the plan they ran with." actions={<Button size="sm" variant="secondary" onClick={() => setFlowOpen(true)} data-testid="edit-flow"><IconEdit /> Edit</Button>} />
+          <PartList blocks={g.flow} />
+          <div className="plan-group-actions">
+            <Button size="sm" variant="secondary" onClick={() => setPicking(true)} data-testid="group-pick-plan">Use a different plan</Button>
+            <Link to="/groups/plans" className="plan-text-link">My session plans</Link>
+          </div>
           {!g.archivedAt && <Button variant="ghost" size="sm" onClick={() => update.mutate({ archived: true }, { onSuccess: () => toast('Group archived. Dreamers no longer see it.', 'success', { action: { label: 'Undo', onClick: restore } }), onError: fail })} data-testid="archive-group">Archive this group</Button>}
         </Card>
       </div>
       <GroupFormDialog open={editing} onClose={() => setEditing(false)} group={g} />
-      <FlowEditor open={flowOpen} onClose={() => setFlowOpen(false)} flow={g.flow} saving={update.isPending} note="This is the group’s usual flow. Sessions already held keep the flow they ran with."
-        onSave={(flow) => update.mutate({ flow }, { onSuccess: () => { toast('Flow saved.'); setFlowOpen(false); }, onError: fail })} />
+      <PlanEditorDialog open={flowOpen} onClose={() => setFlowOpen(false)} blocks={g.flow} saving={update.isPending} fac={g.facilitator.name.split(' ')[0]} note="This is the group’s usual plan. Sessions already held keep the plan they ran with."
+        onSave={(flow) => update.mutate({ flow }, { onSuccess: () => { toast('Plan saved.'); setFlowOpen(false); }, onError: fail })} />
+      <StartSessionDialog open={starting} onClose={() => setStarting(false)} group={g} />
+      <PlanPickerDialog open={picking} onClose={() => setPicking(false)} onPick={(blocks, name) => { setPicking(false); setPicked({ blocks, name }); }} />
+      <ConfirmDialog open={!!picked} onClose={() => setPicked(null)} title={`Replace this group’s plan with “${picked?.name ?? ''}”?`} body="Sessions already held are not changed." confirmLabel="Replace the plan" loading={update.isPending}
+        onConfirm={() => picked && update.mutate({ flow: picked.blocks }, { onSuccess: () => { toast(`This group now uses “${picked.name}”.`); setPicked(null); }, onError: fail })} />
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} title={`Remove ${removing?.name ?? ''}?`} body="They will no longer see this group’s sessions. Their past attendance is kept." confirmLabel="Remove" danger loading={decide.isPending}
         onConfirm={() => removing && decide.mutate({ userId: removing.userId, status: 'removed' }, { onSuccess: () => { toast(`${removing.name} removed from the group.`); setRemoving(null); }, onError: fail })} />
     </>

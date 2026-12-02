@@ -4,6 +4,58 @@ import path from 'node:path';
 
 export type DB = Database.Database;
 
+/** Column list of the dreams table, shared by SCHEMA (fresh databases) and the Dream Journal migration. */
+const DREAMS_COLUMNS = `
+  id INTEGER PRIMARY KEY,                 -- new dreams: randomId() (they can be private); older ones keep theirs
+  dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',   -- "why it matters"
+  horizon TEXT CHECK (horizon IS NULL OR horizon IN ('within_year','years_1_3','years_3_5','years_5_plus')),
+  target_month TEXT CHECK (target_month IS NULL OR target_month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
+  life_area TEXT,                         -- validated by the API against shared/dreams.ts
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','on_hold','let_go')),
+  is_focus INTEGER NOT NULL DEFAULT 0 CHECK (is_focus IN (0,1)),
+  is_private INTEGER NOT NULL DEFAULT 0 CHECK (is_private IN (0,1)),
+  sort_order INTEGER NOT NULL DEFAULT 0,  -- canonical order within a dreamer; never sent to clients
+  achieved_at TEXT,                       -- derived, see ACHIEVED_AT_SQL
+  created_by INTEGER REFERENCES users(id),-- NULL for dreams that existed before the Dream Journal
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (NOT (is_private = 1 AND is_focus = 1))`;
+
+/**
+ * When a dream counts as achieved ("Living it"): its earliest 100% update. For a shared dream only shared
+ * updates count (DECISIONS #10); for an Only-me dream, which staff never load, any update counts.
+ * Correlated on the outer table "dreams".
+ */
+export const ACHIEVED_AT_SQL = `(SELECT MIN(p.occurred_at) FROM dream_progress p
+  WHERE p.dream_id = dreams.id AND p.value >= 100 AND (p.is_private = 0 OR dreams.is_private = 1))`;
+
+/** Canonical order of a dreamer's dreams (pass the table alias). */
+export const DREAM_ORDER = (alias = 'dreams') => `${alias}.sort_order, ${alias}.created_at, ${alias}.id`;
+
+/**
+ * Defence in depth for Only-me dreams: a shared row can never sit under one, whatever code path wrote it, and a
+ * dream cannot become Only me while it still holds a shared row. These should never fire in normal use.
+ */
+const guardPair = (name: string, table: string) => `
+CREATE TRIGGER IF NOT EXISTS trg_${name}_private_dream_ins BEFORE INSERT ON ${table}
+  WHEN NEW.is_private = 0 AND EXISTS (SELECT 1 FROM dreams d WHERE d.id = NEW.dream_id AND d.is_private = 1)
+  BEGIN SELECT RAISE(ABORT, 'shared row under a private dream'); END;
+CREATE TRIGGER IF NOT EXISTS trg_${name}_private_dream_upd BEFORE UPDATE OF is_private, dream_id ON ${table}
+  WHEN NEW.is_private = 0 AND EXISTS (SELECT 1 FROM dreams d WHERE d.id = NEW.dream_id AND d.is_private = 1)
+  BEGIN SELECT RAISE(ABORT, 'shared row under a private dream'); END;`;
+const GUARD_TRIGGERS = `
+${guardPair('progress', 'dream_progress')}
+${guardPair('action', 'actions')}
+${guardPair('journal', 'journal_entries')}
+CREATE TRIGGER IF NOT EXISTS trg_dream_private_guard BEFORE UPDATE OF is_private ON dreams
+  WHEN NEW.is_private = 1 AND (
+       EXISTS (SELECT 1 FROM dream_progress p WHERE p.dream_id = NEW.id AND p.is_private = 0)
+    OR EXISTS (SELECT 1 FROM actions a WHERE a.dream_id = NEW.id AND a.is_private = 0)
+    OR EXISTS (SELECT 1 FROM journal_entries j WHERE j.dream_id = NEW.id AND j.is_private = 0))
+  BEGIN SELECT RAISE(ABORT, 'shared row under a private dream'); END;`;
+
 export const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -41,16 +93,10 @@ CREATE TABLE IF NOT EXISTS dreamers (
   about TEXT
 );
 
+-- The Dream Journal: any number of dreams per dreamer. Nothing else in SCHEMA may mention the columns below:
+-- on a database from before the Dream Journal this statement is a no-op and the table is rebuilt in openDatabase.
 CREATE TABLE IF NOT EXISTS dreams (
-  id INTEGER PRIMARY KEY,
-  dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
-  slot INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 4),
-  title TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  achieved_at TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (dreamer_id, slot)
+${DREAMS_COLUMNS}
 );
 
 CREATE TABLE IF NOT EXISTS coaching_sessions (
@@ -110,7 +156,8 @@ CREATE TABLE IF NOT EXISTS dream_progress (
   recorded_by INTEGER NOT NULL REFERENCES users(id),
   is_private INTEGER NOT NULL DEFAULT 0 CHECK (is_private IN (0,1)),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  hidden_with_dream INTEGER NOT NULL DEFAULT 0  -- 1 = was shared until its dream was made Only me; never serialized
 );
 CREATE INDEX IF NOT EXISTS idx_progress_dream ON dream_progress(dream_id, occurred_at);
 DROP INDEX IF EXISTS idx_progress_session_dream;
@@ -132,7 +179,9 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','satisfaction')),
   author_id INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note','milestone')),
+  hidden_with_dream INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_journal_dreamer ON journal_entries(dreamer_id, occurred_at);
 
@@ -150,7 +199,8 @@ CREATE TABLE IF NOT EXISTS actions (
   created_at TEXT NOT NULL,
   completed_at TEXT,
   archived_at TEXT,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  hidden_with_dream INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_actions_dreamer ON actions(dreamer_id, status);
 
@@ -236,7 +286,10 @@ CREATE TABLE IF NOT EXISTS group_sessions (
   current_step INTEGER NOT NULL DEFAULT 0,
   started_by INTEGER NOT NULL REFERENCES users(id),
   started_at TEXT NOT NULL,
-  ended_at TEXT
+  ended_at TEXT,
+  plan_id INTEGER REFERENCES session_plans(id) ON DELETE SET NULL,  -- the library plan it was started from, if any
+  plan_name TEXT NOT NULL DEFAULT '',            -- that plan's name at the time (shown, and offered when saving back)
+  facilitator_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL  -- who ran the group when it started: with Directors, the only people who see names on poll answers. NULL (older rows) = the group's facilitator
 );
 CREATE TABLE IF NOT EXISTS group_session_attendees (
   session_id INTEGER NOT NULL REFERENCES group_sessions(id) ON DELETE CASCADE,
@@ -248,7 +301,32 @@ CREATE TABLE IF NOT EXISTS group_session_attendees (
   rating INTEGER,
   rating_comment TEXT NOT NULL DEFAULT '',
   rated_at TEXT,
+  at_block TEXT,                                 -- NULL = following the facilitator; else the id of the part they are looking at
+  brought_seq INTEGER NOT NULL DEFAULT 0,        -- goes up each time the facilitator brings this person back
+  was_in INTEGER NOT NULL DEFAULT 0,             -- 1 once they have been let in (so "taken out" reads differently from "not let in")
   PRIMARY KEY (session_id, user_id)
+);
+-- Reusable session plans: a coach's or Director's own library. blocks is JSON (see shared/types PlanBlock).
+CREATE TABLE IF NOT EXISTS session_plans (
+  id INTEGER PRIMARY KEY,
+  owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  blocks TEXT NOT NULL DEFAULT '[]',
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_plans_owner ON session_plans(owner_user_id);
+-- One answer per person per poll part of a session. value is JSON: option id, option ids, a number, or text.
+CREATE TABLE IF NOT EXISTS group_poll_answers (
+  session_id INTEGER NOT NULL REFERENCES group_sessions(id) ON DELETE CASCADE,
+  block_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  value TEXT NOT NULL,
+  answered_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (session_id, block_id, user_id)
 );
 
 -- Team project management (coaches and directors).
@@ -434,12 +512,73 @@ export function openDatabase(file: string): DB {
   // Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves older databases without them.
   const sessionCols = (db.prepare('PRAGMA table_info(coaching_sessions)').all() as { name: string }[]).map((c) => c.name);
   if (!sessionCols.includes('actions_reviewed')) db.exec('ALTER TABLE coaching_sessions ADD COLUMN actions_reviewed INTEGER NOT NULL DEFAULT 0');
+  // Live sessions v2: plans, polls and positions. Additive only: no existing row is rewritten.
+  if (!cols('group_sessions').includes('plan_id')) db.exec(`ALTER TABLE group_sessions ADD COLUMN plan_id INTEGER REFERENCES session_plans(id) ON DELETE SET NULL; ALTER TABLE group_sessions ADD COLUMN plan_name TEXT NOT NULL DEFAULT '';`);
+  if (!cols('group_session_attendees').includes('at_block')) db.exec(`ALTER TABLE group_session_attendees ADD COLUMN at_block TEXT; ALTER TABLE group_session_attendees ADD COLUMN brought_seq INTEGER NOT NULL DEFAULT 0;`);
+  if (!cols('group_sessions').includes('facilitator_user_id')) db.exec('ALTER TABLE group_sessions ADD COLUMN facilitator_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  if (!cols('group_session_attendees').includes('was_in')) db.exec('ALTER TABLE group_session_attendees ADD COLUMN was_in INTEGER NOT NULL DEFAULT 0');
+  // Dream Journal: dreams lose the fixed four slots (the CHECK and UNIQUE on slot need a table rebuild). Every
+  // existing dream keeps its id, title, description, dates and achieved badge; its slot becomes its place in the
+  // list and its rough timeframe, and it becomes a focus dream, so staff screens show what they showed before.
+  // Built as "create new, copy, drop old, rename" with foreign keys off, so rows in other tables keep pointing
+  // at the same ids; a failure rolls the whole step back.
+  if (cols('dreams').includes('slot')) {
+    // This step cannot be undone by the previous release (it needs dreams.slot), so a full copy of the database
+    // as it stood is written next to it first. Rolling back = stop, put that file back, start the old release
+    // (docs/VERIFICATION.md). No copy, no migration: the server refuses to start instead.
+    backupBeforeDreamJournal(db, file);
+    db.pragma('foreign_keys = OFF');
+    try {
+      // Only links into dreams are judged, and only against how they stood before: an unrelated oddity
+      // elsewhere in an old database must not stop the server from starting.
+      const brokenLinks = () => (db.prepare('PRAGMA foreign_key_check').all() as { parent: string }[]).filter((v) => v.parent === 'dreams').length;
+      db.transaction(() => {
+        const before = (db.prepare('SELECT COUNT(*) AS n FROM dreams').get() as { n: number }).n;
+        const brokenBefore = brokenLinks();
+        db.exec(`
+          DROP TABLE IF EXISTS dreams_new;
+          CREATE TABLE dreams_new (${DREAMS_COLUMNS});
+          INSERT INTO dreams_new (id, dreamer_id, title, description, horizon, target_month, life_area, status,
+                                  is_focus, is_private, sort_order, achieved_at, created_by, created_at, updated_at)
+            SELECT id, dreamer_id, title, description,
+                   CASE slot WHEN 1 THEN 'within_year' WHEN 2 THEN 'within_year' WHEN 3 THEN 'years_3_5' ELSE 'years_5_plus' END,
+                   NULL, NULL, 'active', 1, 0, slot, achieved_at, NULL, created_at, updated_at
+            FROM dreams;
+          DROP TABLE dreams;
+          ALTER TABLE dreams_new RENAME TO dreams;
+        `);
+        const after = (db.prepare('SELECT COUNT(*) AS n FROM dreams').get() as { n: number }).n;
+        if (after !== before) throw new Error('Dream Journal migration: dream count changed');
+        if (brokenLinks() > brokenBefore) throw new Error('Dream Journal migration: foreign key check failed');
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_dreams_dreamer ON dreams(dreamer_id, sort_order)');
+  if (!cols('journal_entries').includes('kind')) db.exec(`ALTER TABLE journal_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note','milestone'))`);
+  for (const t of ['journal_entries', 'dream_progress', 'actions']) {
+    if (!cols(t).includes('hidden_with_dream')) db.exec(`ALTER TABLE ${t} ADD COLUMN hidden_with_dream INTEGER NOT NULL DEFAULT 0`);
+  }
+  db.exec(GUARD_TRIGGERS);
   // "Achieved" is derived from the shared history (DECISIONS #10). Earlier versions followed the latest write, so a
   // database they wrote can hold a badge that no longer matches its rows; derive it again (dreams that match are
   // left untouched, and updated_at never moves for a derived badge).
-  const firstShared100 = `(SELECT MIN(p.occurred_at) FROM dream_progress p WHERE p.dream_id = dreams.id AND p.value >= 100 AND p.is_private = 0)`;
-  db.exec(`UPDATE dreams SET achieved_at = ${firstShared100} WHERE achieved_at IS NOT ${firstShared100}`);
+  db.exec(`UPDATE dreams SET achieved_at = ${ACHIEVED_AT_SQL} WHERE achieved_at IS NOT ${ACHIEVED_AT_SQL}`);
   return db;
+}
+
+/** Writes `<database>.before-dream-journal-<time>.bak` (a complete, consistent SQLite file) and returns its path. */
+function backupBeforeDreamJournal(db: DB, file: string): string | null {
+  if (file === ':memory:' || process.env.DC_SKIP_MIGRATION_BACKUP === '1') return null;
+  const target = `${file}.before-dream-journal-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`;
+  try {
+    db.prepare('VACUUM INTO ?').run(target);
+  } catch (e) {
+    throw new Error(`Dream Journal migration: could not write a backup to ${target} (${(e as Error).message}). Nothing was changed. Free some space, or set DC_SKIP_MIGRATION_BACKUP=1 if you have your own backup.`);
+  }
+  console.log(`Dream Journal migration: the database as it was is kept at ${target}`);
+  return target;
 }
 
 export function nowIso(): string {

@@ -18,7 +18,7 @@ import { IconArrowLeft, IconArrowRight, IconChart, IconCompass, IconEdit, IconIn
 import { JournalEntryCard } from '@/features/shared/Timeline';
 import { UnlockDialog } from '@/features/shared/PrivacyControl';
 import { CATEGORY_META, RATING_CATEGORIES, isRatingCategory, type RatingCategory } from '@shared/care';
-import type { CategoryHistory, CoachingSession, JournalEntry, RatingEntry } from '@shared/types';
+import type { CategoryHistory, CoachingSession, Dream, JournalEntry, RatingEntry } from '@shared/types';
 import { dayKey, fmtDate, fmtDateTime, fmtMonthLong, plural } from '@/lib/format';
 import { HiddenPrivateLine, NotePrivateWith, ShareChoice, SessionDelta, markHiddenPrivate, privacyDefault, rememberPrivacy, ValueBadge, byTimeAsc, catVars, coachNameFor, rangeInsight, savedToast, toTrendPoint, useTouch } from './CareShared';
 import { CoveredDraft, KeepDrafts, useCoveredParts, useKeptDraft, useLoadedOnce } from './drafts';
@@ -95,7 +95,7 @@ export function CategoryHistoryPage() {
 /* ---------- Body ---------- */
 
 /** `history` is undefined while it loads again: the Rate now composer stays, the rest waits. */
-function HistoryBody({ category, history, dreams, sessions }: { category: RatingCategory; history: CategoryHistory | undefined; dreams: { id: number; title: string; slot: 1 | 2 | 3 | 4 }[]; sessions: CoachingSession[] }) {
+function HistoryBody({ category, history, dreams, sessions }: { category: RatingCategory; history: CategoryHistory | undefined; dreams: Dream[]; sessions: CoachingSession[] }) {
   const m = CATEGORY_META[category];
   const refreshing = !history;
   const entries = history?.entries ?? NO_ENTRIES;

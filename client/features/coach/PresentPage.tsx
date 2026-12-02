@@ -1,6 +1,6 @@
 /**
  * Presentation view for screen sharing during a one-on-one (BareShell: no nav).
- * Big, calm, legible: the CARE wheel today vs. last session, the four dreams with
+ * Big, calm, legible: the CARE wheel today vs. last session, the focus dreams with
  * progress bars and deltas, CARE trend lines across sessions, and Commitment &
  * Satisfaction. Polls the session so edits made in the workspace tab appear live.
  *
@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
+import { timelineLabel } from '@shared/dreams';
 import type { CoachingSession, SessionGrid } from '@shared/types';
 import { useOverview, useSession } from '@/api/hooks';
 import { errorMessage, get } from '@/api/client';
@@ -47,7 +48,8 @@ export function PresentPage() {
 
   const s = session.data;
   const sessions = grid.data?.sessions ?? [];
-  const dreams = useMemo(() => [...(grid.data?.dreams ?? [])].sort((a, b) => a.slot - b.slot), [grid.data?.dreams]);
+  // The focus dreams, in the server's order.
+  const dreams = useMemo(() => (grid.data?.dreams ?? []).filter((d) => d.isFocus), [grid.data?.dreams]);
 
   const previous = useMemo<CoachingSession | null>(() => {
     if (!s) return null;
@@ -148,7 +150,7 @@ export function PresentPage() {
                 <li key={d.id} className="csp-dream" data-testid="present-dream">
                   <div className="csp-dream-head">
                     <div className="csp-dream-text">
-                      <span className="csp-dream-slot">{d.slotLabel}</span>
+                      <span className="csp-dream-slot">{timelineLabel(d)}</span>
                       <span className="csp-dream-title">{d.title}</span>
                     </div>
                     <div className="csp-dream-num">

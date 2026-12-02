@@ -1,6 +1,6 @@
 /**
  * The spreadsheet-like coaching grid: one column per coaching session (oldest →
- * newest), rows for the four CARE categories, the four dreams, Commitment and
+ * newest), rows for the four CARE categories, the focus dreams, Commitment and
  * Satisfaction. Used by the live SessionWorkspacePage (the current session's
  * column is editable) and read-only by StaffDreamerPage and MySessionsPage.
  *
@@ -10,6 +10,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
+import { timelineLabel } from '@shared/dreams';
 import type { CoachingSession, SessionGrid } from '@shared/types';
 import { CategoryChip, PrivateChip } from '@/components/ui';
 import { fmtDate, fmtMonth } from '@/lib/format';
@@ -38,7 +39,7 @@ export interface SessionGridViewProps {
 
 type RowDef =
   | { kind: 'rating'; key: string; category: RatingCategory }
-  | { kind: 'progress'; key: string; dreamId: number; slotLabel: string; title: string };
+  | { kind: 'progress'; key: string; dreamId: number; slotLabel: string; title: string; isFocus: boolean };
 
 const ratingOf = (s: CoachingSession, c: RatingCategory): number | null => s.ratings[c] ?? null;
 const progressOf = (s: CoachingSession, dreamId: number): number | null => s.progress[dreamId] ?? null;
@@ -260,11 +261,12 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
     return m;
   }, [allSessions]);
 
-  const dreams = useMemo(() => [...grid.dreams].sort((a, b) => a.slot - b.slot), [grid.dreams]);
+  // In the server's order: focus dreams, then dreams no longer in focus that still hold a session value.
+  const dreams = grid.dreams;
   const rows: RowDef[] = useMemo(
     () => [
       ...CARE_CATEGORIES.map((c): RowDef => ({ kind: 'rating', key: `r-${c}`, category: c })),
-      ...dreams.map((d): RowDef => ({ kind: 'progress', key: `p-${d.id}`, dreamId: d.id, slotLabel: d.slotLabel, title: d.title })),
+      ...dreams.map((d): RowDef => ({ kind: 'progress', key: `p-${d.id}`, dreamId: d.id, slotLabel: timelineLabel(d), title: d.title, isFocus: d.isFocus })),
       ...PROGRAM_CATEGORIES.map((c): RowDef => ({ kind: 'rating', key: `r-${c}`, category: c })),
     ],
     [dreams],
@@ -460,12 +462,15 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
             </tr>
           ))}
           {sectionHead('Dreams', sessions.length)}
+          {dreams.length === 0 && (
+            <tr className="cs-row" data-testid="grid-no-dreams"><td className="cs-empty-dreams muted small" colSpan={sessions.length + 1}>No focus dreams yet. Add the dreams you’ll work on together.</td></tr>
+          )}
           {rows.filter((r) => r.kind === 'progress').map((row) => (
             <tr key={row.key} className="cs-row" data-testid={`grid-row-${row.key}`}>
               <th scope="row" className="cs-sticky cs-label">
                 {row.kind === 'progress' && (
                   <span className="cs-dream-label">
-                    <span className="cs-dream-slot">{row.slotLabel}</span>
+                    <span className="cs-dream-slot">{row.slotLabel}{!row.isFocus && <span className="cs-not-focus" data-testid="grid-not-in-focus"> · Not in focus</span>}</span>
                     <span className="cs-dream-title" title={row.title}>{row.title}</span>
                   </span>
                 )}

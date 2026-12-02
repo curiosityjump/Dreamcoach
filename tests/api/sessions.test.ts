@@ -43,7 +43,7 @@ test('a coach runs a full session and the dreamer sees it; values upsert, not du
   assert.equal(done.body.status, 'completed');
   assert.equal(done.body.ratings.energy, 6);
   assert.equal(Object.keys(done.body.ratings).length, 6);
-  assert.equal(Object.keys(done.body.progress).length, 4);
+  assert.equal(Object.keys(done.body.progress).length, dreams.length);
   assert.equal(done.body.actionsCreated, 1);
 
   const energyRows = s.db.prepare(`SELECT COUNT(*) AS n FROM ratings WHERE session_id = ? AND category = 'energy'`).get(sid) as { n: number };

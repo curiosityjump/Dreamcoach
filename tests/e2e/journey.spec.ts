@@ -53,7 +53,8 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   const dash = await api(ctx, 'get', '/coach/dashboard');
   dreamerId = dash.caseload.find((c: any) => c.dreamer.name === 'Alicia Moreno').dreamer.id;
   const dreams = await api(ctx, 'get', `/dreamers/${dreamerId}/dreams`);
-  dreamIds = dreams.map((d: any) => d.id);
+  // The session grid's dream rows are the focus dreams.
+  dreamIds = dreams.filter((d: any) => d.isFocus).map((d: any) => d.id);
   const started = await api(ctx, 'post', `/dreamers/${dreamerId}/sessions`, {});
   sessionId = started.id;
 
@@ -199,7 +200,7 @@ test('6. the coach cannot detect the private entries, but sees the shared ones',
   expect(latest.note).toBeNull();
 
   // And on screen: the dreamer's pages for staff carry no trace and no privacy wording.
-  for (const tab of ['', '/reflections', '/history', '/actions', '/sessions']) {
+  for (const tab of ['', '/dreams', '/reflections', '/history', '/actions', '/sessions']) {
     await page.goto(`/dreamers/${dreamerId}${tab}`);
     await page.waitForLoadState('networkidle');
     const body = (await page.locator('body').innerText()).toLowerCase();

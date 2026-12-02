@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '@shared/care';
-import type { CoachingSession, Dream, JournalEntry, TimelineItem } from '@shared/types';
+import type { CoachingSession, JournalEntry, TimelineItem } from '@shared/types';
 import { useCreateJournal, useDreams, useJournal, useOverview, useTimeline } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -25,7 +25,8 @@ import { WhoCanSee, privacyDefault, rememberPrivacy } from './CareShared';
 import { PRIVATE_HIDDEN_MSG, showPrivateOption } from '@/features/shared/PrivacyControl';
 
 type View = 'reflections' | 'everything';
-type DreamRef = Pick<Dream, 'id' | 'title' | 'slot'>;
+import { DreamOptions, ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
+import type { DreamRef } from '@/features/dreams/dreamList';
 
 const PAGE = 30;
 /** The composer's draft as kept in the tab (never a private one). */
@@ -121,7 +122,9 @@ function Journal() {
   const overview = useOverview('me');
   // Dream titles (never private) stay while the dreams load again, so the composer's tag keeps its choices.
   const knownDreams = useLastKnown(dreams.data);
-  const dreamRefs: DreamRef[] = useMemo(() => (knownDreams ?? []).map((d) => ({ id: d.id, title: d.title, slot: d.slot })).sort((a, b) => a.slot - b.slot), [knownDreams]);
+  // Kept while the dreams load again so the composer's tag keeps its choices; a dream that is only for the
+  // dreamer is dropped meanwhile (its title is private too).
+  const dreamRefs: DreamRef[] = useMemo(() => (knownDreams ?? []).filter((d) => !d.isPrivate || !!dreams.data), [knownDreams, dreams.data]);
   const coachName = overview.data?.dreamer.coach?.name ?? null;
 
   const [view, setView] = useState<View>('reflections');
@@ -174,7 +177,7 @@ function Journal() {
     <div className="page page-narrow dj-page" data-testid="journal-page">
       <PageHeader
         eyebrow="Your space"
-        title="Journal"
+        title="Reflections"
         lead="Reflections, notes, and the story behind your numbers."
       />
 
@@ -219,7 +222,7 @@ function Journal() {
                 Try a different word, or clear the filters to see every reflection again.
               </EmptyState>
             ) : (
-              <EmptyState icon={<IconPen />} title="Your journal starts here" action={!composerExpanded ? <Button variant="primary" onClick={openComposer} data-testid="journal-empty-write"><IconPen /> Write a reflection</Button> : undefined}>
+              <EmptyState icon={<IconPen />} title="Your reflections start here" action={!composerExpanded ? <Button variant="primary" onClick={openComposer} data-testid="journal-empty-write"><IconPen /> Write a reflection</Button> : undefined}>
                 A few lines about how things are going — a win, a worry, a thought worth keeping. Notes you add to ratings and progress updates gather here too.
               </EmptyState>
             )}
@@ -371,7 +374,10 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
   const [dreamId, setDreamId] = useState<number | null>(stored?.dreamId ?? null);
   const [category, setCategory] = useState<CareCategory | null>(stored?.category && isCareCategory(stored.category) ? stored.category : null);
   // Starts with the choice last saved on this device (a restored draft was a shared one).
-  const [isPrivate, setIsPrivate] = useState(() => !stored?.body && privacyDefault('journal'));
+  const [chosenPrivate, setIsPrivate] = useState(() => !stored?.body && privacyDefault('journal'));
+  // Tagged with a dream that is only for the dreamer, the reflection is Only me too.
+  const dreamOnlyMe = !!dreams.find((d) => d.id === dreamId)?.isPrivate;
+  const isPrivate = chosenPrivate || dreamOnlyMe;
   const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState(!!stored?.body?.trim());
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -458,7 +464,7 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
                 data-testid="journal-dream-select"
               >
                 <option value="">Tag a dream</option>
-                {dreams.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+                <DreamOptions dreams={dreams} selectedId={dreamId} />
               </select>
               <select
                 className={`dj-select${category ? ' is-set' : ''}`}
@@ -472,7 +478,7 @@ function Composer({ dreams, coachName, expanded, autoFocus, onOpen, onClose, can
                 <option value="">CARE area</option>
                 {CARE_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_META[c].label}</option>)}
               </select>
-              <span data-testid="journal-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} size="sm" coachName={coachName ? firstName(coachName) : undefined} labels={['Reflection shared with coach', 'Reflection private']} /></span>
+              <span data-testid="journal-privacy-toggle"><PrivacyToggle value={isPrivate} onChange={setIsPrivate} disabled={dreamOnlyMe} explain={dreamOnlyMe ? ONLY_ME_DREAM_LINE : undefined} size="sm" coachName={coachName ? firstName(coachName) : undefined} labels={['Reflection shared with coach', 'Reflection private']} /></span>
             </>
           )}
           <div className="dj-composer-actions">

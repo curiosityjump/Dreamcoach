@@ -132,3 +132,7 @@
   .da-expand { position: relative; }
   .da-expand::after { content: ''; position: absolute; left: -6px; right: -6px; top: 50%; height: 44px; transform: translateY(-50%); }
 }
+
+/* Dream Journal: with more than four dreams the per-dream chips become one select. */
+.da-filter-dream { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.da-filter-dream select { min-height: 44px; font-size: 1rem; max-width: 240px; }

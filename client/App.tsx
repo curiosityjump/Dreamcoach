@@ -5,6 +5,7 @@ import { AuthProvider } from '@/auth/AuthContext';
 import { ToastProvider } from '@/components/toast';
 import { GroupPage, GroupsPage } from '@/features/groups/GroupsPages';
 import { GroupSessionPage } from '@/features/groups/GroupSessionPage';
+import { PlanPage, PlansPage } from '@/features/groups/PlansPage';
 import { AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
 import { AppErrorBoundary, RouteErrorPage } from '@/app/ErrorPage';
 import { RootLayout } from '@/app/RouteEffects';
@@ -68,6 +69,8 @@ const router = createBrowserRouter([
           { path: '/surveys/:surveyId', element: <SurveyAnswerPage /> },
           { path: '/groups', element: <GroupsPage /> },
           { path: '/groups/session/:sid', element: <GroupSessionPage /> },
+          { path: '/groups/plans', element: <PlansPage /> },
+          { path: '/groups/plans/:planId', element: <PlanPage /> },
           { path: '/groups/:groupId', element: <GroupPage /> },
         ]),
       },

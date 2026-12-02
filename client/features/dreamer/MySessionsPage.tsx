@@ -15,13 +15,14 @@ import { IconArrowLeft, IconArrowRight, IconChevronLeft, IconChevronRight, IconC
 import { ActionList } from '@/features/shared/ActionItems';
 import { SessionGridView } from '@/features/coach/SessionGridView';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
+import { timelineLabel } from '@shared/dreams';
 import type { ActionItem, CoachingSession, Dream } from '@shared/types';
 import { firstName, fmtDateLong, plural } from '@/lib/format';
 import { textShade } from '@/lib/color';
 import { PrivateMark } from './HomePage';
 import { useTouch } from './CareShared';
 
-type DreamRef = Pick<Dream, 'id' | 'title' | 'slot' | 'slotLabel'>;
+type DreamRef = Pick<Dream, 'id' | 'title' | 'horizon' | 'targetMonth' | 'achievedAt'>;
 
 const newestFirst = (a: CoachingSession, b: CoachingSession) => (a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : b.id - a.id);
 const firstLine = (s: string) => s.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
@@ -150,14 +151,14 @@ function SessionRow({ session: s, dreams }: { session: CoachingSession; dreams: 
       <div className="dh-pills" aria-label="Ratings recorded">
         {RATING_CATEGORIES.map((c) => <ValuePill key={c} category={c} value={s.ratings[c]} isPrivate={s.privateRatings?.includes(c)} />)}
       </div>
-      {dreams.length > 0 && (
+      {dreams.some((d) => s.progress[d.id] != null) && (
         <div className="dh-minis" aria-label="Dream progress recorded">
-          {dreams.map((d) => {
+          {dreams.filter((d) => s.progress[d.id] != null).map((d) => {
             const v = s.progress[d.id];
             const priv = s.privateProgress?.includes(d.id);
             return (
-              <span key={d.id} className="dh-mini" title={`${d.slotLabel}: ${d.title}${priv ? ' (private)' : ''}`}>
-                <span className="dh-mini-label truncate">{d.title || d.slotLabel}</span>
+              <span key={d.id} className="dh-mini" title={`${d.title}${priv ? ' (private)' : ''}`}>
+                <span className="dh-mini-label truncate">{d.title || 'Untitled dream'}</span>
                 <span className="dh-mini-val tnum">{priv && <><IconLock className="dh-lock" /><span className="sr-only">Private</span></>}{v != null ? `${v}%` : '—'}</span>
               </span>
             );
@@ -323,7 +324,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
               <p className="muted small">No dreams set up yet.</p>
             ) : anyProgress ? (
               <div className="dh-progress-rows">
-                {dreams.map((d) => {
+                {dreams.filter((d) => session.progress[d.id] != null).map((d) => {
                   const v = session.progress[d.id];
                   const p = previous?.progress[d.id];
                   const delta = v != null && p != null ? v - p : null;
@@ -331,13 +332,13 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
                     <Link key={d.id} to={`/dreams/${d.id}`} className="dh-progress-row" data-testid={`session-progress-${d.id}`}>
                       <div className="dh-progress-top">
                         <span className="grow">
-                          <span className="dh-eyebrow">{d.slotLabel}</span>
+                          <span className="dh-eyebrow">{timelineLabel(d)}</span>
                           <span className="dh-progress-title">{d.title || 'Untitled dream'}</span>
                         </span>
                         {v != null && session.privateProgress?.includes(d.id) && <PrivateMark testId={`session-progress-private-${d.id}`} />}
                         <span className="dh-progress-val tnum">{v != null ? `${v}%` : '—'}</span>
                       </div>
-                      <Bar value={v ?? null} label={`${d.title || d.slotLabel} progress`} />
+                      <Bar value={v ?? null} label={`${d.title || 'Dream'} progress`} />
                       <div className="dh-progress-meta">
                         {v == null ? 'Not recorded in this session' : delta != null ? <Delta value={delta} digits={0} suffix=" points" /> : previous ? 'First time recorded' : 'Starting point'}
                       </div>

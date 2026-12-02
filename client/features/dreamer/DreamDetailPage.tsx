@@ -1,50 +1,64 @@
 /**
- * /dreams/:dreamId — one dream in depth: editable header, progress hero, trend
- * chart, full progress history with notes and privacy controls, related actions and
- * reflections, and prev/next navigation across the four dream slots.
+ * /dreams/:dreamId — one dream in depth: its header (timeline, status, focus, sharing), progress hero and trend
+ * chart, the dream's own journal (notes, progress updates and milestones in one stream) and its actions.
  */
-import { useMemo, useRef, useState, type FocusEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { TIMEFRAME_META, monthLabel } from '@shared/dreams';
 import { useAuth } from '@/auth/AuthContext';
-import { useCreateJournal, useDeleteProgress, useDreamHistory, useDreams, useOverview, useSessions, useUpdateProgress } from '@/api/hooks';
+import { useDeleteProgress, useDreamHistory, useDreams, useSessions, useUpdateProgress } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
 import { Bar, Button, Card, CardHead, ConfirmDialog, Delta, Dropdown, EmptyState, Field, LoadingPage, Modal, PercentInput, PrivateChip, Segmented, Skeleton, SourceChip, TextArea } from '@/components/ui';
-import { IconArrowLeft, IconChevronLeft, IconChevronRight, IconCompass, IconEdit, IconInfo, IconLock, IconMore, IconPen, IconPlus, IconTarget, IconTrash, IconUnlock } from '@/components/icons';
-import { ShareChoice } from './CareShared';
+import { IconArrowLeft, IconBook, IconCompass, IconEdit, IconInfo, IconLock, IconMore, IconPlus, IconTarget, IconTrash, IconUnlock } from '@/components/icons';
+import { PrivateHiddenHint, ShareChoice, rememberPrivate } from './CareShared';
 import { SourceLegend, TrendChart, type TrendPoint } from '@/components/charts';
 import { useToast } from '@/components/toast';
 import { fmtDate, fmtDateTime, firstName, plural, relativeTime } from '@/lib/format';
+import { usePageTitle } from '@/lib/page';
 import { ActionComposer, ActionList } from '@/features/shared/ActionItems';
 import { JournalEntryCard } from '@/features/shared/Timeline';
-import { UnlockDialog } from '@/features/shared/PrivacyControl';
+import { UnlockDialog, askShowPrivate } from '@/features/shared/PrivacyControl';
+import { DreamChips, ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
+import { DreamEntryComposer } from '@/features/dreams/DreamEntryComposer';
+import { DreamDialogs, DreamMenu, useDreamActions } from '@/features/dreams/DreamMenu';
 import type { ActionItem, Dream, DreamHistory, JournalEntry, ProgressEntry } from '@shared/types';
-import { DREAM_COLOR, DreamsProgressDialog, privacyToast } from './DreamsProgressDialog';
-import { DreamsEditForm } from './DreamsEditDialog';
-import { AchievedChip, SessionDelta, dreamBaseline } from './HomePage';
-import { CoveredDraft, KeepDrafts, useCloseAfterAdd, useCovered, useKeptDraft, useLastKnown, useLoadedOnce } from './drafts';
+import { DREAM_COLOR, privacyToast } from './DreamsProgressDialog';
+import { SessionDelta, dreamBaseline } from './HomePage';
+import { CoveredDraft, KeepDrafts, useCloseAfterAdd, useKeptDraft, useLastKnown, useLoadedOnce } from './drafts';
 
 const NO_ENTRIES: ProgressEntry[] = [];
 const NO_ACTIONS: ActionItem[] = [];
 const NO_REFLECTIONS: JournalEntry[] = [];
+const NO_DREAMS: Dream[] = [];
 
 export function DreamDetailPage() {
   const params = useParams();
+  const { auth } = useAuth();
+  const unlocked = !!auth?.privateUnlocked;
   const dreamId = Number(params.dreamId);
   const validId = Number.isInteger(dreamId) && dreamId > 0;
   const history = useDreamHistory('me', validId ? dreamId : null);
   const dreams = useDreams('me');
-  const overview = useOverview('me');
-  // Hiding private entries loads all of this again. The page stays meanwhile (its forms keep what's typed),
-  // showing the dream by its title and description, which are never private.
+  // Hiding private entries loads all of this again. The page stays meanwhile (its forms keep what's typed).
   const loaded = useLoadedOnce(!!history.data, dreamId);
   const dream = useLastKnown(history.data?.dream, dreamId);
   const allDreams = useLastKnown(dreams.data);
+  // A dream that is only for the dreamer is covered the moment private entries are hidden: its title too.
+  const covered = !!dream?.isPrivate && !unlocked;
+  usePageTitle(covered ? 'Dream Journal' : dream?.title || null);
 
-  if (!validId || (history.isError && history.error instanceof ApiRequestError && history.error.status === 404)) {
+  if (!covered && (!validId || (history.isError && history.error instanceof ApiRequestError && history.error.status === 404))) {
     return (
-      <div className="page page-narrow">
-        <EmptyState icon={<IconCompass />} title="That dream isn’t here" action={<Link to="/dreams" className="btn btn-primary">Back to your dreams</Link>}>
-          It may have been a mistyped link. Your four dreams are waiting on the dreams page.
+      <div className="page page-narrow" data-testid="dream-not-found">
+        <EmptyState
+          icon={<IconCompass />}
+          title="That dream isn’t here"
+          action={<div className="row-wrap dd-notfound-actions">
+            {!unlocked && <Button variant="secondary" onClick={askShowPrivate} data-testid="dream-not-found-show"><IconUnlock /> Show private entries</Button>}
+            <Link to="/dreams" className="btn btn-primary">Back to Dream Journal</Link>
+          </div>}
+        >
+          It may have been removed, or it may be one you marked Only me. Show private entries to see those.
         </EmptyState>
       </div>
     );
@@ -53,41 +67,58 @@ export function DreamDetailPage() {
     if (!history.isError) return <LoadingPage label="Opening your dream…" />;
     return (
       <div className="page page-narrow">
-        <Link to="/dreams" className="dd-back"><IconArrowLeft /> All dreams</Link>
-        <div className="callout callout-muted" role="alert" style={{ marginTop: 16 }}><IconInfo /><span>{errorMessage(history.error)}</span></div>
+        <Link to="/dreams" className="dd-back"><IconArrowLeft /> Dream Journal</Link>
+        <div className="callout callout-muted dd-error" role="alert" style={{ marginTop: 16 }}>
+          <IconInfo /><span>{errorMessage(history.error)}</span>
+          <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>Try again</Button>
+        </div>
       </div>
     );
   }
 
-  const guidance = overview.data?.dreamer.program.slotGuidance[dream.slot - 1];
   return (
-    <KeepDrafts key={dreamId}>
-      <DreamDetail key={dreamId} history={history.data} dream={dream} dreams={allDreams ?? []} guidance={guidance} />
-    </KeepDrafts>
+    <>
+      {covered && (
+        <div className="page page-narrow" data-testid="dream-covered">
+          <Link to="/dreams" className="dd-back"><IconArrowLeft /> Dream Journal</Link>
+          <div className="empty dd-covered" role="status">
+            <div className="empty-icon"><IconLock /></div>
+            <h1 className="dd-covered-title">This dream is only for you</h1>
+            <p>It’s hidden with your private entries.</p>
+            <Button variant="primary" onClick={askShowPrivate} data-testid="dream-covered-show"><IconUnlock /> Show private entries</Button>
+          </div>
+        </div>
+      )}
+      {/* Kept underneath while covered, so anything half-written is still there when private entries are shown. */}
+      <div hidden={covered} inert={covered} data-testid="dream-detail-wrap">
+        <KeepDrafts key={dreamId}>
+          <DreamDetail key={dreamId} history={covered ? undefined : history.data} dream={dream} dreams={allDreams ?? NO_DREAMS} />
+        </KeepDrafts>
+      </div>
+    </>
   );
 }
 
+type StreamItem = { at: string; key: string; kind: 'progress'; entry: ProgressEntry; previous: ProgressEntry | null } | { at: string; key: string; kind: 'note' | 'milestone'; entry: JournalEntry };
+type StreamFilter = 'all' | 'progress' | 'note' | 'milestone';
+
 /**
- * `history` is undefined while it loads again; `dream` is then the last one loaded, used only for what is never
- * private (title, description, slot, achieved).
+ * `history` is undefined while it loads again; `dream` is then the last one loaded, used only for its header.
  */
-function DreamDetail({ history, dream: known, dreams, guidance }: { history: DreamHistory | undefined; dream: Dream; dreams: Dream[]; guidance?: string }) {
+function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory | undefined; dream: Dream; dreams: Dream[] }) {
+  const navigate = useNavigate();
   const refreshing = !history;
   const dream = history?.dream ?? known;
   const entries = history?.entries ?? NO_ENTRIES;
   const actions = history?.actions ?? NO_ACTIONS;
   const reflections = history?.reflections ?? NO_REFLECTIONS;
-  const [editing, setEditing] = useState(false);
-  const [updating, setUpdating] = useState(false);
+  const dreamActions = useDreamActions('me', 'dreamer');
   const [actionFilter, setActionFilter] = useState<'active' | 'completed' | 'all'>('active');
+  const [streamFilter, setStreamFilter] = useState<StreamFilter>('all');
   const [composing, setComposing] = useState(false);
   const afterAdd = useCloseAfterAdd(() => setComposing(false));
   const sessions = useSessions('me');
-
-  const sorted = useMemo(() => [...dreams].sort((a, b) => a.slot - b.slot), [dreams]);
-  const idx = sorted.findIndex((d) => d.id === dream.id);
-  const prev = idx > 0 ? sorted[idx - 1] : null;
-  const next = idx >= 0 && idx < sorted.length - 1 ? sorted[idx + 1] : null;
+  const openProgress = () => dreamActions.open({ kind: 'progress', dream });
 
   // The server lists entries oldest first (ties by when they were written); reversing keeps that order for ties.
   const newestFirst = useMemo(() => [...entries].reverse().sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()), [entries]);
@@ -97,43 +128,44 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
   const achieved = !!dream.achievedAt;
   const activeCount = actions.filter((a) => a.status === 'active').length;
   const completedCount = actions.filter((a) => a.status === 'completed').length;
-  const dreamRefs = useMemo(() => sorted.map((d) => ({ id: d.id, title: d.title, slot: d.slot })), [sorted]);
+  const focusCount = dreams.filter((d) => d.isFocus).length;
   // Sessions whose cell holds a shared value: a value hidden from one of them can't be shared back.
   const sharedSessions = useMemo(() => new Set(entries.filter((e) => e.source === 'session' && !e.isPrivate).map((e) => e.sessionId)), [entries]);
+  // One stream, newest first: progress updates, notes and milestones.
+  const stream: StreamItem[] = useMemo(() => {
+    const items: StreamItem[] = [
+      ...newestFirst.map((e, i): StreamItem => ({ at: e.occurredAt, key: `p${e.id}`, kind: 'progress', entry: e, previous: newestFirst[i + 1] ?? null })),
+      ...reflections.map((r): StreamItem => ({ at: r.occurredAt, key: `j${r.id}`, kind: r.kind === 'milestone' ? 'milestone' : 'note', entry: r })),
+    ];
+    return items.map((it, i) => ({ it, i })).sort((a, b) => new Date(b.it.at).getTime() - new Date(a.it.at).getTime() || a.i - b.i).map((x) => x.it);
+  }, [newestFirst, reflections]);
+  const visibleStream = streamFilter === 'all' ? stream : stream.filter((s) => s.kind === streamFilter);
+  // While private entries are showing, this device learns whether this dream's journal holds any, so it can say so once they are hidden.
+  const { auth } = useAuth();
+  useEffect(() => {
+    if (auth?.privateUnlocked && history) rememberPrivate(auth, `dream:${dream.id}`, history.entries.some((e) => e.isPrivate || e.note?.isPrivate) || history.reflections.some((r) => r.isPrivate));
+  }, [auth, history, dream.id]);
+  const timeline = dream.targetMonth
+    ? `${achieved ? 'Hoped to be living this by' : 'Hoping to be living this by'} ${monthLabel(dream.targetMonth)}`
+    : TIMEFRAME_META[dream.timeframe].label;
 
   return (
     <div className="page dd-page dd-detail" data-testid="dream-detail" data-dream-id={dream.id}>
       <div className="spread dd-detail-nav">
-        <Link to="/dreams" className="dd-back" data-testid="dream-back"><IconArrowLeft /> All dreams</Link>
-        {sorted.length > 1 && (
-          <div className="row dd-pager">
-            <span className="muted small tnum">Dream {idx + 1} of {sorted.length}</span>
-            {prev ? <Link to={`/dreams/${prev.id}`} className="btn btn-ghost btn-icon btn-sm" aria-label={`Previous dream: ${prev.title}`} title={prev.title} data-testid="dream-prev"><IconChevronLeft /></Link> : <span className="btn btn-ghost btn-icon btn-sm dd-pager-disabled" aria-hidden><IconChevronLeft /></span>}
-            {next ? <Link to={`/dreams/${next.id}`} className="btn btn-ghost btn-icon btn-sm" aria-label={`Next dream: ${next.title}`} title={next.title} data-testid="dream-next"><IconChevronRight /></Link> : <span className="btn btn-ghost btn-icon btn-sm dd-pager-disabled" aria-hidden><IconChevronRight /></span>}
-          </div>
-        )}
+        <Link to="/dreams" className="dd-back" data-testid="dream-back"><IconArrowLeft /> Dream Journal</Link>
       </div>
 
       <header className="dd-head">
-        <div className="row-wrap dd-head-eyebrow">
-          <span className="eyebrow dd-eyebrow">{dream.slotLabel}</span>
-          {achieved && <AchievedChip achievedAt={dream.achievedAt!} />}
-        </div>
-        {editing ? (
-          <Card soft className="dd-head-edit">
-            <DreamsEditForm dream={dream} guidance={guidance} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
-          </Card>
-        ) : (
-          <div className="dd-head-text">
-            {/* A plain heading (a heading inside a button is read as neither); Edit is the button below. */}
-            <h1 className="dd-head-title" data-testid="dream-title">{dream.title || 'Untitled dream'}</h1>
-            <p className={`dd-head-desc${dream.description ? '' : ' muted'}`}>{dream.description || 'Add a line or two about what this dream looks like when it’s real.'}</p>
-            <div className="row-wrap dd-head-actions">
-              <Button variant="ghost" size="sm" onClick={() => setEditing(true)} data-testid="dream-edit-inline"><IconEdit /> Edit title or description</Button>
-              {guidance && <span className="muted small dd-guidance">{guidance}</span>}
-            </div>
+        <DreamChips dream={dream} privacy />
+        <div className="dd-head-text">
+          <h1 className="dd-head-title" data-testid="dream-title">{dream.title || 'Untitled dream'}</h1>
+          <p className={`dd-head-desc${dream.description ? '' : ' muted'}`} data-testid="dream-why">{dream.description || 'Add a line about why this matters to you.'}</p>
+          <p className="dd-head-timeline muted small" data-testid="dream-timeline-line"><b>{timeline}</b>{!dream.targetMonth && <> · {TIMEFRAME_META[dream.timeframe].hint}</>}</p>
+          <div className="row-wrap dd-head-actions">
+            <Button variant="secondary" size="sm" onClick={() => dreamActions.open({ kind: 'edit', dream })} data-testid="dream-edit-inline"><IconEdit /> Edit</Button>
+            <DreamMenu dream={dream} actions={dreamActions} focusCount={focusCount} />
           </div>
-        )}
+        </div>
       </header>
 
       <Card className="dd-hero" data-testid="dream-hero" aria-busy={refreshing || undefined}>
@@ -152,11 +184,11 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
                   ) : entries.length === 1 ? (
                     <span className="muted small">First update</span>
                   ) : null}
-                  {dream.progressIsPrivate && <span data-testid="dream-hero-private"><PrivateChip /></span>}
+                  {dream.progressIsPrivate && !dream.isPrivate && <span data-testid="dream-hero-private"><PrivateChip /></span>}
                 </div>
               </div>
               <div className="dd-hero-cta">
-                <Button variant="primary" size="lg" onClick={() => setUpdating(true)} data-testid="dream-hero-update"><IconTarget /> Update progress</Button>
+                <Button variant="primary" size="lg" onClick={openProgress} data-testid="dream-hero-update"><IconTarget /> Update progress</Button>
               </div>
             </div>
             <Bar value={dream.progress} color={DREAM_COLOR} large label={`${dream.title} progress`} />
@@ -171,34 +203,48 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
               )}
               <span>{activeCount === 0 ? 'No active actions' : plural(activeCount, 'active action')}</span>
             </div>
-            {achieved && <p className="dd-achieved-note">Achieved on {fmtDate(dream.achievedAt!, { month: 'long', day: 'numeric' })}. You made this one real — it stays here as a reminder of what you can do.</p>}
+            {achieved && <p className="dd-achieved-note">Living it since {fmtDate(dream.achievedAt!, { month: 'long', day: 'numeric', year: 'numeric' })}. You made this one real. It stays here as a reminder of what you can do.</p>}
           </>
         )}
       </Card>
 
       <div className="dd-detail-grid">
         <div className="stack dd-col">
+          <Card data-testid="dream-journal">
+            <CardHead title="Journal for this dream" sub="Notes, progress updates and milestones, newest first." />
+            <DreamEntryComposer dream={dream} onProgress={openProgress} />
+            <div className="dd-stream-filter">
+              <Segmented
+                value={streamFilter}
+                onChange={setStreamFilter}
+                ariaLabel="Show in this journal"
+                options={[{ value: 'all', label: 'All' }, { value: 'progress', label: 'Progress' }, { value: 'note', label: 'Notes' }, { value: 'milestone', label: 'Milestones' }]}
+              />
+            </div>
+            {!dream.isPrivate && <PrivateHiddenHint hintKey={`dream:${dream.id}`} testId="dream-stream-hidden" text="Private entries in this dream’s journal are hidden on this screen. They are still saved." />}
+            {refreshing ? <ListSkeleton /> : visibleStream.length === 0 ? (
+              <EmptyState icon={<IconBook />} title={stream.length === 0 ? 'Nothing here yet' : 'Nothing of this kind yet'}>
+                {stream.length === 0 ? 'Add a note, a milestone, or your first progress update.' : 'Choose All to see everything in this dream’s journal.'}
+              </EmptyState>
+            ) : (
+              <div className="dd-stream" data-testid="dream-stream">
+                {visibleStream.map((s) => (
+                  <div key={s.key} className="dd-stream-item" data-testid="dream-entry" data-kind={s.kind}>
+                    {s.kind === 'progress'
+                      ? <ProgressRow entry={s.entry} previous={s.previous} cellTaken={s.entry.sessionId != null && sharedSessions.has(s.entry.sessionId)} onlyMeDream={dream.isPrivate} />
+                      : <JournalEntryCard entry={s.entry} dreamerRef="me" mode="dreamer" dreams={dreams} hideDreamTag />}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
           <Card data-testid="dream-chart">
             <CardHead title="Progress over time" sub={refreshing ? undefined : entries.length ? `${plural(entries.length, 'update')} · solid dots are coaching sessions, hollow dots are your own check-ins` : 'Your updates will draw a line here'} />
             <div className="dd-chart-wrap">
               {refreshing ? <Skeleton h={240} /> : <TrendChart points={points} max={100} unit="%" color={DREAM_COLOR} height={240} emptyLabel="No progress recorded yet" />}
             </div>
             {entries.length > 0 && <div style={{ marginTop: 10 }}><SourceLegend color={DREAM_COLOR} /></div>}
-          </Card>
-
-          <Card data-testid="dream-history">
-            <CardHead title="Progress history" sub={entries.length ? 'Newest first. Notes travel with the update they belong to.' : undefined} />
-            {refreshing ? <ListSkeleton /> : newestFirst.length === 0 ? (
-              <EmptyState icon={<IconTarget />} title="No progress recorded yet" action={<Button variant="primary" onClick={() => setUpdating(true)} data-testid="dream-history-first">Record your first update</Button>}>
-                Every update you or your coach record will appear here, with its notes.
-              </EmptyState>
-            ) : (
-              <div className="list dd-entries">
-                {newestFirst.map((e, i) => (
-                  <ProgressRow key={e.id} entry={e} previous={newestFirst[i + 1] ?? null} cellTaken={e.sessionId != null && sharedSessions.has(e.sessionId)} />
-                ))}
-              </div>
-            )}
           </Card>
         </div>
 
@@ -224,7 +270,7 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
               {composing ? (
                 // Added with the next one being typed, it stays open for that one.
                 <div className="dd-composer-wrap" onInput={afterAdd.typed} data-testid="dream-action-composer">
-                  <ActionComposer dreamerRef="me" dreams={dreamRefs} mode="dreamer" defaultDreamId={dream.id} autoFocus onDone={(_, typing) => afterAdd.added(typing)} onCancel={() => { afterAdd.typed(); setComposing(false); }} />
+                  <ActionComposer dreamerRef="me" dreams={dreams} mode="dreamer" defaultDreamId={dream.id} autoFocus onDone={(_, typing) => afterAdd.added(typing)} onCancel={() => { afterAdd.typed(); setComposing(false); }} />
                 </div>
               ) : (
                 <Button variant="secondary" size="sm" onClick={() => setComposing(true)} data-testid="dream-add-action"><IconPlus /> Add an action for this dream</Button>
@@ -232,7 +278,7 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
               {refreshing ? <ListSkeleton /> : <ActionList
                 dreamerRef="me"
                 actions={actions}
-                dreams={dreamRefs}
+                dreams={dreams}
                 mode="dreamer"
                 filter={actionFilter}
                 emptyTitle={actionFilter === 'active' ? 'No active actions' : actionFilter === 'completed' ? 'Nothing completed yet' : 'No actions yet'}
@@ -240,41 +286,10 @@ function DreamDetail({ history, dream: known, dreams, guidance }: { history: Dre
               />}
             </div>
           </Card>
-
-          <Card data-testid="dream-reflections">
-            <CardHead title="Reflections about this dream" sub={refreshing ? undefined : reflections.length ? plural(reflections.length, 'reflection') : 'Thoughts, worries, wins — tagged with this dream'} />
-            <ReflectionComposer dreamId={dream.id} />
-            {refreshing ? <ListSkeleton /> : reflections.length === 0 ? (
-              <EmptyState icon={<IconPen />} title="Nothing written yet">Reflections you tag with this dream will gather here — alongside the numbers, your words.</EmptyState>
-            ) : (
-              <div className="stack dd-reflections">
-                {reflections.map((r) => (
-                  <JournalEntryCard key={r.id} entry={r} dreamerRef="me" mode="dreamer" dreams={dreamRefs} />
-                ))}
-              </div>
-            )}
-          </Card>
         </div>
       </div>
 
-      {(prev || next) && (
-        <nav className="dd-pager-bottom" aria-label="Other dreams">
-          {prev ? (
-            <Link to={`/dreams/${prev.id}`} className="card dd-pager-card" data-testid="dream-prev-card">
-              <span className="muted tiny dd-pager-dir"><IconChevronLeft /> Previous · {prev.slotLabel}</span>
-              <span className="dd-pager-title">{prev.title}</span>
-            </Link>
-          ) : <span />}
-          {next ? (
-            <Link to={`/dreams/${next.id}`} className="card dd-pager-card dd-pager-card-next" data-testid="dream-next-card">
-              <span className="muted tiny dd-pager-dir">Next · {next.slotLabel} <IconChevronRight /></span>
-              <span className="dd-pager-title">{next.title}</span>
-            </Link>
-          ) : <span />}
-        </nav>
-      )}
-
-      <DreamsProgressDialog dream={dream} refreshing={refreshing} open={updating} onClose={() => setUpdating(false)} />
+      <DreamDialogs actions={dreamActions} dreams={dreams.some((d) => d.id === dream.id) ? dreams.map((d) => (d.id === dream.id ? dream : d)) : [...dreams, dream]} onRemoved={() => void navigate('/dreams')} />
     </div>
   );
 }
@@ -298,7 +313,7 @@ const editDraftOf = (e: ProgressEntry): EditDraft => ({ value: e.value, note: e.
 /** A private note, or a draft holding a private note's words. */
 const editDraftPrivate = (d: EditDraft) => (d.notePrivate && d.note.trim().length > 0) || !!d.seenNote?.isPrivate;
 
-function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; previous: ProgressEntry | null; cellTaken: boolean }) {
+function ProgressRow({ entry, previous, cellTaken, onlyMeDream }: { entry: ProgressEntry; previous: ProgressEntry | null; cellTaken: boolean; onlyMeDream: boolean }) {
   const { auth, unlockPrivate } = useAuth();
   const { toast } = useToast();
   const update = useUpdateProgress('me');
@@ -396,7 +411,7 @@ function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; pre
           <Button variant="ghost" icon size="sm" aria-label={`Options for the ${entry.value}% update of ${fmtDate(entry.occurredAt)}`} aria-expanded={open} data-testid="progress-entry-menu" loading={update.isPending && !editingNote}><IconMore /></Button>
         )}
       >
-        {!detached && !shareBlocked && (
+        {!detached && !shareBlocked && !onlyMeDream && (
           <button type="button" className="menu-item" onClick={() => (entry.isPrivate ? setConfirmShare(true) : isSession ? setConfirmHide(true) : void setPrivacy(true))} data-testid="progress-entry-privacy">
             {entry.isPrivate ? <><IconUnlock /> Share update with coach</> : <><IconLock /> Make update private</>}
           </button>
@@ -415,6 +430,7 @@ function ProgressRow({ entry, previous, cellTaken }: { entry: ProgressEntry; pre
             <button type="button" className="menu-item dd-menu-danger" onClick={() => setConfirmDelete(true)} data-testid="progress-entry-delete"><IconTrash /> Delete update</button>
           </>
         )}
+        {onlyMeDream && <div className="dd-menu-note muted tiny">{ONLY_ME_DREAM_LINE}</div>}
         {isSession && (
           <div className="dd-menu-note muted tiny" data-testid="progress-entry-menu-note">
             {detached
@@ -560,67 +576,5 @@ function EntryEditDialog({ entry, draft, onChange, covered, onClose, onShowPriva
         {error && <div className="callout callout-muted" role="alert">{error}</div>}
       </div>
     </Modal>
-  );
-}
-
-/* ---------- Reflection composer ---------- */
-
-function ReflectionComposer({ dreamId }: { dreamId: number }) {
-  const { auth } = useAuth();
-  const { toast } = useToast();
-  const create = useCreateJournal('me');
-  const [body, setBody] = useState('');
-  const [isPrivate, setIsPrivate] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
-  const hasText = body.trim().length > 0;
-  const expanded = focused || hasText;
-  // A private reflection being written stays here, covered, while private entries are hidden.
-  const [covered, uncover] = useCovered(isPrivate && hasText);
-
-  // Fold away and let go of focus (the buttons below keep it in the text box while pressed).
-  const reset = () => { setBody(''); setIsPrivate(false); setFocused(false); box.current?.blur(); uncover(); };
-  const save = async () => {
-    setError(null);
-    try {
-      await create.mutateAsync({ body: body.trim(), isPrivate, dreamId });
-      privacyToast(toast, isPrivate, !!auth?.privateUnlocked, 'Reflection saved.', 'Reflection saved as private.');
-      reset();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-  // Stay open while focus moves within the composer (to the privacy switch or its buttons); fold away once it leaves empty.
-  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
-    if (!hasText && !e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
-  };
-
-  return (
-    <div className={`dd-reflect${expanded ? ' expanded' : ''}`} onBlur={onBlur} data-testid="reflection-composer">
-      {covered ? <CoveredDraft testId="reflection-covered" /> : (
-        <TextArea
-          ref={box}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onFocus={() => setFocused(true)}
-          rows={expanded ? 3 : 1}
-          placeholder="Write about this dream…"
-          aria-label="Write about this dream"
-          data-testid="reflection-body"
-        />
-      )}
-      {expanded && (
-        // Pressing a control here keeps focus in the text box (some browsers never focus a pressed button).
-        <div className="spread dd-reflect-foot fade-in" onMouseDown={(e) => e.preventDefault()}>
-          {covered ? <span /> : <ShareChoice testId="reflection-private" value={isPrivate} onChange={setIsPrivate} labels={['Reflection shared with coach', 'Reflection private']} />}
-          <div className="row">
-            <Button variant="ghost" size="sm" onClick={reset} disabled={create.isPending}>Cancel</Button>
-            <Button variant="primary" size="sm" onClick={() => void save()} disabled={!hasText} loading={create.isPending} data-testid="reflection-save">Save reflection</Button>
-          </div>
-        </div>
-      )}
-      {error && <div className="callout callout-muted" role="alert" style={{ marginTop: 8 }}>{error}</div>}
-    </div>
   );
 }

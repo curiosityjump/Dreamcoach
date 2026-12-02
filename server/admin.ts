@@ -32,7 +32,7 @@ export function ensureProgram(db: DB, isDemo: boolean): number {
       .prepare('INSERT INTO programs (name, description, slot_labels, slot_guidance, starts_on, ends_on, is_demo) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(
         'Dream Program',
-        'Dream Coaching: regular one-on-ones, four dreams, and the CARE framework.',
+        'Dream Coaching: regular one-on-ones, your Dream Journal, and the CARE framework.',
         JSON.stringify(['6–12 month dream', 'Program dream', '3–5 year dream', 'Lifetime dream']),
         JSON.stringify([
           'A dream you hope to accomplish in roughly 6–12 months.',
@@ -64,7 +64,7 @@ export function ensureAdmin(db: DB): string | null {
   return email;
 }
 
-/** A dreamer profile with four dreams waiting to be named. */
+/** A dreamer profile. The Dream Journal starts empty: the dreamer (or their coach) adds dreams as they come. */
 export function ensureDreamerProfile(db: DB, userId: number, isDemo: boolean, coachUserId: number | null = null): number {
   const existing = db.prepare('SELECT id FROM dreamers WHERE user_id = ?').get(userId) as { id: number } | undefined;
   if (existing) return existing.id;
@@ -73,9 +73,6 @@ export function ensureDreamerProfile(db: DB, userId: number, isDemo: boolean, co
   const id = Number(
     db.prepare(`INSERT INTO dreamers (user_id, coach_user_id, program_id, status, joined_on, about) VALUES (?, ?, ?, 'active', ?, NULL)`).run(userId, coachUserId, programId, now.slice(0, 10)).lastInsertRowid,
   );
-  const labels: string[] = JSON.parse((db.prepare('SELECT slot_labels FROM programs WHERE id = ?').get(programId) as { slot_labels: string }).slot_labels);
-  const ins = db.prepare('INSERT INTO dreams (dreamer_id, slot, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
-  for (let slot = 1; slot <= 4; slot++) ins.run(id, slot, `My ${(labels[slot - 1] ?? `dream ${slot}`).toLowerCase()}`, '', now, now);
   return id;
 }
 

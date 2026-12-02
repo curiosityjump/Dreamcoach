@@ -106,10 +106,54 @@ const hiddenListeners = new Set<() => void>();
 let hiddenVersion = 0;
 const subscribeHidden = (fn: () => void) => { hiddenListeners.add(fn); return () => { hiddenListeners.delete(fn); }; };
 export function markHiddenPrivate(auth: AuthState | null, keys: string[]) {
-  if (!auth || auth.privateUnlocked || !keys.length) return;
+  if (!auth || !keys.length) return;
+  for (const k of keys) rememberPrivate(auth, k, true);
+  if (auth.privateUnlocked) return;
   for (const k of keys) hiddenSaves.add(`${auth.user.id}:${k}`);
   hiddenVersion++;
   hiddenListeners.forEach((fn) => fn());
+}
+
+/**
+ * What this device remembers about private things existing (never what they are), so that after signing in again a
+ * screen can still say "your Only-me dreams are hidden" instead of looking as if they were lost. The server tells a
+ * dreamer in hidden mode exactly what it tells their coach (DECISIONS #6), so this can only be known here: from a
+ * private save made on this device, or from the last time private entries were showing on it.
+ * Keys: "dreams" (any Only-me dream), "dream:12" (any private entry in that dream's journal).
+ */
+const hintStore = (uid: number) => `dc:private-hints:${uid}`;
+function readHints(uid: number): Record<string, boolean> {
+  try { const o = JSON.parse(window.localStorage.getItem(hintStore(uid)) ?? '{}') as unknown; return o && typeof o === 'object' ? (o as Record<string, boolean>) : {}; } catch { return {}; }
+}
+export function rememberPrivate(auth: AuthState | null, key: string, has: boolean) {
+  if (!auth) return;
+  const hints = readHints(auth.user.id);
+  if (hints[key] === has) return;
+  hints[key] = has;
+  try { window.localStorage.setItem(hintStore(auth.user.id), JSON.stringify(hints)); } catch { /* not remembered */ }
+  hiddenVersion++;
+  hiddenListeners.forEach((fn) => fn());
+}
+/** true / false when this device knows; undefined when it has never seen this person's private entries. */
+export const knownPrivate = (auth: AuthState | null, key: string): boolean | undefined => (auth ? readHints(auth.user.id)[key] : undefined);
+
+/**
+ * "Your Only-me dreams are hidden on this screen. Show": always there while private entries are hidden, unless this
+ * device knows there is nothing to hide. `unknownText` is the gentler wording for a device that cannot know.
+ */
+export function PrivateHiddenHint({ hintKey, text, unknownText, testId }: { hintKey: string; text: string; /** Leave out to say nothing when this device does not know. */ unknownText?: string; testId: string }) {
+  const { auth } = useAuth();
+  useSyncExternalStore(subscribeHidden, () => hiddenVersion);
+  if (!auth || auth.privateUnlocked) return null;
+  const known = knownPrivate(auth, hintKey);
+  const line = known ? text : known === undefined ? unknownText : undefined;
+  if (!line) return null;
+  return (
+    <p className="dc-hidden-line" data-testid={testId}>
+      <IconLock /><span>{line}</span>
+      <button type="button" className="dc-text-btn dc-show-btn" onClick={askShowPrivate}>Show</button>
+    </p>
+  );
 }
 /** "A newer private update is hidden · Show", when one of `keys` was saved privately out of sight. */
 export function HiddenPrivateLine({ keys, what = 'update', testId = 'hidden-private-line' }: { keys: string[]; what?: string; testId?: string }) {
@@ -136,7 +180,6 @@ export function latestLine(l: LatestRating): string {
 
 /** Sort ratings oldest first (the API already does, but callers may merge lists). */
 export const byTimeAsc = <T extends { occurredAt: string }>(a: T, b: T) => a.occurredAt.localeCompare(b.occurredAt);
-export const byTimeDesc = <T extends { occurredAt: string }>(a: T, b: T) => b.occurredAt.localeCompare(a.occurredAt);
 
 /**
  * A quiet, factual sentence about a category's recent range, e.g.

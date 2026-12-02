@@ -26,10 +26,10 @@ const currentItem = (items: NavItem[], path: string) => items.find((n) => isHere
 function dreamerNav(pendingSurveys: number): NavItem[] {
   return [
     { to: '/home', label: 'Home', icon: <IconHome /> },
-    { to: '/dreams', label: 'Dreams', icon: <IconStar /> },
+    { to: '/dreams', label: 'Dream Journal', short: 'Dreams', icon: <IconStar /> },
     { to: '/actions', label: 'Actions', icon: <IconList /> },
     { to: '/care', label: 'CARE', icon: <IconWheel /> },
-    { to: '/journal', label: 'Journal', icon: <IconPen /> },
+    { to: '/journal', label: 'Reflections', short: 'Reflect', icon: <IconPen /> },
     { to: '/sessions', label: 'Sessions', icon: <IconMessage />, phone: 'more', note: 'What you and your coach covered' },
     { to: '/groups', label: 'Groups', icon: <IconCircleGroup />, phone: 'more', note: 'Group circles you belong to or can join' },
     { to: '/surveys', label: 'Surveys', icon: <IconClipboard />, phone: 'more', desktop: false, note: pendingSurveys ? `${pendingSurveys} waiting for you` : 'Nothing waiting right now', badge: pendingSurveys },

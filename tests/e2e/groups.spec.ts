@@ -1,7 +1,7 @@
 /**
  * Group sessions end to end: a coach starts a Dream Circle, a dreamer applies and is accepted, the coach starts
- * a session, the dreamer asks to join and is let in, does the ordinary check-in as step one, and rates the
- * session at the wrap-up. Two browsers, one for each of them.
+ * a session from the group's plan, the dreamer asks to join and is let in on the part the group is on, does the
+ * ordinary check-in, follows the coach through the itinerary and rates the session at the wrap-up. Two browsers, one for each of them.
  */
 import { test, expect, type Browser, type Page } from '@playwright/test';
 
@@ -30,8 +30,9 @@ test('a group session: apply, accept, start, join, check in, flow, wrap-up ratin
   await coach.getByTestId('group-save').click();
   await expect(coach.getByTestId('group-page')).toContainText(NAME);
   await coach.getByTestId('edit-flow').click();
-  await coach.getByTestId('flow-add-step').click();
-  await coach.getByTestId('flow-step-title').nth(4).fill('Gratitude round');
+  await coach.getByTestId('plan-add').click();
+  await coach.getByTestId('plan-add-content').click();
+  await coach.getByTestId('plan-part-title').fill('Gratitude round');
   await coach.getByTestId('flow-save').click();
   await expect(coach.getByTestId('group-flow')).toContainText('Gratitude round');
 
@@ -49,6 +50,7 @@ test('a group session: apply, accept, start, join, check in, flow, wrap-up ratin
   await coach.getByTestId('accept-applicant').click();
   await expect(coach.getByTestId('group-member')).toHaveCount(1);
   await coach.getByTestId('start-session').click();
+  await coach.getByTestId('start-session-go').click();
   await expect(coach.getByTestId('session-door')).toBeVisible();
 
   // The dreamer's home page says the group is meeting; they ask to join and wait at the door.
@@ -60,7 +62,9 @@ test('a group session: apply, accept, start, join, check in, flow, wrap-up ratin
   await coach.getByTestId('approve-join').click();
   await expect(coach.getByTestId('room-person')).toHaveCount(1);
 
-  // Let in: step one is the ordinary check-in, which returns to the session.
+  // Let in: they land on the part the group is on. It is the ordinary check-in, which returns to the session.
+  await expect(dreamer.locator('[data-testid=it-part][data-state=current]')).toContainText('Check in');
+  await expect(dreamer.getByTestId('it-status')).toContainText('with the group');
   await dreamer.getByTestId('session-checkin').click();
   await expect(dreamer.getByTestId('checkin-page')).toBeVisible();
   await dreamer.locator('[data-testid=checkin-picker] button', { hasText: 'Energy' }).click();
@@ -72,10 +76,17 @@ test('a group session: apply, accept, start, join, check in, flow, wrap-up ratin
   await expect(coach.getByTestId('session-room')).not.toContainText('Energy');
 
   // The coach walks the flow; the dreamer's screen follows, and the rating opens at the wrap-up.
+  const parts = await coach.getByTestId('it-part').count();
   await coach.getByTestId('next-step').click();
-  await expect(dreamer.getByTestId('current-step')).toContainText('Wins since last time');
+  await expect(coach.getByTestId('it-status')).toContainText(`Part 2 of ${parts}`);
+  const second = (await coach.getByTestId('current-step').locator('.it-title').textContent())!;
+  await expect(dreamer.locator('[data-testid=it-part][data-state=current]')).toContainText(second);
+  await expect(dreamer.locator('[data-testid=it-part][data-state=current]')).toHaveClass(/is-open/);
   await expect(dreamer.getByTestId('member-rating')).toHaveCount(0);
-  for (let i = 0; i < 4; i++) await coach.getByTestId('next-step').click();
+  for (let i = 3; i <= parts; i++) {
+    await coach.getByTestId('next-step').click();
+    await expect(coach.getByTestId('it-status')).toContainText(`Part ${i} of ${parts}`);
+  }
   await expect(coach.getByTestId('current-step')).toContainText('Wrap up');
   await dreamer.getByTestId('member-rating').getByRole('radio', { name: '9', exact: true }).click();
   await dreamer.getByTestId('rating-comment').fill('Glad I came.');

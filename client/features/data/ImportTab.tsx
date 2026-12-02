@@ -18,7 +18,7 @@ const SHOWN_ISSUES = 100;
 const EXAMPLE: Record<string, Record<string, string>> = {
   orgs: { name: 'Union at 16th' },
   people: { name: 'Alex Rivera', email: 'alex.rivera@example.org', org: 'Union at 16th', views: 'dreamer' },
-  dreams: { email: 'alex.rivera@example.org', slot: '1', title: 'Open a neighbourhood bakery', description: 'A small place of my own within three years.' },
+  dreams: { email: 'alex.rivera@example.org', title: 'Open a neighbourhood bakery', description: 'A small place of my own within three years.', timeframe: '3–5 years', target_month: '', life_area: 'Work & career', focus: 'yes', slot: '' },
   actions: { email: 'alex.rivera@example.org', title: 'Visit two local bakeries', details: 'Ask the owners about their first year.', status: 'active', dream_slot: '1', category: 'contribution' },
   sessions: {
     email: 'alex.rivera@example.org', date: localDay(30), contribution: '6', alignment: '7', relationships: '8', energy: '5', commitment: '8', satisfaction: '7',
