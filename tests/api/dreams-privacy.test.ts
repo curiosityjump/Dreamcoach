@@ -4,7 +4,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, Client, allStrings, uniqueMarker, type TestServer } from './helpers.ts';
+import { startServer, Client, loginAsAdmin, allStrings, uniqueMarker, type TestServer } from './helpers.ts';
 
 let s: TestServer;
 before(async () => { s = await startServer(); });
@@ -28,7 +28,7 @@ async function staffPayloads(coach: Client, director: Client, id: number) {
   out.dashboard = (await coach.get('/coach/dashboard')).body;
   out.directorOverview = (await director.get('/director/overview')).body;
   out.directorDreamers = (await director.get('/director/dreamers')).body;
-  for (const d of (await director.get('/admin/data/exports')).body) out[`export ${d.key}`] = (await director.get(`/admin/data/exports/${d.key}.csv`)).body;
+  for (const d of (await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get('/admin/data/exports')).body) out[`export ${d.key}`] = (await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get(`/admin/data/exports/${d.key}.csv`)).body;
   return out;
 }
 

@@ -18,6 +18,7 @@ import type { AuthState } from '../../shared/types.ts';
 import type { Viewer } from '../auth.ts';
 import type { DB } from '../db.ts';
 import * as admin from '../admin.ts';
+import { needsSetup } from '../access.ts';
 
 export const authRouter = Router();
 
@@ -77,24 +78,24 @@ authRouter.get('/me', requireAuth, (req, res) => {
 /** Switch this session to another of the person's enabled views. Private entries hide again. */
 authRouter.post('/view', requireAuth, (req, res) => {
   const v = req.viewer!;
-  const parsed = z.object({ view: z.enum(['dreamer', 'coach', 'director']) }).safeParse(req.body);
+  const parsed = z.object({ view: z.enum(['dreamer', 'coach', 'director', 'admin']) }).safeParse(req.body);
   if (!parsed.success || !v.views.includes(parsed.data.view)) return res.status(403).json({ error: 'That view is not enabled for your account.', code: 'forbidden' });
-  req.db.prepare('UPDATE auth_sessions SET active_view = ?, private_unlocked_until = NULL WHERE token = ?').run(parsed.data.view, v.token);
+  // Switching view also ends "Confirm it's you" (Admin assistant): it belongs to the Admin view it was given in.
+  req.db.prepare('UPDATE auth_sessions SET active_view = ?, private_unlocked_until = NULL, elevated_until = NULL WHERE token = ?').run(parsed.data.view, v.token);
   res.json(authState(req.db, loadViewer(req.db, v.token)!));
 });
 
-/** First-run setup: open only while no real Director exists. */
-const needsSetup = (db: DB) => !db.prepare(`SELECT 1 FROM users u WHERE u.is_demo = 0 AND u.views LIKE '%"director"%' LIMIT 1`).get();
+/** First-run setup: open only while no real Director or Admin exists. The account it creates holds both views. */
 authRouter.get('/setup', (req, res) => res.json({ needed: needsSetup(req.db) }));
 authRouter.post('/setup', (req, res) => {
   const parsed = z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200), password: z.string().min(8).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Enter your name, email and a password of at least 8 characters.', code: 'invalid' });
   const email = parsed.data.email.toLowerCase();
-  // Checked and written in one transaction, so two people cannot both claim the Director account.
+  // Checked and written in one transaction, so two people cannot both claim the first account.
   const userId = req.db.transaction(() => {
     if (!needsSetup(req.db)) return null;
     if (req.db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return -1;
-    return Number(req.db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, 'director', ?, '["director"]', 0)`)
+    return Number(req.db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, 'director', ?, '["director","admin"]', 0)`)
       .run(email, hashPassword(parsed.data.password), parsed.data.name, new Date().toISOString()).lastInsertRowid);
   })();
   if (userId === null) return res.status(410).json({ error: 'Dream Coach has already been set up. Sign in instead.', code: 'setup_done' });

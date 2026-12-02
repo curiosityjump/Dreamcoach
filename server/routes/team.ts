@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
 import { requireRole } from '../auth.ts';
 import { HttpError } from '../commands.ts';
+import { notForAdminView } from '../access.ts';
 import * as t from '../team.ts';
 import * as think from '../teamThink.ts';
 import type { Planner } from '../teamAi.ts';
@@ -10,6 +11,7 @@ import { tzOffset } from '../tzOffset.ts';
 
 export const teamRouter = Router();
 teamRouter.use(requireRole('coach', 'director'));
+teamRouter.use(notForAdminView);
 // "Today" (missed deadlines, passed targets, Fresh start) is the person's own day.
 teamRouter.use(tzOffset);
 /** Think out loud requests are small; 512 KB is plenty (the app's 8 MB limit is for imports). */

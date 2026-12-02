@@ -57,7 +57,7 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
   const groups: { role: User['role']; title: string; blurb: string }[] = [
     { role: 'dreamer', title: 'Dreamers', blurb: 'A personal space for dreams, actions, reflections, and progress.' },
     { role: 'coach', title: 'Dream Coaches', blurb: 'Caseload at a glance and a live one-on-one workspace.' },
-    { role: 'director', title: 'Director', blurb: 'The whole Dream Team: orgs, coaches, dreamers, surveys and outcomes.' },
+    { role: 'director', title: 'Director', blurb: 'The whole Dream Team: coaches, dreamers, surveys and outcomes. This account also has the Admin view, for orgs, people and data.' },
   ];
 
   return (
@@ -94,11 +94,11 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
           <>
             {setup && (
               <div className="callout" style={{ marginTop: 18 }} data-testid="setup-callout">
-                <IconInfo /><span>Dream Coach has no Director yet. <Link to="/setup"><b>Set up your Director account</b></Link> to get started.</span>
+                <IconInfo /><span>Dream Coach has no Admin yet. <Link to="/setup"><b>Set up your account</b></Link> to get started.</span>
               </div>
             )}
             <div className="login-help">
-              <p><b>Forgot your password?</b> Tell your coach. The program Director can set a new one for you.</p>
+              <p><b>Forgot your password?</b> Tell your coach. An Admin can set a new one for you.</p>
               <p><b>New here?</b> Your coach or community will send you an invite link to create your account.</p>
             </div>
             <p className="login-demo-link"><Link to="/demo" data-testid="demo-link">See the demo</Link></p>

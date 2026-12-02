@@ -334,7 +334,7 @@ test('coach on a phone: caseload, a dreamer, the session workspace, groups, proj
   await ctx.close();
 });
 
-test('Director on a phone: team pages, Orgs with invite links, People, surveys, data and KPIs fit', async ({ browser }) => {
+test('Director on a phone: team pages, Orgs with invite links, People, surveys and KPIs fit', async ({ browser }) => {
   test.setTimeout(180_000);
   const page = await signedIn(browser, 'director');
   const ctx = page.context();
@@ -356,7 +356,16 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys, 
     { path: '/director/surveys', nav: 'Surveys' },
     { path: '/director/surveys/new', nav: 'Surveys' },
     ...(sent ? [{ path: `/director/surveys/${sent.id}`, nav: 'Surveys' }] : []),
-    { path: '/director/data', nav: MORE },
+    // Ask the data: the "what leaves this app" card first, then an answer with its figures, chart, table and disclosure open.
+    { path: '/director/insights', nav: NONE },
+    { path: '/director/insights', nav: NONE, then: async (p) => {
+      if (await p.getByTestId('ask-acknowledge').count()) await p.getByTestId('ask-acknowledge').click();
+      await p.getByTestId('ask-input').fill('Who improved the most in commitment?');
+      await p.getByTestId('ask-send').click();
+      await expect(p.getByTestId('ask-answer')).toBeVisible();
+      await p.getByTestId('ask-how').first().locator('summary').click();
+      for (const el of [p.getByTestId('ask-send'), p.getByTestId('ask-how').first().locator('summary')]) expect((await el.boundingBox())!.height, 'Ask the data: full-size touch targets').toBeGreaterThanOrEqual(44);
+    } },
     { path: '/kpis/team', nav: 'KPIs' },
     { path: '/kpis', nav: 'KPIs' },
     { path: `/kpis/people/${coach}`, nav: 'KPIs' },
@@ -381,5 +390,48 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys, 
   }
 
   await opensAtTop(page, '/director', 'Dreamers');
+  await ctx.close();
+});
+
+test('Admin on a phone: Orgs, People, Data and Assistant fit, with exactly those four in the bar', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const page = await signedIn(browser, 'director');
+  const ctx = page.context();
+  // The sample Director also holds the Admin view: switch to it the way a person does.
+  await page.getByTestId('user-menu').click();
+  await page.getByTestId('switch-view-admin').click();
+  await expect(page).toHaveURL(/\/admin\/orgs$/);
+  const bar = page.getByTestId('mobile-nav');
+  // Assistant is there because the e2e server has the stand-in AI model (DC_AI_FAKE=1); without a key it is not.
+  await expect(bar.locator(':scope > a')).toHaveText(['Orgs', 'People', 'Data', 'Assistant']);
+  await expect(page.getByTestId('nav-more')).toHaveCount(0);
+  const orgs = await api<{ id: number; name: string }[]>(ctx, 'get', '/admin/orgs');
+  const invites = await api<{ org: { id: number } }[]>(ctx, 'get', '/admin/invites');
+  const org = orgs.find((o) => invites.some((i) => i.org.id === o.id)) ?? orgs[0]!;
+
+  await walk(page, [
+    { path: '/admin/orgs', nav: 'Orgs' },
+    { path: '/admin/orgs', nav: 'Orgs', open: true, then: async (p) => { await p.getByTestId('org-add').click(); await expect(p.getByTestId('org-name-input')).toBeVisible(); } },
+    { path: `/admin/orgs/${org.id}`, nav: 'Orgs' },
+    { path: `/admin/orgs/${org.id}`, nav: 'Orgs', open: true, then: async (p) => { await p.getByTestId('link-add').click(); await expect(p.getByTestId('link-form')).toBeVisible(); } },
+    { path: '/admin/people', nav: 'People' },
+    { path: '/admin/people', nav: 'People', open: true, then: async (p) => { await p.getByTestId('person-edit').first().click(); await expect(p.getByTestId('person-form')).toBeVisible(); } },
+    { path: '/admin/data', nav: 'Data' },
+    { path: '/admin/data?tab=import', nav: 'Data' },
+    { path: '/admin/assistant', nav: 'Assistant' },
+    { path: '/who-can-see', nav: NONE },
+    { path: '/surveys', nav: NONE },
+  ]);
+
+  // The invite-link row in the Admin view: every control inside the screen.
+  await page.goto(`/admin/orgs/${org.id}`);
+  const row = page.getByTestId('invite-link').first();
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(layoutProblems, '[data-testid=invite-link]'), 'invite-link row').toEqual([]);
+  // Tap targets in the bar are at least 44px tall.
+  for (const item of await bar.locator(':scope > a').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // A program page is not part of this view: it goes home to Orgs.
+  await page.goto('/director');
+  await expect(page).toHaveURL(/\/admin\/orgs$/);
   await ctx.close();
 });

@@ -13,8 +13,9 @@ import { teamRouter } from './routes/team.ts';
 import { groupsRouter } from './routes/groups.ts';
 import { kpisRouter } from './routes/kpis.ts';
 import { dataRouter } from './routes/data.ts';
+import { createInsightsRouter, type InsightsOptions } from './routes/insights.ts';
 
-export function createApp(db: DB, opts: { staticDir?: string } = {}) {
+export function createApp(db: DB, opts: { staticDir?: string; insights?: InsightsOptions } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '8mb' }));
@@ -40,6 +41,7 @@ export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   app.use('/api/groups', groupsRouter);
   app.use('/api/kpis', kpisRouter);
   app.use('/api/admin/data', dataRouter);
+  app.use('/api/insights', createInsightsRouter(opts.insights));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.', code: 'not_found' }));
 
   // Serve the built client when present (production / demo mode).

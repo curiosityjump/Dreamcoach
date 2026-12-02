@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../auth.ts';
 import { HttpError } from '../commands.ts';
+import { notForAdminView } from '../access.ts';
 import * as k from '../kpis.ts';
 
 export const kpisRouter = Router();
 kpisRouter.use(requireRole('coach', 'director'));
+kpisRouter.use(notForAdminView);
 // The browser says how far it is from UTC, so "this week" and a back-dated day mean the person's own days.
 kpisRouter.use((req, _res, next) => {
   const raw = req.get('x-dc-tz-offset');

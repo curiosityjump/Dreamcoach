@@ -1,6 +1,6 @@
 /**
- * Orgs, invite links, views and surveys, end to end as a real (non-demo) Director:
- * sign in from the main page, create an org and its invite link, a resident signs up through it,
+ * Orgs, invite links, views and surveys, end to end as a real (non-demo) account that holds the Admin and
+ * Director views: sign in from the main page, switch to Admin to create an org and its invite link, a resident signs up through it,
  * the Director pauses the link, enables another view for the resident, and runs a survey.
  */
 import { test, expect, type Page } from '@playwright/test';
@@ -34,10 +34,17 @@ test('the main sign-in page is clean, with a quiet "See the demo" link to the sa
   await expect(page.getByTestId('director-stat-dreamers')).toContainText('3');
 });
 
-test('a director creates an org and an invite link; a resident signs up through it', async ({ page, browser }) => {
+test('an admin creates an org and an invite link; a resident signs up through it', async ({ page, browser }) => {
   await login(page, ADMIN.email, ADMIN.password);
   await expect(page).toHaveURL(/\/director$/);
+  // In the Director view the org controls are there but switched off, with the reason.
   await page.goto('/director/orgs');
+  await expect(page.getByTestId('org-add')).toBeDisabled();
+  await expect(page.getByTestId('orgs-admin-only')).toContainText('Only an Admin can create, rename or archive orgs');
+  // Creating an org is platform work: the Admin view, one tap away in the account menu.
+  await page.getByTestId('user-menu').click();
+  await page.getByTestId('switch-view-admin').click();
+  await expect(page).toHaveURL(/\/admin\/orgs$/);
   await page.getByTestId('org-add').click();
   await page.getByTestId('org-name-input').fill(ORG);
   await page.getByTestId('org-create').click();

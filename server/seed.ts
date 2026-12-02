@@ -1031,6 +1031,8 @@ export function resetAndSeed(db: DB): SeedSummary {
     );
 
     const directorId = insertUser(db, DIRECTOR, 'director', hash);
+    // The sample Director also runs the sample platform, so the demo shows both views.
+    db.prepare(`UPDATE users SET views = '["director","admin"]' WHERE id = ?`).run(directorId);
     const coachIds = new Map<string, number>();
     coachIds.set(DIRECTOR.email, directorId);
     for (const c of COACHES) coachIds.set(c.email, insertUser(db, c, 'coach', hash));
@@ -1676,6 +1678,25 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     });
   }
 
+  // The finished Accelerator asked its members how hopeful they felt at its first session and at its last.
+  // Fixed answers, in the order of the group's member list; null = did not answer.
+  const cohortIds = (db.prepare(`SELECT m.user_id AS id FROM group_members m JOIN groups g ON g.id = m.group_id WHERE g.name = 'Dream Accelerator: Winter cohort' AND m.status = 'member' ORDER BY m.rowid`).all() as { id: number }[]).map((m) => m.id);
+  ([['Winter cohort: at the start', 119, [4, 5, 6, 5, 4], [3, 4, 5, 4, 3]], ['Winter cohort: at the finish', 49, [7, 6, 8, 7, null], [6, 6, 8, 6, null]]] as [string, number, (number | null)[], (number | null)[]][]).forEach(([title, daysAgo, hope, clear]) => {
+    const when = new Date(Date.now() - daysAgo * 86400000).toISOString();
+    const sid = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at, closed_at) VALUES (?, ?, 'closed', 0, 1, ?, ?, ?, ?, ?)`)
+      .run(title, 'Two questions for the Dream Accelerator, asked at the first session and again at the last.', directorId, when, when, when, new Date(Date.parse(when) + 7 * 86400000).toISOString()).lastInsertRowid);
+    const mk = db.prepare(`INSERT INTO survey_questions (survey_id, position, type, prompt, options, low_label, high_label, required, qkey, config) VALUES (?, ?, 'scale', ?, '[]', ?, ?, 1, ?, '{"min":0,"max":10}')`);
+    const qHope = Number(mk.run(sid, 0, 'How hopeful do you feel about reaching your dream?', 'Not hopeful', 'Very hopeful', 'hope').lastInsertRowid);
+    const qClear = Number(mk.run(sid, 1, 'How clear is your next step?', 'Not clear', 'Very clear', 'clear').lastInsertRowid);
+    cohortIds.forEach((uid, i) => {
+      const did = hope[i] != null;
+      db.prepare('INSERT INTO survey_recipients (survey_id, user_id, org_id, sent_at, submitted_at) VALUES (?, ?, ?, ?, ?)').run(sid, uid, orgOf.get(uid) ?? null, when, did ? new Date(Date.parse(when) + 86400000).toISOString() : null);
+      if (!did) return;
+      db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)').run(sid, qHope, uid, JSON.stringify(hope[i]));
+      db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)').run(sid, qClear, uid, JSON.stringify(clear[i]));
+    });
+  });
+
   // A sample survey: sent three weeks ago to every dreamer, most have answered.
   const sent = new Date(Date.now() - 21 * 86400000).toISOString();
   const surveyId = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at) VALUES (?, ?, 'open', 0, 1, ?, ?, ?, ?)`)
@@ -1723,10 +1744,27 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
 }
 
 /**
- * Two sample team projects so the Projects area has something to show: targets and deadlines (one missed, one
- * time-sensitive), a few passed targets for "Ready when you are", checklists, top 3 lists and ideas for later.
- * Dates are relative to today; nothing is drawn at random.
+ * Bump this whenever the sample data changes shape or gains a feature worth showing. On start, a database
+ * whose sample data was written by an older version is reseeded (sample data only; real accounts, orgs
+ * and everything real people entered are never touched).
  */
+export const DEMO_DATA_VERSION = 4;
+
+/** Seeds an empty database, or refreshes sample data written by an older version of the seed. */
+export function seedOrRefreshDemo(db: DB, force = false): SeedSummary | null {
+  db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  const stored = Number((db.prepare(`SELECT value FROM app_meta WHERE key = 'demo_data_version'`).get() as { value: string } | undefined)?.value ?? 0);
+  const hasDemo = (db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_demo = 1').get() as { n: number }).n > 0;
+  let summary: SeedSummary | null = null;
+  if (force || !hasDemo || stored !== DEMO_DATA_VERSION) {
+    summary = resetAndSeed(db);
+    console.log(hasDemo ? `Refreshed the sample data (version ${stored} to ${DEMO_DATA_VERSION}):` : 'Seeded demo data:', summary);
+  }
+  db.prepare(`INSERT INTO app_meta (key, value) VALUES ('demo_data_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(DEMO_DATA_VERSION));
+  return summary;
+}
+
+/** Two sample team projects so the Projects area has something to show. */
 function seedProjects(db: DB, directorId: number): void {
   const staff = db.prepare(`SELECT id, email FROM users WHERE is_demo = 1 AND role IN ('coach','director')`).all() as { id: number; email: string }[];
   const who = (first: string) => staff.find((s) => s.email.startsWith(first))?.id ?? null;
@@ -1835,6 +1873,19 @@ function seedGroups(db: DB): void {
   ([['alicia', 'hopeful', 'A quiet hour to plan'], ['marcus', 'tired', 'Someone to check in with me'], ['grace', 'hopeful', 'A quiet hour to plan']] as [string, string, string][]).forEach(([who, word, help]) => {
     insAns.run(sid, 'arriving', id(who), JSON.stringify(word), ago(14, 18, 7), ago(14, 18, 7));
     insAns.run(sid, 'help', id(who), JSON.stringify(option(help)), ago(14, 18, 47), ago(14, 18, 47));
+  });
+
+  // A finished Accelerator (six sessions, each rated by who came), so "from start to finish" has something to show.
+  const done = Number(db.prepare(`INSERT INTO groups (name, kind, description, facilitator_user_id, accepting, flow, is_demo, created_at) VALUES (?, 'accelerator', ?, ?, 0, ?, 1, ?)`)
+    .run('Dream Accelerator: Winter cohort', 'Six focused sessions, now finished.', id('daniel'), JSON.stringify(accelFlow), ago(125)).lastInsertRowid);
+  const cohort = ['hana', 'victor', 'tamsin', 'theo', 'sam'];
+  for (const who of cohort) insM.run(done, id(who), 'member', '', ago(124), ago(123));
+  const insS = db.prepare(`INSERT INTO group_sessions (group_id, title, status, flow, current_step, started_by, started_at, ended_at, plan_name) VALUES (?, ?, 'ended', '[]', 0, ?, ?, ?, '')`);
+  const insRated = db.prepare(`INSERT INTO group_session_attendees (session_id, user_id, status, requested_at, decided_at, checked_in_at, rating, rated_at, was_in) VALUES (?, ?, 'approved', ?, ?, ?, ?, ?, 1)`);
+  // One row per session: days ago, then each member's rating in the order above (null = was not there).
+  ([[119, 7, 6, 8, 7, 6], [105, 7, 7, 8, null, 7], [91, 8, 7, 9, 7, 7], [77, 8, null, 9, 8, 7], [63, 9, 8, 9, 8, 8], [49, 9, 8, 10, 9, 8]] as [number, ...(number | null)[]][]).forEach(([days, ...ratings], n) => {
+    const s = Number(insS.run(done, `Session ${n + 1}`, id('daniel'), ago(days), ago(days, 19)).lastInsertRowid);
+    ratings.forEach((r, k) => { if (r != null) insRated.run(s, id(cohort[k]!), ago(days), ago(days), ago(days), r, ago(days, 19)); });
   });
 }
 

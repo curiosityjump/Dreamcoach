@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiRequestError } from '@/api/client';
 import { AuthProvider } from '@/auth/AuthContext';
@@ -6,7 +6,7 @@ import { ToastProvider } from '@/components/toast';
 import { GroupPage, GroupsPage } from '@/features/groups/GroupsPages';
 import { GroupSessionPage } from '@/features/groups/GroupSessionPage';
 import { PlanPage, PlansPage } from '@/features/groups/PlansPage';
-import { AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
+import { AdminShell, AnyShell, BareShell, DreamerShell, RoleRedirect, StaffShell } from '@/app/Shell';
 import { AppErrorBoundary, RouteErrorPage } from '@/app/ErrorPage';
 import { RootLayout } from '@/app/RouteEffects';
 import { WhoCanSeePage } from '@/app/WhoCanSeePage';
@@ -29,6 +29,7 @@ import { DirectorOverviewPage } from '@/features/director/DirectorOverviewPage';
 import { DirectorDreamersPage } from '@/features/director/DirectorDreamersPage';
 import { DirectorCoachPage } from '@/features/director/DirectorCoachPage';
 import { NotFoundPage } from '@/features/shared/NotFoundPage';
+import { AdminAssistantPage } from '@/features/admin/AdminAssistantPage';
 import { JoinPage } from '@/features/auth/JoinPage';
 import { SetupPage } from '@/features/auth/SetupPage';
 import { OrgsPage } from '@/features/admin/OrgsPage';
@@ -41,6 +42,7 @@ import { KpiReviewPage } from '@/features/kpis/KpiReviewPage';
 import { DataPage } from '@/features/data/DataPage';
 import { SurveyComparePage } from '@/features/surveys/SurveyComparePage';
 import { MySurveysPage, SurveyAnswerPage } from '@/features/surveys/MySurveysPage';
+import { AskDataPage } from '@/features/insights/AskDataPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -105,7 +107,8 @@ const router = createBrowserRouter([
           { path: '/projects/ideas', element: <IdeasPage /> },
           { path: '/projects/priorities', element: <PrioritiesPage /> },
           { path: '/projects/:projectId', element: <ProjectBoardPage /> },
-          { path: '/director/data', element: <DataPage /> },
+          { path: '/director/data', element: <Navigate to="/admin/data" replace /> },
+          { path: '/director/insights', element: <AskDataPage /> },
           { path: '/kpis', element: <MyKpisPage /> },
           { path: '/kpis/team', element: <KpiTeamPage /> },
           { path: '/kpis/people/:userId', element: <PersonKpisPage /> },
@@ -118,6 +121,18 @@ const router = createBrowserRouter([
           { path: '/director/surveys/compare', element: <SurveyComparePage /> },
           { path: '/director/surveys/:surveyId/edit', element: <SurveyBuilderPage /> },
           { path: '/director/surveys/:surveyId', element: <SurveyResultsPage /> },
+        ]),
+      },
+      {
+        // The Admin view: platform pages only. Orgs and People are the same pages the Director view opens, with more allowed.
+        element: <AdminShell />,
+        children: pages([
+          { path: '/admin', element: <RoleRedirect /> },
+          { path: '/admin/orgs', element: <OrgsPage /> },
+          { path: '/admin/orgs/:orgId', element: <OrgsPage /> },
+          { path: '/admin/people', element: <PeoplePage /> },
+          { path: '/admin/data', element: <DataPage /> },
+          { path: '/admin/assistant', element: <AdminAssistantPage /> },
         ]),
       },
       {

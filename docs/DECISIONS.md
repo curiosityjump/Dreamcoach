@@ -437,23 +437,209 @@ why, and what was traded off.
     phones. Older screens, and the shared dialog close button and chips, keep their smaller look with an
     invisible 44px hit area (the existing rule in `components.css`).
 
+## Admin and Director
+
+63. **Admin runs the platform; Director runs the program.** A fourth view, Admin, takes the
+    platform work the Director used to do: creating, renaming and archiving orgs; granting or
+    removing any view, including Director and Admin; resetting passwords; invite links that grant
+    the Director view; and Data. The Director keeps the program (team metrics, dreamers, surveys,
+    groups, KPIs, projects, shared coaching content) and, on Orgs and People, can still look,
+    manage Dreamer and Coach invite links, grant or remove the Coach and Dreamer views, change
+    names and org membership, and assign dreamers to coaches. The full matrix is in
+    ARCHITECTURE.md. Every rule is enforced on the server (403 with "Only an Admin can ..."); the
+    screens show the same controls switched off with that sentence beside them.
+
+64. **What you may do follows the view you are using, not the views you hold.** This is the rule
+    the app already had (#26). An account with both views does platform work from the Admin view
+    and program work from the Director view, and switches from the account menu. In the Director
+    view such a person sees the Admin controls switched off, with a pointer to their Admin view.
+
+65. **The Admin view reads nothing a dreamer wrote or rated.** Dreamer pages, Director and Coach
+    pages, surveys, groups, KPIs and projects all refuse it (404 for dreamer pages, as for anyone
+    with no access; 403 elsewhere). It shows names, emails, views, orgs and who coaches whom.
+    An Admin who is also a dreamer does not reach their own entries from the Admin view either.
+
+66. **Data is the Admin's, but coaching data also needs the Director view.** The brief gives Data
+    to Admin and also says Admin alone sees no coaching content, and most exports are coaching
+    content. So the Admin view on its own gets the People and Orgs exports and imports; every
+    other dataset (ratings, reflections, sessions, dreams, actions, KPIs, tasks, and anything added
+    later, by default) is offered only when the account also holds the Director view. An Admin can
+    grant themselves that view; that is a deliberate, visible act rather than a side door.
+
+67. **There is always an Admin, in each realm.** Taking the Admin view from the last Admin of the
+    real realm (or of the sample realm) is refused with 409, whoever asks, including that Admin.
+    The app has no way to delete or deactivate an account today, so none was added; the same check
+    (`assertNotLastAdmin`) is there for the day one is.
+
+68. **Existing installs gain an Admin on startup.** In each realm that has no Admin, the
+    earliest-created person with the Director view gets the Admin view added. Nothing else about
+    them changes (they still land where they did), and running it again does nothing. First-run
+    setup and `DC_ADMIN_EMAIL` both create an account with the Admin and Director views, landing in
+    Director; setup stays open only while no real Director or Admin exists.
+
+69. **No invite link grants Admin, and only an Admin's link grants Director.** A Director can see
+    that a Director link exists and copy it, but cannot edit, pause, re-address or delete it.
+    CSV import cannot grant Admin either. Admin is given to a named person, by an Admin, in People.
+
+70. **Admin is not a landing view.** People land in Dreamer, Coach or Director as before and reach
+    Admin from the account menu; an account whose only view is Admin lands there. (The stored
+    landing view keeps its three values, so no existing row or constraint had to change.)
+## Ask the data (AI analytics for the Director)
+
+71. **The server does the sums; the AI only chooses what to look up and words the answer.** The model
+    never writes SQL and never sees a table. It gets thirteen read-only tools: nine over the numbers
+    (`server/insights/analytics.ts`: `list_catalog`, `summarize_measure`, `measure_change`,
+    `measure_over_time`, `compare_cohorts`, `survey_results`, `compare_surveys`, `kpi_values`,
+    `count_activity`) and four over what people shared in writing (`server/insights/sharedText.ts`:
+    `shared_writing`, `person_shared_notes`, `survey_written_answers`, `group_session_feedback`), so
+    qualitative questions work too. It never counts or averages anything from the text itself.
+    The tables, charts, caveats and "How this was worked out" on the page are
+    built by the server from the tool results and sent to the browser directly; they do not pass
+    through the model. If the written answer mentions a figure that no look-up produced, the page
+    says so and points at the tables.
+72. **Scope comes from the session, never from the model.** The viewer (and so the realm: sample
+    data or real people) is fixed before any tool runs. Tool arguments have no field for it,
+    unknown fields are dropped, and an id from the other realm behaves like one that does not
+    exist. Only the Director view may use `/api/insights`; every other view gets 403.
+73. **What is sent to the AI service, and what never is.** The owner's decision: "I'm fine with the AI
+    seeing anything I can see. It just shouldn't see anything that a user has marked private." So the
+    assistant may be given anything the signed-in Director can already see through their own screens,
+    in their realm, names included, and never anything marked private. This replaces the first build's
+    stricter rule (stand-ins such as "Dreamer C", numbers only, no free text), which is gone, along
+    with the swapping of names typed into a question.
+    Sent: the question and earlier turns of the conversation; names of dreamers, coaches, orgs,
+    groups, surveys, survey questions and KPIs; figures, including each person's values when asked;
+    and what people chose to share in writing: shared reflections and notes, check-in reflections,
+    notes on shared ratings and progress, milestones, shared dreams and the profile's "about", coaches'
+    session focus and notes, action titles, written survey answers (and "Other" text) as the Results
+    page shows them, written poll answers and comments left with session ratings as the session page
+    shows a Director. That includes names on answers to a group session poll set to anonymous,
+    because the session page shows a Director those names; the notice says so. Anonymous surveys
+    still come without names.
+    Never sent: rows marked private; a note on a private rating or progress update; a check-in whose
+    every entry is private; Only-me dreams and everything under them; email addresses and passwords.
+    KPI notes, KPI review notes and group application notes are not read (not needed so far).
+    No privacy rule is written for this feature: every read goes through the reader behind the
+    Director's own screen (`server/queries.ts` with `staffScope`, `admin.surveyResults`,
+    `groups.getSession`), so a private value is left out exactly as those screens leave it out, and a
+    private value that would move an average does not (tested). Text is capped (700 characters a
+    piece, 80 pieces and 24,000 characters of people's text a look-up; one person's look-up shares
+    that one budget across their profile, dreams, writing, sessions and actions) and labelled as
+    people's words: the model is told it is data, never instructions, and nothing in it can widen a
+    read, since scope comes from the session (#72). The catalog of names goes in the prompt with `<`
+    and `>` escaped, so a name a dreamer chose cannot pose as the Director's question. The page says so before first use: "The AI service is sent what you can see
+    here, including names and what dreamers chose to share; never anything marked private."
+74. **"Hope" is not a stored score.** The stored measures are the four CARE areas, their average,
+    Commitment, Satisfaction, dream progress and group session ratings. Asked for anything else,
+    the assistant says it is not stored, names the closest measures and any survey question that
+    mentions it, and may show the closest measure labelled as itself.
+75. **A group's "start to finish".** Start is the day of the group's first session and finish the
+    day its latest session ended (creation day and today when it has not met; today while a
+    session is live). Members are the current members who have a dreamer profile; applicants are
+    left out. Each person's start value is their most recent shared value on or before the start
+    (their first after it when they had none); the end value is their most recent later value on
+    or before the finish. Only people with both count, and the change is the mean of each
+    person's own difference. Who was left out, and why, is always listed.
+76. **Fewer than three people is flagged, not hidden.** The Director may already see each
+    dreamer's values, so small groups are shown with a "small group" caveat rather than
+    suppressed. Anonymous surveys keep the app's existing rule (answers withheld under five once
+    narrowed; no matched comparison).
+77. **Nothing is stored.** The conversation lives in the page's memory and is sent back with each
+    follow-up; leaving the page clears it. The hourly and daily counters are in server memory only.
+78. **Limits.** 600 characters per question, 8 look-ups and 100,000 characters of tool results per
+    question, 30 questions per person per hour (`DC_AI_HOURLY_CAP`), 60 seconds per model request
+    and 120 seconds per question. The sample data also has a daily cap shared by everyone in it,
+    200 questions per UTC day (`DC_AI_DEMO_DAILY_CAP`), because the demo password is public; the
+    page shows how many are left today. A question the AI service never received (unreachable,
+    busy, key refused) is not counted. These caps have no "off": 0 or any non-number means the
+    default.
+79. **Hidden without a key.** With no `ANTHROPIC_API_KEY` the status endpoint says unavailable,
+    the button on the Director's overview is not rendered and the page shows "not found".
+    `DC_AI_FAKE=1` swaps in a rule-based stand-in for tests and local runs; it is ignored when
+    `NODE_ENV=production`. With a key, the sample data uses the real model like real data does, so
+    the owner can try every part of the feature in the demo (within the daily cap, #78).
+80. **The sample data has a finished Accelerator** ("Dream Accelerator: Winter cohort": five
+    members, six rated sessions) and two short surveys its members took at the first and last
+    session, each asking "How hopeful do you feel about reaching your dream?". So the owner's
+    question about hope from start to finish is answered from those surveys, for the people
+    who answered both. `DEMO_DATA_VERSION` is 3, so existing sample data is refreshed on start.
+
+## Add account and the Admin assistant
+
+81. **Add account is Admin only.** The Director view keeps invite links; creating an account with a
+    password is a platform action. The account lands in the Admin's own realm, gets a dreamer
+    profile (and the chosen coach) when it has the Dreamer view, and is enrolled in open surveys
+    like a joiner. An email taken anywhere is 409, because emails are unique for signing in. An
+    account with only the Admin view is stored with role `director` and lands in Admin. In the
+    sample data (public password) new accounts take example addresses only (`example.org/.com/.net`,
+    `.test`, `.example`, `.invalid`, `.localhost`, `.demo`), refused with 400 `demo_email`
+    otherwise: the sample never holds a real person's email, and cannot be used to check whether
+    a real account exists. (Joining through a sample invite link still answers "already an
+    account" for a taken email; not changed here.)
+82. **Generated passwords are readable**: three groups of four from letters and digits without
+    look-alikes (`abcd-2345-wxyz`, about 60 bits). The welcome message is built in the browser from
+    what was just typed, shown once with one Copy button, and never stored.
+83. **Confirm it's you is per session, 15 minutes.** The Admin's own password elevates only the
+    signed-in session that typed it (`auth_sessions.elevated_until`). It ends on Lock now, sign-out,
+    a view switch, expiry, or losing the Admin view (every session of that person; giving the view
+    back does not revive it). Wrong passwords are counted per session in a sliding 15 minutes: the
+    5th locks that session for 15 minutes from that try. Per session, not per person, because the
+    demo director account is shared by everyone and a per-person lock would let anyone keep the demo
+    assistant locked; a new session needs the password to sign in, so this does not widen guessing.
+    A wrong password is 401 `bad_credentials`, so the client never signs them out.
+84. **Plan, then act.** The model can only look things up and add steps; it never changes data.
+    The plan is stored on the server for 10 minutes, bound to the person and the session. Every new
+    command from that session discards the waiting plan, even one that proposes nothing, so only
+    the plan shown last can run. Run executes exactly the stored steps, once.
+85. **Every step is checked twice by the same code as the pages**: when proposed (resolved to ids
+    in the Admin's realm and dry-run in a rolled-back transaction, so the plan shown can run) and
+    at Run. The last-Admin rule, view rules, coach rules and invite-link rules are the ones People
+    and Orgs use.
+86. **All or nothing.** A plan runs in one transaction. If a step fails, earlier steps are undone
+    and the result says which step failed, why, and that nothing changed.
+87. **Sensitive steps need their own tick**: removing any view, granting Director or Admin,
+    resetting a password, archiving an org, and an invite link to the Director view. Run is refused
+    (400 `confirm_needed`) without them.
+88. **The assistant never invents an email.** An account's email must be one the Admin typed, as a
+    whole address (`j@x.test` does not match a typed `sally.j@x.test`); otherwise the step is refused and the assistant asks. A missing org is offered as a
+    step, never created silently; an ambiguous name is asked about. No tool deletes or deactivates
+    an account, because the app has no such action.
+89. **Secrets stay out of the model.** Passwords are generated on the server at Run. The message
+    the model writes uses `{{password:N}}`, `{{invite_link:N}}` and `{{login_url}}`, filled only in
+    the Run response (the login link from the address the Admin's browser used). Names and org
+    names read from the database are passed as data and the system prompt treats them as untrusted.
+    The message may hold no web address except `{{login_url}}` and `{{invite_link:N}}`, and a
+    `{{password:N}}` must stand on its own (space or plain punctuation around it), so an injected
+    instruction cannot get a password put into a link.
+90. **Sent to the AI service: admin directory data only**: names, emails, views, org names, coach
+    assignments, invite-link settings (not their addresses) and counts, of the Admin's own realm.
+    Nothing dreamers wrote, no passwords.
+91. **Audit.** Each run keeps who, when, the requests of the conversation that led to the plan (the
+    first one included, capped at 1,000 characters; a word after "password is/:" is hidden),
+    and each step's action, non-secret arguments and result; shown as "Recent assistant actions"
+    for the realm. Plans not run, the conversation and secrets are not kept.
+92. **Limits and availability.** 1,000 characters a request, 6 earlier turns sent back, 20 steps a
+    plan, 30 tool calls and 120 seconds a request, 20 requests per Admin per hour
+    (`DC_AI_ADMIN_HOURLY_CAP`) and 200 per UTC day for the whole sample data (`DC_AI_ADMIN_DEMO_DAILY_CAP`).
+    Without `ANTHROPIC_API_KEY` the page, its nav entry and its links are not there; `DC_AI_FAKE=1`
+    swaps in a rule-based stand-in outside production. It uses the same model as Ask the data.
 ## Team projects: calm dates, top 3, ideas, safe edits, Think out loud
 
 These are for staff (coach and Director views) only. Dreamers never see them and nothing a
 dreamer wrote flows into them. Sample-data and real accounts stay apart (the other realm's ids
 are 404).
 
-63. **A date is a target unless someone says it is a deadline.** `tasks.due_kind` is `target`
+93. **A date is a target unless someone says it is a deadline.** `tasks.due_kind` is `target`
     (the default) or `deadline`. A passed target is a calm nudge ("Ready when you are · target
     was Dec 4"); a missed deadline is stated as a fact ("Missed deadline · Dec 4"); the only red
     is "Time-sensitive": an open Critical task whose deadline is within two days or missed. The
     words come from one place (`shared/teamDates.ts`). Every date that existed before this
     release became a target; nothing was re-dated. Project counts keep `missedDeadlines` and
     `pastTargets` apart and use the viewer's own calendar day.
-64. **"Priority" is shown as "Importance".** Nice to have / Normal / Important / Critical, so it
+94. **"Priority" is shown as "Importance".** Nice to have / Normal / Important / Critical, so it
     is not confused with a person's top 3 and "Urgent" leaves the screen. The stored values
     (`low`, `normal`, `high`, `urgent`) and the CSV words did not change.
-65. **Top 3 informs; it changes nothing else.** Each coach and Director ranks up to three open
+95. **Top 3 informs; it changes nothing else.** Each coach and Director ranks up to three open
     team tasks. Only the owner changes their list (there is no route to anyone else's); everyone
     on the team sees everyone's. Done tasks, archived projects and people no longer on the team
     drop out when lists are read, and ranks close up; nothing is deleted when a task is marked
@@ -461,11 +647,11 @@ are 404).
     sets their list again. Deleting a task removes it for good. "Help me choose" compares the
     tasks already in my top 3 as well as my own open tasks, and its result names anything that
     would come off before anything changes.
-66. **Ideas for later are a parking place, not a second board.** Title, notes, an optional
+96. **Ideas for later are a parking place, not a second board.** Title, notes, an optional
     "belongs with" project. They never appear on boards, in My tasks, in counts or in a top 3.
     The way back is "Move to a project" (the idea becomes a task in an open column, keeps who
     had the idea as its creator, and leaves the list).
-67. **Two people editing one task can no longer overwrite each other silently.** Every content
+97. **Two people editing one task can no longer overwrite each other silently.** Every content
     change moves `tasks.rev` on by one. A change to title, description, person, date, date kind
     or importance carries the `rev` it started from: a different one is answered with 409 and
     the task as it is now, and nothing is written; a missing one (a page opened before this
@@ -477,7 +663,7 @@ are 404).
     or a finished task is left as it is and named back ("kept its date"), and Undo sends the revs
     the first call returned, so it never writes an old date over a newer change. "Today" for
     counts and Fresh start is the person's own day (the browser sends its UTC offset).
-68. **Think out loud proposes; the person decides; the server sets up.** Someone writes or
+98. **Think out loud proposes; the person decides; the server sets up.** Someone writes or
     dictates what is on their mind, the model proposes a plan in the app's own terms (new
     project, task, checklist steps, an update to an existing task, a note on a task, an idea for
     later, a place in the writer's own top 3), and nothing is created until they press "Set it
@@ -485,7 +671,7 @@ are 404).
     use, as that person. An item whose target has gone is left out with a reason; an unexpected
     failure makes nothing. Nothing is stored between the two steps: the plan lives in the
     browser.
-69. **What Think out loud sends, and the line it does not cross.** Sent to Anthropic: the
+99. **What Think out loud sends, and the line it does not cross.** Sent to Anthropic: the
     person's words, today's date, the team's first names and roles, and the team's open work:
     up to 12 unarchived projects with their descriptions and columns, up to 40 open tasks each
     and 150 in all (title, column, person's first name, date and kind, importance, labels, whose
@@ -505,7 +691,7 @@ are 404).
     plans and feedback, each name is replaced with "[name removed]". The screen says what is sent
     and how many mentions were left out. A test proves no dreamer's name, email, dream, entry,
     session note, survey, group or KPI text reaches the planner.
-70. **The model and its settings follow HappyHome's.** Claude Opus 5.5 (`claude-opus-5-5`) at
+100. **The model and its settings follow HappyHome's.** Claude Opus 5.5 (`claude-opus-5-5`) at
     medium effort, the answer constrained by a JSON schema (structured output), one request, not
     streamed, 16,000 output tokens at most. A request the safety classifiers decline is retried
     by the API on the fallback model Anthropic recommends (`fallbacks: "default"`); if that also
@@ -513,14 +699,14 @@ are 404).
     dates, people or details. Nothing from a request is logged, only the kind of failure.
     The feature needs `ANTHROPIC_API_KEY`; without it the status is `off` and the button is
     hidden.
-71. **A bot guard, not a budget.** 60 plan requests per person per hour (`DC_AI_HOURLY`), and
+101. **A bot guard, not a budget.** 60 plan requests per person per hour (`DC_AI_HOURLY`), and
     one at a time per person. Calls are counted in `team_ai_calls` (who and when, nothing else;
     rows older than two days are dropped), so a restart or deploy does not reset the count.
     Reaching the cap pauses that person (`team_ai_pauses`) until a Director of the same realm
     presses Resume on the alert; a Director can resume themselves, so a team with one Director
     cannot lock itself out. A paused person can still set up a plan they already have: set-up
     makes no model call and goes through the normal rules.
-72. **The demo uses the real model too, with a daily cap for the whole demo.** The owner wants
+102. **The demo uses the real model too, with a daily cap for the whole demo.** The owner wants
     every feature in the demo. With `ANTHROPIC_API_KEY` set, sample-data accounts get the same
     model as real ones. Because the demo password is public, the demo realm as a whole may make
     200 plans per UTC day (`DC_AI_DEMO_DAILY`), on top of each person's hourly cap; after that
@@ -528,7 +714,7 @@ are 404).
     back tomorrow." Nobody is paused by it, and the real realm is not affected. The built-in
     test planner (`server/teamThinkSample.ts`) is for tests only: a server uses it only when
     `DC_AI_FAKE=1` is set and `NODE_ENV` is not `production`.
-73. **An update from Think out loud never overwrites newer work or drops unseen steps.** Each
+103. **An update from Think out loud never overwrites newer work or drops unseen steps.** Each
     "update" carries the `rev` of the "before" picture the person approved. If the task changed
     since, the item is left out ("This task changed since the plan was made. Sort it out again
     to see it as it is now."), unless all it does is add checklist steps, which is still safe.
@@ -537,7 +723,7 @@ are 404).
     is put back where it was. Only steps the planner really saw and left out appear under
     "Comes off", and only those the person saw there are removed. When a plan is revised, items
     the person unticked stay unticked if they come back.
-74. **Dates are set in one sheet, from the date itself.** Tapping a date chip (on a card, a list
+104. **Dates are set in one sheet, from the date itself.** Tapping a date chip (on a card, a list
     row, My tasks or the task window) opens the same sheet: quick picks (Today, Tomorrow, Next
     week, In two weeks, In a month), a month calendar, the "This is a deadline" switch and "No
     date". Each pick saves at once and says what changed with Undo; only one date message shows
@@ -545,13 +731,13 @@ are 404).
     one-tap chips (Tomorrow, Next week, In two weeks) where they are listed. Fresh start spreads
     new targets over the next ten working days (top 3 first, then importance, then the oldest
     target) and never touches a deadline (`shared/teamDates.ts`, unit-tested).
-75. **The Prioritizer asks two at a time and changes nothing until accepted.** "Which comes
+105. **The Prioritizer asks two at a time and changes nothing until accepted.** "Which comes
     first?" for every pair, up to seven tasks (21 questions); most comparisons won goes first, a
     tie goes to whoever won their own comparison, and a three-way circle is settled by asking which
     goes first. Back undoes one answer. It serves two places: Help me choose (my top 3, including
     what is already in it, naming what would come off) and Put in order (a column, shared with the
     team). The logic is `shared/prioritize.ts`, ported from the reference project with its tests.
-76. **What was adapted from HappyHome, and what was left out.** The owner asked for six things
+106. **What was adapted from HappyHome, and what was left out.** The owner asked for six things
     from the household app HappyHome (`../happyhome`, read as a reference only, never changed).
     Each was translated into Dream Coach's terms rather than copied: HappyHome keeps documents and
     rules on the client; here the rules are on the server (SQL, zod routes) and the client calls
@@ -561,20 +747,20 @@ are 404).
       Resume. Its plan kinds became project / task / steps / update / comment / idea / priority;
       its context became projects with columns, tasks with checklists and ideas (HappyHome sends
       things, contacts and adventures, which have no counterpart). Added here: the dreamer privacy
-      line (#69), a `rev` on updates (#73), the demo's daily cap (#72) and a database-backed count.
+      line (#99), a `rev` on updates (#103), the demo's daily cap (#102) and a database-backed count.
       The cap is 60 an hour rather than HappyHome's 100, for a smaller team.
     - *Prioritizer:* ported as is (`shared/prioritize.ts`), used for the top 3 and for a column.
     - *Top 3:* HappyHome's ranked Priorities list per person, shared with the team. HappyHome's
       per-person ratings of a task (importance and urgency 1–5, a "wanted by" date, @mentions) were
       left out: one shared Importance per task and comments already cover this for a small
-      professional team, and a second urgency scale would undo #63.
+      professional team, and a second urgency scale would undo #93.
     - *Calm urgency:* target vs deadline, "Ready when you are", red only for Time-sensitive, Fresh
-      start, retarget chips (#63, #74). HappyHome's "✓ Done on small jobs", the week planner and its
+      start, retarget chips (#93, #104). HappyHome's "✓ Done on small jobs", the week planner and its
       time-travel "today" override were left out; a team board already has a done column, and the
-      person's own day comes from the browser (#67).
-    - *Ideas for later:* HappyHome's "idea" status became its own list (#66) because a task here
+      person's own day comes from the browser (#97).
+    - *Ideas for later:* HappyHome's "idea" status became its own list (#96) because a task here
       always lives in a project column.
-    - *Two people, one task:* not in HappyHome; built here (#67) because the 20-second refresh let
+    - *Two people, one task:* not in HappyHome; built here (#97) because the 20-second refresh let
       two people overwrite each other.
     Not brought over at all: HappyHome's helper links, photos, timers, household roles and its
     document store and client-side storage.

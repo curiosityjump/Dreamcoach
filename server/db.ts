@@ -515,6 +515,41 @@ CREATE TABLE IF NOT EXISTS survey_answers (
 );
 `;
 
+/** Admin assistant tables (additive; created when missing). No password, secret or transcript is ever stored here. */
+const ADMIN_ASSISTANT_SCHEMA = `
+-- Wrong "Confirm it's you" passwords, counted per signed-in session (a hash of its token), so one session's
+-- wrong guesses never lock out another session (the demo director account is shared by everyone).
+CREATE TABLE IF NOT EXISTS step_up_failures (
+  session_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  times TEXT NOT NULL,          -- JSON: epoch ms of each wrong password in the last 15 minutes
+  last_at TEXT NOT NULL,
+  locked_until TEXT
+);
+-- A proposed plan, waiting for Run or Cancel. Bound to one person and one signed-in session; short-lived.
+CREATE TABLE IF NOT EXISTS admin_assistant_plans (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_hash TEXT NOT NULL,
+  command TEXT NOT NULL,
+  steps TEXT NOT NULL,          -- JSON: the validated steps exactly as shown (no secrets: passwords are made at Run)
+  message TEXT,                 -- the copy-ready message with placeholders such as {{password:1}}
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_assistant_audit (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  user_name TEXT NOT NULL,
+  is_demo INTEGER NOT NULL,
+  command TEXT NOT NULL,
+  steps TEXT NOT NULL,          -- JSON: each step's action, non-secret arguments and result
+  outcome TEXT NOT NULL CHECK (outcome IN ('done','failed')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_assistant_audit ON admin_assistant_audit(is_demo, created_at);
+`;
+
 export function openDatabase(file: string): DB {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
@@ -552,6 +587,9 @@ export function openDatabase(file: string): DB {
   if (!cols('surveys').includes('settings')) db.exec(`ALTER TABLE surveys ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'; ALTER TABLE surveys ADD COLUMN audience TEXT;`);
   if (!cols('survey_recipients').includes('draft')) db.exec('ALTER TABLE survey_recipients ADD COLUMN draft TEXT; ALTER TABLE survey_recipients ADD COLUMN started_at TEXT;');
   if (!cols('auth_sessions').includes('active_view')) db.exec('ALTER TABLE auth_sessions ADD COLUMN active_view TEXT');
+  // Admin assistant: "Confirm it's you" marks one session elevated for a short while; plans and the audit trail.
+  if (!cols('auth_sessions').includes('elevated_until')) db.exec('ALTER TABLE auth_sessions ADD COLUMN elevated_until TEXT');
+  db.exec(ADMIN_ASSISTANT_SCHEMA);
   // Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves older databases without them.
   const sessionCols = (db.prepare('PRAGMA table_info(coaching_sessions)').all() as { name: string }[]).map((c) => c.name);
   if (!sessionCols.includes('actions_reviewed')) db.exec('ALTER TABLE coaching_sessions ADD COLUMN actions_reviewed INTEGER NOT NULL DEFAULT 0');
