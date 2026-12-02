@@ -5,6 +5,10 @@
 .adm-link[data-active='false'] { opacity: 0.75; }
 .adm-link-url { margin: 8px 0 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--surface-2); min-height: 34px; padding: 6px 10px; max-width: 520px; }
 .adm-link-actions { flex: none; }
+/* The details keep a readable width; on a phone the buttons drop to their own line under them instead of squeezing them. */
+.adm-link > .grow { flex: 1 1 260px; }
+.adm-link-url { width: 100%; }
+@media (max-width: 640px) { .adm-link-actions { width: 100%; } .adm-link-url { font-size: 16px; } }
 .adm-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; min-height: 36px; }
 .adm-check input { width: 16px; height: 16px; min-height: 0; padding: 0; accent-color: var(--accent); }
 .adm-check:has(input:checked) { border-color: var(--accent-soft-2); background: var(--accent-soft); }
