@@ -22,7 +22,7 @@ else seedIfEmpty(db);
 const admin = ensureAdmin(db);
 if (admin) console.log(`Director account ready: ${admin}`);
 
-const app = createApp(db);
+const app = createApp(db, process.env.DC_STATIC ? { staticDir: path.resolve(process.cwd(), process.env.DC_STATIC) } : {});
 app.listen(port, () => {
   const hasClient = fs.existsSync(path.resolve(process.cwd(), 'dist/index.html'));
   console.log(`Dream Coach API listening on http://localhost:${port}${hasClient ? '  (serving built client)' : '  (API only — run "npm run dev:client" or "npm run build")'}`);
