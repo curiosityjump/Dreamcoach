@@ -56,7 +56,6 @@ function staffNav(isDirector: boolean, coachesDreamers: boolean, pendingSurveys:
     { to: '/groups', label: 'Groups', icon: <IconCircleGroup />, phone: 'more', note: 'Group circles and their sessions' },
     { to: '/projects', label: 'Projects', icon: <IconBoard />, phone: 'more', note: 'Team task boards' },
     { to: '/kpis/team', label: 'KPIs', icon: <IconTarget />, also: ['/kpis'] },
-    { to: '/director/data', label: 'Data', icon: <IconDatabase />, phone: 'more', note: 'Import and export' },
     ...(coachesDreamers ? [{ to: '/coach', label: 'My coaching', icon: <IconCompass />, phone: 'more' as const, note: 'The dreamers you coach yourself' }] : []),
     { to: '/surveys', label: 'Surveys for me to answer', icon: <IconMessage />, phone: 'more', desktop: false, note: surveyNote, badge: pendingSurveys },
   ];
@@ -71,7 +70,7 @@ export function RequireAuth({ roles, children }: { roles?: Role[]; children: Rea
   return <>{children}</>;
 }
 
-const VIEW_NAME: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Dream Coach', director: 'Director' };
+const VIEW_NAME: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Dream Coach', director: 'Director', admin: 'Admin' };
 
 /** A quiet nudge when a survey is waiting; dreamers otherwise never need to think about surveys. */
 function SurveyPill() {
@@ -110,7 +109,7 @@ function UserMenu() {
       ))}
       {auth.user.role === 'dreamer' && <Link to="/groups" className="menu-item" data-testid="menu-groups"><IconCircleGroup /> Groups</Link>}
       <Link to="/surveys" className="menu-item" data-testid="menu-surveys"><IconClipboard /> {auth.user.role === 'director' ? 'Surveys for me to answer' : 'Surveys'}{auth.pendingSurveys ? ` (${auth.pendingSurveys})` : ''}</Link>
-      <Link to={WHO_CAN_SEE_PATH} className="menu-item" data-testid="menu-who-can-see"><IconEye /> {auth.user.role === 'dreamer' ? 'Who can see my entries?' : 'What dreamers share with you'}</Link>
+      <Link to={WHO_CAN_SEE_PATH} className="menu-item" data-testid="menu-who-can-see"><IconEye /> {auth.user.role === 'dreamer' ? 'Who can see my entries?' : auth.user.role === 'admin' ? 'Who can see what' : 'What dreamers share with you'}</Link>
       <button type="button" className="menu-item" onClick={() => void logout().catch(() => toast('Couldn’t sign you out — check your connection and try again.', 'error'))} data-testid="sign-out">
         <IconLogout /> Sign out
       </button>
@@ -236,12 +235,46 @@ export function StaffShell() {
   );
 }
 
+/** The Admin view: Orgs, People and Data, and nothing from the program. */
+const ADMIN_NAV: NavItem[] = [
+  { to: '/admin/orgs', label: 'Orgs', icon: <IconBuilding /> },
+  { to: '/admin/people', label: 'People', icon: <IconUser /> },
+  { to: '/admin/data', label: 'Data', icon: <IconDatabase /> },
+];
+
+export function AdminShell() {
+  const { auth } = useAuth();
+  const { pathname } = useLocation();
+  return (
+    <RequireAuth roles={['admin']}>
+      <div className="shell">
+        <SkipLink />
+        <header className="topbar wide">
+          <div className="topbar-inner">
+            <Link to="/admin/orgs" className="brand" aria-label="Dream Coach home"><span className="brand-mark"><IconBrand /></span><span className="hide-mobile">Dream Coach</span></Link>
+            <TopNav items={ADMIN_NAV} path={pathname} />
+            <div className="topbar-right">
+              <SurveyPill />
+              {auth?.isDemo && <span className="chip chip-gold hide-mobile" title="Sample data with fictional people">Demo</span>}
+              <span className="chip chip-muted hide-mobile">Admin</span>
+              <UserMenu />
+            </div>
+          </div>
+        </header>
+        <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
+        <MobileNav items={ADMIN_NAV} path={pathname} />
+      </div>
+    </RequireAuth>
+  );
+}
+
 /** Pages every role can open (surveys): the shell of whichever view is in use. */
 export function AnyShell() {
   const { auth, loading } = useAuth();
   const loc = useLocation();
   if (loading) return <LoadingPage />;
   if (!auth) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
+  if (auth.user.role === 'admin') return <AdminShell />;
   return auth.user.role === 'dreamer' ? <DreamerShell /> : <StaffShell />;
 }
 
@@ -258,5 +291,5 @@ export function RoleRedirect() {
   const { auth, loading } = useAuth();
   if (loading) return <LoadingPage />;
   if (!auth) return <Navigate to="/login" replace />;
-  return <Navigate to={auth.user.role === 'dreamer' ? '/home' : auth.user.role === 'director' ? '/director' : '/coach'} replace />;
+  return <Navigate to={homeFor(auth)} replace />;
 }

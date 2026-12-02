@@ -28,7 +28,7 @@ function useAdminMutation<V, D>(fn: (v: V) => Promise<D>) {
 export const useCreateOrg = () => useAdminMutation<{ name: string }, OrgSummary>((b) => post('/admin/orgs', b));
 export const useUpdateOrg = () => useAdminMutation<{ id: number; name?: string; archived?: boolean }, OrgSummary>(({ id, ...b }) => patch(`/admin/orgs/${id}`, b));
 export const useUpdatePerson = () =>
-  useAdminMutation<{ id: number; name?: string; views?: Role[]; landingView?: Role; orgIds?: number[]; password?: string }, Person>(({ id, ...b }) => patch(`/admin/people/${id}`, b));
+  useAdminMutation<{ id: number; name?: string; views?: Role[]; landingView?: Role; orgIds?: number[]; password?: string; coachUserId?: number | null }, Person>(({ id, ...b }) => patch(`/admin/people/${id}`, b));
 
 export interface LinkBody { orgId?: number; label?: string; views?: Role[]; coachUserId?: number | null; active?: boolean; maxUses?: number | null; expiresAt?: string | null; regenerate?: boolean }
 export const useCreateLink = () => useAdminMutation<LinkBody, InviteLink>((b) => post('/admin/invites', b));
@@ -70,7 +70,7 @@ export const useSubmitSurvey = (id: number) => {
   });
 };
 
-export const VIEW_LABEL: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Coach', director: 'Director' };
+export const VIEW_LABEL: Record<Role, string> = { dreamer: 'Dreamer', coach: 'Coach', director: 'Director', admin: 'Admin' };
 export const inviteUrl = (token: string) => `${window.location.origin}/join/${token}`;
 
 export const saveSurveyDraft = (id: number, answers: Record<number, SurveyAnswerValue>) => put(`/surveys/${id}/draft`, { answers });

@@ -4,6 +4,7 @@ import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
 import { seedOrRefreshDemo } from './seed.ts';
 import { ensureAdmin } from './admin.ts';
+import { ensureAdminViews } from './access.ts';
 
 const port = Number(process.env.DC_PORT ?? process.env.PORT ?? 3000);
 const dbFile = path.resolve(process.cwd(), process.env.DC_DB ?? 'data/dreamcoach.db');
@@ -19,7 +20,10 @@ if (process.env.DC_WIPE_DB === '1') {
 const db = openDatabase(dbFile);
 seedOrRefreshDemo(db, process.env.DC_RESET_DB === '1');
 const admin = ensureAdmin(db);
-if (admin) console.log(`Director account ready: ${admin}`);
+if (admin) console.log(`Admin account ready: ${admin}`);
+// Every realm keeps at least one Admin: databases from before the Admin view gain one here (idempotent).
+const promoted = ensureAdminViews(db);
+if (promoted.length) console.log(`Admin view added to ${promoted.length} existing Director account(s).`);
 
 const app = createApp(db, process.env.DC_STATIC ? { staticDir: path.resolve(process.cwd(), process.env.DC_STATIC) } : {});
 app.listen(port, () => {

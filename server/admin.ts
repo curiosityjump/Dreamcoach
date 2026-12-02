@@ -10,13 +10,14 @@ import type { DB } from './db.ts';
 import { nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, initials, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
+import { assertNotLastAdmin } from './access.ts';
 import type {
   InviteLink, InvitePreview, MySurvey, MySurveyDetail, OrgRef, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail,
   SurveyComparePoint, SurveyComparison, SurveyQuestion, SurveyQuestionInput, SurveyQuestionResult, SurveyResponse, SurveyResults, SurveySettings, SurveySummary,
 } from '../shared/types.ts';
 
 const demoFlag = (v: Viewer) => (v.isDemo ? 1 : 0);
-const ROLES: Role[] = ['dreamer', 'coach', 'director'];
+const ROLES: Role[] = ['dreamer', 'coach', 'director', 'admin'];
 const cleanViews = (views: Role[]) => ROLES.filter((r) => views.includes(r));
 
 /* ---------- Bootstrap ---------- */
@@ -48,7 +49,7 @@ export function ensureProgram(db: DB, isDemo: boolean): number {
 }
 
 /**
- * Creates the first real Director from DC_ADMIN_EMAIL / DC_ADMIN_PASSWORD (and optional DC_ADMIN_NAME)
+ * Creates the first real Admin (who is also a Director) from DC_ADMIN_EMAIL / DC_ADMIN_PASSWORD (and optional DC_ADMIN_NAME)
  * when that email has no account yet. Returns the email when an account exists or was created.
  */
 export function ensureAdmin(db: DB): string | null {
@@ -58,7 +59,7 @@ export function ensureAdmin(db: DB): string | null {
   if (!email || !password) return null;
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
   if (!existing) {
-    db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, 'director', ?, '["director"]', 0)`)
+    db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, 'director', ?, '["director","admin"]', 0)`)
       .run(email, hashPassword(password), process.env.DC_ADMIN_NAME?.trim() || 'Director', nowIso());
   }
   return email;
@@ -128,12 +129,12 @@ export function orgsOf(db: DB, userId: number): OrgRef[] {
 interface UserRow { id: number; name: string; email: string; role: string; views: string; created_at: string }
 
 function toPerson(db: DB, u: UserRow): Person {
-  const d = db.prepare('SELECT d.id, c.name AS coach FROM dreamers d LEFT JOIN users c ON c.id = d.coach_user_id WHERE d.user_id = ?').get(u.id) as { id: number; coach: string | null } | undefined;
+  const d = db.prepare('SELECT d.id, c.name AS coach, d.coach_user_id AS coachId FROM dreamers d LEFT JOIN users c ON c.id = d.coach_user_id WHERE d.user_id = ?').get(u.id) as { id: number; coach: string | null; coachId: number | null } | undefined;
   const views = parseViews(u.views, u.role as Role);
   return {
     id: u.id, name: u.name, email: u.email, initials: initials(u.name), views,
     landingView: views.includes(u.role as Role) ? (u.role as Role) : views[0]!,
-    orgs: orgsOf(db, u.id), dreamerId: d?.id ?? null, coachName: d?.coach ?? null, createdAt: u.created_at,
+    orgs: orgsOf(db, u.id), dreamerId: d?.id ?? null, coachName: d?.coach ?? null, coachUserId: d?.coachId ?? null, createdAt: u.created_at,
   };
 }
 
@@ -158,7 +159,7 @@ export function updatePerson(
   db: DB,
   viewer: Viewer,
   userId: number,
-  patch: { name?: string; views?: Role[]; landingView?: Role; orgIds?: number[]; password?: string },
+  patch: { name?: string; views?: Role[]; landingView?: Role; orgIds?: number[]; password?: string; coachUserId?: number | null },
 ): Person {
   const u = personRow(db, viewer, userId);
   const current = parseViews(u.views, u.role as Role);
@@ -169,6 +170,12 @@ export function updatePerson(
     const others = db.prepare(`SELECT COUNT(*) AS n FROM users u WHERE u.is_demo = ? AND u.id <> ? AND ${HAS_VIEW('u', 'director')}`).get(demoFlag(viewer), userId) as { n: number };
     if (!others.n) throw new HttpError(400, 'At least one person must keep the Director view.', 'invalid');
   }
+  if (current.includes('admin') && !views.includes('admin')) assertNotLastAdmin(db, userId);
+  // The stored landing view is one of dreamer / coach / director; Admin is reached from the account menu,
+  // and is where an Admin-only account lands because it has nowhere else to go.
+  if (patch.landingView === 'admin' && views.some((v) => v !== 'admin')) throw new HttpError(400, 'Admin cannot be the landing view. Choose another; Admin is one tap away in the account menu.', 'invalid');
+  if (patch.coachUserId !== undefined && !views.includes('dreamer')) throw new HttpError(400, 'Only dreamers have a coach.', 'invalid');
+  if (patch.coachUserId != null) checkCoach(db, viewer, patch.coachUserId);
   let landing = patch.landingView ?? (u.role as Role);
   if (patch.landingView && !views.includes(patch.landingView)) throw new HttpError(400, 'The landing view must be one of the enabled views.', 'invalid');
   if (!views.includes(landing)) landing = views.includes('dreamer') ? 'dreamer' : views[0]!;
@@ -177,9 +184,10 @@ export function updatePerson(
   if (patch.password !== undefined && patch.password.length < 8) throw new HttpError(400, 'Use at least 8 characters for the password.', 'invalid');
   db.transaction(() => {
     db.prepare('UPDATE users SET name = COALESCE(?, name), views = ?, role = ?, password_hash = COALESCE(?, password_hash) WHERE id = ?')
-      .run(name ?? null, JSON.stringify(views), landing, patch.password ? hashPassword(patch.password) : null, userId);
+      .run(name ?? null, JSON.stringify(views), landing === 'admin' ? u.role : landing, patch.password ? hashPassword(patch.password) : null, userId);
     if (patch.password) db.prepare('DELETE FROM auth_sessions WHERE user_id = ? AND token <> ?').run(userId, viewer.token);
     if (views.includes('dreamer')) ensureDreamerProfile(db, userId, viewer.isDemo);
+    if (patch.coachUserId !== undefined) db.prepare('UPDATE dreamers SET coach_user_id = ? WHERE user_id = ?').run(patch.coachUserId, userId);
     // Someone who can no longer coach keeps no caseload.
     if (!views.includes('coach') && !views.includes('director')) db.prepare('UPDATE dreamers SET coach_user_id = NULL WHERE coach_user_id = ?').run(userId);
     if (patch.orgIds) {

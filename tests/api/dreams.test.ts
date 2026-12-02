@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
-import { startServer, Client, type TestServer } from './helpers.ts';
+import { startServer, Client, loginAsAdmin, type TestServer } from './helpers.ts';
 import { openDatabase } from '../../server/db.ts';
 import { createApp } from '../../server/app.ts';
 import { hashPassword } from '../../server/auth.ts';
@@ -430,7 +430,7 @@ test('staff add and edit shared dreams; other coaches and the other realm get 40
   const pw = hashPassword('a-good-password');
   const insert = s.db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, ?, ?, ?, 0)`);
   const now = new Date().toISOString();
-  insert.run('real-director@example.org', pw, 'Real Director', 'director', now, '["director"]');
+  insert.run('real-director@example.org', pw, 'Real Director', 'director', now, '["director","admin"]');
   const realUser = Number(insert.run('real-dreamer@example.org', pw, 'Real Dreamer', 'dreamer', now, '["dreamer"]').lastInsertRowid);
   const realDreamerId = ensureDreamerProfile(s.db, realUser, false);
   const realDirector = await as('real-director@example.org', 'a-good-password');
@@ -446,8 +446,8 @@ test('staff add and edit shared dreams; other coaches and the other realm get 40
   ]) assert.deepEqual([r.status, r.body.code], [404, 'not_found']);
   assert.equal((await realDreamer.get('/dreamers/me/dreams')).body[0].title, 'A real dream');
   // The sample Director's exports hold no real dream, and the real Director's no sample one.
-  assert.ok(!(await director.get('/admin/data/exports/dreams.csv')).body.includes('A real dream'));
-  const realCsv = (await realDirector.get('/admin/data/exports/dreams.csv')).body as string;
+  assert.ok(!(await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get('/admin/data/exports/dreams.csv')).body.includes('A real dream'));
+  const realCsv = (await (await loginAsAdmin(s.base, 'real-director@example.org', 'a-good-password')).get('/admin/data/exports/dreams.csv')).body as string;
   assert.ok(realCsv.includes('A real dream') && !realCsv.includes('Renamed by the coach'));
 });
 
@@ -475,7 +475,7 @@ test('milestones belong to a dream and show in its journal with the notes', asyn
   // Kind travels with the entry everywhere it is listed.
   assert.equal((await sam.get('/dreamers/me/journal')).body.find((j: any) => j.id === milestone.body.id).kind, 'milestone');
   assert.equal((await sam.get('/dreamers/me/timeline')).body.find((i: any) => i.kind === 'journal' && i.item.id === milestone.body.id).item.kind, 'milestone');
-  assert.ok((await director.get('/admin/data/exports/reflections.csv')).body.includes('Milestone,First site fully on the new schedule.'));
+  assert.ok((await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get('/admin/data/exports/reflections.csv')).body.includes('Milestone,First site fully on the new schedule.'));
 
   // A note can become a milestone and back; a milestone whose dream is cleared becomes a note.
   assert.equal((await sam.patch(`/dreamers/me/journal/${note.id}`, { kind: 'milestone' })).body.kind, 'milestone');
@@ -565,12 +565,12 @@ test('dream progress averages are over focus dreams; every shared dream counts w
 
 test('the dreams export lists every shared dream with its timeline, status and focus', async () => {
   const director = await as('director@dreamcoach.demo');
-  const sets = (await director.get('/admin/data/exports')).body;
+  const sets = (await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get('/admin/data/exports')).body;
   const dreams = sets.find((d: any) => d.key === 'dreams');
   assert.deepEqual(dreams.columns.map((c: any) => c.key), ['dreamer', 'email', 'orgs', 'title', 'description', 'timeline', 'target_month', 'life_area', 'status', 'focus', 'progress', 'progress_at', 'achieved_at', 'created_at']);
   assert.ok(!sets.find((d: any) => d.key === 'progress').columns.some((c: any) => c.key === 'slot'));
   assert.deepEqual(sets.find((d: any) => d.key === 'sessions').columns.filter((c: any) => c.key.startsWith('dream_')).map((c: any) => c.label), [1, 2, 3, 4, 5, 6].map((n) => `Focus dream ${n} %`));
-  const csv = ((await director.get('/admin/data/exports/dreams.csv?columns=dreamer,title,timeline,life_area,status,focus')).body as string).replace('﻿', '').split('\r\n');
+  const csv = ((await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get('/admin/data/exports/dreams.csv?columns=dreamer,title,timeline,life_area,status,focus')).body as string).replace('﻿', '').split('\r\n');
   assert.ok(csv.includes('Marcus Bell,Coach my daughter’s softball team for a season,Within a year,Family & relationships,Living it,no'));
   assert.ok(csv.includes('Alicia Moreno,Become a landlord,5+ years or lifetime,Money & home,Let go,no'));
   assert.ok(csv.includes('Alicia Moreno,Foster a rescue dog,Someday,Family & relationships,Active,no'));

@@ -154,8 +154,8 @@ test('the Director’s nav fits a small laptop, and on a phone keeps everything 
   await expect(phone.getByTestId('kpi-team-page')).toBeVisible();
   await expect(nav.getByRole('link', { name: 'KPIs', exact: true })).toHaveAttribute('aria-current', 'page');
   await phone.getByTestId('nav-more').click();
-  await phone.getByTestId('more-sheet').getByRole('link', { name: /^Data/ }).click();
-  await expect(phone).toHaveURL(/\/director\/data$/);
+  await phone.getByTestId('more-sheet').getByRole('link', { name: /^Projects/ }).click();
+  await expect(phone).toHaveURL(/\/projects$/);
   await expect(phone.getByTestId('nav-more')).toHaveClass(/active/);
   // Sideways overflow is clipped by the page, so scrollWidth cannot see it; tests/e2e/mobile-layout.spec.ts measures the boxes.
   expect(await phone.getByTestId('nav-more').evaluate((el) => el.getBoundingClientRect().right), 'the bottom bar ends inside the screen').toBeLessThanOrEqual(390);

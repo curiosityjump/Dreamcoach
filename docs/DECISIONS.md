@@ -436,3 +436,51 @@ why, and what was traded off.
     editor and the poll fields raise their small buttons, selects and close buttons to 44px on
     phones. Older screens, and the shared dialog close button and chips, keep their smaller look with an
     invisible 44px hit area (the existing rule in `components.css`).
+
+## Admin and Director
+
+63. **Admin runs the platform; Director runs the program.** A fourth view, Admin, takes the
+    platform work the Director used to do: creating, renaming and archiving orgs; granting or
+    removing any view, including Director and Admin; resetting passwords; invite links that grant
+    the Director view; and Data. The Director keeps the program (team metrics, dreamers, surveys,
+    groups, KPIs, projects, shared coaching content) and, on Orgs and People, can still look,
+    manage Dreamer and Coach invite links, grant or remove the Coach and Dreamer views, change
+    names and org membership, and assign dreamers to coaches. The full matrix is in
+    ARCHITECTURE.md. Every rule is enforced on the server (403 with "Only an Admin can ..."); the
+    screens show the same controls switched off with that sentence beside them.
+
+64. **What you may do follows the view you are using, not the views you hold.** This is the rule
+    the app already had (#26). An account with both views does platform work from the Admin view
+    and program work from the Director view, and switches from the account menu. In the Director
+    view such a person sees the Admin controls switched off, with a pointer to their Admin view.
+
+65. **The Admin view reads nothing a dreamer wrote or rated.** Dreamer pages, Director and Coach
+    pages, surveys, groups, KPIs and projects all refuse it (404 for dreamer pages, as for anyone
+    with no access; 403 elsewhere). It shows names, emails, views, orgs and who coaches whom.
+    An Admin who is also a dreamer does not reach their own entries from the Admin view either.
+
+66. **Data is the Admin's, but coaching data also needs the Director view.** The brief gives Data
+    to Admin and also says Admin alone sees no coaching content, and most exports are coaching
+    content. So the Admin view on its own gets the People and Orgs exports and imports; every
+    other dataset (ratings, reflections, sessions, dreams, actions, KPIs, tasks, and anything added
+    later, by default) is offered only when the account also holds the Director view. An Admin can
+    grant themselves that view; that is a deliberate, visible act rather than a side door.
+
+67. **There is always an Admin, in each realm.** Taking the Admin view from the last Admin of the
+    real realm (or of the sample realm) is refused with 409, whoever asks, including that Admin.
+    The app has no way to delete or deactivate an account today, so none was added; the same check
+    (`assertNotLastAdmin`) is there for the day one is.
+
+68. **Existing installs gain an Admin on startup.** In each realm that has no Admin, the
+    earliest-created person with the Director view gets the Admin view added. Nothing else about
+    them changes (they still land where they did), and running it again does nothing. First-run
+    setup and `DC_ADMIN_EMAIL` both create an account with the Admin and Director views, landing in
+    Director; setup stays open only while no real Director or Admin exists.
+
+69. **No invite link grants Admin, and only an Admin's link grants Director.** A Director can see
+    that a Director link exists and copy it, but cannot edit, pause, re-address or delete it.
+    CSV import cannot grant Admin either. Admin is given to a named person, by an Admin, in People.
+
+70. **Admin is not a landing view.** People land in Dreamer, Coach or Director as before and reach
+    Admin from the account menu; an account whose only view is Admin lands there. (The stored
+    landing view keeps its three values, so no existing row or constraint had to change.)

@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth.ts';
 import * as a from '../admin.ts';
 import { HttpError } from '../commands.ts';
+import { guardExistingLink, guardLinkViews, guardPersonPatch, requireAdmin } from '../access.ts';
 
 const role = z.enum(['dreamer', 'coach', 'director']);
+/** Every view, including Admin: for a person's views and (so the refusal can say why) an invite link's. */
+const anyView = z.enum(['dreamer', 'coach', 'director', 'admin']);
 const id = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n)) throw new HttpError(404, 'Not found.', 'not_found'); return n; };
 const orgParam = (req: Request) => (req.query.orgId ? Number(req.query.orgId) : null);
 const parse = <S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> => {
@@ -13,30 +16,47 @@ const parse = <S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> =>
   return r.data;
 };
 
-/* ---------- Director: orgs, people, invite links, surveys ---------- */
+/* ---------- Admin and Director: orgs, people, invite links. Director: surveys ---------- */
 export const adminRouter = Router();
-adminRouter.use(requireRole('director'));
+adminRouter.use(requireRole('director', 'admin'));
+const orgAdmin = requireAdmin('create, rename or archive orgs');
 
 adminRouter.get('/orgs', (req, res) => res.json(a.listOrgs(req.db, req.viewer!)));
-adminRouter.post('/orgs', (req, res) => res.status(201).json(a.createOrg(req.db, req.viewer!, parse(z.object({ name: z.string().max(120) }), req.body).name)));
-adminRouter.patch('/orgs/:id', (req, res) => res.json(a.updateOrg(req.db, req.viewer!, id(req.params.id), parse(z.object({ name: z.string().max(120).optional(), archived: z.boolean().optional() }), req.body))));
+adminRouter.post('/orgs', orgAdmin, (req, res) => res.status(201).json(a.createOrg(req.db, req.viewer!, parse(z.object({ name: z.string().max(120) }), req.body).name)));
+adminRouter.patch('/orgs/:id', orgAdmin, (req, res) => res.json(a.updateOrg(req.db, req.viewer!, id(req.params.id), parse(z.object({ name: z.string().max(120).optional(), archived: z.boolean().optional() }), req.body))));
 
 adminRouter.get('/people', (req, res) => res.json(a.listPeople(req.db, req.viewer!, orgParam(req))));
-adminRouter.patch('/people/:id', (req, res) =>
-  res.json(a.updatePerson(req.db, req.viewer!, id(req.params.id), parse(z.object({
-    name: z.string().max(120).optional(), views: z.array(role).optional(), landingView: role.optional(),
+adminRouter.patch('/people/:id', (req, res) => {
+  const body = parse(z.object({
+    name: z.string().max(120).optional(), views: z.array(anyView).optional(), landingView: anyView.optional(),
     orgIds: z.array(z.number().int()).optional(), password: z.string().max(200).optional(),
-  }), req.body))));
+    coachUserId: z.number().int().nullable().optional(),
+  }), req.body);
+  guardPersonPatch(req.db, req.viewer!, id(req.params.id), body);
+  res.json(a.updatePerson(req.db, req.viewer!, id(req.params.id), body));
+});
 
 const linkBody = z.object({
-  orgId: z.number().int().optional(), label: z.string().max(120).optional(), views: z.array(role).optional(),
+  orgId: z.number().int().optional(), label: z.string().max(120).optional(), views: z.array(anyView).optional(),
   coachUserId: z.number().int().nullable().optional(), active: z.boolean().optional(),
   maxUses: z.number().int().min(1).max(100000).nullable().optional(), expiresAt: z.string().datetime().nullable().optional(), regenerate: z.boolean().optional(),
 });
 adminRouter.get('/invites', (req, res) => res.json(a.listLinks(req.db, req.viewer!, orgParam(req))));
-adminRouter.post('/invites', (req, res) => res.status(201).json(a.createLink(req.db, req.viewer!, parse(linkBody, req.body))));
-adminRouter.patch('/invites/:id', (req, res) => res.json(a.updateLink(req.db, req.viewer!, id(req.params.id), parse(linkBody, req.body))));
-adminRouter.delete('/invites/:id', (req, res) => { a.deleteLink(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
+adminRouter.post('/invites', (req, res) => {
+  const body = parse(linkBody, req.body);
+  guardLinkViews(req.viewer!, body.views);
+  res.status(201).json(a.createLink(req.db, req.viewer!, body));
+});
+adminRouter.patch('/invites/:id', (req, res) => {
+  const body = parse(linkBody, req.body);
+  guardExistingLink(req.db, req.viewer!, id(req.params.id));
+  guardLinkViews(req.viewer!, body.views);
+  res.json(a.updateLink(req.db, req.viewer!, id(req.params.id), body));
+});
+adminRouter.delete('/invites/:id', (req, res) => { guardExistingLink(req.db, req.viewer!, id(req.params.id)); a.deleteLink(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
+
+// Surveys belong to the program: the Director view only.
+adminRouter.use('/surveys', requireRole('director'));
 
 const question = z.object({
   id: z.number().int().optional(), key: z.string().max(40).optional(),

@@ -54,6 +54,15 @@ export async function loginAs(base: string, email: string) {
   return { c, auth };
 }
 
+/** Sign in and switch to the Admin view: platform work (orgs, accounts, data) happens there. */
+export async function loginAsAdmin(base: string, email: string, password?: string) {
+  const c = new Client(base);
+  await c.login(email, password);
+  const r = await c.post('/auth/view', { view: 'admin' });
+  if (r.status !== 200) throw new Error(`${email} has no Admin view: ${r.status}`);
+  return c;
+}
+
 /** Deep-walk any JSON value and collect every string, to assert a secret never appears. */
 export function allStrings(v: unknown, out: string[] = []): string[] {
   if (typeof v === 'string') out.push(v);

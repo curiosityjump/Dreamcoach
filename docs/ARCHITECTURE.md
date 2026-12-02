@@ -23,6 +23,7 @@ one `npm start`, no external services.
 │    queries.ts   every read filtered by Scope in SQL               │
 │    commands.ts  every write checks ownership via Scope            │
 │    metrics.ts   staff aggregates (always private-excluded)        │
+│    access.ts    Admin vs Director: guards, last-Admin rule, migration │
 │    routes/      auth · dreamers (self + staff) · coach · director │
 │    seed.ts      deterministic fictional demo data                 │
 └──────────────┬───────────────────────────────────────────────────┘
@@ -39,7 +40,10 @@ one `npm start`, no external services.
 
 ## Data model
 
-- **users** — one row per person; `role` is `dreamer | coach | director`.
+- **users** — one row per person. `views` is the JSON list of views they may use
+  (`dreamer | coach | director | admin`); `role` is the one they land in (`dreamer | coach |
+  director`; Admin is reached from the account menu). The view a session is using is
+  `viewer.user.role`, and every permission check reads that.
 - **dreamers** — the dreamer profile: assigned coach (`coach_user_id`, may be the
   Director), program, status, joined date, short "about".
 - **programs** — name and dates. (`slot_labels` / `slot_guidance` remain in the table from
@@ -138,6 +142,32 @@ includePrivate = isOwner && viewer.session.private_unlocked_until > now
 The client never filters privacy itself; it renders what the server returns. The
 `tests/api/privacy.test.ts` suite asserts all of the above end-to-end, including
 that director aggregates are byte-identical before and after private-only writes.
+
+## Admin and Director
+
+Admin runs the platform; Director runs the program. The rules live in `server/access.ts` and are
+applied in `server/routes/admin.ts` and `server/routes/data.ts`; `tests/api/admin-view.test.ts`
+pins them. What a request may do follows the view the session is using.
+
+| | Admin view | Director view | Coach / Dreamer |
+|---|---|---|---|
+| See orgs, people, invite links | yes | yes | 403 |
+| Create, rename, archive orgs | yes | 403 | 403 |
+| Invite links granting Dreamer / Coach (create, edit, pause, re-address, delete) | yes | yes | 403 |
+| Invite links granting Director (create, or change an existing one) | yes | 403 | 403 |
+| Invite links granting Admin | 403 | 403 | 403 |
+| Grant or remove Coach and Dreamer views; name; org membership; landing view | yes | yes | 403 |
+| Grant or remove Director and Admin views | yes | 403 | 403 |
+| Reset a password | yes | 403 | 403 |
+| Assign a dreamer to a coach | yes (People) | yes (People, Dreamers) | 403 |
+| Data: People and Orgs export / import | yes | 403 | 403 |
+| Data: every other dataset | only if the account also holds Director | 403 | 403 |
+| Dreamer pages, Director and Coach pages, surveys (build and results), groups, KPIs, projects | 404 / 403 | yes | as before |
+
+Removing the Admin view from the last Admin of a realm is 409. There is no account removal in the
+app. `ensureAdminViews` runs at startup (after seeding and `ensureAdmin`) and gives the Admin view
+to the earliest-created Director of any realm that has no Admin; it is idempotent. Other realms are
+404 for Admins exactly as for everyone else.
 
 ## Connected updates
 
