@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
-import { seedIfEmpty, resetAndSeed } from './seed.ts';
+import { seedOrRefreshDemo } from './seed.ts';
 import { ensureAdmin } from './admin.ts';
 
 const port = Number(process.env.DC_PORT ?? process.env.PORT ?? 3000);
@@ -17,8 +17,7 @@ if (process.env.DC_WIPE_DB === '1') {
 }
 
 const db = openDatabase(dbFile);
-if (process.env.DC_RESET_DB === '1') resetAndSeed(db);
-else seedIfEmpty(db);
+seedOrRefreshDemo(db, process.env.DC_RESET_DB === '1');
 const admin = ensureAdmin(db);
 if (admin) console.log(`Director account ready: ${admin}`);
 
