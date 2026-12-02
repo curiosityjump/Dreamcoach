@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
-import { seedIfEmpty, resetAndSeed } from './seed.ts';
+import { seedOrRefreshDemo } from './seed.ts';
 import { ensureAdmin } from './admin.ts';
 import { ensureAdminViews } from './access.ts';
 
@@ -18,8 +18,7 @@ if (process.env.DC_WIPE_DB === '1') {
 }
 
 const db = openDatabase(dbFile);
-if (process.env.DC_RESET_DB === '1') resetAndSeed(db);
-else seedIfEmpty(db);
+seedOrRefreshDemo(db, process.env.DC_RESET_DB === '1');
 const admin = ensureAdmin(db);
 if (admin) console.log(`Admin account ready: ${admin}`);
 // Every realm keeps at least one Admin: databases from before the Admin view gain one here (idempotent).
