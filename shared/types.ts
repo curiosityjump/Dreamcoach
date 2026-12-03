@@ -623,7 +623,7 @@ export interface SurveyResults {
   timeline: { day: string; count: number }[];
 }
 
-export interface SurveyComparePoint { surveyId: number; answered: number; average: number | null; counts: { option: string; count: number; percent: number }[] }
+export interface SurveyComparePoint { surveyId: number; answered: number; average: number | null; /** The unrounded average, for working out a change. */ exactAverage?: number; counts: { option: string; count: number; percent: number }[] }
 /** Several surveys side by side, lined up on the questions they share. */
 export interface SurveyComparison {
   /** Oldest first. */

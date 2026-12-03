@@ -200,7 +200,7 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
   const r = m(out);
   assert.deepEqual(r.person, { dreamerId: f.d[2], name: 'Xan Gammage', status: 'active', joinedOn: '2026-01-05', coachNow: 'Ana Cruz', orgs: ['Northside Fixture'] });
   assert.deepEqual(r.oneOnOnes, { completed: 0, inProgressNow: 0 });
-  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', sessionsHeld: 3, attended: 1, missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
+  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', sessionsRecordedInDreamCoach: 3, attended: 1, missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
   assert.deepEqual(r.lastTimeInASession, { on: '2026-05-01', kind: 'group session (Dream Accelerator: Fixture cohort, “Finish line”)' });
   assert.deepEqual(r.surveys.map((s: any) => [s.title, s.sentOn, s.open, s.answered, s.answeredOn]), [['Fixture: before', '2026-02-01', false, true, '2026-02-03'], ['Fixture: after', '2026-05-10', false, true, '2026-05-12']]);
   const sat = r.measures.find((x: any) => x.measure === 'satisfaction');
@@ -224,7 +224,7 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
 test('kpi_values and kpi_overview: the current KPI period and whether it already has a value (r4q24)', () => {
   // Wednesday 1 Jul: the KPI week started Monday 29 Jun, and 7 was logged on 30 Jun (target 6: on target so far).
   const v = m(run(ctx, 'kpi_values', { kpi_id: weekly }));
-  assert.deepEqual({ ...v.currentPeriod, words: undefined }, { starts: '2026-06-29', today: '2026-07-01', words: undefined, valueLoggedThisPeriod: { value: 7, on: '2026-06-30', words: v.currentPeriod.valueLoggedThisPeriod.words }, onTargetSoFar: true });
+  assert.deepEqual({ ...v.currentPeriod, words: undefined }, { starts: '2026-06-29', today: '2026-07-01', words: undefined, valueLoggedThisPeriod: { value: 7, on: '2026-06-30', loggedAtTheUsualPointInThePeriod: false, words: v.currentPeriod.valueLoggedThisPeriod.words }, onTargetSoFar: true });
   // A value logged part-way through the week may cover another span: the result says so (r5q24).
   assert.match(v.currentPeriod.valueLoggedThisPeriod.words, /^logged part-way through this week \(on 2026-06-30\)\..*may cover a different span/);
   assert.match(v.currentPeriod.words, /current week \(Monday to Sunday\), from 2026-06-29; it is not over yet/);

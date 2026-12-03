@@ -114,13 +114,17 @@ test('coach_activity: other coaches’ dreamers in group sessions are said apart
   const out = run(ctx, 'coach_activity', { from: '2026-04-15', to: '2026-05-31' });
   const ana = m(out).coaches.find((c: any) => c.name === 'Ana Cruz');
   // "Finish line" (1 May): Zed, Yara and Xan are Ana's; Wilhelmina is Ben's.
-  assert.deepEqual(ana.groupAttendeesNotOnCaseload, [{ group: 'Dream Accelerator: Fixture cohort', session: 'Finish line', on: '2026-05-01', dreamers: [{ name: 'Wilhelmina Deltoro', coachNow: 'Ben Diaz' }] }]);
+  assert.deepEqual(ana.groupAttendeesNotOnCaseload, [{ group: 'Dream Accelerator: Fixture cohort', session: 'Finish line', on: '2026-05-01', letIn: 4, dreamers: [{ name: 'Wilhelmina Deltoro', coachNow: 'Ben Diaz' }] }]);
   assert.equal(m(out).coaches.find((c: any) => c.name === 'Ben Diaz').groupAttendeesNotOnCaseload, undefined);
   // One-on-ones in the period (Zed 5 May with Ana, Quin 20 May with Ben) were all with the coach they have now, and the
   // sentence says it is about one-on-ones only, not a blanket "every dreamer seen".
   assert.match(m(out).coachChanges, /^One-on-ones only: in this period \(15 Apr 2026 to 31 May 2026\) every dreamer had their one-on-ones with the coach they have now: none of the 2 one-on-ones/);
-  assert.equal(m(out).groupSessionsWithOtherCoachesDreamers, 'Group sessions are separate from this: in this period Ana Cruz facilitated Dream Accelerator: Fixture cohort, “Finish line” (1 May 2026), with Wilhelmina Deltoro (coached by Ben Diaz). Seeing other coaches’ dreamers in a group session is not cover or a change of coach; say it separately from one-on-ones.');
-  assert.match(out.display!.caveats.join(' | '), /Group sessions are separate from this/);
+  // Round 6: the shown words say how many came in all and that only those from other caseloads are named; the
+  // instruction to the model ("not cover; say it separately") is in the model-only notes, not in the shown caveat.
+  assert.equal(m(out).groupSessionsWithOtherCoachesDreamers, 'Group sessions are separate from one-on-ones: in this period Ana Cruz facilitated Dream Accelerator: Fixture cohort, “Finish line” (1 May 2026, 4 people let in), which included a dreamer from other caseloads: Wilhelmina Deltoro (coached by Ben Diaz). Only the dreamers from other caseloads are named here, not everyone who came.');
+  assert.match(out.display!.caveats.join(' | '), /Group sessions are separate from one-on-ones/);
+  assert.doesNotMatch(out.display!.caveats.join(' | '), /say it separately/);
+  assert.match(m(out).seeingDreamersOffTheirList, /not cover or a change of coach/);
   assert.match(m(out).seeingDreamersOffTheirList, /separate sentences/);
 });
 
@@ -159,16 +163,17 @@ test('compare_cohorts: the highest figure from a row too small to compare, and a
   const rows = Object.fromEntries(m(out).rows.map((r: any) => [r.name, r]));
   assert.deepEqual([rows['Ana Cruz'].peopleWithBothValues, rows['Ana Cruz'].meanAtStart, rows['Ana Cruz'].meanAtEnd, rows['Ana Cruz'].meanChange], [1, 6, 8, 2]);
   assert.deepEqual([rows['Ben Diaz'].peopleWithBothValues, rows['Ben Diaz'].meanAtStart, rows['Ben Diaz'].meanAtEnd, rows['Ben Diaz'].meanChange], [3, 5.83, 7.25, 1.42]);
-  // The highest change (+2.00) is one person's: flagged, with the highest among rows large enough to compare.
-  assert.deepEqual({ ...m(out).highestIsASmallGroup, words: undefined }, { name: 'Ana Cruz', value: 2, people: 1, amongRowsLargeEnoughToCompare: { name: 'Ben Diaz', value: 1.42, people: 3 }, words: undefined });
-  assert.match(out.display!.caveats.join(' | '), /The highest figure \(2\) is Ana Cruz’s, from 1 person: too few to compare\. Among the rows large enough to compare, the highest is Ben Diaz \(1\.42, 3 people\)\./);
+  // The highest change (+2.00) is one person's: flagged. Ben's is the only row large enough to compare, so it is said as
+  // the only one, not as "the highest among" a single row (round 6, r6q17).
+  assert.deepEqual({ ...m(out).highestIsASmallGroup, words: undefined }, { name: 'Ana Cruz', value: 2, people: 1, onlyRowLargeEnoughToCompare: { name: 'Ben Diaz', value: 1.42, people: 3 }, words: undefined });
+  assert.match(out.display!.caveats.join(' | '), /The highest figure \(2\) is Ana Cruz’s, from 1 person: too few to compare\. Ben Diaz \(1\.42, 3 people\) is the only row large enough to compare/);
   // Ben's row without Quin (paused): Pia 5.75 → 8, Rory 6 → 7: start 5.875 (5.88), end 7.50, change +1.62.
   assert.deepEqual({ ...rows['Ben Diaz'].withoutThoseNotActiveNow, words: undefined }, { leftOut: ['Quin Paused (paused)'], people: 2, meanAtStart: 5.88, meanAtEnd: 7.5, meanChange: 1.62, words: undefined });
-  // Leaving Quin out by name gives the same people. On its own that comparison adds up at one decimal (5.875 → 5.9,
-  // 7.5, +1.625 → +1.6), so it is given to one decimal, consistently in every row.
+  // Leaving Quin out by name gives the same people. Round 6 (r6q17): the CARE average is always given to two decimals in
+  // change mode, so this call matches withoutThoseNotActiveNow above (5.88 → 7.50, +1.62) instead of 5.9 → 7.5, +1.6.
   const without = m(run(ctx, 'compare_cohorts', { measure: 'care_average', by: 'coach', mode: 'change_first_to_last', exclude_dreamer_ids: [extra['Quin Paused']] }));
   const ben = without.rows.find((r: any) => r.name === 'Ben Diaz');
-  assert.deepEqual([ben.peopleWithBothValues, ben.meanAtStart, ben.meanAtEnd, ben.meanChange], [2, 5.9, 7.5, 1.6]);
+  assert.deepEqual([ben.peopleWithBothValues, ben.meanAtStart, ben.meanAtEnd, ben.meanChange], [2, 5.88, 7.5, 1.62]);
   assert.match(without.caveats.join(' ') + JSON.stringify(run(ctx, 'compare_cohorts', { measure: 'care_average', by: 'coach', mode: 'change_first_to_last', exclude_dreamer_ids: [extra['Quin Paused']] }).display!.method.notes), /Left out of every row on request: Quin Paused/);
 });
 

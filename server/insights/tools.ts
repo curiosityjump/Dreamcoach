@@ -92,7 +92,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'person_overview',
-      description: 'ONE dreamer’s whole picture in one look-up: status, coach and orgs; one-on-ones (how many, first and last, with whom); every group they are in with each session attended or missed, the last one attended and its rating; every sent survey with whether they answered it and whether it is still open; the first and latest value of every measure (CARE average and each CARE area, commitment, satisfaction, dream progress) with dates, lowest and highest; actions; their own last check-in or written entry; and when they were last in a session of either kind (lastTimeInASession). Use it first for any question about how one person is doing, when they were last seen, or with several parts about one person; then use person_measure_history or person_shared_notes only for more detail. Nothing marked private is included.',
+      description: 'ONE dreamer’s whole picture in one look-up: status, coach and orgs; one-on-ones (how many, first and last, with whom); every group they are in with each session attended or missed, the last one attended and its rating; every sent survey with whether they answered it and whether it is still open; the first and latest value of every measure (CARE average and each CARE area, commitment, satisfaction, dream progress) with dates, lowest and highest; each shared focus dream with its latest and first progress (focusDreams; dream progress among the measures is their mean); actions; their own last check-in or written entry and what they shared in writing in the last 30 days (recentSharedWriting); and when they were last in a session of either kind (lastTimeInASession). Use it first for any question about how one person is doing, when they were last seen, or with several parts about one person; then use person_measure_history or person_shared_notes only for more detail. Nothing marked private is included.',
       input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' } } },
     },
     schema: z.object({ dreamer_id: id }),
@@ -328,7 +328,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'team_workload',
-      description: 'Project workload per person on the Dream Team in one look-up (and a row for tasks with no one assigned): open tasks, missed deadlines, targets passed (ready when you are), due in the next 7 days, open critical, done in the period (default the last 30 days), and how many tasks they have in their top 3. Use this for "who has the most…" questions about tasks.',
+      description: 'Project workload per person on the Dream Team in one look-up (and a row for tasks with no one assigned): open tasks, missed deadlines, targets passed (ready when you are), due in the next 7 days, open critical, done in the period (default the last 30 days), and how many tasks they have in their top 3. It also names, per person, the tasks behind their missed deadlines, passed targets and critical tasks (lateOrCriticalTasks: title, project, date), so they can be named without another look-up. Use this for "who has the most…" questions about tasks.',
       input_schema: { type: 'object', properties: { project_id: { type: 'integer', description: 'Only this project.' }, from: daySchema('First day for "done in the period" (default 30 days ago)'), to: daySchema('Last day (default today)') } },
     },
     schema: z.object({ project_id: id.nullish(), from: day, to: day }),
@@ -354,7 +354,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'groups_overview',
-      description: 'Dream Circle and Accelerator groups as the Groups pages show a Director. Without group_id: every group with facilitator, description, members, sessions held, when it last met (or a session in progress now), average attendance and average wrap-up rating. With group_id: its members by name, and each session with date, attendance, number of ratings and average rating. For comments and poll results, use group_session_feedback.',
+      description: 'Dream Circle and Accelerator groups as the Groups pages show a Director. Without group_id: every group with facilitator, description, members, sessions held, when it last met (or a session in progress now), average attendance and average wrap-up rating, plus all groups together (acrossAllGroups: sessions held, average attendance, the mean of every rating given). With group_id, also how ratings moved from the first session to the last (ratingsFirstToLastSession). With group_id: its members by name, and each session with date, attendance, number of ratings and average rating. For comments and poll results, use group_session_feedback.',
       input_schema: { type: 'object', properties: { group_id: { type: 'integer', description: 'One group, by id from the catalog.' } } },
     },
     schema: z.object({ group_id: id.nullish() }),
@@ -364,7 +364,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'survey_response_rates',
-      description: 'Response rates of sent surveys: how many people each was sent to, how many answered, and the rate, overall and per org. All sent surveys, or one with survey_id; with survey_id it also names who has not answered yet (notAnsweredYet, with their org and whether they are paused), as the survey’s People tab does, unless the survey is anonymous.',
+      description: 'Response rates of sent surveys: how many people each was sent to, how many answered, and the rate, overall and per org. All sent surveys, or one with survey_id; with survey_id it also names who has not answered yet (notAnsweredYet, with their org and whether they are paused), as the survey’s People tab does, unless the survey is anonymous. Without survey_id it also gives figures across all surveys (acrossAllSurveys) and names any org that was never sent a survey, with why (orgsNotSentAnySurvey).',
       input_schema: { type: 'object', properties: { survey_id: { type: 'integer', description: 'One survey, by id from the catalog.' } } },
     },
     schema: z.object({ survey_id: id.nullish() }),

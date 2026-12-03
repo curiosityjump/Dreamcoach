@@ -154,13 +154,27 @@ export function groupInfo(ctx: Ctx, groupId: number): GroupInfo {
     const live = sessions.some((s) => s.status !== 'ended');
     finish = live ? today : (last.ended_at ?? last.started_at).slice(0, 10);
     if (live) notes.push(`${g.name} has a session in progress, so its finish is today.`);
-    if (sessions.length === 1) notes.push(`${g.name} has met once, so its start and finish are the same day (${fmtDay(start)}).`);
+    if (sessions.length === 1) notes.push(`${g.name} has one session recorded in Dream Coach (“${sessions[0]!.title || 'Session 1'}”, ${fmtDay(start)}), so its start and finish are the same day.`);
+    const hint = earlierMeetingsHint(g.name, sessions.map((x) => x.title));
+    if (hint) notes.push(hint);
   }
   return {
     id: g.id, name: g.name, kind: g.kind, start, finish, notes,
     sessions: sessions.map((s, i) => ({ id: s.id, title: s.title || `Session ${i + 1}`, day: s.started_at.slice(0, 10), live: s.status !== 'ended' })),
     memberUserIds: members.map((m) => m.user_id),
   };
+}
+
+/**
+ * A group whose earliest recorded session is numbered above 1 ("Circle 5") very likely met before its sessions were
+ * recorded in Dream Coach, so "has met only once" would overstate what the data shows.
+ */
+export function earlierMeetingsHint(groupName: string, titlesOldestFirst: (string | null)[]): string | null {
+  const first = (titlesOldestFirst[0] ?? '').trim();
+  const m = /(\d+)$/.exec(first);
+  if (!m || Number(m[1]) <= 1) return null;
+  const n = titlesOldestFirst.length;
+  return `${groupName}’s earliest session recorded in Dream Coach is titled “${first}”, so it probably met before that without those meetings being recorded here. Say “${n === 1 ? 'one session is' : `${n} sessions are`} recorded”, never that the group has met only ${n === 1 ? 'once' : `${n} times`}.`;
 }
 
 export interface Cohort {
@@ -882,7 +896,10 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const a1 = withChange[i]!.change!; const b1 = withChange[j]!.change!;
     if (round1(a1.changeX!) === round1(b1.changeX!) && r2(a1.changeX!) !== r2(b1.changeX!)) tiesAtOneDecimal.push({ rows: [withChange[i]!.name, withChange[j]!.name], changes: [signed2(a1.changeX!), signed2(b1.changeX!)] });
   }
-  const twoDp = mode !== 'latest' && (withChange.some((r) => r.change!.needs2) || tiesAtOneDecimal.length > 0);
+  // The CARE average is itself a mean of four ratings (quarter steps per person), so its group means are always given to
+  // two decimals: then every compare_cohorts call about it in one answer (with or without someone left out) shows the
+  // same precision, and the figures in the text match every table.
+  const twoDp = mode !== 'latest' && (m === 'care_average' || withChange.some((r) => r.change!.needs2) || tiesAtOneDecimal.length > 0);
   if (mode !== 'latest') for (const r of rows) {
     const c = r.change!;
     const start = twoDp ? r2(c.startX) : c.nums.meanStart; const end = twoDp ? r2(c.endX) : c.nums.meanEnd;
@@ -904,16 +921,23 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   // Director's own dreamers), the answer must say so up front rather than skip past it to the larger rows.
   const valued = rows.filter((r) => r.value != null && r.n > 0);
   const tooSmall = (r: (typeof rows)[number]) => r.n < SMALL_N || directorRows.includes(r);
+  // "Among the rows large enough to compare, the highest is X" needs at least two such rows; with only one it is
+  // said as the only one (never "the highest" and "the lowest" of the same single row).
+  const comparableRows = valued.filter((r) => !tooSmall(r));
   const extreme = (dir: 1 | -1) => {
     if (valued.length < 2) return null;
     const sorted = [...valued].sort((x, y) => dir * (y.value! - x.value!));
     const top = sorted[0]!;
     if (!tooSmall(top) || sorted[1]!.value === top.value) return null;
     const comparable = sorted.find((r) => !tooSmall(r));
-    return { name: top.name, value: top.value, people: top.n, ...(directorRows.includes(top) ? { theDirectorsOwnDreamers: true } : {}), ...(comparable ? { amongRowsLargeEnoughToCompare: { name: comparable.name, value: comparable.value, people: comparable.n } } : {}) };
+    return {
+      name: top.name, value: top.value, people: top.n, ...(directorRows.includes(top) ? { theDirectorsOwnDreamers: true } : {}),
+      ...(comparable && comparableRows.length >= 2 ? { amongRowsLargeEnoughToCompare: { name: comparable.name, value: comparable.value, people: comparable.n } } : {}),
+      ...(comparable && comparableRows.length === 1 ? { onlyRowLargeEnoughToCompare: { name: comparable.name, value: comparable.value, people: comparable.n } } : {}),
+    };
   };
   const highestSmall = extreme(1); const lowestSmall = extreme(-1);
-  const extremeWords = (e: NonNullable<typeof highestSmall>, word: string) => `The ${word} figure (${e.value}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare.${e.amongRowsLargeEnoughToCompare ? ` Among the rows large enough to compare, the ${word} is ${e.amongRowsLargeEnoughToCompare.name} (${e.amongRowsLargeEnoughToCompare.value}, ${plural(e.amongRowsLargeEnoughToCompare.people, 'person', 'people')}).` : ''}`;
+  const extremeWords = (e: NonNullable<typeof highestSmall>, word: string, sayOnly = true) => `The ${word} figure (${e.value}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare.${e.amongRowsLargeEnoughToCompare ? ` Among the rows large enough to compare, the ${word} is ${e.amongRowsLargeEnoughToCompare.name} (${e.amongRowsLargeEnoughToCompare.value}, ${plural(e.amongRowsLargeEnoughToCompare.people, 'person', 'people')}).` : ''}${e.onlyRowLargeEnoughToCompare && sayOnly ? ` ${e.onlyRowLargeEnoughToCompare.name} (${e.onlyRowLargeEnoughToCompare.value}, ${plural(e.onlyRowLargeEnoughToCompare.people, 'person', 'people')}) is the only row large enough to compare, so there is no highest or lowest among comparable rows.` : ''}`;
   const caveats = (() => {
     const small = rows.filter((r) => r.n > 0 && r.n < SMALL_N).map((r) => r.name);
     const few = rows.filter((r) => r.n >= SMALL_N && r.n <= FEW_N).map((r) => `${r.name} (${r.n})`);
@@ -936,7 +960,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(notMet.length ? [`Not met yet: ${notMet.map((r) => r.name).join(', ')}, so its members’ values come from before the group.`] : []),
       ...(rows.some((r) => r.short.length) ? [`From first to latest value covers very different lengths of time: ${(() => { const d = rows.flatMap((r) => r.spanDays).sort((a2, b2) => a2 - b2); return `a median of ${stats(d).median} days between first and latest value across all ${d.length} people`; })()}, but under ${SHORT_SPAN_DAYS} days for ${rows.filter((r) => r.short.length).map((r) => `${r.name}: ${r.short.map((x) => { const ch = r.shortChanges.find((y) => y.name === x.name)?.change; return `${x.name} (${plural(x.values, 'value')}, ${fmtDay(x.from)} to ${fmtDay(x.to)}, ${x.days} days${ch != null ? `, ${signed2(ch)}` : ''})`; }).join(', ')}${r.withoutShort ? `; without ${r.short.length === 1 ? 'them' : 'those people'}, ${r.name} averages ${signed2(r.withoutShort.meanChange)} (${plural(r.withoutShort.people, 'person', 'people')})` : ''}`).join('; ')}. A shorter span has had less time to change; the data does not show whether that, or anything else, is why someone’s change is larger or smaller.`] : []),
       ...(highestSmall ? [extremeWords(highestSmall, 'highest')] : []),
-      ...(lowestSmall ? [extremeWords(lowestSmall, 'lowest')] : []),
+      ...(lowestSmall ? [extremeWords(lowestSmall, 'lowest', !highestSmall?.onlyRowLargeEnoughToCompare)] : []),
       ...(tiesAtOneDecimal.length ? [`Close but not the same: ${tiesAtOneDecimal.map((t) => `${t.rows[0]} (${t.changes[0]}) and ${t.rows[1]} (${t.changes[1]})`).join('; ')} round to the same figure at one decimal, so every row is given to 2 decimals. The gap is small, so read it as about the same, not as one being larger in any meaningful way.`] : []),
       ...(args.by !== 'coach' ? (inSeveral ? [`${plural(inSeveral, 'person', 'people')} belong${inSeveral === 1 ? 's' : ''} to more than one ${args.by} and ${inSeveral === 1 ? 'is' : 'are'} counted in each.`] : [])
         : basis === 'sessions_run' ? ['By who ran the session: each coach’s row holds the dreamers they ran a completed one-on-one with (whoever coaches them now), and only values recorded in those one-on-ones. A dreamer seen by two coaches is in both rows; self check-ins belong to no coach and are left out.']
@@ -1032,10 +1056,24 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
   const wantMatched = args.matched !== false;
   const c = viaAdmin(() => admin.compareSurveys(ctx.db, ctx.viewer, args.surveyIds, { orgId: org.orgId, matched: wantMatched }), 'survey');
   const title = (id: number) => c.surveys.find((s) => s.id === id)!.title;
+  // Two decimals for a question whose averages, rounded to one, would not subtract to its change (5.1 → 6.6 shown with
+  // +1.4): then every average of that question and its change are given to two (5.14 → 6.57, +1.43).
+  const twoDp = new Set(c.questions.filter((x) => {
+    const pts = x.points.filter((p) => p?.average != null);
+    if (pts.length < 2 || x.change == null) return false;
+    const a = pts[0]!.exactAverage ?? pts[0]!.average!; const b = pts[pts.length - 1]!.exactAverage ?? pts[pts.length - 1]!.average!;
+    return Math.abs(round1(round1(b) - round1(a)) - x.change) > 0.001;
+  }));
+  const avgOf = (x: (typeof c.questions)[number], p: { average: number | null; exactAverage?: number }) => (p.average == null ? null : twoDp.has(x) ? r2(p.exactAverage ?? p.average) : p.average);
+  const changeOf = (x: (typeof c.questions)[number]) => {
+    if (!twoDp.has(x)) return x.change;
+    const pts = x.points.filter((p) => p?.average != null);
+    return r2(avgOf(x, pts[pts.length - 1]!)! - avgOf(x, pts[0]!)!);
+  };
   const cell = (x: (typeof c.questions)[number], i: number): string | null => {
     const p = x.points[i];
     if (!p) return null;
-    if (p.average != null) return `${p.average} (${p.answered})`;
+    if (p.average != null) return `${twoDp.has(x) ? avgOf(x, p)!.toFixed(2) : p.average} (${p.answered})`;
     const top = p.counts.filter((k) => k.count > 0).map((k) => `${k.option} ${k.percent}%`).join(' · ');
     return top ? `${top} (${p.answered})` : `— (${p.answered})`;
   };
@@ -1075,7 +1113,8 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
       org: org.label, matched: c.matched, matchedPeople: c.matched ? c.matchedPeople : null,
       ...(c.matched ? { leftOutOfMatch: leftOutOfMatch.slice(0, 60) } : {}),
       questions: c.questions.map((x) => ({
-        prompt: x.question.prompt, type: x.question.type, perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: p.average, ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: x.change,
+        prompt: x.question.prompt, type: x.question.type, perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: avgOf(x, p), ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: changeOf(x),
+        ...(twoDp.has(x) ? { precision: 'Averages and change are given to 2 decimals because at 1 decimal the averages would not subtract to the change: quote them exactly as given, never re-rounded.' } : {}),
         ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange } } : {}),
       })),
       notAskedInAll: c.notShared.filter((n) => n.prompts.length).map((n) => ({ survey: title(n.surveyId), questions: n.prompts.length })),
@@ -1083,8 +1122,8 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
     },
     display: {
       title: `Survey comparison: ${c.surveys.map((s) => s.title).join(' → ')}`,
-      table: { columns: ['Question', ...c.surveys.map((s) => s.title), 'Change in average', ...(anyInd ? ['Same people, each one’s own change'] : [])], rows: c.questions.map((x) => [x.question.prompt, ...c.surveys.map((_, i) => cell(x, i)), signed(x.change), ...(anyInd ? [ind(x)] : [])]) },
-      chart: numeric ? { kind: 'bars', title: numeric.question.prompt, unit: '', max: numeric.question.type === 'number' ? null : numeric.question.max, points: numeric.points.map((p, i) => ({ label: c.surveys[i]!.title, value: p?.average ?? null, n: p?.answered })) } : null,
+      table: { columns: ['Question', ...c.surveys.map((s) => s.title), 'Change in average', ...(anyInd ? ['Same people, each one’s own change'] : [])], rows: c.questions.map((x) => [x.question.prompt, ...c.surveys.map((_, i) => cell(x, i)), twoDp.has(x) ? signed2(changeOf(x)!) : signed(x.change), ...(anyInd ? [ind(x)] : [])]) },
+      chart: numeric ? { kind: 'bars', title: numeric.question.prompt, unit: '', max: numeric.question.type === 'number' ? null : numeric.question.max, points: numeric.points.map((p, i) => ({ label: c.surveys[i]!.title, value: p ? avgOf(numeric, p) : null, n: p?.answered })) } : null,
       method: {
         data: 'Questions asked the same way (same wording, type and scale or choices) in each survey, compared with the same logic as the Surveys → Compare page. Counts and averages only; written answers are not read.',
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', org.label ? `Org: ${org.label}` : 'Everyone the surveys were sent to'],
@@ -1092,7 +1131,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
           ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people. In all: ${c.surveys.map((s) => `${totals.get(s.id)!.answered} of ${totals.get(s.id)!.sentTo} answered “${s.title}”`).join(', ')}.`
           : `Everyone who answered each survey: ${c.surveys.map((s) => `${s.responses} for “${s.title}”`).join(', ')}.`,
         dates: `Surveys in the order they were sent: ${c.surveys.map((s) => `${s.title}${s.sentAt ? ` (${fmtDay(s.sentAt)})` : ''}`).join(', ')}.`,
-        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s.', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first.'] : [])],
+        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s, worked out from the unrounded averages (for matched people, the same as the mean of each person’s own change).', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first.'] : [])],
       },
       caveats,
     },
@@ -1115,6 +1154,31 @@ const PERIOD_WORDS: Record<string, string> = { weekly: 'week (Monday to Sunday)'
  * Director's own days) and whether a value has been logged in it yet. "This week" is then the server's reading, and
  * a period that is not over is never forecast.
  */
+const PERIOD_NOUN: Record<string, string> = { weekly: 'week', monthly: 'month', quarterly: 'quarter' };
+const WEEKDAY = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+/** The first day of the KPI period (the KPI pages' calendar week from Monday, month or quarter) that holds a local day. */
+export const kpiPeriodOf = (cadence: string, day: string) => periodStart(cadence as KpiCadence, new Date(`${day}T12:00:00Z`), 0);
+/** How many days into its own period a local day falls (0 = the period's first day: a Monday, the 1st). */
+const dayInPeriod = (cadence: string, day: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${kpiPeriodOf(cadence, day)}T00:00:00Z`)) / 86400000);
+/**
+ * Whether the latest value was logged at the same point in its period as the owner's earlier values (the same weekday
+ * for a weekly KPI; within a few days of the same day of the month or quarter otherwise). A value logged on the owner's
+ * usual day is as comparable as the earlier ones; only a value logged off that pattern may cover a different span.
+ */
+export function usualLoggingPoint(cadence: string, earlierDays: string[], day: string): { usual: boolean; matching: number; of: number } | null {
+  const earlier = earlierDays.slice(-12);
+  if (earlier.length < 2) return null;
+  const tol = cadence === 'weekly' ? 0 : 3;
+  const at = dayInPeriod(cadence, day);
+  const matching = earlier.filter((d) => Math.abs(dayInPeriod(cadence, d) - at) <= tol).length;
+  return { usual: matching / earlier.length >= 0.75, matching, of: earlier.length };
+}
+
+/**
+ * The KPI period that holds today (the KPI pages' own periods: calendar weeks from Monday, months, quarters, in the
+ * Director's own days) and whether a value has been logged in it yet. "This week" is then the server's reading, and
+ * a period that is not over is never forecast.
+ */
 export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: string; target: number | null }, entries: { value: number; at: string }[]) {
   const off = ctx.viewer.tzOffsetMin ?? 0;
   const local = (iso: string) => new Date(Date.parse(iso) + off * 60000).toISOString().slice(0, 10);
@@ -1122,10 +1186,29 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
   const today = local(nowOf(ctx).toISOString());
   const inIt = entries.filter((e) => local(e.at) >= starts);
   const last = inIt[inIt.length - 1];
+  const noun = PERIOD_NOUN[k.cadence] ?? 'period';
+  const loggedWords = (() => {
+    if (!last) return null;
+    const on = local(last.at);
+    const pattern = usualLoggingPoint(k.cadence, entries.filter((e) => local(e.at) < starts).map((e) => local(e.at)), on);
+    const where = k.cadence === 'weekly' ? `a ${WEEKDAY(on)}` : `day ${dayInPeriod(k.cadence, on) + 1} of the ${noun}`;
+    if (pattern?.usual) {
+      return { loggedAtTheUsualPointInThePeriod: true, words: `logged on ${on} (${where}), the same point in the ${noun} as the owner’s earlier values (${pattern.matching} of the last ${pattern.of}), so it is as comparable as they are. The KPI pages count it toward this ${noun}, which is not over yet. Say the day it was logged; do not add a caveat that it may cover a different span.` };
+    }
+    const off = pattern ? ` That is ${where}, not the point in the ${noun} where the owner’s earlier values were logged (only ${pattern.matching} of the last ${pattern.of} were).` : '';
+    // A week is short: a value logged early in it may well be last week's figure. A month or quarter still running holds
+    // the figure so far, which is what to say about it.
+    return {
+      loggedAtTheUsualPointInThePeriod: false,
+      words: k.cadence === 'weekly'
+        ? `logged part-way through this ${noun} (on ${on}).${off} The KPI pages count it toward this ${noun}, but it is a self-logged figure and what span it measures is not recorded, so it may cover a different span: it may reflect the ${noun} before rather than this one. Say the day it was logged and that it may reflect the ${noun} before; do not call it “already N this ${noun}” without that.`
+        : `logged part-way through this ${noun} (on ${on}).${off} The KPI pages count it toward this ${noun}, which is not over: it is the figure so far, not the ${noun}’s final one (what span it measures is not recorded, so it may cover a different span). Say the day it was logged and that the ${noun} is not over.`,
+    };
+  })();
   return {
     starts, today, words: `the current ${PERIOD_WORDS[k.cadence] ?? 'period'}, from ${starts}; it is not over yet, so its final figure cannot be told`,
     ...(last
-      ? { valueLoggedThisPeriod: { value: last.value, on: local(last.at), words: `logged part-way through this ${k.cadence === 'weekly' ? 'week' : 'period'} (on ${local(last.at)}). The KPI pages count it toward this period, but it is a self-logged figure: it may cover a different span (for example the week before), and the note beside it is not read. Say it was logged on that day; do not call it “already N this week” without that caveat.` }, ...(k.target != null ? { onTargetSoFar: kpiStatus(k.direction as KpiDirection, k.target, last.value) === 'on_target' } : {}) }
+      ? { valueLoggedThisPeriod: { value: last.value, on: local(last.at), ...loggedWords! }, ...(k.target != null ? { onTargetSoFar: kpiStatus(k.direction as KpiDirection, k.target, last.value) === 'on_target' } : {}) }
       : { nothingLoggedYetThisPeriod: true }),
   };
 }
@@ -1162,8 +1245,9 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
   return {
     forModel: {
       kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher', setUpOn, firstLoggedOn },
-      loggedBy: fromReview.length ? `${fromReview.length} of these ${entries.length} values were recorded in a KPI review; the rest by the owner` : 'every value here was logged by the owner (nothing to remark on); this says nothing about the owner’s other KPIs',
-      values: entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
+      loggedBy: fromReview.length ? `${fromReview.length} of these ${entries.length} values were recorded in a KPI review; the rest by the owner` : 'every value here was logged by the owner (the normal case): do not mention who logged them at all (no “logged by X themselves”); this says nothing about the owner’s other KPIs',
+      valuePeriods: `Each value counts toward the KPI’s calendar ${PERIOD_WORDS[k.cadence] ?? 'period'} that holds the day it was logged (countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting), as the KPI pages count it. What span the owner actually measured is not recorded: never describe what a value covers beyond this (not “a week counted from the day it was logged”). For “how many weeks on target”, say these are the values logged, one per ${PERIOD_NOUN[k.cadence] ?? 'period'} they were logged in.`,
+      values: entries.map((e) => ({ on: e.at.slice(0, 10), [`countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting`]: kpiPeriodOf(k.cadence, e.at.slice(0, 10)), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
       count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, ...(onTarget ? { againstTarget: onTarget } : {}),
       currentPeriod: currentKpiPeriod(ctx, k, all), caveats,
     },

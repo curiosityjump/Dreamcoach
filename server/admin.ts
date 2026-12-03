@@ -678,6 +678,14 @@ function filteredRecipients(db: DB, id: number, f: ResultFilters): RecipientRow[
 type Answer = { user: RecipientRow; value: SurveyAnswerValue };
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+/**
+ * The unrounded average of each number, scale or stars result (results show it rounded to one decimal). Kept beside the
+ * result rather than in it, so the results pages are unchanged; compareSurveys works out a change from these, so the
+ * change is never the difference of two already-rounded averages (5.14 → 6.57 is +1.4, not 6.6 − 5.1 = +1.5).
+ */
+const exactAverages = new WeakMap<object, number>();
+const numericAnswers = (mine: Answer[]) => mine.map((m) => Number(m.value)).filter((n) => Number.isFinite(n));
+
 function tally(question: SurveyQuestion, mine: Answer[], anonymous: boolean): Omit<SurveyQuestionResult, 'groups'> {
   const out: Omit<SurveyQuestionResult, 'groups'> = { question, answered: mine.length, counts: [], average: null, min: null, max: null, distribution: [], texts: [] };
   const text = (m: Answer, t: string) => ({ text: t, name: anonymous ? null : m.user.name, orgName: m.user.org });
@@ -724,7 +732,9 @@ export function surveyResults(db: DB, viewer: Viewer, id: number, f: ResultFilte
     const groups = f.compare && orgNames.length > 1 && !survey.anonymous
       ? orgNames.map((label) => { const t = tally(question, mine.filter((m) => (m.user.org ?? 'No org') === label), true); return { label, answered: t.answered, average: t.average, counts: t.counts }; })
       : [];
-    return { ...tally(question, mine, survey.anonymous), groups };
+    const result = { ...tally(question, mine, survey.anonymous), groups };
+    if (result.average != null) { const nums = numericAnswers(mine); if (nums.length) exactAverages.set(result, nums.reduce((a, b) => a + b, 0) / nums.length); }
+    return result;
   });
   const days = new Map<string, number>();
   for (const r of recipients) if (r.submitted_at) days.set(r.submitted_at.slice(0, 10), (days.get(r.submitted_at.slice(0, 10)) ?? 0) + 1);
@@ -823,10 +833,13 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
         const count = src?.count ?? 0;
         return { option, count, percent: r.answered ? Math.round((count / r.answered) * 100) : 0 };
       });
-      return { surveyId: results[i]!.survey.id, answered: r.answered, average: r.average, counts };
+      const exact = exactAverages.get(r);
+      return { surveyId: results[i]!.survey.id, answered: r.answered, average: r.average, ...(exact != null ? { exactAverage: exact } : {}), counts };
     });
     const withAvg = points.filter((p): p is SurveyComparePoint => !!p && p.average != null);
-    const change = withAvg.length >= 2 ? round1(withAvg[withAvg.length - 1]!.average! - withAvg[0]!.average!) : null;
+    // From the unrounded averages: subtracting two rounded ones can be off by 0.1.
+    const exactOf = (p: SurveyComparePoint) => p.exactAverage ?? p.average!;
+    const change = withAvg.length >= 2 ? round1(exactOf(withAvg[withAvg.length - 1]!) - exactOf(withAvg[0]!)) : null;
     // The same people: each one's own change on a number question, first survey that asked it to the last.
     let individual: SurveyComparison['questions'][number]['individual'];
     const asked = e.raw.map((r, i) => (r ? { surveyId: details[i]!.id, questionId: r.question.id } : null)).filter((x): x is { surveyId: number; questionId: number } => !!x);

@@ -155,7 +155,9 @@ test('comparing surveys lines up shared questions and can follow one matched gro
   assert.equal(conf.question.prompt, 'How confident are you that you can reach your dreams?');
   assert.equal(conf.points[2], null, 'not asked in the third survey');
   assert.ok(conf.points[1].average > conf.points[0].average);
-  assert.equal(conf.change, Math.round((conf.points[1].average - conf.points[0].average) * 10) / 10);
+  // The change is worked out from the unrounded averages, not from the two averages already rounded to one decimal.
+  assert.equal(conf.change, Math.round((conf.points[1].exactAverage - conf.points[0].exactAverage) * 10) / 10);
+  assert.equal(conf.points[0].average, Math.round(conf.points[0].exactAverage * 10) / 10);
   const agree = cmp.questions[1];
   assert.equal(agree.points[0].counts.reduce((n: number, c: any) => n + c.count, 0), agree.points[0].answered);
   assert.equal(cmp.notShared[2].prompts.length, 5);

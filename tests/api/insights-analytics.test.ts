@@ -423,7 +423,8 @@ test('sample data: figures agree with the Director overview, the survey comparis
   const page = admin.compareSurveys(db, demo, ids, { matched: true });
   const mine = model(a.compareSurveys(demoCtx, { surveyIds: ids }));
   assert.equal(mine.matchedPeople, page.matchedPeople);
-  assert.deepEqual(mine.questions.map((q: any) => q.changeInAverage), page.questions.map((q) => q.change));
+  // The same change as the page; where one decimal would not subtract, the tool gives it to two (it rounds to the page's).
+  assert.deepEqual(mine.questions.map((q: any) => (q.changeInAverage == null ? null : Math.round(q.changeInAverage * 10) / 10)), page.questions.map((q) => q.change));
 });
 
 /* ---------- Size: one look-up, and one question ---------- */
