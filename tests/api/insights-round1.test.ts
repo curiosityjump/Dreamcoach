@@ -103,9 +103,9 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   assert.match(caveats, /exactly 30 days ago \(1 Jun 2026\), just outside the window: Yara Betancourt/);
   assert.match(out.display!.method.people, /from 2 Jun 2026 to 1 Jul 2026 \(30 calendar days, today included\)/);
   assert.deepEqual(out.display!.table.rows.map((x) => [x[0], x[3], x[4], x[5]]), [
-    ['Ana Cruz', 2, '2: Yara Betancourt (last 1 Jun 2026), Zed Alphason (last 5 May 2026)', '1 (+1 live now)'],
+    ['Ana Cruz', 2, '2: Yara Betancourt (last one-on-one 1 Jun 2026), Zed Alphason (last one-on-one 5 May 2026)', '1 (+1 live now)'],
     ['Ben Diaz', '2 (1 active)', 0, 0],
-    ['Dana Fixture (Director)', 1, '1: Xan Gammage (last never)', 0],
+    ['Dana Fixture (Director)', 1, '1: Xan Gammage (last one-on-one never)', 0],
     // Round 2: team totals as a row of their own (group sessions 1 + 0 + 0), so a sum across coaches is a server figure.
     ['All coaches', null, null, 1],
   ]);

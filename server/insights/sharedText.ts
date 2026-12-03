@@ -19,7 +19,7 @@ import { HttpError } from '../commands.ts';
 import { CATEGORY_META } from '../../shared/care.ts';
 import type { JournalEntry } from '../../shared/types.ts';
 import {
-  AnalyticsError, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
+  AnalyticsError, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
   type CohortSpec, type Ctx, type Person, type ToolOutput,
 } from './analytics.ts';
 
@@ -61,6 +61,8 @@ const PLURALS: Record<string, string> = { entry: 'entries', 'comment or answer':
 const capNote = (leftOut: number, what: string) => (leftOut > 0 ? [`${plural(leftOut, what, PLURALS[what])} more ${leftOut === 1 ? 'is' : 'are'} not included, to keep this to a readable size. Narrow the dates or the group to see them.`] : []);
 const realmLine = (ctx: Ctx) => (ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)');
 const PRIVATE_LINE = 'Only what is shared with staff: entries a dreamer marked private, notes on private values, and anything on an Only-me dream are not read, exactly as on the dreamer’s page.';
+
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
 /* ---------- Journal entries, as the dreamer's page lists them for staff ---------- */
 
@@ -118,6 +120,14 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   const unmatched = terms.filter((t) => !all.some((w) => w.matched?.includes(t)));
   // Entries come newest first, so the ones left out are the oldest: say which days they span, so a second look-up can read them.
   const leftOutRange = leftOut ? { from: all[all.length - 1]!.on, to: all[kept.length]!.on } : null;
+  // A period that ends before today says nothing about the days after it: count what was shared since, so "nothing
+  // since", "her most recent entry" or "she has gone quiet" is never read from a window that stopped short of today.
+  const today = nowOf(ctx).toISOString().slice(0, 10);
+  const after = to && to < today ? (() => {
+    const later = cohort.people.flatMap((p) => journalOf(ctx, p, nextDay(to), null, writtenBy)).sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
+    return { readUpTo: to, today, entriesSharedAfterThisPeriod: later.length, ...(later.length ? { newestSharedEntryOn: later[0]!.on, peopleWhoSharedSince: new Set(later.map((w) => w.dreamerId)).size } : {}) };
+  })() : null;
+  const afterCaveat = after ? `Only entries up to ${fmtDay(after.readUpTo)} were read. ${after.entriesSharedAfterThisPeriod ? `${plural(after.entriesSharedAfterThisPeriod, 'entry', 'entries')} ${after.entriesSharedAfterThisPeriod === 1 ? 'was' : 'were'} shared after that (the newest on ${fmtDay(after.newestSharedEntryOn!)}), so do not say anything about “since then” or “most recent” from this look-up alone.` : `Nothing was shared between then and today (${fmtDay(after.today)}).`}` : null;
   const leftOutCaveat = leftOutRange ? `${plural(leftOut, 'entry', 'entries')} more ${leftOut === 1 ? 'is' : 'are'} not included here (written ${fmtDay(leftOutRange.from)}${leftOutRange.to !== leftOutRange.from ? ` to ${fmtDay(leftOutRange.to)}` : ''}), to keep this to a readable size. A look-up for those dates reads them.` : null;
   const caveats = [
     ...cohort.notes,
@@ -126,6 +136,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
     ...(terms.length ? [`This is a word search (${quoted}, each at the start of a word). Writing on the same theme in other words is not found, so ${plural(writers, 'person', 'people')} is how many mentioned these words, not how many wrote about the theme. ${plural(writersAny, 'person', 'people')} shared ${everything.length === 1 ? 'an entry' : `${everything.length} entries`} in all in this period; to be sure of a theme, read them without a search (in shorter periods if they do not fit) or search more words.`] : []),
     ...smallNote(writers),
     ...(leftOutCaveat ? [leftOutCaveat] : []),
+    ...(afterCaveat ? [afterCaveat] : []),
     ...(all.length ? ['These are the people who chose to write and share something, not everyone in the group.'] : []),
   ];
   const dates = from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}, by the day each entry was written.` : 'All dates, newest first.';
@@ -135,6 +146,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       ...(terms.length
         ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}) }
         : { peopleWhoShared: writers, entriesFound: all.length }),
+      ...(after ? { afterThisPeriod: { ...after, words: 'This look-up stopped before today. Claims about after its last day (“since then”, “most recent”, “has not shared since”) rest only on these figures.' } } : {}),
       entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut, leftOutWereWritten: leftOutRange, readTheRestWith: `the same look-up with to: ${leftOutRange!.to}${from ? ` and from: ${from}` : ''}` } : {}), from, to,
       writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), text: w.text })), caveats,
     },

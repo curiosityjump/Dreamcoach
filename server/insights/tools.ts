@@ -88,6 +88,16 @@ const TOOLS = [
   tool({
     shows: true,
     def: {
+      name: 'person_overview',
+      description: 'ONE dreamer’s whole picture in one look-up: status, coach and orgs; one-on-ones (how many, first and last, with whom); every group they are in with each session attended or missed, the last one attended and its rating; every sent survey with whether they answered it and whether it is still open; the first and latest value of every measure (CARE average and each CARE area, commitment, satisfaction, dream progress) with dates, lowest and highest; actions; their own last check-in or written entry; and when they were last in a session of either kind (lastTimeInASession). Use it first for any question about how one person is doing, when they were last seen, or with several parts about one person; then use person_measure_history or person_shared_notes only for more detail. Nothing marked private is included.',
+      input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' } } },
+    },
+    schema: z.object({ dreamer_id: id }),
+    run: (ctx, x) => team.personOverview(ctx, { dreamerId: x.dreamer_id }),
+  }),
+  tool({
+    shows: true,
+    def: {
       name: 'person_measure_history',
       description: 'Every shared value of a measure for ONE dreamer, with dates, oldest first: first and latest value with their dates, change, lowest, highest, how many steps went up, down or stayed the same, and a plain description of the path (for example "rose or held steady at every step"). Use it for any question about how one named person’s measure changed over time. Private entries are never included.',
       input_schema: { type: 'object', required: ['dreamer_id', 'measure'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' }, measure: measureSchema, from: daySchema('First day'), to: daySchema('Last day'), source: sourceSchema } },
@@ -159,7 +169,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'shared_writing',
-      description: 'What a group of dreamers chose to share in writing, newest first: reflections, check-in reflections, notes on their ratings and dream progress, milestones. Each entry has the person’s name, dreamerId, date, kind and text. Entries marked private are never included. Capped in size (80 entries): when entriesLeftOut is given, read the rest in shorter date ranges. For a theme ("what did people say about sleep"), prefer reading everything in the period; a `search` finds only the words given, so give a broad list of words people might use (for sleep: sleep, slept, bed, bedtime, rest, tired, exhausted, woke, wake, alarm, energy, nap).',
+      description: 'What a group of dreamers chose to share in writing, newest first: reflections, check-in reflections, notes on their ratings and dream progress, milestones. Each entry has the person’s name, dreamerId, date, kind and text. Entries marked private are never included. Capped in size (80 entries): when entriesLeftOut is given, read the rest in shorter date ranges. When the period ends before today, afterThisPeriod says how much was shared after it. For a theme ("what did people say about sleep"), prefer reading everything in the period; a `search` finds only the words given, so give a broad list of words people might use (for sleep: sleep, slept, bed, bedtime, rest, tired, exhausted, woke, wake, alarm, energy, nap).',
       input_schema: {
         type: 'object',
         properties: {
@@ -206,7 +216,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'coach_activity',
-      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), the dreamers seen by name, any of them who are not on that coach’s caseload now (with their current coach), caseload size now with how many are active and who is paused, active dreamers on the caseload with no session in the last not_seen_days calendar days (with the day of their last session), the most recent one-on-one before the period (who, with whom, when, and whether it falls right on the line), sessions in progress, ended group sessions they facilitated with attendance and average wrap-up rating (and any live now, separately), actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). With several coaches it also gives team totals for the period (teamTotalsForThePeriod). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately", and "were any one-on-ones run by someone other than the dreamer’s current coach": that check is given for the period AND for all time (oneOnOnesRunBySomeoneOtherThanTheCoachNow), so no other tool is needed.',
+      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), the dreamers seen by name, any of them who are not on that coach’s caseload now (with their current coach), caseload size now with how many are active and who is paused, active dreamers on the caseload with no session in the last not_seen_days calendar days (with the day of their last session), the most recent one-on-one before the period (who, with whom, when, and whether it falls right on the line), sessions in progress, ended group sessions they facilitated with attendance and average wrap-up rating (and any live now, separately), actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). With several coaches it also gives team totals for the period (teamTotalsForThePeriod). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately", and "were any one-on-ones run by someone other than the dreamer’s current coach": that check is given for the period AND for all time (oneOnOnesRunBySomeoneOtherThanTheCoachNow), so no other tool is needed. It also lists each coach’s one-on-ones in the period by dreamer and day (oneOnOnesInPeriod), the active dreamers who did have a one-on-one in the last not_seen_days days, and (for all coaches) dreamers with no coach now. It counts one-on-ones only, not group sessions, and is about coaches: for one dreamer use person_overview. Dream Coach has no bookings, so a period after today is refused.',
       input_schema: {
         type: 'object',
         properties: {
@@ -268,7 +278,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'project_tasks',
-      description: 'Team project tasks matching filters, each with project, column, who it is with, date, whether the date is a target or a deadline and its state (missed deadline / target passed / ahead), importance, labels, checklist progress and whose top 3 it is in. Open tasks unless state says otherwise. Filters combine. With unassigned, it also lists the tasks at the same filters that ARE with someone (assignedAtTheseFilters), with any missed deadline, so "nothing important is unassigned" can name who has the important ones.',
+      description: 'Team project tasks matching filters, each with project, column, who it is with, date, whether the date is a target or a deadline and its state (missed deadline / target passed / ahead), importance, labels, checklist steps (which are ticked and which are still open) and whose top 3 it is in. Open tasks unless state says otherwise. Filters combine. With unassigned, it also lists the tasks at the same filters that ARE with someone (assignedAtTheseFilters), with any missed deadline, so "nothing important is unassigned" can name who has the important ones.',
       input_schema: {
         type: 'object',
         properties: {

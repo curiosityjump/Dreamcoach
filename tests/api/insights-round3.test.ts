@@ -229,19 +229,22 @@ test('survey_response_rates: paused people, and "did not answer" once a survey i
 test('compare_cohorts: 2 decimals when 1 would not subtract, short spans, where values came from, and 30 days by calendar day (r3q16, r3q17)', () => {
   // Northside, first to latest satisfaction: Zed 4 → 9 (20 Feb to 10 Jun, 110 days), Yara 5 → 5 (25 Feb to 20 Apr, 54),
   // Xan 6 → 4 (10 Mar to 30 Apr, 51), Wilhelmina 8 → 10 (1 Feb to 1 Jun, 120). Start 23 / 4 = 5.75, end 28 / 4 = 7,
-  // change (5 + 0 − 2 + 2) / 4 = 1.25, shown as 1.3. Rounded to 1 decimal, 7.0 − 5.8 = 1.2: so start and end get 2 decimals.
+  // change (5 + 0 − 2 + 2) / 4 = 1.25. Rounded to 1 decimal, 7.0 − 5.8 = 1.2 ≠ 1.3: so start, end AND change get 2 decimals
+  // (round 4: the change too, so the row subtracts as shown: 7.00 − 5.75 = +1.25).
   const out = run(ctx, 'compare_cohorts', { measure: 'satisfaction', by: 'org', mode: 'change_first_to_last' });
   const north = m(out).rows.find((x: any) => x.name === 'Northside Fixture');
-  assert.deepEqual([north.peopleWithBothValues, north.meanAtStart, north.meanAtEnd, north.meanChange], [4, 5.75, 7, 1.3]);
-  assert.match(north.roundingNote, /given to 2 decimals/);
-  assert.deepEqual(out.display!.table.rows.find((x) => x[0] === 'Northside Fixture'), ['Northside Fixture', '4 of 4', '5.75', '7.00', '+1.3']);
+  assert.deepEqual([north.peopleWithBothValues, north.meanAtStart, north.meanAtEnd, north.meanChange], [4, 5.75, 7, 1.25]);
+  assert.match(m(out).precision, /given to 2 decimals/);
+  assert.deepEqual(out.display!.table.rows.find((x) => x[0] === 'Northside Fixture'), ['Northside Fixture', '4 of 4', '5.75', '7.00', '+1.25']);
   // Spans: median of 51, 54, 110, 120 is 82. Yara and Xan are under 90 days, with 2 values each.
   assert.equal(north.typicalDaysFromFirstToLatest, 82);
   assert.deepEqual(north.shortSpans, [
     { name: 'Yara Betancourt', from: '2026-02-25', to: '2026-04-20', days: 54, values: 2 },
     { name: 'Xan Gammage', from: '2026-03-10', to: '2026-04-30', days: 51, values: 2 },
   ]);
-  assert.ok(out.display!.caveats.includes('From first to latest value covers very different lengths of time: a median of 82 days between first and latest value across all 4 people, but under 90 days for Northside Fixture: Yara Betancourt (2 values, 25 Feb 2026 to 20 Apr 2026, 54 days), Xan Gammage (2 values, 10 Mar 2026 to 30 Apr 2026, 51 days). A short span has had less time to change, which pulls its group’s average change toward zero.'));
+  // Round 4: each short span's own change (Yara 0, Xan −2) and the average without them ((5 + 2) / 2 = +3.50), and no
+  // claim that the short spans are why the average is what it is.
+  assert.ok(out.display!.caveats.includes('From first to latest value covers very different lengths of time: a median of 82 days between first and latest value across all 4 people, but under 90 days for Northside Fixture: Yara Betancourt (2 values, 25 Feb 2026 to 20 Apr 2026, 54 days, 0.00), Xan Gammage (2 values, 10 Mar 2026 to 30 Apr 2026, 51 days, -2.00); without those people, Northside Fixture averages +3.50 (2 people). A shorter span has had less time to change; the data does not show whether that, or anything else, is why someone’s change is larger or smaller.'));
   // Eight values: seven recorded by a coach in a session, Wilhelmina's 10 from a self check-in.
   assert.deepEqual(north.valuesFrom, { recordedByACoachInAOneOnOne: 7, selfCheckIns: 1 });
   // Latest: Wilhelmina's 10 on 1 Jun is exactly 30 days before 1 Jul, so not "more than 30 days old".
