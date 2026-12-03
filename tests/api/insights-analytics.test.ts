@@ -282,6 +282,8 @@ function everyCall(): [string, unknown][] {
   for (const id of f.d) calls.push(['person_shared_notes', { dreamer_id: id }], ['person_overview', { dreamer_id: id }]);
   for (const id of f.d) for (const measure of a.MEASURE_KEYS) calls.push(['person_measure_history', { dreamer_id: id, measure }], ['measure_change', { measure, cohort: { dreamer_id: id }, period: { kind: 'first_to_last' }, include_people: true }]);
   calls.push(['survey_written_answers', { survey_id: f.surveyA }], ['survey_written_answers', { survey_id: f.surveyB }], ['survey_written_answers', { survey_id: f.surveyB, org_id: f.org1 }]);
+  calls.push(['survey_person_answers', { survey_id: f.surveyA }], ['survey_person_answers', { survey_id: f.surveyB }], ...f.d.map((id): [string, unknown] => ['survey_person_answers', { survey_id: f.surveyB, dreamer_id: id }]));
+  calls.push(['measure_change', { measure: 'satisfaction', cohort: { exclude_dreamer_ids: [f.d[0]], active_only: true }, period: { kind: 'first_to_last' }, include_people: true }], ['compare_cohorts', { measure: 'care_average', by: 'coach', mode: 'change_first_to_last', exclude_dreamer_ids: [f.d[1]], active_only: true }]);
   calls.push(['group_session_feedback', { group_id: f.group }], ...f.sessions.map((sid): [string, unknown] => ['group_session_feedback', { group_id: f.group, session_id: sid }]));
   // By who ran the session, and the tools about the Dream Team itself.
   for (const measure of a.MEASURE_KEYS.filter((m) => m !== 'group_session_rating')) calls.push(['summarize_measure', { measure, cohort: { coach_id: f.coach1, coach_basis: 'sessions_run' } }], ['compare_cohorts', { measure, by: 'coach', coach_basis: 'sessions_run' }]);

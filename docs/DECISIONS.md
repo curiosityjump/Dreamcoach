@@ -493,7 +493,10 @@ why, and what was traded off.
     `measure_over_time`, `compare_cohorts`, `survey_results`, `compare_surveys`, `kpi_values`,
     `count_activity`) and four over what people shared in writing (`server/insights/sharedText.ts`:
     `shared_writing`, `person_shared_notes`, `survey_written_answers`, `group_session_feedback`), so
-    qualitative questions work too. It never counts or averages anything from the text itself.
+    qualitative questions work too. It never counts or averages anything from the text itself
+    (it may say how many different people it names for a theme). Later rounds added
+    `survey_person_answers`: each named person's full answers to a survey that is NOT anonymous, read
+    with the same reader as that survey's Responses tab (refused for an anonymous survey).
     The tables, charts, caveats and "How this was worked out" on the page are
     built by the server from the tool results and sent to the browser directly; they do not pass
     through the model. If the written answer mentions a figure that no look-up produced, the page

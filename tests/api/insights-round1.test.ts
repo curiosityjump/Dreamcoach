@@ -91,7 +91,7 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   // Ben ran two: Yara (Ana's caseload) and Wilhelmina. Vee is paused: on the caseload, not active.
   const ben = row(r, 'Ben Diaz');
   assert.deepEqual([ben.oneOnOnesRun, ben.dreamersSeenNames, ben.dreamersSeenNotOnCaseloadNow, ben.seenNotOnCaseloadNow], [2, ['Wilhelmina Deltoro', 'Yara Betancourt'], 1, [{ name: 'Yara Betancourt', currentCoach: 'Ana Cruz' }]]);
-  assert.deepEqual([ben.caseloadNow, ben.activeOnCaseloadNow, ben.notActiveOnCaseload, ben.activeNotSeenInDays.count], [2, 1, [{ name: 'Vee Epsilonas', status: 'paused', lastSessionOn: null }], 0]);
+  assert.deepEqual([ben.caseloadNow, ben.activeOnCaseloadNow, ben.notActiveOnCaseload, ben.activeNotSeenInDays.count], [2, 1, [{ name: 'Vee Epsilonas', status: 'paused', lastSessionOn: null, noOneOnOneInThoseDays: true }], 0]);
   // Dana is the Director and coaches Xan, who has never had a one-on-one.
   const dana = row(r, 'Dana Fixture');
   assert.deepEqual([dana.role, dana.caseloadNow, dana.activeNotSeenInDays.people], ['Director', 1, [{ name: 'Xan Gammage', lastSessionOn: null, daysSince: null }]]);
@@ -115,7 +115,7 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   assert.deepEqual(la.activeNotSeenInDays.people, [{ name: 'Wilhelmina Deltoro', lastSessionOn: '2026-06-01', daysSince: 30, justOutsideTheWindow: true }]);
   // A period with no coach change says so plainly (Ana ran Zed's 5 May session; nobody else ran any).
   const quiet = m(run(ctx, 'coach_activity', { from: '2026-04-01', to: '2026-05-31' }));
-  assert.match(quiet.coachChanges, /^In this period \(1 Apr 2026 to 31 May 2026\) every dreamer seen was seen by the coach they have now/);
+  assert.match(quiet.coachChanges, /^One-on-ones only: in this period \(1 Apr 2026 to 31 May 2026\) every dreamer had their one-on-ones with the coach they have now/);
   assert.ok(quiet.coaches.every((c: any) => c.dreamersSeenNotOnCaseloadNow === 0));
 });
 
@@ -235,14 +235,14 @@ test('one person’s own path: person_measure_history and cohort.dreamer_id', ()
   const zed = run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'satisfaction' });
   const z = m(zed);
   assert.deepEqual([z.name, z.values, z.first, z.latest, z.change, z.lowest, z.highest, z.stepsUp, z.stepsDown, z.path],
-    ['Zed Alphason', 4, { on: '2026-02-20', value: 4 }, { on: '2026-06-10', value: 9 }, 5, 4, 9, 3, 0, 'rose or held steady at every step, never dipping']);
-  assert.deepEqual(zed.display!.table.rows, [['20 Feb 2026', '4'], ['15 Apr 2026', '6'], ['28 Apr 2026', '7'], ['10 Jun 2026', '9']]);
+    ['Zed Alphason', 4, { on: '2026-02-20', value: 4, from: 'one-on-one, recorded by Ana Cruz' }, { on: '2026-06-10', value: 9, from: 'one-on-one, recorded by Ana Cruz' }, 5, 4, 9, 3, 0, 'rose or held steady at every step, never dipping']);
+  assert.deepEqual(zed.display!.table.rows, [['20 Feb 2026', '4', 'One-on-one (Ana Cruz)'], ['15 Apr 2026', '6', 'One-on-one (Ana Cruz)'], ['28 Apr 2026', '7', 'One-on-one (Ana Cruz)'], ['10 Jun 2026', '9', 'One-on-one (Ana Cruz)']]);
   assert.equal(zed.display!.chart!.kind, 'line');
   // Yara: 5 and 5 (her private 10 on 25 Apr is never read). Xan: 6 then 4.
   const yara = m(run(ctx, 'person_measure_history', { dreamer_id: f.d[1], measure: 'satisfaction' }));
   assert.deepEqual([yara.values, yara.path, yara.highest], [2, 'the same at every value', 5]);
   assert.equal(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[2], measure: 'satisfaction' })).path, 'fell or held steady at every step, never rising');
-  assert.deepEqual(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'satisfaction', from: '2026-04-01', to: '2026-04-30' })).history, [{ on: '2026-04-15', value: 6 }, { on: '2026-04-28', value: 7 }]);
+  assert.deepEqual(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'satisfaction', from: '2026-04-01', to: '2026-04-30' })).history, [{ on: '2026-04-15', value: 6, from: 'one-on-one, recorded by Ana Cruz' }, { on: '2026-04-28', value: 7, from: 'one-on-one, recorded by Ana Cruz' }]);
   assert.match(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[4], measure: 'satisfaction' })).caveats.join(' '), /Vee Epsilonas has no shared satisfaction value/);
   for (const out of [zed, run(ctx, 'person_measure_history', { dreamer_id: f.d[1], measure: 'satisfaction' })]) for (const s of PRIVATE_TEXT) assert.ok(!JSON.stringify(out).includes(s));
   assert.ok(!JSON.stringify(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[1], measure: 'satisfaction' })).history).includes('10'), 'the private 10 is not there');

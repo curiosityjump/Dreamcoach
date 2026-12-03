@@ -19,7 +19,7 @@ import { HttpError } from '../commands.ts';
 import { CATEGORY_META } from '../../shared/care.ts';
 import type { JournalEntry } from '../../shared/types.ts';
 import {
-  AnalyticsError, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
+  AnalyticsError, FEW_N, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
   type CohortSpec, type Ctx, type Person, type ToolOutput,
 } from './analytics.ts';
 
@@ -278,6 +278,67 @@ export function surveyWrittenAnswers(ctx: Ctx, args: { surveyId: number; questio
   };
 }
 
+/* ---------- One person's whole answers to a survey that is not anonymous, as its Responses tab shows them ---------- */
+
+const MAX_RESPONDENTS = 40;
+
+/**
+ * Each named respondent's full answers to a sent survey that is NOT anonymous, read with admin.surveyResponses, the
+ * reader behind the survey's Responses tab (which refuses anonymous surveys, so this does too). Written answers are
+ * people's words and are labelled as text, like every other text this file returns.
+ */
+export function surveyPersonAnswers(ctx: Ctx, args: { surveyId: number; dreamerId?: number | null }): ToolOutput {
+  const survey = viaAdmin(() => admin.getSurvey(ctx.db, ctx.viewer, args.surveyId), 'survey');
+  if (survey.status === 'draft') throw new AnalyticsError('That survey has not been sent yet, so it has no answers.');
+  if (survey.anonymous) throw new AnalyticsError(`“${survey.title}” is anonymous, so no one’s answers can be tied to them, here or on its pages. Use survey_results for its totals, and say that the survey is anonymous.`);
+  const person = args.dreamerId != null ? directory(ctx).find((p) => p.dreamerId === args.dreamerId) : null;
+  if (args.dreamerId != null && !person) throw new AnalyticsError(`There is no dreamer with id ${args.dreamerId}. Use a dreamerId from the catalog’s people.`);
+  const all = viaAdmin(() => admin.surveyResponses(ctx.db, ctx.viewer, survey.id), 'survey');
+  const picked = (person ? all.filter((r) => r.userId === person.userId) : all).slice(0, MAX_RESPONDENTS);
+  const sentToThem = person ? !!ctx.db.prepare('SELECT 1 FROM survey_recipients WHERE survey_id = ? AND user_id = ?').get(survey.id, person.userId) : true;
+  const questions = survey.questions.filter((q2) => q2.type !== 'section');
+  const shown = (q2: (typeof questions)[number], v: unknown): { answer: string | number } | { text: string } | null => {
+    if (v == null || v === '') return null;
+    if (TEXT_TYPES.includes(q2.type)) return q2.type === 'date' ? { answer: String(v) } : { text: clean(String(v)) };
+    if (q2.type === 'yes_no') return { answer: v === true ? 'Yes' : v === false ? 'No' : String(v) };
+    if (q2.type === 'single_choice') return q2.options.includes(String(v)) ? { answer: String(v) } : { text: `Other: ${clean(String(v))}` };
+    if (q2.type === 'multi_choice' && Array.isArray(v)) {
+      const known = v.filter((x) => q2.options.includes(x)); const other = v.filter((x) => !q2.options.includes(x));
+      return other.length ? { text: [...known, ...other.map((o) => `Other: ${clean(o)}`)].join('; ') } : { answer: known.join('; ') };
+    }
+    return typeof v === 'number' ? { answer: v } : { answer: String(v) };
+  };
+  const people = picked.map((r) => ({
+    name: r.name, org: r.orgName ?? 'in no org', submittedOn: r.submittedAt.slice(0, 10),
+    answers: questions.map((q2) => ({ questionId: q2.id, prompt: q2.prompt, type: q2.type, ...(q2.type === 'scale' ? { scale: `${q2.min} to ${q2.max}` } : {}), ...(shown(q2, r.answers[q2.id]) ?? { notAnswered: true }) })),
+  }));
+  const caveats = [
+    `“${survey.title}” is not anonymous: its Responses tab shows each person’s answers by name to a Director, as here.`,
+    ...(person && !sentToThem ? [`“${survey.title}” was not sent to ${person.name}.`] : []),
+    ...(person && sentToThem && !picked.length ? [`${person.name} has not submitted “${survey.title}”${survey.status === 'closed' ? ' (it is closed now)' : ' yet'}, so there are no answers to show.`] : []),
+    ...(!person && all.length > picked.length ? [`Only ${MAX_RESPONDENTS} of ${all.length} respondents are listed; ask about one person with dreamer_id.`] : []),
+  ];
+  return {
+    forModel: {
+      about: ABOUT_TEXT, kind: 'survey_person_answers', survey: { id: survey.id, title: survey.title, status: survey.status, anonymous: false },
+      ...(person ? { person: person.name } : {}), respondents: all.length, people, caveats,
+    },
+    display: {
+      title: person ? `${person.name}’s answers: ${survey.title}` : `Answers by person: ${survey.title}`,
+      table: { columns: ['Who', 'Question', 'Answer'], rows: people.flatMap((p) => p.answers.map((a) => [p.name, a.prompt, 'text' in a ? a.text : 'answer' in a ? a.answer : '(not answered)'])) },
+      chart: null,
+      method: {
+        data: `Each person’s submitted answers to “${survey.title}”, as the survey’s Responses tab shows them to a Director (this survey is not anonymous).`,
+        filters: [realmLine(ctx), person ? `Person: ${person.name}` : 'Everyone who submitted it'],
+        people: person ? 'One person.' : `${plural(people.length, 'person', 'people')} who submitted it.`,
+        dates: survey.sentAt ? `Sent ${fmtDay(survey.sentAt)}.` : 'Not sent yet.',
+        notes: ['Only submitted surveys count; a survey someone started but did not submit has no answers here.'],
+      },
+      caveats,
+    },
+  };
+}
+
 /* ---------- Group sessions: rating comments and poll answers, as the Director sees the session ---------- */
 
 export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionId?: number | null }): ToolOutput {
@@ -348,9 +409,13 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
     return `${s.title} (${fmtDay(s.day)}) is in progress now: ${n ? `${plural(n, 'person', 'people')} let in so far` : 'nobody has been let in yet'}, so it has no ratings or poll answers yet${n ? ' beyond what is shown' : ''}, and members not there may still join.`;
   });
   const anonWords = [...anonymousPolls.entries()].map(([title, list]) => `The poll “${title}” (${list.join(', ')}) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous.`);
+  // How much the ratings rest on: one session, or a handful of ratings, is too little to call how the group "went".
+  const endedRead = picked.filter((s) => !s.live).length;
+  const fewWords = ratings.length && (endedRead === 1 || ratings.length < FEW_N) ? [`Small numbers: based on ${plural(ratings.length, 'rating')} at ${plural(endedRead, 'session')}. Say so (for example “from ${plural(ratings.length, 'rating')} at ${endedRead === 1 ? 'one session' : plural(endedRead, 'session')}”) before judging how it went.`] : [];
   const caveats = [
     ...g.notes,
     ...(!g.sessions.length ? [`${g.name} has no sessions yet.`] : []),
+    ...fewWords,
     ...(g.sessions.length && !items.length && !anyAnswer ? [`Nobody left a comment with a rating${pollRuns.length ? ' and no poll has any answers' : ''} in these sessions.`] : []),
     ...notOpened.map(([title, list]) => `The poll “${title}” was in the plan but never opened in ${sessionsWords(list)}, so there are no answers to it: nobody was asked, which is not the same as nobody answering.`),
     ...notOpenedYet.map(([title, list]) => `The poll “${title}” has not been opened yet in ${sessionsWords(list)}, which is still in progress, so it has no answers so far.`),

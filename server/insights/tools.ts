@@ -17,10 +17,11 @@ export interface ToolDef { name: string; description: string; input_schema: Reco
 const id = z.number().int().positive();
 const day = z.string().max(40).nullish();
 const basisZ = z.enum(['caseload', 'sessions_run']).nullish();
-const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish(), coach_basis: basisZ, dreamer_id: id.nullish() }).nullish();
+const excludeZ = z.array(id).max(20).nullish();
+const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish(), coach_basis: basisZ, dreamer_id: id.nullish(), exclude_dreamer_ids: excludeZ, active_only: z.boolean().nullish() }).nullish();
 const measureZ = z.string().max(60);
 const sourceZ = z.enum(['any', 'session', 'self']).nullish();
-const toCohort = (c: z.infer<typeof cohortZ>): a.CohortSpec => ({ orgId: c?.org_id ?? null, groupId: c?.group_id ?? null, coachId: c?.coach_id ?? null, coachBasis: c?.coach_basis ?? null, dreamerId: c?.dreamer_id ?? null });
+const toCohort = (c: z.infer<typeof cohortZ>): a.CohortSpec => ({ orgId: c?.org_id ?? null, groupId: c?.group_id ?? null, coachId: c?.coach_id ?? null, coachBasis: c?.coach_basis ?? null, dreamerId: c?.dreamer_id ?? null, excludeDreamerIds: c?.exclude_dreamer_ids ?? null, activeOnly: c?.active_only ?? null });
 
 const cohortSchema = {
   type: 'object',
@@ -31,6 +32,8 @@ const cohortSchema = {
     coach_id: { type: 'integer', description: 'A coach id from the catalog. Which dreamers count is set by coach_basis.' },
     coach_basis: { type: 'string', enum: ['caseload', 'sessions_run'], description: 'With coach_id. caseload (default): the dreamers assigned to the coach now. sessions_run: the dreamers the coach ran completed one-on-ones with (whoever coaches them now), counting only values recorded in those sessions and, for count_activity, only the sessions that coach ran.' },
     dreamer_id: { type: 'integer', description: 'One dreamer (a dreamerId from the catalog’s people). For one person’s full dated path, person_measure_history is better.' },
+    exclude_dreamer_ids: { type: 'array', items: { type: 'integer' }, maxItems: 20, description: 'Leave these dreamers out (dreamerIds from the catalog’s people), for "without Victor" or "leaving X out". The result then gives the exact figures without them.' },
+    active_only: { type: 'boolean', description: 'Only dreamers who are active now (paused and other statuses left out, named in the caveats).' },
   },
 };
 const coachBasisSchema = { type: 'string', enum: ['caseload', 'sessions_run'], description: 'For by "coach": caseload (default) groups dreamers under the coach assigned now; sessions_run groups them under each coach who ran one-on-ones with them, using only values recorded in those sessions.' };
@@ -99,7 +102,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'person_measure_history',
-      description: 'Every shared value of a measure for ONE dreamer, with dates, oldest first: first and latest value with their dates, change, lowest, highest, how many steps went up, down or stayed the same, and a plain description of the path (for example "rose or held steady at every step"). Use it for any question about how one named person’s measure changed over time. Private entries are never included.',
+      description: 'Every shared value of a measure for ONE dreamer, with dates, oldest first: each value with where it came from (their own self check-in, or a one-on-one with the coach who recorded it), first and latest value with their dates, change, lowest, highest, how many steps went up, down or stayed the same, and a plain description of the path (for example "rose or held steady at every step"). Use it for any question about how one named person’s measure changed over time. Private entries are never included.',
       input_schema: { type: 'object', required: ['dreamer_id', 'measure'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' }, measure: measureSchema, from: daySchema('First day'), to: daySchema('Last day'), source: sourceSchema } },
     },
     schema: z.object({ dreamer_id: id, measure: measureZ, from: day, to: day, source: sourceZ }),
@@ -119,17 +122,17 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'compare_cohorts',
-      description: 'A measure side by side for every org, every group, or every coach (by current caseload, or by who ran the session with coach_basis "sessions_run"). mode "latest" (default): people, mean, median, lowest, highest. mode "change_first_to_last": mean at start, at end and mean change for people with at least two values. The result says which reading of "by coach" was used.',
-      input_schema: { type: 'object', required: ['measure', 'by'], properties: { measure: measureSchema, by: { type: 'string', enum: ['org', 'group', 'coach'] }, mode: { type: 'string', enum: ['latest', 'change_first_to_last'] }, source: sourceSchema, coach_basis: coachBasisSchema } },
+      description: 'A measure side by side for every org, every group, or every coach (by current caseload, or by who ran the session with coach_basis "sessions_run"). mode "latest" (default): people, mean, median, lowest, highest. mode "change_first_to_last": mean at start, at end and mean change for people with at least two values; a row with someone not active now (paused) also gives its figure without them (withoutThoseNotActiveNow). exclude_dreamer_ids leaves named people out of every row ("without Victor"); active_only leaves out everyone not active now. The result says which reading of "by coach" was used, and flags when the highest or lowest figure belongs to a row too small to compare (highestIsASmallGroup).',
+      input_schema: { type: 'object', required: ['measure', 'by'], properties: { measure: measureSchema, by: { type: 'string', enum: ['org', 'group', 'coach'] }, mode: { type: 'string', enum: ['latest', 'change_first_to_last'] }, source: sourceSchema, coach_basis: coachBasisSchema, exclude_dreamer_ids: { type: 'array', items: { type: 'integer' }, maxItems: 20, description: 'Leave these dreamers out of every row (dreamerIds from the catalog’s people).' }, active_only: { type: 'boolean', description: 'Only dreamers who are active now.' } } },
     },
-    schema: z.object({ measure: measureZ, by: z.enum(['org', 'group', 'coach']), mode: z.enum(['latest', 'change_first_to_last']).nullish(), source: sourceZ, coach_basis: basisZ }),
-    run: (ctx, x) => a.compareCohorts(ctx, { measure: x.measure, by: x.by, mode: x.mode ?? 'latest', source: x.source ?? 'any', coachBasis: x.coach_basis ?? null }),
+    schema: z.object({ measure: measureZ, by: z.enum(['org', 'group', 'coach']), mode: z.enum(['latest', 'change_first_to_last']).nullish(), source: sourceZ, coach_basis: basisZ, exclude_dreamer_ids: excludeZ, active_only: z.boolean().nullish() }),
+    run: (ctx, x) => a.compareCohorts(ctx, { measure: x.measure, by: x.by, mode: x.mode ?? 'latest', source: x.source ?? 'any', coachBasis: x.coach_basis ?? null, excludeDreamerIds: x.exclude_dreamer_ids ?? null, activeOnly: x.active_only ?? null }),
   }),
   tool({
     shows: true,
     def: {
       name: 'survey_results',
-      description: 'Results of one sent survey: for each question how many answered, the average (scale, stars, number) or the count per choice. For what people wrote, use survey_written_answers.',
+      description: 'Results of one sent survey: for each question how many answered, the average (scale, stars, number) or the count per choice. For what people wrote, use survey_written_answers; for how one named person answered a survey that is not anonymous, use survey_person_answers.',
       input_schema: { type: 'object', required: ['survey_id'], properties: { survey_id: { type: 'integer', description: 'A survey id from the catalog.' }, org_id: { type: 'integer', description: 'Only people in this org.' } } },
     },
     schema: z.object({ survey_id: id, org_id: id.nullish() }),
@@ -201,6 +204,16 @@ const TOOLS = [
     },
     schema: z.object({ survey_id: id, question_id: id.nullish(), org_id: id.nullish() }),
     run: (ctx, x) => t.surveyWrittenAnswers(ctx, { surveyId: x.survey_id, questionId: x.question_id, orgId: x.org_id }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'survey_person_answers',
+      description: 'One named person’s full answers to a survey that is NOT anonymous (every question: scale, choice, yes/no, number and written), as the survey’s Responses tab shows a Director; or everyone’s, without dreamer_id. Use it for "how did Tamsin answer the check-in?". Refused for an anonymous survey (no one’s answers can be tied to them): use survey_results for its totals.',
+      input_schema: { type: 'object', required: ['survey_id'], properties: { survey_id: { type: 'integer', description: 'A survey id from the catalog.' }, dreamer_id: { type: 'integer', description: 'One person (a dreamerId from the catalog’s people).' } } },
+    },
+    schema: z.object({ survey_id: id, dreamer_id: id.nullish() }),
+    run: (ctx, x) => t.surveyPersonAnswers(ctx, { surveyId: x.survey_id, dreamerId: x.dreamer_id }),
   }),
   tool({
     shows: true,

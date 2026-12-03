@@ -224,7 +224,9 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
 test('kpi_values and kpi_overview: the current KPI period and whether it already has a value (r4q24)', () => {
   // Wednesday 1 Jul: the KPI week started Monday 29 Jun, and 7 was logged on 30 Jun (target 6: on target so far).
   const v = m(run(ctx, 'kpi_values', { kpi_id: weekly }));
-  assert.deepEqual({ ...v.currentPeriod, words: undefined }, { starts: '2026-06-29', today: '2026-07-01', words: undefined, valueLoggedThisPeriod: { value: 7, on: '2026-06-30' }, onTargetSoFar: true });
+  assert.deepEqual({ ...v.currentPeriod, words: undefined }, { starts: '2026-06-29', today: '2026-07-01', words: undefined, valueLoggedThisPeriod: { value: 7, on: '2026-06-30', words: v.currentPeriod.valueLoggedThisPeriod.words }, onTargetSoFar: true });
+  // A value logged part-way through the week may cover another span: the result says so (r5q24).
+  assert.match(v.currentPeriod.valueLoggedThisPeriod.words, /^logged part-way through this week \(on 2026-06-30\)\..*may cover a different span/);
   assert.match(v.currentPeriod.words, /current week \(Monday to Sunday\), from 2026-06-29; it is not over yet/);
   // The monthly fixture KPI was last logged on 1 May: nothing yet this month (from 1 Jul).
   const o = m(run(ctx, 'kpi_overview', { owner_id: f.coach1 }));

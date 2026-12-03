@@ -111,7 +111,7 @@ test('coach_activity: team totals for the period, and coach changes checked for 
 
   // A period with no coach change (1 Mar to 31 May: Zed 20 Mar, Yara 21 Mar, Zed 5 May, all Ana's) still says what all time shows.
   const quiet = m(run(ctx, 'coach_activity', { from: '2026-03-01', to: '2026-05-31' }));
-  assert.equal(quiet.coachChanges, 'In this period (1 Mar 2026 to 31 May 2026) every dreamer seen was seen by the coach they have now: none of the 3 one-on-ones was run by someone other than the dreamer’s current coach. Over all time (every completed one-on-one, 20 Mar 2026 to 2 Jun 2026), 1 of 5 were run by someone other than the dreamer’s coach now.');
+  assert.equal(quiet.coachChanges, 'One-on-ones only: in this period (1 Mar 2026 to 31 May 2026) every dreamer had their one-on-ones with the coach they have now: none of the 3 one-on-ones was run by someone other than the dreamer’s current coach. Over all time (every completed one-on-one, 20 Mar 2026 to 2 Jun 2026), 1 of 5 were run by someone other than the dreamer’s coach now.');
   // One coach: no team totals, and the check covers that coach's own sessions (Ana: 3, all with her own dreamers).
   const ana = m(run(ctx, 'coach_activity', { coach_id: f.coach1 }));
   assert.equal(ana.teamTotalsForThePeriod, undefined);
