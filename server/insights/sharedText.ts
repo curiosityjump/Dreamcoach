@@ -238,12 +238,18 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   const picked = args.sessionId != null ? g.sessions.filter((s) => s.id === args.sessionId) : g.sessions.slice(-12);
   if (args.sessionId != null && !picked.length) throw new AnalyticsError(`${g.name} has no session with id ${args.sessionId}.`);
   const items: { session: string; on: string; kind: 'rating comment' | 'poll answer'; name: string | null; prompt: string | null; rating: number | null; text: string }[] = [];
-  const polls: { session: string; poll: string; kind: string; answered: number; average: number | null; counts: { answer: string; count: number; names?: string[] }[] }[] = [];
+  const polls: { session: string; on: string; poll: string; kind: string; answered: number; average: number | null; counts: { answer: string; count: number; names?: string[] }[] }[] = [];
+  // Every wrap-up rating given (not only those with a comment), so "ratings were 8, 9 and 10" can be said.
+  const ratings: { sid: number; session: string; on: string; name: string; rating: number; leftAComment: boolean }[] = [];
   for (const s of picked) {
     let room;
     try { room = groups.getSession(ctx.db, ctx.viewer, s.id); } catch (e) { if (e instanceof HttpError) continue; throw e; }
     const label = s.title;
-    for (const a of room.attendees) if (a.status === 'approved' && a.ratingComment.trim()) items.push({ session: label, on: s.day, kind: 'rating comment', name: a.name, prompt: null, rating: a.rating, text: clean(a.ratingComment) });
+    for (const a of room.attendees) {
+      if (a.status !== 'approved') continue;
+      if (a.rating != null) ratings.push({ sid: s.id, session: label, on: s.day, name: a.name, rating: a.rating, leftAComment: !!a.ratingComment.trim() });
+      if (a.ratingComment.trim()) items.push({ session: label, on: s.day, kind: 'rating comment', name: a.name, prompt: null, rating: a.rating, text: clean(a.ratingComment) });
+    }
     for (const b of room.flow) {
       const res = b.poll?.results;
       if (!b.poll || !res) continue;
@@ -251,7 +257,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
         for (const t of res.texts) items.push({ session: label, on: s.day, kind: 'poll answer', name: t.names?.join(', ') ?? null, prompt: b.title, rating: null, text: clean(t.text) });
       } else {
         polls.push({
-          session: label, poll: b.title, kind: b.poll.kind, answered: b.poll.answered, average: res.average,
+          session: label, on: s.day, poll: b.title, kind: b.poll.kind, answered: b.poll.answered, average: res.average,
           counts: (b.poll.kind === 'scale' ? res.distribution.filter((d) => d.count).map((d) => ({ answer: String(d.value), count: d.count, ...(d.names ? { names: d.names } : {}) })) : res.counts.map((c) => ({ answer: c.label, count: c.count, ...(c.names ? { names: c.names } : {}) }))),
         });
       }
@@ -269,16 +275,29 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
     forModel: {
       about: ABOUT_TEXT, group: { id: g.id, name: g.name, kind: g.kind }, sessionsRead: picked.map((s) => ({ id: s.id, title: s.title, on: s.day })),
       written: kept.map((k) => ({ session: k.session, on: k.on, kind: k.kind, name: k.name, ...(k.prompt ? { poll: k.prompt } : {}), ...(k.rating != null ? { rating: k.rating } : {}), text: k.text })),
-      polls, caveats,
+      polls: polls.map(({ on: _on, ...p }) => p),
+      ratingsGiven: picked.map((s) => {
+        const mine = ratings.filter((r) => r.sid === s.id);
+        return { session: s.title, on: s.day, ratings: mine.map((r) => ({ name: r.name, rating: r.rating, leftAComment: r.leftAComment })), average: mine.length ? Math.round((mine.reduce((n, r) => n + r.rating, 0) / mine.length) * 10) / 10 : null };
+      }).filter((x) => x.ratings.length),
+      caveats,
     },
     display: {
       title: `Comments and poll answers: ${g.name}`,
-      table: { columns: ['Session', 'Who', 'What', 'Text'], rows: kept.map((k) => [`${k.session} (${fmtDay(k.on)})`, k.name ?? '—', k.kind === 'rating comment' ? `Rated ${k.rating}` : `Poll: ${k.prompt}`, k.text]) },
+      table: {
+        columns: ['Session', 'Who', 'What', 'Text'],
+        rows: [
+          ...kept.map((k) => [`${k.session} (${fmtDay(k.on)})`, k.name ?? '—', k.kind === 'rating comment' ? `Rated ${k.rating}` : `Poll: ${k.prompt}`, k.text]),
+          // Choice and scale polls: one row per answer, the ones nobody chose included.
+          ...polls.flatMap((p) => p.counts.map((c) => [`${p.session} (${fmtDay(p.on)})`, c.names?.join(', ') || '—', `Poll: ${p.poll}`, `${c.answer}: ${c.count} of ${p.answered}`])),
+          ...ratings.filter((r) => !r.leftAComment).map((r) => [`${r.session} (${fmtDay(r.on)})`, r.name, `Rated ${r.rating}`, '(no comment)']),
+        ],
+      },
       chart: null,
       method: {
-        data: 'Comments left with session ratings and answers to the session’s polls, as the session page shows them to a Director.',
+        data: 'Wrap-up ratings and the comments left with them, written poll answers, and how each choice or scale poll was answered (every option, with who chose it), as the session page shows them to a Director.',
         filters: [realmLine(ctx), `Group: ${g.name}`],
-        people: 'Everyone let in to these sessions who left a comment or answered.',
+        people: 'Everyone let in to these sessions who rated, commented or answered a poll.',
         dates: picked.length ? `${plural(picked.length, 'session')} from ${fmtDay(picked[0]!.day)} to ${fmtDay(picked[picked.length - 1]!.day)}.` : 'No sessions.',
         notes: [`At most ${MAX_ITEMS} comments and answers, ${MAX_TEXT} characters each.`],
       },

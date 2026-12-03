@@ -102,7 +102,8 @@ test('the tool loop: the model asks, the server computes, the answer comes back 
   assert.equal(r.body.results.length, 1);
   const card = r.body.results[0];
   assert.equal(card.id, 'R1');
-  assert.deepEqual(card.table.rows, [['Zed Alphason', '4', '7', '+3'], ['Yara Betancourt', '5', '5', '0'], ['Xan Gammage', '6', '4', '-2'], ['Average of 3', '5', '5.3', '+0.3']]);
+  // Each person's start and end value with its day: Zed 20 Feb → 28 Apr, Yara 25 Feb → 20 Apr, Xan 10 Mar (first after the start) → 30 Apr.
+  assert.deepEqual(card.table.rows, [['Zed Alphason', '4 (20 Feb 2026)', '7 (28 Apr 2026)', '+3'], ['Yara Betancourt', '5 (25 Feb 2026)', '5 (20 Apr 2026)', '0'], ['Xan Gammage', '6 (10 Mar 2026)', '4 (30 Apr 2026)', '-2'], ['Average of 3', '5', '5.3', '+0.3']]);
   assert.match(card.method.people, /3 people with both a start and an end value, of 4/);
   assert.ok(card.caveats.length > 0);
   assert.deepEqual(r.body.notes, []);
@@ -330,7 +331,8 @@ test('the owner’s example end to end with the rule-based stand-in: hope comes 
   assert.match(r.body.answer, /Among the 4 who answered both .* went from 5 to 7, a change of 2\./);
   assert.equal(r.body.results.length, 1);
   assert.equal(r.body.results[0].title, 'Survey comparison: Winter cohort: at the start → Winter cohort: at the finish');
-  assert.deepEqual(r.body.results[0].table.rows[0], ['How hopeful do you feel about reaching your dream?', '5 (4)', '7 (4)', '+2']);
+  // The four who answered both: 4 → 7, 5 → 6, 6 → 8, 5 → 7, so all four went up.
+  assert.deepEqual(r.body.results[0].table.rows[0], ['How hopeful do you feel about reaching your dream?', '5 (4)', '7 (4)', '+2', '4 up · 0 same · 0 down']);
   assert.match(r.body.results[0].method.people, /4 people who answered every one of these surveys/);
   assert.deepEqual(r.body.notes, []);
   // Where no survey asks about hope (the real fixture has one "hopeful" question in two surveys, so use a realm

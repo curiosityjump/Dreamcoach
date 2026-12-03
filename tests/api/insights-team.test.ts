@@ -124,25 +124,26 @@ test('coach activity: one-on-ones credited to whoever ran them, the caseload as 
   // Ana: 5 May with Zed, 10 Apr with Xan (who has since moved to Ben). 20 Mar and the open 1 Jun session are outside or not done.
   const anaRow = coachRow(m, 'Ana Cruz');
   assert.deepEqual([anaRow.oneOnOnesRun, anaRow.dreamersSeen, anaRow.dreamersSeenNotOnCaseloadNow, anaRow.caseloadNow, anaRow.activeOnCaseloadNow, anaRow.sessionsInProgressNow], [2, 2, 1, 2, 2, 1]);
-  // Not seen since 1 Jun 20:00 (30 days before 1 Jul 20:00): Zed (5 May) and Yara (21 Mar).
-  assert.deepEqual(anaRow.activeNotSeenInDays, { days: 30, count: 2, names: ['Yara Betancourt', 'Zed Alphason'] });
+  // No one-on-one in the last 30 calendar days (2 Jun to 1 Jul, today included): Zed (5 May, 57 days ago) and Yara (21 Mar, 102 days ago).
+  assert.deepEqual(anaRow.activeNotSeenInDays, { days: 30, count: 2, people: [{ name: 'Yara Betancourt', lastSessionOn: '2026-03-21', daysSince: 102 }, { name: 'Zed Alphason', lastSessionOn: '2026-05-05', daysSince: 57 }] });
   // Ana facilitates the Accelerator: Midpoint (1 Apr, nobody) and Finish line (1 May: 3 people, ratings 9, 7, 8).
   assert.deepEqual([anaRow.groupSessionsFacilitated, anaRow.groupAttendees, anaRow.averageAttendancePerGroupSession, anaRow.groupWrapUpRatings, anaRow.averageGroupWrapUpRating], [2, 3, 1.5, 3, 8]);
   // One shared action chosen in her session with Xan; the private one is never read.
   assert.deepEqual([anaRow.actionsSetInTheirSessions, anaRow.ofThoseCompletedSoFar], [1, 0]);
   // Ben: Xan on 15 Jun, Wilhelmina on 20 May and 20 Jun. Caseload now: Xan, Wilhelmina, Vee; only Vee unseen.
   const benRow = coachRow(m, 'Ben Diaz');
-  assert.deepEqual([benRow.oneOnOnesRun, benRow.dreamersSeen, benRow.dreamersSeenNotOnCaseloadNow, benRow.caseloadNow, benRow.activeNotSeenInDays.count, benRow.activeNotSeenInDays.names], [3, 2, 0, 3, 1, ['Vee Epsilonas']]);
+  assert.deepEqual([benRow.oneOnOnesRun, benRow.dreamersSeen, benRow.dreamersSeenNotOnCaseloadNow, benRow.caseloadNow, benRow.activeNotSeenInDays.count, benRow.activeNotSeenInDays.people.map((p: any) => p.name)], [3, 2, 0, 3, 1, ['Vee Epsilonas']]);
+  assert.deepEqual(anaRow.seenNotOnCaseloadNow, [{ name: 'Xan Gammage', currentCoach: 'Ben Diaz' }]);
   assert.deepEqual([benRow.groupSessionsFacilitated, benRow.averageGroupWrapUpRating, benRow.actionsSetInTheirSessions, benRow.ofThoseCompletedSoFar], [0, null, 1, 1]);
   // The coach page's own figures come along, from the same code as the page.
   assert.equal(anaRow.asOnTheirCoachPageToday.sessionsRunAllTime, 4, 'Ana ran four completed sessions in all (20 Mar, 21 Mar, 10 Apr, 5 May)');
   assert.equal(benRow.asOnTheirCoachPageToday.sessionsRunAllTime, 3);
   // The display: one row per coach, and the fairness and attribution caveats.
-  assert.deepEqual(out.display!.table.rows.find((r) => r[0] === 'Ana Cruz'), ['Ana Cruz', 2, 2, 2, 2, 2, 3, 8, 1]);
+  assert.deepEqual(out.display!.table.rows.find((r) => r[0] === 'Ana Cruz'), ['Ana Cruz', 2, 2, 2, '2: Yara Betancourt (last 21 Mar 2026), Zed Alphason (last 5 May 2026)', 2, 3, 8, 1]);
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /context for a conversation with each coach, not a ranking/);
   assert.match(caveats, /Small numbers: Ana Cruz ran fewer than 3 one-on-ones/);
-  assert.match(caveats, /credited to the coach who ran them.*Ana Cruz saw 1 dreamer who is not on their caseload now/);
+  assert.match(caveats, /credited to the coach who ran them.*Ana Cruz saw Xan Gammage \(coached by Ben Diaz now\)/);
   assert.deepEqual(out.display!.chart!.points.filter((p) => ['Ana Cruz', 'Ben Diaz'].includes(p.label)).map((p) => [p.label, p.value]), [['Ana Cruz', 2], ['Ben Diaz', 3]]);
   // One coach: their row and sessions by month. No start date: the 90 calendar days up to today, today included.
   const one = model(team.coachActivity(ctx, { coachId: f.coach2 }));
@@ -205,7 +206,7 @@ test('KPI overview: every KPI in one look-up, on or off target with "lower is be
   // Filters.
   assert.deepEqual(model(run(ctx, 'kpi_overview', { status: 'off_target' })).kpis.map((k: any) => k.name), ['Days to first session']);
   assert.deepEqual(model(run(ctx, 'kpi_overview', { owner_id: f.coach2 })).kpis.map((k: any) => k.name), ['Days to first session', 'Response time', 'Calls made']);
-  assert.deepEqual(out.display!.table.rows.find((r) => r[1] === 'Days to first session'), ['Ben Diaz', 'Days to first session', '8 days (1 May 2026)', '≤ 7 days', 'Off target', '12 days', 'better', 3]);
+  assert.deepEqual(out.display!.table.rows.find((r) => r[1] === 'Days to first session'), ['Ben Diaz', 'Days to first session', '8 days (1 May 2026)', '≤ 7 days', 'Off target', 'better (from 9 days)', '12 days (1 Mar 2026)', 'better', 3]);
   assert.match(out.display!.caveats.join(' '), /lower is better/);
   assert.equal(runTool(ctx, 'kpi_overview', { owner_id: f.users[0] }).ok, false, 'a dreamer has no KPIs');
 });
@@ -216,16 +217,16 @@ test('KPI reviews: what the review page shows, latest first; private notes and v
   assert.equal(m.reviewsFound, 1);
   const r = m.reviews[0];
   assert.deepEqual([r.reviewId, r.person, r.director, r.status, r.startedOn, r.completedOn], [x.reviewNew, 'Ana Cruz', 'Dana Fixture', 'completed', '2026-06-01', '2026-06-01']);
-  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', comment: { text: 'REVIEW-COMMENT on sessions' } }]);
+  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, comment: { text: 'REVIEW-COMMENT on sessions' } }]);
   assert.deepEqual(r.sharedNotes, { text: 'REVIEW-SHARED-NOTE: steady quarter.' });
   assert.deepEqual(r.commitments, [{ text: 'Book two first sessions a week', done: true }, { text: 'Write notes the same day', done: false }]);
   assert.deepEqual(r.counts, { kpisCovered: 1, valuesRecorded: 1, commitmentsSet: 2, commitmentsDone: 1 });
   assert.equal(latest.display!.title, 'KPI review: Ana Cruz, 1 Jun 2026');
   assert.deepEqual(latest.display!.table.rows, [
-    ['Fixture sessions held', '7 sessions', '7 sessions', '≥ 6 sessions', 'REVIEW-COMMENT on sessions'],
-    ['Shared notes', null, null, null, 'REVIEW-SHARED-NOTE: steady quarter.'],
-    ['Commitment (done)', null, null, null, 'Book two first sessions a week'],
-    ['Commitment (open)', null, null, null, 'Write notes the same day'],
+    ['Fixture sessions held', '7 sessions', '7 sessions', '≥ 6 sessions', '7 sessions (1 Jun 2026), on target', 'REVIEW-COMMENT on sessions'],
+    ['Shared notes', null, null, null, null, 'REVIEW-SHARED-NOTE: steady quarter.'],
+    ['Commitment (done)', null, null, null, null, 'Book two first sessions a week'],
+    ['Commitment (open)', null, null, null, null, 'Write notes the same day'],
   ]);
   // Every review, newest first; the latest of each person; a date range.
   assert.deepEqual(model(run(ctx, 'kpi_reviews', {})).reviews.map((v: any) => v.reviewId), [x.reviewBen, x.reviewNew, x.reviewOld]);

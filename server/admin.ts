@@ -780,6 +780,7 @@ const norm = (t: string) => t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p
 /** Two questions are "the same" when they ask the same thing the same way: wording, type, and scale or choices. */
 const signature = (q: SurveyQuestion) => [norm(q.prompt), q.type, q.type === 'scale' || q.type === 'stars' ? `${q.min}-${q.max}` : '', isChoice(q.type) ? q.options.map(norm).join('|') : ''].join('#');
 const COMPARABLE = ['scale', 'stars', 'number', 'single_choice', 'multi_choice', 'yes_no'];
+const NUMERIC = ['scale', 'stars', 'number'];
 
 export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultFilters & { matched?: boolean } = {}): SurveyComparison {
   const unique = [...new Set(ids)];
@@ -826,7 +827,22 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
     });
     const withAvg = points.filter((p): p is SurveyComparePoint => !!p && p.average != null);
     const change = withAvg.length >= 2 ? round1(withAvg[withAvg.length - 1]!.average! - withAvg[0]!.average!) : null;
-    return { question: e.question, options, points, change };
+    // The same people: each one's own change on a number question, first survey that asked it to the last.
+    let individual: SurveyComparison['questions'][number]['individual'];
+    const asked = e.raw.map((r, i) => (r ? { surveyId: details[i]!.id, questionId: r.question.id } : null)).filter((x): x is { surveyId: number; questionId: number } => !!x);
+    if (matched && NUMERIC.includes(e.question.type) && asked.length >= 2 && everyone.length) {
+      const read = (a: { surveyId: number; questionId: number }) => new Map((db.prepare(`SELECT user_id, value FROM survey_answers WHERE survey_id = ? AND question_id = ? AND user_id IN (${everyone.map(() => '?').join(',')})`).all(a.surveyId, a.questionId, ...everyone) as { user_id: number; value: string }[])
+        .map((row) => { let v: unknown; try { v = JSON.parse(row.value); } catch { v = null; } return [row.user_id, typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null] as const; })
+        .filter((x): x is readonly [number, number] => x[1] != null));
+      const first = read(asked[0]!); const last = read(asked[asked.length - 1]!);
+      const diffs = everyone.filter((u) => first.has(u) && last.has(u)).map((u) => last.get(u)! - first.get(u)!).sort((x, y) => x - y);
+      const mid = diffs.length >> 1;
+      individual = {
+        people: diffs.length, wentUp: diffs.filter((d) => d > 0).length, stayedTheSame: diffs.filter((d) => d === 0).length, wentDown: diffs.filter((d) => d < 0).length,
+        medianChange: diffs.length ? round1(diffs.length % 2 ? diffs[mid]! : (diffs[mid - 1]! + diffs[mid]!) / 2) : null,
+      };
+    }
+    return { question: e.question, options, points, change, ...(individual ? { individual } : {}) };
   });
   const shared = new Set(questions.map((x) => signature(x.question)));
   return {

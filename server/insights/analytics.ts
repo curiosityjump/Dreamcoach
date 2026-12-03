@@ -24,8 +24,12 @@ import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory 
 import type { InsightChart, InsightResult } from '../../shared/insights.ts';
 
 export const SMALL_N = 3;
+/** Up to this many people, a comparison between groups is flagged as resting on few people (one person can move an average a lot). */
+export const FEW_N = 5;
 const MAX_MONTHS = 36;
 const MAX_COMPARE = 12;
+/** A "latest" value older than this many days is said to be old in a comparison. */
+const STALE_DAYS = 30;
 const MAX_PEOPLE_LISTED = 200;
 
 export interface Ctx { db: DB; viewer: Viewer; now?: Date }
@@ -99,7 +103,7 @@ export function coaches(ctx: Ctx): CoachRow[] {
  * `sessions_run` is everyone the coach ran a completed one-on-one with, counting only values recorded in those sessions.
  */
 export type CoachBasis = 'caseload' | 'sessions_run';
-export interface CohortSpec { orgId?: number | null; groupId?: number | null; coachId?: number | null; coachBasis?: CoachBasis | null }
+export interface CohortSpec { orgId?: number | null; groupId?: number | null; coachId?: number | null; coachBasis?: CoachBasis | null; dreamerId?: number | null }
 
 export interface GroupInfo {
   id: number; name: string; kind: string;
@@ -194,10 +198,18 @@ export function resolveCohort(ctx: Ctx, spec: CohortSpec = {}): Cohort {
     filters.push(`Group: ${group.name} (current members; people who only applied are left out)`); labels.push(group.name);
     if (noProfile > 0) notes.push(`${plural(noProfile, 'member')} of ${group.name} ${noProfile === 1 ? 'has' : 'have'} no dreamer profile and ${noProfile === 1 ? 'is' : 'are'} left out.`);
   }
+  if (spec.dreamerId != null) {
+    const one = directory(ctx).find((p) => p.dreamerId === spec.dreamerId);
+    if (!one) throw new AnalyticsError(`There is no dreamer with id ${spec.dreamerId}. Use a dreamerId from the catalog’s people.`);
+    people = people.filter((p) => p.dreamerId === one.dreamerId);
+    filters.push(`Dreamer: ${one.name}`); labels.push(one.name);
+  }
   if (!labels.length) filters.push('Everyone in the programme');
   return { people, label: labels.length ? labels.join(' · ') : 'All dreamers', filters, group, notes, sessionIds, coachBasis };
 }
 
+/** Said whenever a coach's dreamers are the cohort: their figures describe the dreamers, not the coach. */
+export const coachContext = (c: Cohort) => (c.coachBasis ? ['These are one coach’s dreamers: context for a conversation, not a judgement of the coach or a ranking of coaches.'] : []);
 /** Said in a result whenever a coach is in the cohort, so the model knows which reading of "by coach" it got. */
 export const coachBasisOf = (c: Cohort) => (c.coachBasis ? { byCoach: c.coachBasis === 'sessions_run' ? 'by who ran the session (only values recorded in one-on-ones that coach ran)' : 'by current caseload (who is assigned to the coach now)' } : {});
 
@@ -420,6 +432,7 @@ export function summarizeMeasure(ctx: Ctx, args: SummaryArgs): ToolOutput {
     ...(!cohort.people.length ? ['Nobody matches these filters.'] : []),
     ...(missing > 0 && cohort.people.length ? [`${plural(missing, 'person', 'people')} of ${cohort.people.length} ${missing === 1 ? 'has' : 'have'} no shared ${MEASURES[m].label.toLowerCase()} value${from ? ' in this period' : ''} and ${missing === 1 ? 'is' : 'are'} left out.`] : []),
     ...smallNote(s.n),
+    ...coachContext(cohort),
   ];
   const title = `${MEASURES[m].label}: ${cohort.label}`;
   return {
@@ -522,8 +535,9 @@ export function measureChange(ctx: Ctx, args: ChangeArgs): ToolOutput {
     ...(paired.lateBaseline ? [`For ${plural(paired.lateBaseline, 'person', 'people')} the starting value was recorded after the start date, because they had none before it.`] : []),
     ...(cohort.people.length && !nums.n ? ['Nobody has both a start and an end value, so no change can be worked out.'] : []),
     ...smallNote(nums.n),
+    ...coachContext(cohort),
   ];
-  const everyone = paired.pairs.map((x) => ({ p: x.p, start: round1(x.start.value), end: round1(x.end.value), change: round1(x.end.value - x.start.value), startOn: x.start.at.slice(0, 10), endOn: x.end.at.slice(0, 10) }));
+  const everyone = paired.pairs.map((x) => ({ p: x.p, start: round1(x.start.value), end: round1(x.end.value), change: round1(x.end.value - x.start.value), startOn: x.start.at.slice(0, 10), endOn: x.end.at.slice(0, 10), values: obs.get(x.p.dreamerId)!.filter((o) => o.at >= x.start.at && o.at <= x.end.at).length }));
   const title = `Change in ${what}: ${cohort.label}`;
   const summaryRow = [`${nums.n} of ${cohort.people.length}`, withUnit(nums.meanStart, m), withUnit(nums.meanEnd, m), signed(nums.meanChange, unit), `${nums.wentUp} up · ${nums.stayedTheSame} same · ${nums.wentDown} down`];
   return {
@@ -532,12 +546,12 @@ export function measureChange(ctx: Ctx, args: ChangeArgs): ToolOutput {
       meanAtStart: nums.meanStart, meanAtEnd: nums.meanEnd, meanChange: nums.meanChange, medianChange: nums.medianChange, smallestChange: nums.smallestChange, largestChange: nums.largestChange,
       wentUp: nums.wentUp, stayedTheSame: nums.stayedTheSame, wentDown: nums.wentDown,
       period: { from: paired.from, to: paired.to, how: paired.how }, leftOut: paired.excluded, caveats,
-      ...(args.includePeople ? { people: everyone.map((e) => ({ dreamerId: e.p.dreamerId, name: e.p.name, start: e.start, end: e.end, change: e.change })) } : {}),
+      ...(args.includePeople ? { people: everyone.map((e) => ({ dreamerId: e.p.dreamerId, name: e.p.name, start: e.start, startOn: e.startOn, end: e.end, endOn: e.endOn, change: e.change, valuesFromStartToEnd: e.values })) } : {}),
     },
     display: {
       title,
       table: args.includePeople
-        ? { columns: ['Dreamer', 'Start', 'End', 'Change'], rows: [...everyone.sort((a, b) => b.change - a.change).map((e) => [e.p.name, withUnit(e.start, m), withUnit(e.end, m), signed(e.change, unit)]), [`Average of ${nums.n}`, withUnit(nums.meanStart, m), withUnit(nums.meanEnd, m), signed(nums.meanChange, unit)]] }
+        ? { columns: ['Dreamer', 'Start', 'End', 'Change'], rows: [...[...everyone].sort((a, b) => b.change - a.change).map((e) => [e.p.name, `${withUnit(e.start, m)} (${fmtDay(e.startOn)})`, `${withUnit(e.end, m)} (${fmtDay(e.endOn)})`, signed(e.change, unit)]), [`Average of ${nums.n}`, withUnit(nums.meanStart, m), withUnit(nums.meanEnd, m), signed(nums.meanChange, unit)]] }
         : { columns: ['People with both values', 'Average at start', 'Average at end', 'Average change', 'Direction'], rows: [summaryRow] },
       chart: nums.n ? { kind: 'bars', title: `${MEASURES[m].label}, same ${plural(nums.n, 'person', 'people')}`, unit, max: MEASURES[m].max, points: [{ label: 'Start', value: nums.meanStart, n: nums.n }, { label: 'End', value: nums.meanEnd, n: nums.n }] } : null,
       method: {
@@ -546,6 +560,57 @@ export function measureChange(ctx: Ctx, args: ChangeArgs): ToolOutput {
         people: `${plural(nums.n, 'person', 'people')} with both a start and an end value, of ${cohort.people.length} in this group. Only they are counted, so the two averages describe the same people.`,
         dates: `${paired.how}${startDates.length ? ` Start values are dated ${fmtDay(startDates[0]!)} to ${fmtDay(startDates[startDates.length - 1]!)}; end values ${fmtDay(endDates[0]!)} to ${fmtDay(endDates[endDates.length - 1]!)}.` : ''}`,
         notes: [...notes.filter((n) => !cohort.group?.notes.includes(n)), 'The average change is the mean of each person’s own change (end minus start), rounded to one decimal place.'],
+      },
+      caveats,
+    },
+  };
+}
+
+/* ---------- One person's values over time ---------- */
+
+const MAX_HISTORY = 120;
+
+/** Every shared value of a measure for ONE dreamer, with dates: their own path (first, latest, rises and dips). */
+export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measure: string; from?: string | null; to?: string | null; source?: Source }): ToolOutput {
+  const m = measureOf(args.measure);
+  const source = args.source ?? 'any';
+  const cohort = resolveCohort(ctx, { dreamerId: args.dreamerId });
+  const p = cohort.people[0]!;
+  const from = toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
+  if (from && to && to < from) throw new AnalyticsError('The end date is before the start date.');
+  const all = observations(ctx, m, [p], source).get(p.dreamerId)!.filter((o) => (!from || o.at >= dayStart(from)) && (!to || o.at <= dayEnd(to)));
+  const list = all.slice(-MAX_HISTORY);
+  const values = list.map((o) => ({ on: o.at.slice(0, 10), value: round1(o.value) }));
+  const steps = values.slice(1).map((v, i) => round1(v.value - values[i]!.value));
+  const first = values[0] ?? null; const latest = values[values.length - 1] ?? null;
+  const st = stats(values.map((v) => v.value));
+  const rises = steps.filter((d) => d > 0).length; const dips = steps.filter((d) => d < 0).length;
+  const path = values.length < 2 ? (values.length ? 'only one value, so there is no path to describe' : 'no values')
+    : dips === 0 && rises > 0 ? 'rose or held steady at every step, never dipping'
+    : rises === 0 && dips > 0 ? 'fell or held steady at every step, never rising'
+    : rises === 0 && dips === 0 ? 'the same at every value'
+    : `went up ${plural(rises, 'time')} and down ${plural(dips, 'time')} along the way`;
+  const unit = MEASURES[m].unit;
+  const caveats = [
+    ...(!values.length ? [`${p.name} has no shared ${MEASURES[m].label.toLowerCase()} value${from || to ? ' in this period' : ''}.`] : []),
+    ...(values.length === 1 ? ['Only one value, so no change can be described.'] : []),
+    ...(all.length > list.length ? [`Only the latest ${MAX_HISTORY} values are listed.`] : []),
+    'One person’s own values: read them as their story, not a pattern for a group.',
+  ];
+  return {
+    forModel: {
+      measure: m, scale: scaleText(m), dreamerId: p.dreamerId, name: p.name, source: SOURCE_LABEL[source], values: values.length,
+      first, latest, change: first && latest && values.length >= 2 ? round1(latest.value - first.value) : null, lowest: st.min, highest: st.max,
+      stepsUp: rises, stepsDown: dips, stepsSame: steps.length - rises - dips, path, history: values, caveats,
+    },
+    display: {
+      title: `${MEASURES[m].label}: ${p.name}`,
+      table: { columns: ['Date', MEASURES[m].label], rows: values.map((v) => [fmtDay(v.on), withUnit(v.value, m)]) },
+      chart: values.length >= 2 ? { kind: 'line', title: `${MEASURES[m].label}, ${p.name}`, unit, max: MEASURES[m].max, points: values.map((v, i) => ({ label: fmtDay(v.on), value: v.value, at: list[i]!.at, n: 1 })) } : null,
+      method: {
+        data: dataLine(m, source), filters: cohort.filters, people: 'One person.',
+        dates: values.length ? `${plural(values.length, 'value')} from ${fmtDay(first!.on)} to ${fmtDay(latest!.on)}.` : 'No values.',
+        notes: [`From ${first ? withUnit(first.value, m) : '—'} to ${latest ? withUnit(latest.value, m) : '—'}: the value ${path}.`],
       },
       caveats,
     },
@@ -637,23 +702,53 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   if (specs.length > MAX_COMPARE) notes.push(`Only the first ${MAX_COMPARE} of ${specs.length} are compared.`);
   const unit = MEASURES[m].unit;
   const today = nowOf(ctx).toISOString();
+  const staleBefore = new Date(nowOf(ctx).getTime() - STALE_DAYS * 86400000).toISOString();
+  const status = new Map((ctx.db.prepare('SELECT d.id, d.status, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ?').all(demo(ctx)) as { id: number; status: string; joined_on: string | null }[]).map((d) => [d.id, d]));
+  const fixed1 = (v: number | null) => (v == null ? null : v.toFixed(1));
+  const signed1 = (v: number | null) => (v == null ? null : `${v > 0 ? '+' : ''}${v.toFixed(1)}${unit === '%' ? ' points' : ''}`);
   const rows = specs.slice(0, MAX_COMPARE).map((s) => {
     const cohort = resolveCohort(ctx, s.spec);
     const obs = observations(ctx, m, cohort.people, source, cohort.group, cohort.sessionIds);
+    const notActive = cohort.people.filter((p) => (status.get(p.dreamerId)?.status ?? 'active') !== 'active').map((p) => `${p.name} (${status.get(p.dreamerId)!.status})`);
+    const base = { ...s, dreamerIds: cohort.people.map((p) => p.dreamerId), people: cohort.people.length, notActive };
     if (mode === 'latest') {
-      const st = stats(cohort.people.map((p) => latestAt(obs.get(p.dreamerId)!, today)).filter((o): o is Obs => !!o).map((o) => o.value));
-      return { ...s, people: cohort.people.length, n: st.n, value: st.mean, cells: [withUnit(st.mean, m), withUnit(st.median, m), withUnit(st.min, m), withUnit(st.max, m)] as (string | null)[], model: { peopleWithAValue: st.n, mean: st.mean, median: st.median, min: st.min, max: st.max } };
+      const latest = cohort.people.map((p) => ({ p, o: latestAt(obs.get(p.dreamerId)!, today) }));
+      const used = latest.filter((x): x is { p: Person; o: Obs } => !!x.o);
+      const st = stats(used.map((x) => x.o.value));
+      const days = used.map((x) => x.o.at).sort();
+      const stale = used.filter((x) => x.o.at < staleBefore).map((x) => `${x.p.name} (${fmtDay(x.o.at)})`);
+      const noValue = latest.filter((x) => !x.o).map((x) => { const j = status.get(x.p.dreamerId)?.joined_on ?? null; return { name: x.p.name, joinedOn: j }; });
+      return {
+        ...base, n: st.n, value: st.mean, stale, noValue, cells: [withUnit(st.mean, m), withUnit(st.median, m), withUnit(st.min, m), withUnit(st.max, m), days.length ? `${fmtDay(days[0]!)} to ${fmtDay(days[days.length - 1]!)}` : null] as (string | null)[],
+        model: { peopleWithAValue: st.n, mean: st.mean, median: st.median, min: st.min, max: st.max, latestValuesDated: days.length ? { oldest: days[0]!.slice(0, 10), newest: days[days.length - 1]!.slice(0, 10) } : null, ...(stale.length ? { latestValueOlderThan30Days: stale } : {}), ...(noValue.length ? { noValueYet: noValue } : {}), ...(notActive.length ? { notActiveButCounted: notActive } : {}) },
+      };
     }
     const nums = changeNumbers(pairUp(cohort.people, obs, { kind: 'first_to_last' }, MEASURES[m].label.toLowerCase()).pairs);
-    return { ...s, people: cohort.people.length, n: nums.n, value: nums.meanChange, cells: [withUnit(nums.meanStart, m), withUnit(nums.meanEnd, m), signed(nums.meanChange, unit)] as (string | null)[], model: { peopleWithBothValues: nums.n, meanAtStart: nums.meanStart, meanAtEnd: nums.meanEnd, meanChange: nums.meanChange } };
+    return { ...base, n: nums.n, value: nums.meanChange, stale: [] as string[], noValue: [] as { name: string; joinedOn: string | null }[], cells: [fixed1(nums.meanStart), fixed1(nums.meanEnd), signed1(nums.meanChange)] as (string | null)[], model: { peopleWithBothValues: nums.n, meanAtStart: nums.meanStart, meanAtEnd: nums.meanEnd, meanChange: nums.meanChange, ...(notActive.length ? { notActiveButCounted: notActive } : {}) } };
   });
+  // Someone counted in more than one row (two orgs, two groups, or seen by two coaches).
+  const rowCount = new Map<number, number>();
+  for (const r of rows) for (const id of r.dreamerIds) rowCount.set(id, (rowCount.get(id) ?? 0) + 1);
+  const inSeveral = [...rowCount.values()].filter((n) => n > 1).length;
+  const directorIds = new Set((ctx.db.prepare(`SELECT u.id FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', 'director')}`).all(demo(ctx)) as { id: number }[]).map((u) => u.id));
+  const directorRows = args.by === 'coach' ? rows.filter((r) => r.spec.coachId != null && directorIds.has(r.spec.coachId)) : [];
   const caveats = (() => {
     const small = rows.filter((r) => r.n > 0 && r.n < SMALL_N).map((r) => r.name);
+    const few = rows.filter((r) => r.n >= SMALL_N && r.n <= FEW_N).map((r) => `${r.name} (${r.n})`);
+    const stale = rows.filter((r) => r.stale.length);
+    const noValue = rows.flatMap((r) => r.noValue);
+    const joinedRecently = noValue.filter((x) => x.joinedOn && x.joinedOn >= staleBefore.slice(0, 10));
+    const notActive = rows.filter((r) => r.notActive.length);
     return [
       ...(!rows.length ? [`There are no ${args.by === 'coach' ? (basis === 'sessions_run' ? 'coaches who ran one-on-ones' : 'coaches with dreamers') : `${args.by}s`} to compare.`] : []),
       ...(small.length ? [`Small groups (fewer than ${SMALL_N} people with a value): ${small.join(', ')}. A difference there may be one person.`] : []),
+      ...(few.length ? [`Few people (${FEW_N} or fewer with a value): ${few.join(', ')}. One person can move an average this size a lot, so do not read those rows as larger or more reliable than the others.`] : []),
       ...(rows.some((r) => r.n < r.people) ? ['Some people have no shared value and are left out; the People column shows how many are counted.'] : []),
-      ...(args.by !== 'coach' ? [`A person who belongs to more than one ${args.by} is counted in each.`]
+      ...(joinedRecently.length ? [`No value yet because they joined recently: ${joinedRecently.map((x) => `${x.name} (joined ${fmtDay(x.joinedOn!)})`).join(', ')}.`] : []),
+      ...(stale.length ? [`“Latest” is each person’s most recent value, and some are more than ${STALE_DAYS} days old: ${stale.map((r) => `${r.name}: ${r.stale.join(', ')}`).join('; ')}.`] : []),
+      ...(notActive.length ? [`Counted although not active now: ${notActive.map((r) => `${r.name}: ${r.notActive.join(', ')}`).join('; ')}.`] : []),
+      ...directorRows.map((r) => `${r.name} is the Director, not a staff coach, and is in this comparison for the dreamers they coach.`),
+      ...(args.by !== 'coach' ? (inSeveral ? [`${plural(inSeveral, 'person', 'people')} belong${inSeveral === 1 ? 's' : ''} to more than one ${args.by} and ${inSeveral === 1 ? 'is' : 'are'} counted in each.`] : [])
         : basis === 'sessions_run' ? ['By who ran the session: each coach’s row holds the dreamers they ran a completed one-on-one with (whoever coaches them now), and only values recorded in those one-on-ones. A dreamer seen by two coaches is in both rows; self check-ins belong to no coach and are left out.']
         : ['By current caseload: dreamers are counted under the coach assigned to them now, whoever coached them earlier.']),
       'These groups differ in size and in who is in them, so a difference between them is context for a conversation, not a ranking.',
@@ -661,16 +756,16 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   })();
   const what = args.by === 'org' ? 'Org' : args.by === 'group' ? 'Group' : 'Coach';
   return {
-    forModel: { measure: m, scale: scaleText(m), by: args.by, ...(basis ? { byCoach: basis === 'sessions_run' ? 'by who ran the session' : 'by current caseload' } : {}), mode, rows: rows.map((r) => ({ name: r.name, peopleInCohort: r.people, ...r.model })), caveats },
+    forModel: { measure: m, scale: scaleText(m), by: args.by, ...(basis ? { byCoach: basis === 'sessions_run' ? 'by who ran the session' : 'by current caseload' } : {}), mode, rows: rows.map((r) => ({ name: r.name, ...(directorRows.includes(r) ? { role: 'Director' } : {}), peopleInCohort: r.people, ...r.model })), caveats },
     display: {
       title: `${mode === 'latest' ? MEASURES[m].label : `Change in ${MEASURES[m].label.toLowerCase()}`} by ${what.toLowerCase()}`,
-      table: { columns: mode === 'latest' ? [what, 'People', 'Average', 'Median', 'Lowest', 'Highest'] : [what, 'People with both values', 'Average at start', 'Average at end', 'Average change'], rows: rows.map((r) => [r.name, `${r.n} of ${r.people}`, ...r.cells]) },
+      table: { columns: mode === 'latest' ? [what, 'People', 'Average', 'Median', 'Lowest', 'Highest', 'Latest values dated'] : [what, 'People with both values', 'Average at start', 'Average at end', 'Average change'], rows: rows.map((r) => [directorRows.includes(r) ? `${r.name} (Director)` : r.name, `${r.n} of ${r.people}`, ...r.cells]) },
       chart: rows.filter((r) => r.value != null).length >= 2 ? { kind: 'bars', title: mode === 'latest' ? `${MEASURES[m].label}, average` : `Average change in ${MEASURES[m].label.toLowerCase()}`, unit: mode === 'latest' ? unit : '', max: mode === 'latest' ? MEASURES[m].max : null, points: rows.map((r) => ({ label: r.name, value: r.value, n: r.n })) } : null,
       method: {
         data: dataLine(m, source),
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', `Every ${args.by === 'coach' ? (basis === 'sessions_run' ? 'coach who ran a completed one-on-one, by who ran the session' : 'coach with dreamers, by current caseload') : `${args.by} that is not archived`}`],
         people: 'Counted per row: people with a value, of people in that row’s group.',
-        dates: mode === 'latest' ? `Each person’s most recent value as of ${fmtDay(today)}.` : 'Each person’s first value compared with their latest value, for people with at least two.',
+        dates: mode === 'latest' ? `Each person’s most recent value as of ${fmtDay(today)}, however old it is (see “Latest values dated”).` : 'Each person’s first value compared with their latest value, for people with at least two.',
         notes,
       },
       caveats,
@@ -751,24 +846,39 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
     ...(c.questions.some((x) => x.points.some((p) => p && p.answered < SMALL_N)) && !c.matched ? [`Some questions were answered by fewer than ${SMALL_N} people.`] : []),
   ];
   const numeric = c.questions.find((x) => x.points.filter((p) => p?.average != null).length >= 2);
+  // In a matched comparison the survey figures above cover only the matched people; everyone it was sent to and who
+  // answered (as the Surveys pages count them, in the org when one is chosen) is said beside them.
+  const totals = new Map(c.surveys.map((s) => {
+    const d = admin.getSurvey(ctx.db, ctx.viewer, s.id);
+    const a = org.orgId == null ? null : d.audience.find((x) => x.org?.id === org.orgId);
+    const all = admin.listSurveys(ctx.db, ctx.viewer).find((x) => x.id === s.id);
+    return [s.id, a ? { sentTo: a.recipients, answered: a.responses } : { sentTo: all?.recipients ?? s.recipients, answered: all?.responses ?? s.responses }] as const;
+  }));
+  const ind = (x: (typeof c.questions)[number]) => (x.individual ? `${x.individual.wentUp} up · ${x.individual.stayedTheSame} same · ${x.individual.wentDown} down` : null);
+  const anyInd = c.questions.some((x) => x.individual);
   return {
     forModel: {
-      surveys: c.surveys.map((s) => ({ id: s.id, title: s.title, sentOn: s.sentAt?.slice(0, 10) ?? null, responses: s.responses, recipients: s.recipients })),
+      surveys: c.surveys.map((s) => ({ id: s.id, title: s.title, sentOn: s.sentAt?.slice(0, 10) ?? null, ...(c.matched ? { matchedPeopleCounted: s.responses } : { responses: s.responses, recipients: s.recipients }), everyoneSentTo: totals.get(s.id)!.sentTo, everyoneWhoAnswered: totals.get(s.id)!.answered })),
       org: org.label, matched: c.matched, matchedPeople: c.matched ? c.matchedPeople : null,
-      questions: c.questions.map((x) => ({ prompt: x.question.prompt, type: x.question.type, perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: p.average, ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: x.change })),
+      questions: c.questions.map((x) => ({
+        prompt: x.question.prompt, type: x.question.type, perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: p.average, ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: x.change,
+        ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange } } : {}),
+      })),
       notAskedInAll: c.notShared.filter((n) => n.prompts.length).map((n) => ({ survey: title(n.surveyId), questions: n.prompts.length })),
       caveats,
     },
     display: {
       title: `Survey comparison: ${c.surveys.map((s) => s.title).join(' → ')}`,
-      table: { columns: ['Question', ...c.surveys.map((s) => s.title), 'Change in average'], rows: c.questions.map((x) => [x.question.prompt, ...c.surveys.map((_, i) => cell(x, i)), signed(x.change)]) },
+      table: { columns: ['Question', ...c.surveys.map((s) => s.title), 'Change in average', ...(anyInd ? ['Same people, each one’s own change'] : [])], rows: c.questions.map((x) => [x.question.prompt, ...c.surveys.map((_, i) => cell(x, i)), signed(x.change), ...(anyInd ? [ind(x)] : [])]) },
       chart: numeric ? { kind: 'bars', title: numeric.question.prompt, unit: '', max: numeric.question.type === 'number' ? null : numeric.question.max, points: numeric.points.map((p, i) => ({ label: c.surveys[i]!.title, value: p?.average ?? null, n: p?.answered })) } : null,
       method: {
         data: 'Questions asked the same way (same wording, type and scale or choices) in each survey, compared with the same logic as the Surveys → Compare page. Counts and averages only; written answers are not read.',
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', org.label ? `Org: ${org.label}` : 'Everyone the surveys were sent to'],
-        people: c.matched ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people.` : `Everyone who answered each survey: ${c.surveys.map((s) => `${s.responses} for “${s.title}”`).join(', ')}.`,
+        people: c.matched
+          ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people. In all: ${c.surveys.map((s) => `${totals.get(s.id)!.answered} of ${totals.get(s.id)!.sentTo} answered “${s.title}”`).join(', ')}.`
+          : `Everyone who answered each survey: ${c.surveys.map((s) => `${s.responses} for “${s.title}”`).join(', ')}.`,
         dates: `Surveys in the order they were sent: ${c.surveys.map((s) => `${s.title}${s.sentAt ? ` (${fmtDay(s.sentAt)})` : ''}`).join(', ')}.`,
-        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s.'],
+        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s.', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first.'] : [])],
       },
       caveats,
     },

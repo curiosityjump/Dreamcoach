@@ -119,8 +119,12 @@ test('change first to last, between dates, and per person by name', () => {
 
   const out = a.measureChange(ctx, { measure: 'satisfaction', period: { kind: 'first_to_last' }, includePeople: true });
   assert.deepEqual(model(out).people, [
-    { dreamerId: f.d[0], name: 'Zed Alphason', start: 4, end: 9, change: 5 }, { dreamerId: f.d[1], name: 'Yara Betancourt', start: 5, end: 5, change: 0 }, { dreamerId: f.d[2], name: 'Xan Gammage', start: 6, end: 4, change: -2 },
+    // With the day of each person's start and end value, and how many values lie from one to the other (Yara's private 10 is not one).
+    { dreamerId: f.d[0], name: 'Zed Alphason', start: 4, startOn: '2026-02-20', end: 9, endOn: '2026-06-10', change: 5, valuesFromStartToEnd: 4 },
+    { dreamerId: f.d[1], name: 'Yara Betancourt', start: 5, startOn: '2026-02-25', end: 5, endOn: '2026-04-20', change: 0, valuesFromStartToEnd: 2 },
+    { dreamerId: f.d[2], name: 'Xan Gammage', start: 6, startOn: '2026-03-10', end: 4, endOn: '2026-04-30', change: -2, valuesFromStartToEnd: 2 },
   ]);
+  assert.deepEqual(out.display!.table.rows[0], ['Zed Alphason', '4 (20 Feb 2026)', '9 (10 Jun 2026)', '+5']);
   assert.deepEqual(out.display!.table.rows.map((r) => r[0]), ['Zed Alphason', 'Yara Betancourt', 'Xan Gammage', 'Average of 3']);
 
   assert.equal(runTool(ctx, 'measure_change', { measure: 'satisfaction', period: { kind: 'between_dates', from: '2026-05-01' } }).ok, false, 'both dates are needed');
@@ -195,7 +199,12 @@ test('survey results and the matched before/after comparison reuse the app’s o
   assert.deepEqual(mm.surveys.map((s: any) => s.title), ['Fixture: before', 'Fixture: after'], 'in the order they were sent');
   assert.deepEqual([mm.questions[0].perSurvey.map((p: any) => [p.answered, p.average]), mm.questions[0].changeInAverage], [[[2, 4], [2, 5.5]], 1.5]);
   assert.match(matched.display!.caveats.join(' '), /Small group: this is based on only 2 people/);
-  assert.deepEqual(matched.display!.table.rows[0], ['How hopeful do you feel about your dreams?', '4 (2)', '5.5 (2)', '+1.5']);
+  // Each person's own change, from the answers the Director sees per person: Zed 3 → 6 (up), Yara 5 → 5 (same).
+  assert.deepEqual(mm.questions[0].eachPersonsOwnChange, { people: 2, wentUp: 1, stayedTheSame: 1, wentDown: 0, medianChange: 1.5 });
+  assert.deepEqual(matched.display!.table.rows[0], ['How hopeful do you feel about your dreams?', '4 (2)', '5.5 (2)', '+1.5', '1 up · 1 same · 0 down']);
+  // The surveys' own totals ride along with the matched figures: "before" 3 of 3 answered, "after" 3 of 4.
+  assert.deepEqual(mm.surveys.map((s: any) => [s.matchedPeopleCounted, s.everyoneWhoAnswered, s.everyoneSentTo]), [[2, 3, 3], [2, 3, 4]]);
+  assert.match(matched.display!.method.people, /In all: 3 of 3 answered “Fixture: before”, 3 of 4 answered “Fixture: after”/);
   const everyone = model(a.compareSurveys(ctx, { surveyIds: [f.surveyA, f.surveyB], matched: false }));
   assert.deepEqual([everyone.matched, everyone.questions[0].perSurvey.map((p: any) => [p.answered, p.average]), everyone.questions[0].changeInAverage], [false, [[3, 5], [3, 6.7]], 1.7]);
   assert.equal(runTool(ctx, 'compare_surveys', { survey_ids: [f.surveyA] }).ok, false);
@@ -271,6 +280,7 @@ function everyCall(): [string, unknown][] {
   for (const cohort of cohorts) for (const written_by of ['dreamer', 'anyone']) calls.push(['shared_writing', { cohort, written_by }]);
   calls.push(['shared_writing', { search: 'secret' }], ['shared_writing', { from: '2026-01-01', to: '2026-12-31', written_by: 'anyone' }]);
   for (const id of f.d) calls.push(['person_shared_notes', { dreamer_id: id }]);
+  for (const id of f.d) for (const measure of a.MEASURE_KEYS) calls.push(['person_measure_history', { dreamer_id: id, measure }], ['measure_change', { measure, cohort: { dreamer_id: id }, period: { kind: 'first_to_last' }, include_people: true }]);
   calls.push(['survey_written_answers', { survey_id: f.surveyA }], ['survey_written_answers', { survey_id: f.surveyB }], ['survey_written_answers', { survey_id: f.surveyB, org_id: f.org1 }]);
   calls.push(['group_session_feedback', { group_id: f.group }], ...f.sessions.map((sid): [string, unknown] => ['group_session_feedback', { group_id: f.group, session_id: sid }]));
   // By who ran the session, and the tools about the Dream Team itself.

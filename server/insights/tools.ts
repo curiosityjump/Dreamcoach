@@ -17,10 +17,10 @@ export interface ToolDef { name: string; description: string; input_schema: Reco
 const id = z.number().int().positive();
 const day = z.string().max(40).nullish();
 const basisZ = z.enum(['caseload', 'sessions_run']).nullish();
-const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish(), coach_basis: basisZ }).nullish();
+const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish(), coach_basis: basisZ, dreamer_id: id.nullish() }).nullish();
 const measureZ = z.string().max(60);
 const sourceZ = z.enum(['any', 'session', 'self']).nullish();
-const toCohort = (c: z.infer<typeof cohortZ>): a.CohortSpec => ({ orgId: c?.org_id ?? null, groupId: c?.group_id ?? null, coachId: c?.coach_id ?? null, coachBasis: c?.coach_basis ?? null });
+const toCohort = (c: z.infer<typeof cohortZ>): a.CohortSpec => ({ orgId: c?.org_id ?? null, groupId: c?.group_id ?? null, coachId: c?.coach_id ?? null, coachBasis: c?.coach_basis ?? null, dreamerId: c?.dreamer_id ?? null });
 
 const cohortSchema = {
   type: 'object',
@@ -30,6 +30,7 @@ const cohortSchema = {
     group_id: { type: 'integer', description: 'A Dream Circle or Accelerator group id from the catalog (its current members).' },
     coach_id: { type: 'integer', description: 'A coach id from the catalog. Which dreamers count is set by coach_basis.' },
     coach_basis: { type: 'string', enum: ['caseload', 'sessions_run'], description: 'With coach_id. caseload (default): the dreamers assigned to the coach now. sessions_run: the dreamers the coach ran completed one-on-ones with (whoever coaches them now), counting only values recorded in those sessions and, for count_activity, only the sessions that coach ran.' },
+    dreamer_id: { type: 'integer', description: 'One dreamer (a dreamerId from the catalog’s people). For one person’s full dated path, person_measure_history is better.' },
   },
 };
 const coachBasisSchema = { type: 'string', enum: ['caseload', 'sessions_run'], description: 'For by "coach": caseload (default) groups dreamers under the coach assigned now; sessions_run groups them under each coach who ran one-on-ones with them, using only values recorded in those sessions.' };
@@ -74,7 +75,7 @@ const TOOLS = [
         properties: {
           measure: measureSchema, cohort: cohortSchema, source: sourceSchema,
           period: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: ['first_to_last', 'group_start_to_finish', 'between_dates'] }, from: daySchema('Start day'), to: daySchema('End day') } },
-          include_people: { type: 'boolean', description: 'Also return each person’s start, end and change, with their name.' },
+          include_people: { type: 'boolean', description: 'Also return each person’s start and end value with their dates, the change, and how many values lie between, with their name.' },
         },
       },
     },
@@ -83,6 +84,16 @@ const TOOLS = [
       const period: a.Period = x.period.kind === 'between_dates' ? { kind: 'between_dates', from: x.period.from ?? '', to: x.period.to ?? '' } : x.period.kind === 'group_start_to_finish' ? { kind: 'group_start_to_finish' } : { kind: 'first_to_last', from: x.period.from, to: x.period.to };
       return a.measureChange(ctx, { measure: x.measure, cohort: toCohort(x.cohort), period, source: x.source ?? 'any', includePeople: !!x.include_people });
     },
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'person_measure_history',
+      description: 'Every shared value of a measure for ONE dreamer, with dates, oldest first: first and latest value with their dates, change, lowest, highest, how many steps went up, down or stayed the same, and a plain description of the path (for example "rose or held steady at every step"). Use it for any question about how one named person’s measure changed over time. Private entries are never included.',
+      input_schema: { type: 'object', required: ['dreamer_id', 'measure'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' }, measure: measureSchema, from: daySchema('First day'), to: daySchema('Last day'), source: sourceSchema } },
+    },
+    schema: z.object({ dreamer_id: id, measure: measureZ, from: day, to: day, source: sourceZ }),
+    run: (ctx, x) => a.personMeasureHistory(ctx, { dreamerId: x.dreamer_id, measure: x.measure, from: x.from, to: x.to, source: x.source ?? 'any' }),
   }),
   tool({
     shows: true,
@@ -195,7 +206,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'coach_activity',
-      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), different dreamers seen, caseload size now, active dreamers on the caseload with no session in not_seen_days days (with names), sessions in progress, group sessions they facilitated with attendance and average wrap-up rating, actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately".',
+      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), the dreamers seen by name, any of them who are not on that coach’s caseload now (with their current coach), caseload size now with how many are active and who is paused, active dreamers on the caseload with no session in the last not_seen_days calendar days (with the day of their last session), sessions in progress, ended group sessions they facilitated with attendance and average wrap-up rating (and any live now, separately), actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately", and "were any one-on-ones run by someone other than the dreamer’s current coach" (no other tool is needed for that).',
       input_schema: {
         type: 'object',
         properties: {

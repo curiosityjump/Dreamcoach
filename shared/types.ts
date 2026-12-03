@@ -635,7 +635,11 @@ export interface SurveyComparison {
   /** True when the figures cover only those people. */
   matched: boolean;
   /** Questions asked the same way in at least two of the surveys; `points[i]` belongs to `surveys[i]` (null = not asked there). */
-  questions: { question: SurveyQuestion; /** The options every point's counts follow, in order. */ options: string[]; points: (SurveyComparePoint | null)[]; change: number | null }[];
+  questions: {
+    question: SurveyQuestion; /** The options every point's counts follow, in order. */ options: string[]; points: (SurveyComparePoint | null)[]; change: number | null;
+    /** Matched comparisons of a number, scale or stars question: each person's own change from the first survey that asked it to the last. */
+    individual?: { people: number; wentUp: number; stayedTheSame: number; wentDown: number; medianChange: number | null };
+  }[];
   /** Per survey: questions that have no counterpart (or are free text). */
   notShared: { surveyId: number; prompts: string[] }[];
 }

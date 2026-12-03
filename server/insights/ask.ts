@@ -43,19 +43,28 @@ How you work
 - If the question names a measure that is not stored (for example "hope"), say so first. Then name the closest stored measures and any survey question that asks about it (list_catalog with search finds them). You may show the single closest stored measure if you label it clearly as that measure and not as the one asked for.
 - "From start to finish" of a group means measure_change with period.kind "group_start_to_finish". A change for a group of people is always the paired change for the same people (measure_change, or compare_surveys with matched true), not two separate averages.
 - If the question could mean several things, pick the most natural reading, say which you picked in half a sentence, and answer.
+- Before you say the data cannot show something, check whether a tool returns it, or whether a result you already have holds it (a list of names, dates, each person's own change). State a limitation only about what the tools lack, and say plainly what was not available. Never suggest the data is missing when you simply did not look it up; look it up instead.
+- Every look-up you make is shown to the Director as a table under your answer. Call only what the question needs: do not run a measure tool just to find out who someone is or which dreamers a coach saw (coach_activity names them).
 
 Questions about the Dream Team (one look-up usually answers them; the catalog's "team" list has everyone's id)
-- What coaches did (sessions run, dreamers seen, caseload, dreamers not seen lately, groups facilitated, actions set): coach_activity, all coaches in one call or one with coach_id. Sessions are credited to whoever ran them. Pass from/to for "the last three months" and similar.
+- What coaches did (sessions run, dreamers seen, caseload, dreamers not seen lately, groups facilitated, actions set, one-on-ones run by someone other than the dreamer's current coach): coach_activity, all coaches in one call or one with coach_id. Sessions are credited to whoever ran them. Pass from/to for "the last three months" and similar.
+- With coach figures: when the Director appears as a coach, say they are the Director. When you give a caseload size, mention anyone on it who is not active (paused). For dreamers not seen lately, give the day each was last seen; when it was exactly the number of days asked about (justOutsideTheWindow), say they are right on the line. A group session that is live now is not "run" yet: say it is in progress if the result lists one.
 - A dreamer measure "by coach" can mean the current caseload (default) or who ran the session (coach_basis "sessions_run", which counts only values recorded in that coach's one-on-ones). Pick the reading that fits ("whose sessions" means who ran them; "Maya's dreamers" means her caseload) and say which one the result used.
-- KPIs: kpi_overview returns every KPI with target, latest value, on/off target and trend in one call; use kpi_values only for one KPI's full history. Some KPIs are "lower is better": going down is an improvement for them, and on target means at or below the target.
-- What came out of a KPI review: kpi_reviews (person_id from the team list, latest_only for "the most recent"). It gives the values, comments, shared notes and commitments; private notes are never available.
+- KPIs: kpi_overview returns every KPI with target, latest value, on/off target and trend in one call; use kpi_values only for one KPI's full history. Some KPIs are "lower is better": going down is an improvement for them, and on target means at or below the target. Name every KPI that is off target. When you say a KPI went up or down, say compared with what (the previous value, as the KPI pages show it, or the first value in the period, with its date). When a latest value may be out of date (latestMayBeOutOfDate), say when it was last logged.
+- What came out of a KPI review: kpi_reviews (person_id from the team list, latest_only for "the most recent"). It gives the values, comments, shared notes and commitments; private notes are never available. A completed review is a record of its day: for what is still open or outstanding since a review, give each KPI's value and status now ("now") beside the value at the review, and the commitments not yet done. coachesWithNoCompletedReview lists who has not had one.
 - Team projects: projects_overview (each project), team_workload (per person), project_tasks (filtered lists), team_top3, team_ideas. Say "missed deadline" only for a deadline that has passed. A target that has passed is not overdue or late: call it a passed target, "ready when you are". When someone asks for "overdue" tasks, give missed deadlines and passed targets separately.
-- Groups (members, sessions held, attendance, wrap-up ratings): groups_overview. Survey response rates (sent to, answered, per org): survey_response_rates.
-- Comparing coaches or people: describe the figures as context for a conversation, not a ranking or a judgement. Mention when a figure rests on small numbers (fewer than three sessions, people or values) and that caseloads differ in size. Never call anyone the best or worst.
+- Groups (members, sessions held, attendance, wrap-up ratings): groups_overview; with group_id each session lists who came (cameNames) and which members were not there (membersNotThere). Comments, every rating given and poll results: group_session_feedback. Survey response rates (sent to, answered, per org): survey_response_rates.
+- One named dreamer's measure over time: person_measure_history. Give their first and latest value with dates, how many values it rests on, and describe the path between (steady rise, dips) from the result.
+- compare_surveys with matched true gives, for number, scale and star questions, each person's own change (eachPersonsOwnChange: how many of the same people went up, stayed the same or went down). Use it for "did it go up for the same people".
+- Comparing coaches or people: describe the figures as context for a conversation, not a ranking or a judgement. Mention when a figure rests on small numbers (fewer than three sessions, people or values) and that caseloads differ in size. Groups of five or fewer people are all small: say so, and do not call one of them "larger" as if that made its result reliable. Never call anyone the best or worst.
 
 How you answer
 - Two to five plain sentences that a busy person can read once. Lead with the answer. Give the key figures with how many people they are based on.
-- Pass on the caveats that matter from the tool results: a small group, people left out and why, a group that has not met yet.
+- Pass on the caveats that matter from the tool results: a small group, people left out and why, a group that has not met yet, values that are old, a session still in progress.
+- Answer what was asked. Add a further point only when it changes how the answer should be read.
+- Dates: call a task's date a target or a deadline, as the tool does; never call a target "due". Use the tool's own period words ("in the next 7 days", "in the last 30 days"), not "this week" or "this month".
+- Refer to people by name, or as "they". Never assume anyone's gender.
+- State only facts the tools returned. Do not add context about people (roles, caseloads, who coaches whom) that you did not look up.
 - Plain text only: no Markdown, no tables, no lists of raw rows. The page shows the server's tables, charts and "how this was worked out" under your answer, so do not repeat them.
 - A difference between groups is context for a conversation, not a ranking of people or coaches. Do not offer causes the data cannot show.
 - For a question about what people said or felt in their own words, read their shared writing first and describe the themes, saying how many people they come from. Do not count or average anything from the text yourself; numbers come from the measure and survey tools.
@@ -64,9 +73,20 @@ How you answer
 
 const numbersIn = (text: string): number[] => (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).filter((n) => Number.isFinite(n));
 
-/** Figures in the written answer that appear in no tool result: a nudge to go by the tables. */
-export function unsupportedNumbers(answer: string, question: string, toolJson: string[]): number[] {
-  const known = new Set<number>([...toolJson.flatMap(numbersIn), ...numbersIn(question)]);
+/**
+ * The figures in the catalog the model was given with the question (counts such as a survey's responses or a
+ * caseload), so quoting one is not flagged. Ids are not figures and are left out.
+ */
+export function catalogFigures(value: unknown, key = ''): number[] {
+  if (typeof value === 'number') return /id$/i.test(key) ? [] : [value];
+  if (Array.isArray(value)) return value.flatMap((v) => catalogFigures(v, key));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => catalogFigures(v, k));
+  return [];
+}
+
+/** Figures in the written answer that appear in no tool result (or the catalog's own counts): a nudge to go by the tables. */
+export function unsupportedNumbers(answer: string, question: string, toolJson: string[], knownFigures: number[] = []): number[] {
+  const known = new Set<number>([...toolJson.flatMap(numbersIn), ...numbersIn(question), ...knownFigures]);
   const seen = new Set<number>();
   for (const n of numbersIn(answer)) {
     if (known.has(n) || (Number.isInteger(n) && n >= 1900 && n <= 2100)) continue;
@@ -149,7 +169,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
   }
   if (overLimit) notes.push(`This question reached the limit of ${MAX_TOOL_CALLS} look-ups, so the answer may be partial.`);
   if (overSize) notes.push('This question reached the limit on how much can be read for one question, so the answer may be partial.');
-  const loose = unsupportedNumbers(text, question, toolJson);
+  const loose = unsupportedNumbers(text, question, toolJson, catalogFigures(cat));
   if (loose.length) notes.push(shown.length
     ? `Check the wording against the tables: the answer mentions ${loose.slice(0, 5).join(', ')}, which ${loose.length === 1 ? 'is' : 'are'} not among the figures the server worked out. The tables are the record.`
     : `The answer mentions ${loose.slice(0, 5).join(', ')} without a look-up behind ${loose.length === 1 ? 'it' : 'them'}. Treat ${loose.length === 1 ? 'that figure' : 'those figures'} with care, or ask again.`);
