@@ -273,6 +273,11 @@ function everyCall(): [string, unknown][] {
   for (const id of f.d) calls.push(['person_shared_notes', { dreamer_id: id }]);
   calls.push(['survey_written_answers', { survey_id: f.surveyA }], ['survey_written_answers', { survey_id: f.surveyB }], ['survey_written_answers', { survey_id: f.surveyB, org_id: f.org1 }]);
   calls.push(['group_session_feedback', { group_id: f.group }], ...f.sessions.map((sid): [string, unknown] => ['group_session_feedback', { group_id: f.group, session_id: sid }]));
+  // By who ran the session, and the tools about the Dream Team itself.
+  for (const measure of a.MEASURE_KEYS.filter((m) => m !== 'group_session_rating')) calls.push(['summarize_measure', { measure, cohort: { coach_id: f.coach1, coach_basis: 'sessions_run' } }], ['compare_cohorts', { measure, by: 'coach', coach_basis: 'sessions_run' }]);
+  calls.push(['count_activity', { kind: 'coaching_sessions', cohort: { coach_id: f.coach1, coach_basis: 'sessions_run' } }], ['shared_writing', { cohort: { coach_id: f.coach1, coach_basis: 'sessions_run' }, written_by: 'anyone' }]);
+  calls.push(['coach_activity', {}], ['coach_activity', { coach_id: f.coach1, from: '2026-01-01', to: '2026-12-31' }], ['kpi_overview', {}], ['kpi_overview', { owner_id: f.coach1, from: '2026-01-01' }], ['kpi_reviews', {}], ['kpi_reviews', { person_id: f.coach1, latest_only: true }]);
+  calls.push(['projects_overview', { include_archived: true }], ['project_tasks', { state: 'all' }], ['team_workload', {}], ['team_top3', {}], ['team_ideas', {}], ['groups_overview', {}], ['groups_overview', { group_id: f.group }], ['survey_response_rates', {}], ['survey_response_rates', { survey_id: f.surveyB }]);
   return calls;
 }
 

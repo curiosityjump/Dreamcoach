@@ -141,8 +141,13 @@ helps, and "How this was worked out": the data, filters, people count, dates and
   "about", action titles, coaches' session notes, written survey and poll answers, comments on
   session ratings), so questions about what people wrote work too. Answers to group session polls
   go with names, as the session page shows them to a Director, even when the poll is anonymous.
-- Never sent: anything marked private, Only-me dreams and everything in them, emails or passwords.
-  Details: DECISIONS #73.
+- It also answers questions about the Dream Team: coaches' one-on-ones (credited to whoever ran
+  them), caseloads and who has not been seen lately, group sessions and ratings; every KPI against
+  its target, and what came out of a KPI review (values, comments, shared notes, commitments);
+  team projects (missed deadlines, passed targets, workload per person, top 3s, ideas for later),
+  using the Director's own time zone; groups; and survey response rates. Details: DECISIONS #107 to #111.
+- Never sent: anything marked private (including a KPI review's private notes), Only-me dreams and
+  everything in them, emails or passwords. Details: DECISIONS #73.
 - Limits: 600 characters a question, 8 look-ups a question, 30 questions per person per hour
   (`DC_AI_HOURLY_CAP`), and 200 a day for the whole sample data (`DC_AI_DEMO_DAILY_CAP`), which
   uses the real model when a key is set. Nothing is saved; the conversation clears when the page

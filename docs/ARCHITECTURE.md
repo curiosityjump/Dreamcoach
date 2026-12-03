@@ -195,13 +195,21 @@ realm's own names; `POST /ask` takes one question plus the browser's copy of the
 ```
 question ──> ask.ts ──────────────────────────────> model (claude.ts)
                 │                                         │ tool calls (max 8)
-                │        tools.ts: validate (zod) ──> analytics.ts (numbers), sharedText.ts (words):
+                │        tools.ts: validate (zod) ──> analytics.ts (numbers), sharedText.ts (words),
+                │                                     teamData.ts (coaches, KPIs, reviews, projects, groups):
                 │                                     the Director's own readers, realm from the session
                 │  forModel (figures, names, shared text) ┘
                 └─ display (tables, chart, method, caveats) ──> browser
 ```
 
-- `analytics.ts` and `sharedText.ts` are the only code that reads data for this feature, and they
+- `teamData.ts` answers questions about the Dream Team in one look-up each: `coach_activity`
+  (one-on-ones by who ran them, caseload now, not seen in N days, group sessions, actions, and the
+  coach page's own figures from `metrics.coachSummary`), `kpi_overview`, `kpi_reviews` (as the review
+  page shows them, never private notes), `projects_overview`, `project_tasks`, `team_workload`,
+  `team_top3`, `team_ideas` (through `team.ts`, with "today" from the `x-dc-tz-offset` header),
+  `groups_overview` and `survey_response_rates`. Measures and counts "by coach" take `coach_basis`
+  (`caseload` or `sessions_run`) and say which (DECISIONS #107 to #111).
+- `analytics.ts`, `sharedText.ts` and `teamData.ts` are the only code that reads data for this feature, and they
   write no privacy rule of their own: ratings, progress, dreams, journal entries, sessions, actions
   and check-ins come from `server/queries.ts` with `staffScope` (what a Director's dreamer pages
   use), surveys from `admin.surveyResults` / `admin.compareSurveys` (the Surveys pages), group

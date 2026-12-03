@@ -46,6 +46,8 @@ function plan(question: string, cat: Catalog): ModelToolCall[] {
   const coach = cat.coaches.find((c) => ql.includes(c.name.toLowerCase()) || new RegExp(`\\b${(c.name.split(' ')[0] ?? '').toLowerCase().replace(/[^a-z]/g, '')}’?s dreamers\\b`).test(ql));
   const person = cat.people.find((p) => ql.includes(p.name.toLowerCase()));
   const cohort = { ...(group ? { group_id: group.id } : {}), ...(org ? { org_id: org.id } : {}), ...(coach ? { coach_id: coach.id } : {}) };
+  const team = teamPlan(ql, cat, group);
+  if (team) return team;
   // Questions about people's own words.
   if (/comment|poll/.test(ql) && group) return [callTool('group_session_feedback', { group_id: group.id })];
   if (/written answer|wrote in the survey|survey comments/.test(ql)) {
@@ -77,8 +79,79 @@ function plan(question: string, cat: Catalog): ModelToolCall[] {
   return [callTool('summarize_measure', { measure, cohort })];
 }
 
+/** A team member named in the question, by full name or first name. */
+const memberIn = (ql: string, cat: Catalog) => (cat.team ?? []).find((m) => ql.includes(m.name.toLowerCase())) ?? (cat.team ?? []).find((m) => new RegExp(`\\b${(m.name.split(' ')[0] ?? '').toLowerCase().replace(/[^a-z]/g, '')}\\b`).test(ql));
+/** "the last three months", "past 6 weeks": a start day counted back from the catalog's today. */
+function periodStart(ql: string, today: string): string | null {
+  const m = /(?:last|past)\s+(\d+|one|two|three|four|six|twelve)?\s*(day|week|month|year)s?/.exec(ql);
+  if (!m) return /this quarter|last quarter/.test(ql) ? shift(today, 0, -3) : null;
+  const n = ({ one: 1, two: 2, three: 3, four: 4, six: 6, twelve: 12 } as Record<string, number>)[m[1] ?? ''] ?? (Number(m[1]) || 1);
+  return m[2] === 'day' ? shift(today, -n, 0) : m[2] === 'week' ? shift(today, -7 * n, 0) : m[2] === 'month' ? shift(today, 0, -n) : shift(today, 0, -12 * n);
+}
+const shift = (day: string, days: number, months: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + months); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+
+/** Questions about the Dream Team itself: coaches, KPIs and reviews, projects, groups, survey response rates. */
+function teamPlan(ql: string, cat: Catalog, group: Catalog['groups'][number] | undefined): ModelToolCall[] | null {
+  const who = memberIn(ql, cat);
+  const from = periodStart(ql, cat.today);
+  if (/\bkpis?\b/.test(ql) && /review/.test(ql)) return [callTool('kpi_reviews', { ...(who ? { person_id: who.id } : {}), latest_only: /latest|most recent|last/.test(ql) })];
+  if (/\bkpis?\b/.test(ql)) return [callTool('kpi_overview', { ...(who ? { owner_id: who.id } : {}), ...(/off target|behind|missing|below target/.test(ql) ? { status: 'off_target' } : /on target/.test(ql) && !/against|tracking/.test(ql) ? { status: 'on_target' } : {}), ...(from ? { from } : {}) })];
+  if (/top ?3|top three/.test(ql) && /task|project|team/.test(ql)) return [callTool('team_top3', {})];
+  if (/ideas? for later/.test(ql)) return [callTool('team_ideas', {})];
+  if (/\btasks?\b|overdue|deadline|workload|projects?\b/.test(ql) && !/dreamer/.test(ql)) {
+    if (/\bwho\b|each person|per person|workload|on the team/.test(ql)) return [callTool('team_workload', {})];
+    if (/missed|deadline|overdue|late/.test(ql)) return [callTool('project_tasks', { due: 'missed_deadline', ...(who ? { assignee_id: who.id } : {}) })];
+    if (/passed target|ready when/.test(ql)) return [callTool('project_tasks', { due: 'passed_target', ...(who ? { assignee_id: who.id } : {}) })];
+    if (who) return [callTool('project_tasks', { assignee_id: who.id })];
+    return [callTool('projects_overview', {})];
+  }
+  if (/response rate|how many (?:people )?(?:answered|responded)|who answered the survey/.test(ql)) return [callTool('survey_response_rates', {})];
+  if (/\bgroups?\b|circle|accelerator/.test(ql) && /attend|sessions held|members|wrap-?up|how (?:are|is) (?:the|our) groups?/.test(ql)) return [callTool('groups_overview', group ? { group_id: group.id } : {})];
+  if (/\bcoach(?:es)?\b/.test(ql) && /\bran\b|\brun\b|\bmost\b|caseload|activity|not seen|haven.t seen|busiest|facilitat|how is|how are/.test(ql) && !/dreamers\b.*\b(?:average|progress|satisf|commitment|care)\b/.test(ql)) {
+    const coach = who && cat.coaches.some((c) => c.id === who.id) ? who : undefined;
+    return [callTool('coach_activity', { ...(coach ? { coach_id: coach.id } : {}), ...(from ? { from } : {}) })];
+  }
+  return null;
+}
+
+function describeTeam(d: any): string | null {
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  switch (d.kind) {
+    case 'coach_activity': {
+      const cs = d.coaches as any[];
+      if (!cs.length) return 'There are no coaches to report on.';
+      if (cs.length === 1) { const c = cs[0]; return `${c.name} ran ${c.oneOnOnesRun} one-on-ones with ${c.dreamersSeen} dreamers between ${d.period.from} and ${d.period.to}, and has ${c.caseloadNow} dreamers on their caseload now.`; }
+      const top = Math.max(...cs.map((c) => c.oneOnOnesRun));
+      const most = cs.filter((c) => c.oneOnOnesRun === top).map((c) => c.name);
+      return `Between ${d.period.from} and ${d.period.to}, ${list(most)} ran the most one-on-ones, ${top}, counted by who ran each session rather than by current caseload. ${cs.map((c) => `${c.name} ran ${c.oneOnOnesRun}`).join(', ')}. Caseloads differ, so read this as context for a conversation, not a ranking.`;
+    }
+    case 'kpi_overview': return d.kpiCount ? `Of ${d.kpiCount} KPIs, ${d.summary.onTarget} are on target and ${d.summary.offTarget} are off target${d.summary.noTarget ? `; ${d.summary.noTarget} have no target` : ''}${d.summary.noValueYet ? ` and ${d.summary.noValueYet} have no value yet` : ''}. ${d.byPerson.map((p: any) => `${p.person}: ${p.onTarget} of ${p.kpis} on target`).join('; ')}.` : 'No KPIs match that.';
+    case 'kpi_reviews': {
+      const r = d.reviews[0];
+      if (!r) return 'There is no Dream Team KPI review to report on.';
+      return `The most recent review with ${r.person} was ${r.status} on ${r.completedOn ?? r.startedOn}, with ${r.director ?? 'a Director'}. It covered ${r.counts.kpisCovered} KPIs${r.counts.commitmentsSet ? ` and set ${r.counts.commitmentsSet} commitments, ${r.counts.commitmentsDone} done so far` : ''}.${r.sharedNotes ? ` The shared notes begin: “${r.sharedNotes.text.split('. ')[0]}.”` : ''}`;
+    }
+    case 'projects_overview': return d.projects.length ? `${d.projects.map((p: any) => `${p.name} has ${p.open} open tasks (${p.missedDeadlines} missed deadlines, ${p.passedTargets} passed targets)`).join('; ')}. A passed target is ready when you are, not late.` : 'There are no team projects yet.';
+    case 'project_tasks': return d.tasksFound ? `${d.tasksFound} tasks match: ${d.tasks.slice(0, 5).map((t: any) => `“${t.title}” with ${t.with ?? 'no one'}`).join(', ')}.` : 'No task matches that.';
+    case 'team_workload': {
+      const people = (d.people as any[]).filter((p) => p.personId != null);
+      const top = Math.max(...people.map((p) => p.missedDeadlines));
+      const most = people.filter((p) => p.missedDeadlines === top).map((p) => p.name);
+      return `${top ? `${list(most)} ${most.length === 1 ? 'has' : 'have'} the most missed deadlines, ${top}.` : 'Nobody has a missed deadline.'} ${people.map((p) => `${p.name}: ${p.open} open, ${p.missedDeadlines} missed deadlines, ${p.passedTargets} passed targets`).join('; ')}. A passed target is ready when you are, not overdue.`;
+    }
+    case 'team_top3': return `${(d.people as any[]).map((p) => `${p.person}: ${p.tasks.length ? p.tasks.map((t: any) => `“${t.title}”`).join(', ') : 'none set'}`).join('; ')}.`;
+    case 'team_ideas': return d.ideasFound ? `There are ${d.ideasFound} ideas for later, the newest “${d.ideas[0].title.text}”.` : 'There are no ideas for later.';
+    case 'groups_overview': return d.groups.length ? `${(d.groups as any[]).map((g) => `${g.name} has held ${g.sessionsHeld} sessions${g.averageWrapUpRating != null ? `, with an average wrap-up rating of ${g.averageWrapUpRating}` : ''}`).join('; ')}.` : 'There are no groups yet.';
+    case 'group_overview': return `${d.group.name} has ${d.memberCount} members and has held ${d.sessionsHeld} sessions${d.averageAttendance != null ? `, with ${d.averageAttendance} people at a session on average` : ''}${d.averageWrapUpRating != null ? ` and an average wrap-up rating of ${d.averageWrapUpRating}` : ''}.`;
+    case 'survey_response_rates': return d.rates.length ? `${(d.rates as any[]).map((r) => `“${r.title}”: ${r.answered} of ${r.sentTo} answered`).join('; ')}.` : 'No survey has been sent yet.';
+    default: return null;
+  }
+}
+
 function describe(d: any): string {
   if (d.error) return `That could not be looked up: ${d.error}`;
+  const team = describeTeam(d);
+  if (team) return team;
   // People's own words: say how much there is and quote one short piece, as a model summarising would.
   const quote = (t: string) => `“${t.length > 120 ? `${t.slice(0, 119)}…` : t}”`;
   if (d.entries) return d.entries.length ? `${d.peopleWhoShared} of ${d.peopleInCohort} people in ${d.cohort} shared ${d.entriesFound} written ${d.entriesFound === 1 ? 'entry' : 'entries'}. The most recent, from ${d.entries[0].name}: ${quote(d.entries[0].text)}` : `Nobody in ${d.cohort} shared anything in writing for that.`;

@@ -10,15 +10,17 @@ import { z } from 'zod';
 import * as a from './analytics.ts';
 import type { Ctx, ToolOutput } from './analytics.ts';
 import * as t from './sharedText.ts';
+import * as team from './teamData.ts';
 
 export interface ToolDef { name: string; description: string; input_schema: Record<string, unknown> }
 
 const id = z.number().int().positive();
 const day = z.string().max(40).nullish();
-const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish() }).nullish();
+const basisZ = z.enum(['caseload', 'sessions_run']).nullish();
+const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish(), coach_basis: basisZ }).nullish();
 const measureZ = z.string().max(60);
 const sourceZ = z.enum(['any', 'session', 'self']).nullish();
-const toCohort = (c: z.infer<typeof cohortZ>): a.CohortSpec => ({ orgId: c?.org_id ?? null, groupId: c?.group_id ?? null, coachId: c?.coach_id ?? null });
+const toCohort = (c: z.infer<typeof cohortZ>): a.CohortSpec => ({ orgId: c?.org_id ?? null, groupId: c?.group_id ?? null, coachId: c?.coach_id ?? null, coachBasis: c?.coach_basis ?? null });
 
 const cohortSchema = {
   type: 'object',
@@ -26,9 +28,11 @@ const cohortSchema = {
   properties: {
     org_id: { type: 'integer', description: 'An org id from the catalog.' },
     group_id: { type: 'integer', description: 'A Dream Circle or Accelerator group id from the catalog (its current members).' },
-    coach_id: { type: 'integer', description: 'A coach id from the catalog (their current caseload).' },
+    coach_id: { type: 'integer', description: 'A coach id from the catalog. Which dreamers count is set by coach_basis.' },
+    coach_basis: { type: 'string', enum: ['caseload', 'sessions_run'], description: 'With coach_id. caseload (default): the dreamers assigned to the coach now. sessions_run: the dreamers the coach ran completed one-on-ones with (whoever coaches them now), counting only values recorded in those sessions and, for count_activity, only the sessions that coach ran.' },
   },
 };
+const coachBasisSchema = { type: 'string', enum: ['caseload', 'sessions_run'], description: 'For by "coach": caseload (default) groups dreamers under the coach assigned now; sessions_run groups them under each coach who ran one-on-ones with them, using only values recorded in those sessions.' };
 const measureSchema = { type: 'string', enum: a.MEASURE_KEYS, description: 'A stored measure key from the catalog.' };
 const sourceSchema = { type: 'string', enum: ['any', 'session', 'self'], description: 'Which entries count: any (default), coaching sessions only, or self check-ins only.' };
 const daySchema = (what: string) => ({ type: 'string', description: `${what}, as YYYY-MM-DD.` });
@@ -41,8 +45,8 @@ const TOOLS = [
     shows: false,
     def: {
       name: 'list_catalog',
-      description: 'List what exists: stored measures, orgs, groups with their sessions and start/finish days, coaches, dreamers (with their dreamerId), surveys with their questions, KPI names, and what can be counted. Pass `search` to find entries that mention a word (for example "hope", or part of a name). The catalog is also given with the question, so call this only to search or re-check.',
-      input_schema: { type: 'object', properties: { search: { type: 'string', description: 'A word to look for in measure, survey question, survey, group, org, KPI and dreamer names.' } } },
+      description: 'List what exists: stored measures, orgs, groups with their sessions and start/finish days, coaches, the Dream Team (team members with their ids, for coach_activity, kpi_overview, kpi_reviews and the project tools), dreamers (with their dreamerId), surveys with their questions, KPIs with their owner, recent KPI reviews, team projects, and what can be counted. Pass `search` to find entries that mention a word (for example "hope", or part of a name). The catalog is also given with the question, so call this only to search or re-check.',
+      input_schema: { type: 'object', properties: { search: { type: 'string', description: 'A word to look for in measure, survey question, survey, group, org, KPI, team member, project and dreamer names.' } } },
     },
     schema: z.object({ search: z.string().max(60).nullish() }),
     run: (ctx, args) => {
@@ -94,11 +98,11 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'compare_cohorts',
-      description: 'A measure side by side for every org, every group, or every coach’s caseload. mode "latest" (default): people, mean, median, lowest, highest. mode "change_first_to_last": mean at start, at end and mean change for people with at least two values.',
-      input_schema: { type: 'object', required: ['measure', 'by'], properties: { measure: measureSchema, by: { type: 'string', enum: ['org', 'group', 'coach'] }, mode: { type: 'string', enum: ['latest', 'change_first_to_last'] }, source: sourceSchema } },
+      description: 'A measure side by side for every org, every group, or every coach (by current caseload, or by who ran the session with coach_basis "sessions_run"). mode "latest" (default): people, mean, median, lowest, highest. mode "change_first_to_last": mean at start, at end and mean change for people with at least two values. The result says which reading of "by coach" was used.',
+      input_schema: { type: 'object', required: ['measure', 'by'], properties: { measure: measureSchema, by: { type: 'string', enum: ['org', 'group', 'coach'] }, mode: { type: 'string', enum: ['latest', 'change_first_to_last'] }, source: sourceSchema, coach_basis: coachBasisSchema } },
     },
-    schema: z.object({ measure: measureZ, by: z.enum(['org', 'group', 'coach']), mode: z.enum(['latest', 'change_first_to_last']).nullish(), source: sourceZ }),
-    run: (ctx, x) => a.compareCohorts(ctx, { measure: x.measure, by: x.by, mode: x.mode ?? 'latest', source: x.source ?? 'any' }),
+    schema: z.object({ measure: measureZ, by: z.enum(['org', 'group', 'coach']), mode: z.enum(['latest', 'change_first_to_last']).nullish(), source: sourceZ, coach_basis: basisZ }),
+    run: (ctx, x) => a.compareCohorts(ctx, { measure: x.measure, by: x.by, mode: x.mode ?? 'latest', source: x.source ?? 'any', coachBasis: x.coach_basis ?? null }),
   }),
   tool({
     shows: true,
@@ -124,7 +128,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'kpi_values',
-      description: 'The logged values of one Dream Team KPI (a coach’s or Director’s own measure) with dates, target, mean, lowest and highest.',
+      description: 'Every logged value of ONE Dream Team KPI with dates, target, mean, lowest and highest. For how the team’s KPIs are doing (several KPIs, or on/off target), use kpi_overview instead: it returns them all in one look-up.',
       input_schema: { type: 'object', required: ['kpi_id'], properties: { kpi_id: { type: 'integer', description: 'A KPI id from the catalog.' }, from: daySchema('First day'), to: daySchema('Last day') } },
     },
     schema: z.object({ kpi_id: id, from: day, to: day }),
@@ -134,7 +138,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'count_activity',
-      description: 'Count things that happened for a group of dreamers, in total and per month: coaching_sessions (completed one-on-ones), self_check_ins, actions_completed, group_sessions_attended.',
+      description: 'Count things that happened for a group of dreamers, in total and per month: coaching_sessions (completed one-on-ones), self_check_ins, actions_completed, group_sessions_attended. For what each coach did (sessions they ran), use coach_activity.',
       input_schema: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: [...a.ACTIVITY_KINDS] }, cohort: cohortSchema, from: daySchema('First day'), to: daySchema('Last day') } },
     },
     schema: z.object({ kind: z.string().max(40), cohort: cohortZ, from: day, to: day }),
@@ -186,6 +190,149 @@ const TOOLS = [
     },
     schema: z.object({ group_id: id, session_id: id.nullish() }),
     run: (ctx, x) => t.groupSessionFeedback(ctx, { groupId: x.group_id, sessionId: x.session_id }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'coach_activity',
+      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), different dreamers seen, caseload size now, active dreamers on the caseload with no session in not_seen_days days (with names), sessions in progress, group sessions they facilitated with attendance and average wrap-up rating, actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately".',
+      input_schema: {
+        type: 'object',
+        properties: {
+          coach_id: { type: 'integer', description: 'One coach (a team member id from the catalog). Leave out for every coach; with one coach the result adds one-on-ones per month.' },
+          from: daySchema('First day (default: 90 days before the last day)'), to: daySchema('Last day (default today)'),
+          not_seen_days: { type: 'integer', minimum: 1, maximum: 365, description: 'For "no session in N days" (default 30), counted back from today.' },
+        },
+      },
+    },
+    schema: z.object({ coach_id: id.nullish(), from: day, to: day, not_seen_days: z.number().int().min(1).max(365).nullish() }),
+    run: (ctx, x) => team.coachActivity(ctx, { coachId: x.coach_id, from: x.from, to: x.to, notSeenDays: x.not_seen_days }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'kpi_overview',
+      description: 'Every Dream Team KPI the Director sees, in one look-up: owner, name, unit, target and whether higher or lower is better, latest value and date, on/off target, progress toward target, trend since the previous value, and for the period (from/to) the first and last value, change, trend and number of values. Also counts per person. Filter by owner_id or status. Use this for any question about how KPIs are tracking.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          owner_id: { type: 'integer', description: 'Only this person’s KPIs (a team member id from the catalog).' },
+          status: { type: 'string', enum: ['on_target', 'off_target', 'no_target', 'no_data'], description: 'Only KPIs whose latest value is on target, off target, have no target, or have no value yet.' },
+          from: daySchema('First day of the period for the first value, change and trend (default: every value)'), to: daySchema('Last day of the period (default today)'),
+        },
+      },
+    },
+    schema: z.object({ owner_id: id.nullish(), status: z.enum(['on_target', 'off_target', 'no_target', 'no_data']).nullish(), from: day, to: day }),
+    run: (ctx, x) => team.kpiOverview(ctx, { ownerId: x.owner_id, status: x.status, from: x.from, to: x.to }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'kpi_reviews',
+      description: 'Dream Team KPI reviews as the review page shows a Director: who was reviewed, by whom, when, status, each KPI’s value before the review and the value recorded in it, the comment on each KPI, the shared notes and the commitments (done or not). Private notes are never included. Newest first, at most 5 in full. Use latest_only for "the most recent review with Maya".',
+      input_schema: {
+        type: 'object',
+        properties: {
+          person_id: { type: 'integer', description: 'Reviews of this person (a team member id from the catalog).' },
+          review_id: { type: 'integer', description: 'One review, by id from the catalog.' },
+          latest_only: { type: 'boolean', description: 'Only the most recent review (of that person, or of each person).' },
+          from: daySchema('Reviews on or after this day'), to: daySchema('Reviews on or before this day'),
+        },
+      },
+    },
+    schema: z.object({ person_id: id.nullish(), review_id: id.nullish(), latest_only: z.boolean().nullish(), from: day, to: day }),
+    run: (ctx, x) => team.kpiReviews(ctx, { personId: x.person_id, reviewId: x.review_id, latestOnly: x.latest_only, from: x.from, to: x.to }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'projects_overview',
+      description: 'Every team project in one look-up: tasks, open, done, missed deadlines, targets passed ("ready when you are", not overdue), due in the next 7 days, open with no one assigned, open critical, and tasks per column.',
+      input_schema: { type: 'object', properties: { include_archived: { type: 'boolean', description: 'Also archived projects.' } } },
+    },
+    schema: z.object({ include_archived: z.boolean().nullish() }),
+    run: (ctx, x) => team.projectsOverview(ctx, { includeArchived: x.include_archived }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'project_tasks',
+      description: 'Team project tasks matching filters, each with project, column, who it is with, date, whether the date is a target or a deadline and its state (missed deadline / target passed / ahead), importance, labels, checklist progress and whose top 3 it is in. Open tasks unless state says otherwise. Filters combine.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          project_id: { type: 'integer', description: 'A project id from the catalog.' },
+          assignee_id: { type: 'integer', description: 'Tasks with this person (a team member id from the catalog).' },
+          unassigned: { type: 'boolean', description: 'Only tasks with no one assigned.' },
+          column: { type: 'string', description: 'A column name, for example "In progress".' },
+          state: { type: 'string', enum: ['open', 'done', 'all'], description: 'Default open (done when done_from/done_to is given).' },
+          date_kind: { type: 'string', enum: ['target', 'deadline'], description: 'Only tasks whose date is a target, or a deadline.' },
+          due: { type: 'string', enum: ['missed_deadline', 'passed_target', 'ahead', 'no_date'], description: 'missed_deadline: open, deadline before today. passed_target: open, target before today (ready when you are; not overdue). ahead: today or later. no_date.' },
+          due_from: daySchema('Dated on or after this day'), due_to: daySchema('Dated on or before this day'),
+          importance: { type: 'string', enum: ['nice_to_have', 'normal', 'important', 'critical'] },
+          label: { type: 'string', description: 'Tasks with this label.' },
+          done_from: daySchema('Done on or after this day'), done_to: daySchema('Done on or before this day'),
+          include_archived: { type: 'boolean', description: 'Also tasks in archived projects.' },
+          limit: { type: 'integer', minimum: 1, maximum: 150, description: 'Most tasks to list (default 60). The total found is always given.' },
+        },
+      },
+    },
+    schema: z.object({
+      project_id: id.nullish(), assignee_id: id.nullish(), unassigned: z.boolean().nullish(), column: z.string().max(60).nullish(), state: z.enum(['open', 'done', 'all']).nullish(),
+      date_kind: z.enum(['target', 'deadline']).nullish(), due: z.enum(['missed_deadline', 'passed_target', 'ahead', 'no_date']).nullish(), due_from: day, due_to: day,
+      importance: z.enum(['nice_to_have', 'normal', 'important', 'critical', 'low', 'high', 'urgent']).nullish(), label: z.string().max(40).nullish(), done_from: day, done_to: day,
+      include_archived: z.boolean().nullish(), limit: z.number().int().min(1).max(150).nullish(),
+    }),
+    run: (ctx, x) => team.projectTasks(ctx, {
+      projectId: x.project_id, assigneeId: x.assignee_id, unassigned: x.unassigned, column: x.column, state: x.state, dateKind: x.date_kind, due: x.due, dueFrom: x.due_from, dueTo: x.due_to,
+      importance: x.importance, label: x.label, doneFrom: x.done_from, doneTo: x.done_to, includeArchived: x.include_archived, limit: x.limit,
+    }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'team_workload',
+      description: 'Project workload per person on the Dream Team in one look-up (and a row for tasks with no one assigned): open tasks, missed deadlines, targets passed (ready when you are), due in the next 7 days, open critical, done in the period (default the last 30 days), and how many tasks they have in their top 3. Use this for "who has the most…" questions about tasks.',
+      input_schema: { type: 'object', properties: { project_id: { type: 'integer', description: 'Only this project.' }, from: daySchema('First day for "done in the period" (default 30 days ago)'), to: daySchema('Last day (default today)') } },
+    },
+    schema: z.object({ project_id: id.nullish(), from: day, to: day }),
+    run: (ctx, x) => team.teamWorkload(ctx, { projectId: x.project_id, from: x.from, to: x.to }),
+  }),
+  tool({
+    shows: true,
+    def: { name: 'team_top3', description: 'Each Dream Team member’s own top 3 of open project tasks, in order, with project and date.', input_schema: { type: 'object', properties: {} } },
+    schema: z.object({}),
+    run: (ctx) => team.teamTopThree(ctx),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'team_ideas',
+      description: 'The team’s Ideas for later list: title, notes, project it belongs with, who added it and when.',
+      input_schema: { type: 'object', properties: { project_id: { type: 'integer', description: 'Only ideas that belong with this project.' }, search: { type: 'string', description: 'Only ideas that mention this word.' } } },
+    },
+    schema: z.object({ project_id: id.nullish(), search: z.string().max(60).nullish() }),
+    run: (ctx, x) => team.teamIdeas(ctx, { projectId: x.project_id, search: x.search }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'groups_overview',
+      description: 'Dream Circle and Accelerator groups as the Groups pages show a Director. Without group_id: every group with facilitator, members, sessions held, average attendance and average wrap-up rating. With group_id: its members by name, and each session with date, attendance, number of ratings and average rating. For comments and poll results, use group_session_feedback.',
+      input_schema: { type: 'object', properties: { group_id: { type: 'integer', description: 'One group, by id from the catalog.' } } },
+    },
+    schema: z.object({ group_id: id.nullish() }),
+    run: (ctx, x) => team.groupsOverview(ctx, { groupId: x.group_id }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'survey_response_rates',
+      description: 'Response rates of sent surveys: how many people each was sent to, how many answered, and the rate, overall and per org. All sent surveys, or one with survey_id.',
+      input_schema: { type: 'object', properties: { survey_id: { type: 'integer', description: 'One survey, by id from the catalog.' } } },
+    },
+    schema: z.object({ survey_id: id.nullish() }),
+    run: (ctx, x) => team.surveyResponseRates(ctx, { surveyId: x.survey_id }),
   }),
 ];
 

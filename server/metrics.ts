@@ -324,6 +324,19 @@ export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachD
   };
 }
 
+/**
+ * The figures at the top of one coach's page (/director/coaches/:id), without the caseload rows and month trends:
+ * the same groupSummary the page uses. Ask the data reads it so a coach's figures match their page exactly.
+ */
+export function coachSummary(db: DB, viewer: Viewer, coachUserId: number): CoachSummary | null {
+  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
+    | { id: number; email: string; name: string; role: string; is_director: number }
+    | undefined;
+  if (!c) return null;
+  c.role = c.is_director ? 'director' : 'coach';
+  return groupSummary(db, viewer, toUser(c), dreamerIds(db, viewer, { coachUserId }));
+}
+
 /** People who can coach, in the viewer's realm. */
 export function listStaff(db: DB, viewer: Viewer): User[] {
   return (db

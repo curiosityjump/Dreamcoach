@@ -12,6 +12,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../auth.ts';
 import { HttpError } from '../commands.ts';
+import { tzOffset } from '../tzOffset.ts';
 import { INSIGHTS_MAX_HISTORY, INSIGHTS_MAX_QUESTION, type InsightsAnswer, type InsightsStatus } from '../../shared/insights.ts';
 import { exampleQuestions } from '../insights/analytics.ts';
 import { askData } from '../insights/ask.ts';
@@ -41,6 +42,8 @@ export const fakeAllowed = (env: NodeJS.ProcessEnv = process.env) => env.NODE_EN
 export function createInsightsRouter(opts: InsightsOptions = {}): Router {
   const router = Router();
   router.use(requireRole('director'));
+  // The browser's offset, so "today" for team project dates is the Director's own day, as on the Projects pages.
+  router.use(tzOffset);
 
   let resolved: ModelClient | null | undefined = opts.model;
   const model = () => (resolved !== undefined ? resolved : (resolved = fakeAllowed() ? demoModel() : claudeModel()));

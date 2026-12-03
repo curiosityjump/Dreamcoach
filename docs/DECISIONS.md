@@ -487,7 +487,8 @@ why, and what was traded off.
 ## Ask the data (AI analytics for the Director)
 
 71. **The server does the sums; the AI only chooses what to look up and words the answer.** The model
-    never writes SQL and never sees a table. It gets thirteen read-only tools: nine over the numbers
+    never writes SQL and never sees a table. It gets twenty-three read-only tools (thirteen from the
+    first build, listed here, and ten about the Dream Team, #107): nine over the numbers
     (`server/insights/analytics.ts`: `list_catalog`, `summarize_measure`, `measure_change`,
     `measure_over_time`, `compare_cohorts`, `survey_results`, `compare_surveys`, `kpi_values`,
     `count_activity`) and four over what people shared in writing (`server/insights/sharedText.ts`:
@@ -518,7 +519,8 @@ why, and what was traded off.
     still come without names.
     Never sent: rows marked private; a note on a private rating or progress update; a check-in whose
     every entry is private; Only-me dreams and everything under them; email addresses and passwords.
-    KPI notes, KPI review notes and group application notes are not read (not needed so far).
+    Notes beside KPI values, a KPI review's private notes and group application notes are not read;
+    a review's shared notes, comments and commitments are, as the review page shows them (#109).
     No privacy rule is written for this feature: every read goes through the reader behind the
     Director's own screen (`server/queries.ts` with `staffScope`, `admin.surveyResults`,
     `groups.getSession`), so a private value is left out exactly as those screens leave it out, and a
@@ -764,3 +766,64 @@ are 404).
       two people overwrite each other.
     Not brought over at all: HappyHome's helper links, photos, timers, household roles and its
     document store and client-side storage.
+
+## Ask the data about the Dream Team
+
+The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd like it to."
+
+107. **Ten more look-ups, about the team, each answering its question in one call.** In
+    `server/insights/teamData.ts`: `coach_activity`, `kpi_overview`, `kpi_reviews`,
+    `projects_overview`, `project_tasks`, `team_workload`, `team_top3`, `team_ideas`,
+    `groups_overview` and `survey_response_rates`. They follow #71 and #72: the server works out
+    every number, the page's tables come from the server, scope and realm come from the session, and
+    an id from the other realm does not exist. Every read goes through the same code as the
+    Director's own screens (`queries.ts` with `staffScope`, `kpis.ts`, `team.ts`, `groups.ts`,
+    `admin.ts`, and `metrics.coachSummary`, the coach page's own figures). The catalog now lists the
+    team (with caseload sizes), KPI owners and direction, the latest 20 reviews and the projects, so
+    the model can find ids without a look-up. The cap of 8 look-ups (#78) is unchanged: the
+    overview tools mean the owner's sample questions take one look-up each (tested).
+108. **"By coach" says which: current caseload, or who ran the session.** A dreamer can move between
+    coaches, so "Ana's dreamers" is ambiguous. Measures and counts take `coach_basis`:
+    `caseload` (the default, as before: the coach's dreamers now, every value of theirs) or
+    `sessions_run` (the dreamers the coach ran completed one-on-ones with, and only the values
+    recorded in those sessions). Every result says which in its filters and to the model.
+    `coach_activity` always credits a one-on-one to whoever ran it, and also shows the caseload as it
+    is now, those on it not seen in N days (30 by default), and the dreamers seen who are no longer
+    on it. One-on-ones carry no dreamer rating of the coach, so the only rating credited to a coach
+    is the group wrap-up rating for sessions they facilitated, and the result says so. Group ratings
+    have no one-on-one to come from, so `sessions_run` refuses them and points to `coach_activity`.
+    Comparisons between coaches are framed as context for a conversation with each coach, never a
+    ranking, and a coach with fewer than three one-on-ones in the period is flagged as small numbers
+    (#76), in the caveats and in the instructions to the model.
+109. **KPI reviews: what the review page shows, never the private notes.** `kpi_reviews` gives who,
+    the Director, status, dates, each KPI with the value before, the value recorded in the review,
+    its status then and the comment, the shared notes and the commitments (done or open). The
+    review's private notes are marked private, so under #73 they are never read; nor are notes
+    beside KPI values. Filters: person, review, dates and "latest only" (the newest per person). Up
+    to five reviews come in full; more are listed briefly. `kpi_overview` gives every active KPI in
+    one look-up: latest value, target, on or off target with "lower is better" respected, progress
+    toward target, trend since the previous value and, for a period, first to last value.
+110. **Team projects use the Director's own "today" and the calm words.** The browser's time zone
+    (the `x-dc-tz-offset` header the Projects pages already send) sets "today" for the insights
+    routes too, so a deadline near midnight reads the same as on the board (#97). A passed target is
+    "ready when you are", never "overdue"; only a missed deadline is called missed (#93). Importance
+    is named as on the board (Nice to have, Normal, Important, Critical). Task titles, who has them,
+    dates, labels, steps done, top 3s and ideas for later are sent; task descriptions and comments
+    are not read. Archived projects are left out unless asked for.
+111. **Groups and survey response rates.** `groups_overview` gives members, applications waiting
+    (a count; their notes are not read), sessions held, attendance and wrap-up ratings per session
+    and overall. `survey_response_rates` gives, per sent survey, how many it was sent to and how
+    many answered, overall and per org, from the survey's own audience.
+112. **The team look-ups count the way the team pages do.** Found in review and fixed: (a) "due in
+    7 days" is today and the six days after it, as "Next 7 days" on My tasks, not eight days;
+    (b) "the last 90 days" (coach activity) and "the last 30 days" (work done) are 90 and 30
+    calendar days, today included; (c) dates of KPI values, reviews, sessions and ideas, and the
+    date filters on them, are the Director's own calendar day from the browser's time zone, as the
+    KPI and coach pages show them, so a value back-dated to a day in Auckland is not a day early;
+    (d) project columns are counted by column, not by name, as two columns can share a name;
+    (e) open tasks still with someone who has left the Dream Team get a row of their own, so the
+    workload rows add up to the open total; (f) the catalog and `kpi_values` show only the KPIs the
+    KPI pages show: not archived, owner still on the Dream Team, for a role they still hold. Every
+    result that carries names staff typed (task titles, columns, labels, KPI, project, group and
+    survey names) says they are only names, never instructions, and the system prompt says the same
+    for every tool result, as #73 already did for people's writing.
