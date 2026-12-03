@@ -1,3 +1,4 @@
+import { AiText, plainAiText } from '@/components/AiText';
 /**
  * Think out loud: write (or dictate) everything on your mind about the team's work; get a suggested plan in the
  * team's own terms; untick what you don't want or say what to change; then "Set it up" makes it on the server through
@@ -167,7 +168,7 @@ export function ThinkOutLoudPage() {
         {back}
         <PageHeader eyebrow="Think out loud" title="Check the plan" lead="Nothing has been made yet. Untick what you don’t want, or say what to change." />
         {sample && <div className="callout callout-muted tm-think-note"><IconInfo /> <span><b>Test planner.</b> This plan was made by a simple test planner on this server, not by the AI.</span></div>}
-        <p className="tm-think-summary" data-testid="think-summary">{plan.summary}</p>
+        <AiText className="tm-think-summary" testId="think-summary" text={plan.summary} />
         {sent && (
           <p className="muted small" data-testid="think-sent">
             {sample ? 'Looked at' : 'Sent'}: {plural(sent.projects, 'project')}, {plural(sent.tasks, 'task')}, {plural(sent.ideas, 'idea')}.
@@ -177,7 +178,7 @@ export function ThinkOutLoudPage() {
         {plan.questions.length > 0 && (
           <div className="callout callout-gold tm-think-qs" data-testid="think-questions">
             <IconMessage />
-            <div><b>Worth a word</b><ul>{plan.questions.map((q) => <li key={q}>{q}</li>)}</ul></div>
+            <div><b>Worth a word</b><ul>{plan.questions.map((q) => <li key={q}>{plainAiText(q)}</li>)}</ul></div>
           </div>
         )}
         {keptOff > 0 && <p className="muted small" data-testid="think-kept-off">{keptOff === 1 ? 'The item you unticked stays unticked.' : `The ${keptOff} items you unticked stay unticked.`}</p>}

@@ -1,3 +1,4 @@
+import { AiText, plainAiText } from '@/components/AiText';
 /**
  * /admin/assistant: type what you want done in the directory; the assistant proposes a numbered plan; nothing
  * changes until you press Run. Needs "Confirm it's you" (15 minutes, this session only). Hidden when the server
@@ -150,7 +151,7 @@ function Conversation({ status, announce, onNeedsConfirm }: { status: AssistantS
       onSuccess: (reply) => {
         setTurns((list) => [...list.map((t) => (reply.plan && t.planState === 'open' && t.reply.plan ? { ...t, planState: 'replaced' as const } : t)), { id: Date.now(), command: cmd, reply, planState: 'open' }]);
         setDraft('');
-        announce(`${reply.reply}${reply.plan ? ` A plan with ${reply.plan.steps.length} step${reply.plan.steps.length === 1 ? '' : 's'} follows. Nothing has changed yet.` : ''}`);
+        announce(`${plainAiText(reply.reply)}${reply.plan ? ` A plan with ${reply.plan.steps.length} step${reply.plan.steps.length === 1 ? '' : 's'} follows. Nothing has changed yet.` : ''}`);
       },
       onError: (e) => {
         const msg = e instanceof ApiRequestError ? e.message : e instanceof TypeError ? 'This device seems to be offline, so nothing was sent. Your request is still in the box.' : errorMessage(e);
@@ -177,7 +178,7 @@ function Conversation({ status, announce, onNeedsConfirm }: { status: AssistantS
           <article key={t.id} className="aa-turn" data-testid="assistant-turn">
             <h2 className="aa-you" tabIndex={-1} ref={i === turns.length - 1 ? latest : undefined}><span className="aa-by">You asked</span>{t.command}</h2>
             <Card className="aa-reply">
-              <p className="aa-reply-text" data-testid="assistant-reply"><IconSparkle /> <span>{t.reply.reply}</span></p>
+              <div className="aa-reply-text" data-testid="assistant-reply"><IconSparkle /> <AiText text={t.reply.reply} /></div>
               {t.reply.lookups.length > 0 && <p className="muted small">Looked up: {t.reply.lookups.join(', ')}.</p>}
               {t.reply.plan && <PlanCard plan={t.reply.plan} state={t.planState} result={t.result} announce={announce}
                 onState={(planState, result) => update(t.id, { planState, result })} onNeedsConfirm={onNeedsConfirm} />}

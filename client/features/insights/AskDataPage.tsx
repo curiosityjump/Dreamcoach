@@ -1,3 +1,4 @@
+import { AiText, plainAiText } from '@/components/AiText';
 /**
  * Ask the data (/director/insights), Director view only: type a question about the programme in plain words.
  * The server works out the numbers (tables, charts and "how this was worked out" come straight from it); the AI
@@ -169,7 +170,7 @@ function TurnView({ turn, headingRef }: { turn: Turn; headingRef?: React.Ref<HTM
     <article className="ask-turn" data-testid="ask-turn">
       <h2 className="ask-question" tabIndex={-1} ref={headingRef}><span className="ask-question-by">You asked</span>{turn.question}</h2>
       <Card className="ask-answer-card">
-        <div className="ask-answer" data-testid="ask-answer">{turn.answer.answer.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>
+        <AiText className="ask-answer" testId="ask-answer" text={turn.answer.answer} />
         {turn.answer.notes.length > 0 && (
           <div className="callout callout-gold ask-notes" data-testid="ask-notes"><IconInfo /><ul>{turn.answer.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>
         )}
@@ -228,7 +229,7 @@ export function AskDataPage() {
         onSuccess: (answer) => {
           setTurns((list) => [...list, { id: Date.now(), question, answer }]);
           setDraft('');
-          setAnnounce(`Answer: ${answer.answer}${answer.results.length ? ` ${answer.results.length === 1 ? 'One table follows' : `${answer.results.length} tables follow`}.` : ''}`);
+          setAnnounce(`Answer: ${plainAiText(answer.answer)}${answer.results.length ? ` ${answer.results.length === 1 ? 'One table follows' : `${answer.results.length} tables follow`}.` : ''}`);
         },
         onError: (e) => { const msg = friendlyError(e); setError(msg); setDraft(question); setAnnounce(msg); },
         onSettled: () => setPending(null),

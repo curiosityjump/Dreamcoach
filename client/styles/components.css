@@ -504,3 +504,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
   .btn, .card, .menu, .modal, .toast, .action-bar, input, select, textarea { border: 1px solid CanvasText; }
   button:disabled, .btn:disabled { opacity: 1; color: GrayText; border-color: GrayText; }
 }
+
+/* Text written by the AI service (AiText): paragraphs and lists, no raw markdown. */
+.ai-text > * { margin: 0; }
+.ai-text > * + * { margin-top: 0.6em; }
+.ai-text ol, .ai-text ul { padding-left: 1.4em; }
+.ai-text li + li { margin-top: 0.3em; }
+.ai-text code { font-size: 0.95em; }
