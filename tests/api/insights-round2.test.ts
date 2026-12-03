@@ -219,7 +219,8 @@ test('survey_response_rates names who has not answered one survey, as its People
   // "Fixture: after" went to Zed, Yara, Wilhelmina (all answered) and Vee (Southside Fixture, not yet).
   const out = run(ctx, 'survey_response_rates', { survey_id: f.surveyB });
   assert.deepEqual(m(out).rates[0].notAnsweredYet, [{ name: 'Vee Epsilonas', org: 'Southside Fixture' }]);
-  assert.ok(out.display!.table.rows.some((x) => x[1] === 'Not answered yet: Vee Epsilonas (Southside Fixture)'));
+  // The survey is closed (round 3: "did not answer", not "not answered yet", which suggests they still can).
+  assert.ok(out.display!.table.rows.some((x) => x[1] === 'Did not answer: Vee Epsilonas (Southside Fixture)'));
   assert.match(m(run(ctx, 'survey_response_rates', {})).caveats.join(' '), /listed by name only for one survey at a time \(pass survey_id\)/);
   db.prepare('UPDATE surveys SET anonymous = 1 WHERE id = ?').run(f.surveyB);
   try {

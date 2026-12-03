@@ -145,6 +145,16 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     };
   };
   const coachCheck = { inThisPeriod: { from: r.from, to: r.to, ...check(inPeriodAll) }, allTime: { words: 'every completed one-on-one ever recorded, whatever its date', ...check(mismatchRows) } };
+  // The most recent one-on-one before the period starts (of this coach, or anyone's): "none in the last two weeks" reads
+  // very differently when the last one was the day before the window opened, exactly N days ago.
+  const periodDays = daysBetween(r.from!, r.to) + 1;
+  const lastBefore = (() => {
+    const x = mismatchRows.filter((y) => y.at < lo).at(-1);
+    if (!x) return null;
+    const day = localDay(ctx, x.at);
+    return { day, daysAgo: daysBetween(day, today), dreamer: x.dreamer, ranBy: x.ranBy ?? 'a former team member', ...(day === addDays(r.from!, -1) ? { justBeforeTheWindow: true } : {}) };
+  })();
+  const endsToday = r.to === today;
   const few = rows.filter((x) => x.ran > 0 && x.ran < SMALL_N).map((x) => x.c.name);
   const moved = rows.filter((x) => x.offCaseload.length > 0);
   const paused = rows.filter((x) => x.notActive.length > 0);
@@ -176,6 +186,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     ...(few.length ? [`Small numbers: ${few.join(', ')} ran fewer than ${SMALL_N} one-on-ones in this period, so a difference there may be one or two sessions.`] : []),
     ...(moved.length && coachChanges ? [coachChanges] : []),
     ...(liveNow.length ? [`Group sessions live now are not counted as run, and their attendance and ratings are left out until they end: ${liveNow.flatMap((x) => x.live.map((l) => `${l.group}, “${l.title}” (${x.c.name}, started ${fmtDay(l.startedOn)}, ${plural(l.letInSoFar, 'person', 'people')} let in so far)`)).join('; ')}.`] : []),
+    ...(lastBefore?.justBeforeTheWindow ? [`Right on the line: the most recent one-on-one before this period, ${lastBefore.dreamer} with ${lastBefore.ranBy} on ${fmtDay(lastBefore.day)}${endsToday ? ` (exactly ${lastBefore.daysAgo} days ago)` : ''}, was the day before the period starts (${fmtDay(r.from!)}), so it is just outside it.${endsToday ? ` Counted inclusively (“${lastBefore.daysAgo} days ago today” as inside), it would be in.` : ''}`] : []),
     ...(rows.some((x) => x.notSeen.some((n) => n.justOutsideTheWindow)) ? [`Some dreamers listed as not seen in ${days} days had their last one-on-one exactly ${days} days ago (${fmtDay(addDays(firstSeenDay, -1))}), just outside the window: ${rows.flatMap((x) => x.notSeen.filter((n) => n.justOutsideTheWindow).map((n) => n.name)).join(', ')}.`] : []),
     'One-on-one sessions are not rated by dreamers in this app; the only session ratings are the wrap-up ratings of group sessions.',
   ];
@@ -183,7 +194,8 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
   const monthKeys = one ? [...one.byMonth.keys()].sort() : [];
   return {
     forModel: {
-      kind: 'coach_activity', period: { from: r.from, to: r.to, ...(r.defaulted ? { note: 'No start date was given, so this is the 90 days up to the end date.' } : {}) },
+      kind: 'coach_activity', period: { from: r.from, to: r.to, days: periodDays, ...(endsToday ? { words: `the last ${periodDays} calendar days, today included` } : {}), ...(r.defaulted ? { note: 'No start date was given, so this is the 90 days up to the end date.' } : {}) },
+      lastOneOnOneBeforePeriod: lastBefore ? { on: lastBefore.day, ...(endsToday ? { daysAgo: lastBefore.daysAgo } : {}), dreamer: lastBefore.dreamer, ranBy: lastBefore.ranBy, ...(lastBefore.justBeforeTheWindow ? { justBeforeTheWindow: true } : {}) } : 'none before this period',
       notSeenDays: days, notSeenMeans: `active dreamers on the caseload now with no completed one-on-one (with anyone) from ${firstSeenDay} to ${today}: the last ${days} calendar days, today included`,
       coachChanges, oneOnOnesRunBySomeoneOtherThanTheCoachNow: coachCheck,
       ...(teamTotals ? { teamTotalsForThePeriod: teamTotals } : {}),
@@ -226,7 +238,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
         data: 'Completed one-on-one sessions credited to the coach who ran them (as on each coach’s page), the caseload assigned to each coach now (with how many are active), group sessions each coach facilitated that have ended, with how many were let in and their wrap-up ratings, and shared actions chosen in their one-on-ones (private actions are not read).',
         filters: [realmLine(ctx), one ? `Coach: ${one.c.name}` : 'Every coach: the coach view, a caseload, or one-on-ones run'],
         people: `“Dreamers seen”: different dreamers in those one-on-ones. “Active, no session in ${days} days”: active dreamers on the caseload now with no completed one-on-one (with anyone) from ${fmtDay(firstSeenDay)} to ${fmtDay(today)} (${days} calendar days, today included), with the day of their last one.`,
-        dates: `${dates(r)} for sessions, group sessions and actions${r.defaulted ? ' (the last 90 days, as no start date was given)' : ''}. The caseload is as it is today.`,
+        dates: `${dates(r)} (${plural(periodDays, 'day')}, both ends included) for sessions, group sessions and actions${r.defaulted ? ' (the last 90 days, as no start date was given)' : ''}. The caseload is as it is today.${lastBefore ? ` The most recent one-on-one before this period: ${fmtDay(lastBefore.day)} (${lastBefore.dreamer} with ${lastBefore.ranBy}).` : ''}`,
         notes: [
           '“Avg group rating” is the mean of every wrap-up rating (0 to 10) given to the ended group sessions they facilitated. A session that is live now is not counted until it ends.',
           ...(teamTotals ? ['“All coaches”: one-on-ones and group sessions added up across coaches; “Dreamers seen” there counts each dreamer once, even if two coaches saw them.'] : []),
@@ -244,6 +256,8 @@ export type KpiStatusFilter = 'on_target' | 'off_target' | 'no_target' | 'no_dat
 export interface KpiOverviewArgs { ownerId?: number | null; status?: KpiStatusFilter | null; from?: string | null; to?: string | null }
 /** Days in one period of each KPI cadence, for "is the latest value older than a whole period?". */
 const CADENCE_DAYS: Record<string, number> = { weekly: 7, monthly: 31, quarterly: 92 };
+/** Most "what it counts" lines in the method notes (each KPI's description also goes to the model, uncapped). */
+const MAX_DESCRIBED = 40;
 const STATUS_WORDS: Record<KpiStatusFilter, string> = { on_target: 'On target', off_target: 'Off target', no_target: 'No target', no_data: 'No value yet' };
 const viaKpis = <T,>(fn: () => T, what: string): T => {
   try { return fn(); } catch (e) {
@@ -283,6 +297,7 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
   const ageDays = (k: Kpi) => (k.latest ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${localDay(ctx, k.latest.occurredAt)}T00:00:00Z`)) / 86400000) : 0);
   const isStale = (k: Kpi) => !!(k.due && k.latest && ageDays(k) > (CADENCE_DAYS[k.cadence] ?? 31));
   const stale = rows.filter((x) => isStale(x.k));
+  const described = rows.filter((x) => x.k.description.trim());
   const caveats = [
     ...(!rows.length ? [args.status ? `No KPI is ${STATUS_WORDS[args.status].toLowerCase()} right now.` : 'No KPIs have been set yet.'] : []),
     'On or off target compares each KPI’s latest value with its target, taking into account whether higher or lower is better, as the KPI pages do. KPIs belong to different people and roles, so they are not added together.',
@@ -295,6 +310,7 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
   return {
     forModel: {
       kind: 'kpi_overview', about: `${ABOUT_NAMES} ${ABOUT_TEXT}`, period: { from: r.from, to: r.to }, kpiCount: rows.length,
+      ...(new Set(rows.filter((x) => x.first).map((x) => localDay(ctx, x.first!.occurredAt))).size > 1 ? { firstValueDates: 'Each KPI’s first value in the period has its own date (inPeriod.first.on). When you describe change since the first value, give each KPI’s own date (or say “since its first logged value”); never sum several dates up as one month or part of a month.' } : {}),
       summary: { onTarget: count('on_target'), offTarget: count('off_target'), noTarget: count('no_target'), noValueYet: count('no_data') },
       offTargetKpis: rows.filter((x) => x.k.status === 'off_target').map((x) => `${x.k.owner.name}: ${x.k.name}`),
       byPerson,
@@ -336,7 +352,8 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
           '“Since previous value” is the trend the KPI pages show: the latest value against the one before it. “Since first value” compares the first and last value in the period. The two can differ. Better or worse depends on whether higher or lower is better for that KPI.',
           '“Progress toward target” is the KPI pages’ own figure: 100 once the target is met.',
           '“On target in period”: how many of the values logged in the period met the target. “Last on target”: the most recent value, at any date, that met it.',
-          ...rows.filter((x) => x.k.description.trim()).slice(0, 12).map((x) => `What “${x.k.name}” (${x.k.owner.name}) counts: ${clip(x.k.description, 200)}`),
+          ...described.slice(0, MAX_DESCRIBED).map((x) => `What “${x.k.name}” (${x.k.owner.name}) counts: ${clip(x.k.description, 200)}`),
+          ...(described.length > MAX_DESCRIBED ? [`What each KPI counts is shown here for ${MAX_DESCRIBED} of the ${described.length} KPIs with a description; the rest are on the KPI pages.`] : []),
         ],
       },
       caveats,
@@ -382,12 +399,19 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
       const nowValue = k?.latest?.value ?? null;
       const sinceReview: Since | null = !completed || then == null || nowValue == null ? null : nowValue === then ? 'same' : (nowValue > then) === (i.kpi.direction === 'up') ? 'better' : 'worse';
       const newValueSince = !!(completed && k?.latest && v.completedAt && k.latest.occurredAt > v.completedAt && k.latest.id !== i.entry?.id);
+      // For a KPI off target at the review: was it ever on target before it (values logged before the review, not
+      // the one recorded in it)? "Back on target" needs a yes.
+      const reviewAt = v.completedAt ?? nowOf(ctx).toISOString();
+      const offThen = i.kpi.status === 'off_target' && i.kpi.target != null && !!k;
+      const metBefore = !offThen ? null
+        : [...k!.entries].reverse().find((e) => e.occurredAt <= reviewAt && e.id !== i.entry?.id && kpis.kpiStatus(i.kpi.direction, i.kpi.target, e.value) === 'on_target') ?? null;
       return {
         kpi: i.kpi.name, unit: i.kpi.unit, target: i.kpi.target, betterWhen: i.kpi.direction === 'down' ? 'lower' : 'higher',
         before: i.before ? { value: i.before.value, on: localDay(ctx, i.before.occurredAt) } : null,
         recordedInReview: i.entry ? i.entry.value : null,
         ...(!i.entry ? { noValueRecordedInTheReview: true } : {}),
         statusThen: STATUS_WORDS[i.kpi.status as KpiStatusFilter],
+        ...(offThen ? { lastOnTargetBeforeTheReview: metBefore ? { value: metBefore.value, on: localDay(ctx, metBefore.occurredAt) } : 'never: no value logged before the review met the target' } : {}),
         ...(k ? { now: { latest: k.latest ? { value: k.latest.value, on: localDay(ctx, k.latest.occurredAt) } : null, status: STATUS_WORDS[k.status as KpiStatusFilter] } } : {}),
         ...(completed ? { sinceReview: sinceReview ?? 'no value to compare', comparedWith: i.entry ? 'the value recorded in the review' : 'the value before the review (none was recorded in it)', newValueLoggedSinceReview: newValueSince } : {}),
         ...(i.comment.trim() ? { comment: { text: clip(i.comment, 700) } } : {}),
@@ -414,7 +438,13 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
     return (ctx.db.prepare(`SELECT u.id, u.name, ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', 'coach')} ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; name: string; d: number }[])
       .filter((u) => !done.has(u.id)).map((u) => (u.d ? `${u.name} (Director)` : u.name));
   })() : null;
-  const moved = out.flatMap((x) => x.status === 'completed' ? x.kpis.filter((k) => k.now && k.now.status !== k.statusThen).map((k) => `${x.person}’s “${k.kpi}” was ${k.statusThen.toLowerCase()} at the review and is ${k.now!.status.toLowerCase()} now${k.now!.latest ? ` (${fmtValue(k.now!.latest.value, k.unit)} on ${fmtDay(k.now!.latest.on)})` : ''}`) : []);
+  // Off target at the review and on target now: "back on target" only when it had been on target before.
+  const firstTimeWords = (k: (typeof out)[number]['kpis'][number]) => {
+    if (k.statusThen !== 'Off target' || k.now?.status !== 'On target' || !('lastOnTargetBeforeTheReview' in k)) return '';
+    const b = k.lastOnTargetBeforeTheReview;
+    return typeof b === 'string' ? ', on target for the first time in the values logged (none before the review met the target)' : `, back on target (it was last on target before the review at ${fmtValue(b!.value, k.unit)} on ${fmtDay(b!.on)})`;
+  };
+  const moved = out.flatMap((x) => x.status === 'completed' ? x.kpis.filter((k) => k.now && k.now.status !== k.statusThen).map((k) => `${x.person}’s “${k.kpi}” was ${k.statusThen.toLowerCase()} at the review and is ${k.now!.status.toLowerCase()} now${k.now!.latest ? ` (${fmtValue(k.now!.latest.value, k.unit)} on ${fmtDay(k.now!.latest.on)})` : ''}${firstTimeWords(k)}`) : []);
   const caveats = [
     ...(!found ? ['No Dream Team KPI review matches this.'] : []),
     ...(found > out.length ? [`${found} reviews match; the ${out.length} most recent are included. Narrow the person or the dates to see others.`] : []),
@@ -528,9 +558,12 @@ export const IMPORTANCE_INPUT = { nice_to_have: 'low', normal: 'normal', importa
 export interface ProjectTasksArgs {
   projectId?: number | null; assigneeId?: number | null; unassigned?: boolean | null; column?: string | null; state?: 'open' | 'done' | 'all' | null;
   dateKind?: 'target' | 'deadline' | null; due?: 'missed_deadline' | 'passed_target' | 'ahead' | 'no_date' | null; dueFrom?: string | null; dueTo?: string | null; withinDays?: number | null;
-  importance?: keyof typeof IMPORTANCE_INPUT | null; label?: string | null; doneFrom?: string | null; doneTo?: string | null; includeArchived?: boolean | null; limit?: number | null;
+  importance?: keyof typeof IMPORTANCE_INPUT | null; importanceAtLeast?: keyof typeof IMPORTANCE_INPUT | null; label?: string | null; doneFrom?: string | null; doneTo?: string | null; includeArchived?: boolean | null; limit?: number | null;
 }
 const DUE_TO_STATE = { missed_deadline: 'missedDeadline', passed_target: 'pastTarget', ahead: 'ahead', no_date: 'none' } as const;
+const PRIORITY_ORDER: Record<TaskPriority, number> = { low: 0, normal: 1, high: 2, urgent: 3 };
+/** Most assigned tasks listed beside an "unassigned" look-up. */
+const MAX_ASSIGNED_ALSO = 20;
 
 export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   const today = localToday(ctx);
@@ -551,21 +584,30 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   const doneFrom = toDay(args.doneFrom, 'date'); const doneTo = toDay(args.doneTo, 'date');
   const state = args.state ?? (doneFrom || doneTo ? 'done' : 'open');
   const priority = args.importance ? IMPORTANCE_INPUT[args.importance] : null;
+  const atLeast = !priority && args.importanceAtLeast ? IMPORTANCE_INPUT[args.importanceAtLeast] : null;
   const label = args.label?.trim().toLowerCase() || null;
   const column = args.column?.trim().toLowerCase() || null;
   const all = loadTasks(ctx, today, !!args.includeArchived || args.projectId != null);
-  const hits = all.filter((t) =>
+  // Every filter but "no one assigned", so an unassigned look-up can also say what at the same filters IS assigned
+  // ("is anything critical unassigned?": no, and here is who has the critical tasks, with any missed deadline).
+  const matchesOthers = (t: TaskInfo) =>
     (args.projectId == null || t.projectId === args.projectId)
     && (args.assigneeId == null || t.assigneeId === args.assigneeId)
-    && (!args.unassigned || t.assigneeId == null)
     && (!column || t.column.toLowerCase() === column)
     && (state === 'all' || (state === 'done') === t.done)
     && (!args.dateKind || (t.dueOn != null && t.dueKind === args.dateKind))
     && (!args.due || (args.due === 'no_date' ? !t.dueOn : t.state === DUE_TO_STATE[args.due]))
     && (!dueFrom || (t.dueOn != null && t.dueOn >= dueFrom)) && (!dueTo || (t.dueOn != null && t.dueOn <= dueTo))
     && (!priority || t.priority === priority)
+    && (!atLeast || PRIORITY_ORDER[t.priority] >= PRIORITY_ORDER[atLeast])
     && (!label || t.labels.some((l) => l.toLowerCase() === label))
-    && (!doneFrom || (t.completedAt != null && t.completedAt >= localStart(ctx, doneFrom))) && (!doneTo || (t.completedAt != null && t.completedAt <= localEnd(ctx, doneTo))));
+    && (!doneFrom || (t.completedAt != null && t.completedAt >= localStart(ctx, doneFrom))) && (!doneTo || (t.completedAt != null && t.completedAt <= localEnd(ctx, doneTo)));
+  const hits = all.filter((t) => matchesOthers(t) && (!args.unassigned || t.assigneeId == null));
+  const stateRank: Record<DueState, number> = { missedDeadline: 0, pastTarget: 1, ahead: 2, none: 3, done: 4 };
+  const assignedAlso = args.unassigned ? all.filter((t) => matchesOthers(t) && t.assigneeId != null)
+    .sort((a, b) => stateRank[a.state] - stateRank[b.state] || PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority] || (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999') || a.id - b.id) : null;
+  const me = ctx.viewer.user.id;
+  const withWords = (t: TaskInfo) => (t.assigneeId === me ? `${t.assignee} (you, the Director asking)` : t.assignee);
   const limit = Math.max(1, Math.min(150, Math.round(args.limit ?? 60)));
   const shown = hits.slice(0, limit);
   if (args.unassigned) filters.push('No one assigned');
@@ -575,6 +617,7 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   if (args.due) filters.push(({ missed_deadline: 'Missed deadlines', passed_target: 'Targets passed (ready when you are)', ahead: 'Dates still ahead', no_date: 'No date' } as const)[args.due]);
   if (dueFrom || dueTo) filters.push(`Dated ${dueFrom ? `from ${fmtDay(dueFrom)}` : ''}${dueFrom && dueTo ? ' ' : ''}${dueTo ? `to ${fmtDay(dueTo)}` : ''}${dayCount ? ` (${plural(dayCount, 'day')}, both ends included)` : ''}`);
   if (priority) filters.push(`Importance: ${IMPORTANCE_WORDS[priority]}`);
+  if (atLeast) filters.push(`Importance: ${IMPORTANCE_WORDS[atLeast]} or higher`);
   if (label) filters.push(`Label: ${args.label}`);
   if (doneFrom || doneTo) filters.push(`Done ${doneFrom ? `from ${doneFrom}` : ''}${doneFrom && doneTo ? ' ' : ''}${doneTo ? `to ${doneTo}` : ''}`);
   const tops = new Map<number, string[]>();
@@ -583,6 +626,7 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   const caveats = [
     ...(!hits.length ? ['No task matches this.'] : []),
     ...(hits.length > shown.length ? [`${hits.length} tasks match; the first ${shown.length} are listed.`] : []),
+    ...(assignedAlso?.length ? [`With someone (the same filters, but assigned): ${plural(assignedAlso.length, 'task')}${assignedAlso.some((t) => t.state === 'missedDeadline') ? `, including a missed deadline: ${assignedAlso.filter((t) => t.state === 'missedDeadline').map((t) => `“${t.title}” (${IMPORTANCE_WORDS[t.priority].toLowerCase()}, with ${withWords(t)}, deadline ${fmtDay(t.dueOn!)})`).join('; ')}` : ''}.`] : []),
     projectsCaveat,
   ];
   return {
@@ -590,10 +634,17 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
       kind: 'project_tasks', about: ABOUT_NAMES, today, tasksFound: hits.length,
       ...(dueFrom || dueTo ? { datedWindow: { from: dueFrom, to: dueTo, ...(dayCount ? { days: dayCount, words: dueFrom === today ? `in the next ${plural(dayCount, 'day')} (today included)` : `${plural(dayCount, 'day')}, both ends included` } : {}) } } : {}),
       tasks: shown.map((t) => ({
-        taskId: t.id, title: t.title, project: t.project, column: t.column, done: t.done, with: t.assignee, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null,
+        taskId: t.id, title: t.title, project: t.project, column: t.column, done: t.done, with: t.assignee, ...(t.assigneeId === me ? { withTheDirectorAsking: true } : {}), date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null,
         dateState: STATE_WORDS[t.state], importance: IMPORTANCE_WORDS[t.priority], labels: t.labels, steps: t.steps.total ? `${t.steps.done} of ${t.steps.total} done` : null,
         inTopThreeOf: tops.get(t.id) ?? [], ...(t.completedAt ? { doneOn: localDay(ctx, t.completedAt) } : {}),
       })),
+      ...(assignedAlso ? {
+        assignedAtTheseFilters: {
+          words: 'The same filters without “no one assigned”: the tasks that ARE with someone. When you say these are covered, name the important ones, who has them and any missed deadline.',
+          count: assignedAlso.length,
+          tasks: assignedAlso.slice(0, MAX_ASSIGNED_ALSO).map((t) => ({ taskId: t.id, title: t.title, project: t.project, with: withWords(t), importance: IMPORTANCE_WORDS[t.priority], date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state] })),
+        },
+      } : {}),
       caveats,
     },
     display: {
@@ -702,6 +753,19 @@ export function teamIdeas(ctx: Ctx, args: { projectId?: number | null; search?: 
 
 /* ---------- Groups ---------- */
 
+/**
+ * Where a group stands today, from its sessions only. The app has no "finished" state for a group, so this never says
+ * finished: it says a session is live, it has not met, or how long ago it last met. A group's own description (written
+ * by staff) may say more, and is passed on beside it.
+ */
+function groupNow(ctx: Ctx, sessions: { status: string; startedAt: string }[]): { now: string; daysSinceLastSession?: number } {
+  if (!sessions.length) return { now: 'has not met yet' };
+  if (sessions.some((s) => s.status === 'live')) return { now: 'a session is in progress now' };
+  const last = sessions.map((s) => s.startedAt).sort().pop()!;
+  const days = Math.round((Date.parse(`${localToday(ctx)}T00:00:00Z`) - Date.parse(`${localDay(ctx, last)}T00:00:00Z`)) / 86400000);
+  return { now: `no session in progress; last met ${fmtDay(localDay(ctx, last))}, ${plural(days, 'day')} ago. The app has no “finished” mark for a group: say it has finished only if its description says so`, daysSinceLastSession: days };
+}
+
 export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): ToolOutput {
   const list = groups.listGroups(ctx.db, ctx.viewer);
   const ratingsOf = (ids: number[]) => (ctx.db.prepare(`SELECT a.rating FROM group_session_attendees a WHERE a.status = 'approved' AND a.rating IS NOT NULL AND a.session_id IN (${inList(ids)})`).all(...ids) as { rating: number }[]).map((x) => x.rating);
@@ -728,19 +792,22 @@ export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): Too
     const caveats = [
       ...(!sessions.length ? [`${g.name} has not met yet.`] : []),
       ...(smallRatings ? [`Small numbers: ${plural(sessions.length, 'session')} and ${plural(all.length, 'rating')} so far, so one person’s rating moves the average a lot.`] : []),
-      ...(sessions.some((s) => s.status === 'live') ? ['A session is in progress, so its figures can still change.'] : []),
+      ...sessions.filter((s) => s.status === 'live').map((s) => `${s.title || 'A session'} (started ${fmtDay(localDay(ctx, s.startedAt))}) is in progress, so its figures can still change: ${(who.get(s.id)?.came.length ?? s.attended) ? `${plural(who.get(s.id)?.came.length ?? s.attended, 'person', 'people')} let in so far` : 'nobody has been let in yet'}, and members not there may still join.`),
     ];
     return {
       forModel: {
-        about: ABOUT_NAMES, kind: 'group_overview', group: { groupId: g.id, name: g.name, kind: g.kind, facilitator: g.facilitator.name, org: g.org?.name ?? null, archived: !!g.archivedAt, acceptingApplications: g.accepting },
+        about: `${ABOUT_NAMES} ${ABOUT_TEXT}`, kind: 'group_overview', group: { groupId: g.id, name: g.name, kind: g.kind, facilitator: g.facilitator.name, org: g.org?.name ?? null, archived: !!g.archivedAt, acceptingApplications: g.accepting, ...(g.description.trim() ? { description: { text: clip(g.description, 400) } } : {}), ...groupNow(ctx, sessions) },
         members: members.map((p) => p.name), memberCount: members.length, applicationsWaiting: applied,
         sessionsHeld: sessions.length, averageAttendance: avg(attended), wrapUpRatings: all.length, averageWrapUpRating: avg(all),
-        sessions: sessions.map((s) => ({ sessionId: s.id, title: s.title, on: localDay(ctx, s.startedAt), status: s.status, attended: s.attended, ...(who.get(s.id) ? { cameNames: who.get(s.id)!.came, membersNotThere: who.get(s.id)!.notThere } : {}), ratings: s.ratings, averageRating: s.averageRating })),
+        sessions: sessions.map((s) => ({
+          sessionId: s.id, title: s.title, on: localDay(ctx, s.startedAt), status: s.status, attended: s.attended, ...(who.get(s.id) ? { cameNames: who.get(s.id)!.came, membersNotThere: who.get(s.id)!.notThere } : {}), ratings: s.ratings, averageRating: s.averageRating,
+          ...(s.status === 'live' ? { inProgressNow: { letInSoFar: who.get(s.id)?.came.length ?? s.attended, membersNotThereMeans: 'not let in yet: the session is still going, so they may still join' } } : {}),
+        })),
         polls: 'For poll results and comments, use group_session_feedback.', caveats,
       },
       display: {
         title: `Group: ${g.name}`,
-        table: { columns: ['Session', 'Date', 'Attended', 'Members not there', 'Ratings', 'Average rating'], rows: [...sessions.map((s) => [s.title || 'Session', fmtDay(localDay(ctx, s.startedAt)), s.attended, who.get(s.id) ? (who.get(s.id)!.notThere.join(', ') || 'None') : null, s.ratings, s.averageRating]), ['All sessions', null, avg(attended), null, all.length, avg(all)]] },
+        table: { columns: ['Session', 'Date', 'Attended', 'Members not there', 'Ratings', 'Average rating'], rows: [...sessions.map((s) => [s.title || 'Session', fmtDay(localDay(ctx, s.startedAt)), s.attended, who.get(s.id) ? (s.status === 'live' ? `In progress; not let in yet: ${who.get(s.id)!.notThere.join(', ') || 'nobody'}` : (who.get(s.id)!.notThere.join(', ') || 'None')) : null, s.ratings, s.averageRating]), ['All sessions', null, avg(attended), null, all.length, avg(all)]] },
         chart: sessions.length >= 2 ? { kind: 'bars', title: 'People at each session', unit: '', max: null, points: sessions.map((s) => ({ label: s.title || fmtDay(localDay(ctx, s.startedAt)), value: s.attended })) } : null,
         method: {
           data: 'The group page and each session page as a Director sees them: members, sessions, who was let in to each and which members were not there, and the wrap-up ratings (0 to 10). Application notes are not read.',
@@ -755,13 +822,14 @@ export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): Too
   const rows = list.map((g) => {
     const sessions = groups.getGroup(ctx.db, ctx.viewer, g.id).sessions;
     const all = ratingsOf(sessions.map((s) => s.id));
-    return { g, sessions: sessions.length, attendance: avg(sessions.map((s) => s.attended)), ratings: all.length, rating: avg(all), last: sessions.map((s) => s.startedAt).sort().pop() ?? null };
+    return { g, sessions: sessions.length, attendance: avg(sessions.map((s) => s.attended)), ratings: all.length, rating: avg(all), last: sessions.map((s) => s.startedAt).sort().pop() ?? null, now: groupNow(ctx, sessions) };
   });
+  const sharedFacilitator = [...new Map(rows.map((x) => [x.g.facilitator.name, rows.filter((y) => y.g.facilitator.name === x.g.facilitator.name)])).entries()].filter(([, list]) => list.length > 1);
   return {
     forModel: {
-      about: ABOUT_NAMES, kind: 'groups_overview',
-      groups: rows.map((x) => ({ groupId: x.g.id, name: x.g.name, kind: x.g.kind, facilitator: x.g.facilitator.name, archived: !!x.g.archivedAt, members: x.g.members, applicationsWaiting: x.g.pendingApplications, sessionsHeld: x.sessions, averageAttendance: x.attendance, wrapUpRatings: x.ratings, averageWrapUpRating: x.rating, lastSessionOn: x.last ? localDay(ctx, x.last) : null })),
-      caveats: [...(!rows.length ? ['There are no groups yet.'] : []), 'Groups differ in size and purpose, so their figures are context, not a ranking.'],
+      about: `${ABOUT_NAMES} ${ABOUT_TEXT}`, kind: 'groups_overview',
+      groups: rows.map((x) => ({ groupId: x.g.id, name: x.g.name, kind: x.g.kind, facilitator: x.g.facilitator.name, archived: !!x.g.archivedAt, members: x.g.members, applicationsWaiting: x.g.pendingApplications, sessionsHeld: x.sessions, averageAttendance: x.attendance, wrapUpRatings: x.ratings, averageWrapUpRating: x.rating, lastSessionOn: x.last ? localDay(ctx, x.last) : null, ...x.now, ...(x.g.description.trim() ? { description: { text: clip(x.g.description, 400) } } : {}) })),
+      caveats: [...(!rows.length ? ['There are no groups yet.'] : []), 'Groups differ in size and purpose, so their figures are context, not a ranking.', ...sharedFacilitator.map(([name, list]) => `${name} facilitates ${list.map((x) => x.g.name).join(' and ')}.`)],
     },
     display: {
       title: 'Groups',
@@ -788,17 +856,25 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
   // (an anonymous survey's People tab lists nobody, and neither does this).
   const one = args.surveyId != null && rows[0] ? rows[0] : null;
   const people = one ? viaKpis(() => admin.surveyResults(ctx.db, ctx.viewer, one.s.id), 'survey').people : [];
-  const notAnswered = one && !one.s.anonymous ? people.filter((p) => !p.submittedAt).map((p) => ({ name: p.name, org: p.orgName ?? 'in no org', ...(p.inProgress ? { startedButNotSubmitted: true } : {}) })) : null;
+  // A dreamer who is paused (or no longer active) is said beside their name, as the Dreamers page shows it.
+  const statusOf = ctx.db.prepare('SELECT status FROM dreamers WHERE user_id = ?');
+  const dreamerStatus = (userId: number) => (statusOf.get(userId) as { status: string } | undefined)?.status ?? null;
+  const notAnswered = one && !one.s.anonymous ? people.filter((p) => !p.submittedAt).map((p) => { const st = dreamerStatus(p.id); return { name: p.name, org: p.orgName ?? 'in no org', ...(st && st !== 'active' ? { status: st } : {}), ...(p.inProgress ? { startedButNotSubmitted: true } : {}) }; }) : null;
+  const closed = one?.s.status === 'closed';
   const tableRows: (string | number | null)[][] = [];
   for (const x of rows) {
     tableRows.push([x.s.title, 'Everyone', x.s.recipients, x.s.responses, pct(x.s.responses, x.s.recipients)]);
     if (x.audience.length > 1) for (const a of x.audience) tableRows.push([x.s.title, a.org?.name ?? 'In no org', a.recipients, a.responses, pct(a.responses, a.recipients)]);
   }
-  if (one && notAnswered) for (const p of notAnswered.slice(0, 60)) tableRows.push([one.s.title, `Not answered yet: ${p.name} (${p.org}${p.startedButNotSubmitted ? ', started' : ''})`, null, null, null]);
+  if (one && notAnswered) for (const p of notAnswered.slice(0, 60)) tableRows.push([one.s.title, `${closed ? 'Did not answer' : 'Not answered yet'}: ${p.name} (${p.org}${p.status ? `, ${p.status}` : ''}${p.startedButNotSubmitted ? ', started' : ''})`, null, null, null]);
   const whoCaveat = args.surveyId == null
     ? ['Who has not answered is listed by name only for one survey at a time (pass survey_id).']
     : one?.s.anonymous ? ['This survey is anonymous, so who has or has not answered is not shown, here or on its People tab.']
-    : notAnswered && !notAnswered.length ? ['Everyone it was sent to has answered.'] : [];
+    : notAnswered && !notAnswered.length ? ['Everyone it was sent to has answered.']
+    : [
+      ...(closed ? ['This survey is closed, so those who did not answer can no longer answer it.'] : []),
+      ...(notAnswered?.some((p) => p.status) ? [`Not active now: ${notAnswered.filter((p) => p.status).map((p) => `${p.name} (${p.status})`).join(', ')}.`] : []),
+    ];
   return {
     forModel: {
       about: ABOUT_NAMES, kind: 'survey_response_rates',

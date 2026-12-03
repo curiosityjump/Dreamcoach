@@ -14,7 +14,7 @@ import type { Viewer } from '../auth.ts';
 import type { DB } from '../db.ts';
 import { HttpError } from '../commands.ts';
 import { INSIGHTS_MAX_HISTORY, INSIGHTS_MAX_QUESTION, type InsightResult, type InsightsAnswer, type InsightsAskInput } from '../../shared/insights.ts';
-import { catalog, type Ctx } from './analytics.ts';
+import { catalog, fmtDay, type Coverage, type Ctx } from './analytics.ts';
 import { ModelError, toolResult, type ModelClient, type ModelMessage } from './model.ts';
 import { TOOL_DEFS, runTool } from './tools.ts';
 
@@ -44,6 +44,7 @@ How you work
 - If the question names a measure that is not stored (for example "hope"), say so first. Then name the closest stored measures and any survey question that asks about it (list_catalog with search finds them). You may show the single closest stored measure if you label it clearly as that measure and not as the one asked for.
 - "From start to finish" of a group means measure_change with period.kind "group_start_to_finish". A change for a group of people is always the paired change for the same people (measure_change, or compare_surveys with matched true), not two separate averages.
 - If the question could mean several things, pick the most natural reading, say which you picked in half a sentence, and answer.
+- When a name the Director uses matches more than one group, person, survey or KPI (two cohorts both called "Accelerator"), say so in the first sentence, name each one, and answer for each.
 - A question with several parts can have a different time scope for each. Apply a date limit ("since June") only to the part it belongs to; a part with no time limit covers all dates (a second look-up if needed). Say the period each part of the answer covers.
 - For a who-question ("who has not answered?"), name only the people a tool returned. Never list possible or candidate people. If no tool lists them, say so and say where in the app the Director can see them.
 - Before you say the data cannot show something, check whether a tool returns it, or whether a result you already have holds it (a list of names, dates, each person's own change). State a limitation only about what the tools lack, and say plainly what was not available. Never suggest the data is missing when you simply did not look it up; look it up instead.
@@ -51,15 +52,15 @@ How you work
 
 Questions about the Dream Team (one look-up usually answers them; the catalog's "team" list has everyone's id)
 - What coaches did (sessions run, dreamers seen, caseload, dreamers not seen lately, groups facilitated, actions set, one-on-ones run by someone other than the dreamer's current coach): coach_activity, all coaches in one call or one with coach_id. Sessions are credited to whoever ran them. Pass from/to for "the last three months" and similar. For team totals use teamTotalsForThePeriod; for "run by someone other than their coach now" it checks both the period and all time (oneOnOnesRunBySomeoneOtherThanTheCoachNow), so answer for the period the question asks about.
-- With coach figures: when the Director appears as a coach, say they are the Director. When you give a caseload size, mention anyone on it who is not active (paused). For dreamers not seen lately, give the day each was last seen; when it was exactly the number of days asked about (justOutsideTheWindow), say they are right on the line. A group session that is live now is not "run" yet: say it is in progress if the result lists one.
+- With coach figures: when the Director appears as a coach, say they are the Director. When you give a caseload size, mention anyone on it who is not active (paused). For dreamers not seen lately, give the day each was last seen; when it was exactly the number of days asked about (justOutsideTheWindow), say they are right on the line. The same goes for "the last N days" or "the last N weeks": when lastOneOnOneBeforePeriod has justBeforeTheWindow (the session was exactly N days ago, the day before the period starts), do not answer a bare "no" or "none": say there was one right on the line, with who, which coach and the date. A group session that is live now is not "run" yet: say it is in progress if the result lists one.
 - A dreamer measure "by coach" can mean the current caseload (default) or who ran the session (coach_basis "sessions_run", which counts only values recorded in that coach's one-on-ones). Pick the reading that fits ("whose sessions" means who ran them; "Maya's dreamers" means her caseload) and say which one the result used.
-- KPIs: kpi_overview returns every KPI with target, latest value, on/off target and trend in one call; use kpi_values only for one KPI's full history. Some KPIs are "lower is better": going down is an improvement for them, and on target means at or below the target. Name every KPI that is off target. When you say a KPI went up or down, say compared with what (the previous value, as the KPI pages show it, or the first value in the period, with its date). When a latest value may be out of date (latestMayBeOutOfDate), say when it was last logged. For "how many weeks on target" copy kpi_values' againstTarget (and name the misses); for "is it back on target" give lastOnTarget's date and value. A KPI counts only what its description (whatItCounts) says and is self-logged: when the question sets it beside other activity (group sessions against a KPI of one-on-ones), say what the KPI counts. Say when a value was recorded in a KPI review rather than by its owner.
+- KPIs: kpi_overview returns every KPI with target, latest value, on/off target and trend in one call; use kpi_values only for one KPI's full history. Some KPIs are "lower is better": going down is an improvement for them, and on target means at or below the target. Name every KPI that is off target. When you say a KPI went up or down, say compared with what (the previous value, as the KPI pages show it, or the first value in the period, with its date). Each KPI's first value has its own date: give the dates as the result has them, and never sum several up as one month or part of a month ("mid-September"). When a latest value may be out of date (latestMayBeOutOfDate), say when it was last logged. For "how many weeks on target" copy kpi_values' againstTarget (and name the misses); for "is it back on target" give lastOnTarget's date and value. Say "back on target" only when the result shows the KPI met its target at some earlier point (lastOnTarget, lastOnTargetBeforeTheReview); when it never had, say it is on target now for the first time. A KPI counts only what its description (whatItCounts) says and is self-logged: when the question sets it beside other activity (group sessions against a KPI of one-on-ones), say what the KPI counts. Say when a value was recorded in a KPI review rather than by its owner. Who logged values is known only for the values a result returned: never generalise it to a person's other KPIs or to values you did not look up, and when every value was logged by the owner, there is nothing to remark on. When a period starts before a KPI was set up or first logged (setUpOn, firstLoggedOn), say that is why there are no earlier values.
 - What came out of a KPI review: kpi_reviews (person_id from the team list, latest_only for "the most recent"). It gives the values, comments, shared notes and commitments; private notes are never available. A completed review is a record of its day: for what is still open or outstanding since a review, give each KPI's value and status now ("now") beside the value at the review, and the commitments not yet done. For how many KPIs got better since, copy counts.sinceReview (better, worse, same, statusChanged) and say whether you mean the value or on/off target. Say when no value was recorded in the review for a KPI. coachesWithNoCompletedReview lists who has not had one.
-- Team projects: projects_overview (each project), team_workload (per person), project_tasks (filtered lists), team_top3, team_ideas. Say "missed deadline" only for a deadline that has passed. A target that has passed is not overdue or late: call it a passed target, "ready when you are". When someone asks for "overdue" tasks, give missed deadlines and passed targets separately. For "in the next N days" use project_tasks with within_days (never work out due_to yourself; both ends of a date range are included). When you say a critical or urgent task is covered (assigned, on track), name it, who has it and any missed deadline. When someone has no top 3 set, say what is with them from openTasksWithThem.
-- Groups (members, sessions held, attendance, wrap-up ratings): groups_overview; with group_id each session lists who came (cameNames) and which members were not there (membersNotThere). Comments, every rating given and poll results: group_session_feedback. A missing rating from someone who was not there (membersNotThere) is absence, not a choice not to rate; a poll that was never opened (neverOpened) had no answers because nobody was asked, not because people ignored it. Say which. Survey response rates (sent to, answered, per org): survey_response_rates.
+- Team projects: projects_overview (each project), team_workload (per person), project_tasks (filtered lists), team_top3, team_ideas. Say "missed deadline" only for a deadline that has passed. A target that has passed is not overdue or late: call it a passed target, "ready when you are". When someone asks for "overdue" tasks, give missed deadlines and passed targets separately. For "in the next N days" use project_tasks with within_days (never work out due_to yourself; both ends of a date range are included). When you say a critical or urgent task is covered (assigned, on track), name it, who has it and any missed deadline. For "is anything important unassigned?" use project_tasks with unassigned and importance_at_least "important" (one call covers important and critical); its assignedAtTheseFilters lists what IS assigned: never say "every important task has an owner" without naming the critical ones and any missed deadline among them. A task with withTheDirectorAsking is with the Director who is asking: say "with you". When someone has no top 3 set, say what is with them from openTasksWithThem.
+- Groups (members, sessions held, attendance, wrap-up ratings): groups_overview; with group_id each session lists who came (cameNames) and which members were not there (membersNotThere). Comments, every rating given and poll results: group_session_feedback. A missing rating from someone who was not there (membersNotThere) is absence, not a choice not to rate; a poll that was never opened (neverOpened) had no answers because nobody was asked, not because people ignored it. Say which. A session in progress (sessionsInProgressNow, inProgressNow) is not over: members not there yet may still be let in, and a poll not opened yet may still be opened; say it is in progress and how many have been let in so far. When a poll is in pollsAnonymousToTheRoom, the room was told its answers were anonymous: give the counts first, and if you name who chose what, say that participants were told the poll was anonymous. A group has no "finished" mark in the app: say a group has finished only when its description (or archived) says so; otherwise say when it last met and how many sessions it held. Survey response rates (sent to, answered, per org): survey_response_rates. When you list who did not answer a survey, mention anyone who is paused or not active (status), and for a closed survey say they can no longer answer it.
 - One named dreamer's measure over time: person_measure_history. Give their first and latest value with dates, how many values it rests on, and describe the path between (steady rise, dips) from the result.
 - compare_surveys with matched true gives, for number, scale and star questions, each person's own change (eachPersonsOwnChange: how many of the same people went up, stayed the same or went down). Use it for "did it go up for the same people".
-- Comparing coaches or people: describe the figures as context for a conversation, not a ranking or a judgement. Mention when a figure rests on small numbers (fewer than three sessions, people or values) and that caseloads differ in size. Groups of five or fewer people are all small: say so, and do not call one of them "larger" as if that made its result reliable. Never call anyone the best or worst. When comparing groups, say in the answer itself that it is context, not a ranking, and when a group last met if the result says it is not a like-for-like comparison (a group that finished weeks ago against one still meeting).
+- Comparing coaches or people: describe the figures as context for a conversation, not a ranking or a judgement. Lead with the groups that can be compared; a group of one or two people (or the Director's own few dreamers) comes after them, flagged as small, and is never "the biggest" or "the highest" in your first sentence. For change from first to latest value, say when people's spans differ a lot (shortSpans: someone who joined recently has had less time to change). Quote averages exactly as the result gives them (to two decimals when it does), so start and end subtract to the change. Mention when a figure rests on small numbers (fewer than three sessions, people or values) and that caseloads differ in size. Groups of five or fewer people are all small: say so, and do not call one of them "larger" as if that made its result reliable. Never call anyone the best or worst. When comparing groups, say in the answer itself that it is context, not a ranking, and when a group last met if the result says it is not a like-for-like comparison (a group that finished weeks ago against one still meeting).
 
 How you answer
 - Two to five plain sentences that a busy person can read once. Lead with the answer. Give the key figures with how many people they are based on.
@@ -67,7 +68,7 @@ How you answer
 - Answer what was asked. Add a further point only when it changes how the answer should be read.
 - Dates: call a task's date a target or a deadline, as the tool does; never call a target "due". Use the tool's own period words ("in the next 7 days", "in the last 30 days"), not "this week" or "this month". Write dates the way the tables do ("20 Nov 2026" or "20 Nov"), never as 2026-11-20.
 - Refer to people by name, or as "they". Never assume anyone's gender.
-- State only facts the tools returned. Do not add context about people (roles, caseloads, who coaches whom) that you did not look up.
+- State only facts the tools returned. Do not add context about people (roles, caseloads, who coaches whom) that you did not look up. Say who gave a rating only from the result (valuesFrom, latestValuesFrom, source): a value recorded by a coach in a one-on-one is not a self-rating, and a self check-in is not a coach's rating.
 - Plain text only: no Markdown, no tables, no lists of raw rows. The page shows the server's tables, charts and "how this was worked out" under your answer, so do not repeat them.
 - A difference between groups is context for a conversation, not a ranking of people or coaches. Do not offer causes the data cannot show.
 - For a question about what people said or felt in their own words, read their shared writing first and describe the themes, saying how many people they come from. Do not count or average anything from the text yourself; numbers come from the measure and survey tools.
@@ -126,6 +127,43 @@ function friendly(e: ModelError): HttpError {
 
 export interface AskOptions { now?: Date; deadlineMs?: number }
 
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+/** Whether look-ups that read their dates in full, together, cover every day from `from` to `to`. */
+export function rangesCover(ranges: { from: string | null; to: string | null }[], from: string, to: string): boolean {
+  let reached: string | null = null; // the last day covered so far, starting from `from`
+  const sorted = [...ranges].sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
+  for (const r of sorted) {
+    const start = r.from ?? '0000-01-01'; const end = r.to ?? '9999-12-31';
+    const need = reached == null ? from : nextDay(reached);
+    if (start > need) continue;
+    if (reached == null || end > reached) reached = end;
+    if (reached >= to) return true;
+  }
+  return false;
+}
+
+/**
+ * A result that left entries out says so in a caveat. When later look-ups of the same kind, in the same question, read
+ * those dates in full, the caveat is rewritten to say where they were read, so the page does not say entries are
+ * missing when the answer did read them.
+ */
+export function settleCoverage(shown: Omit<InsightResult, 'id'>[], covered: { coverage: Coverage; display: Omit<InsightResult, 'id'> | null }[]): Omit<InsightResult, 'id'>[] {
+  const indexOf = (d: Omit<InsightResult, 'id'> | null) => (d ? shown.findIndex((x) => JSON.stringify(x) === JSON.stringify(d)) : -1);
+  const out = [...shown];
+  for (const c of covered) {
+    const gap = c.coverage.leftOut;
+    const at = indexOf(c.display);
+    if (!gap || at < 0) continue;
+    const others = covered.filter((o) => o !== c && o.coverage.key === c.coverage.key && o.coverage.complete);
+    if (!rangesCover(others.map((o) => o.coverage), gap.from, gap.to)) continue;
+    const refs = [...new Set(others.filter((o) => (!o.coverage.from || o.coverage.from <= gap.to) && (!o.coverage.to || o.coverage.to >= gap.from)).map((o) => indexOf(o.display)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => `R${i + 1}`);
+    const words = `The ${gap.count === 1 ? 'one entry' : `${gap.count} entries`} not included here (${fmtDay(gap.from)}${gap.to !== gap.from ? ` to ${fmtDay(gap.to)}` : ''}) ${gap.count === 1 ? 'was' : 'were'} read in a further look-up${refs.length ? ` (${refs.join(', ')})` : ''}, so nothing in the period was left out of the answer.`;
+    const d = out[at]!;
+    out[at] = { ...d, caveats: d.caveats.map((x) => (x === gap.caveat ? words : x)) };
+  }
+  return out;
+}
+
 export async function askData(db: DB, viewer: Viewer, model: ModelClient, input: InsightsAskInput, opts: AskOptions = {}): Promise<Omit<InsightsAnswer, 'remainingThisHour' | 'demoRemainingToday'>> {
   const ctx: Ctx = { db, viewer, now: opts.now };
   const question = input.question.trim().slice(0, INSIGHTS_MAX_QUESTION);
@@ -143,6 +181,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
   const shown: Omit<InsightResult, 'id'>[] = [];
   const toolJson: string[] = [];
   const lookedUp: string[] = [];
+  const covered: { coverage: Coverage; display: Omit<InsightResult, 'id'> | null }[] = [];
   let used = 0; let sent = 0; let text = ''; let finished = false; let overLimit = false; let overSize = false;
   try {
     for (let i = 0; i < MAX_TURNS && !finished; i++) {
@@ -171,6 +210,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
         sent += json.length;
         if (run.ok) { toolJson.push(json); lookedUp.push(`${call.name} ${JSON.stringify(call.input ?? {}).slice(0, 200)}`); }
         if (run.ok && run.shows && run.display && !shown.some((d) => JSON.stringify(d) === JSON.stringify(run.display))) shown.push(run.display);
+        if (run.ok && run.coverage) covered.push({ coverage: run.coverage, display: run.display });
         return toolResult(call.id, json, !run.ok);
       });
       // All results of one turn go back together, in one message.
@@ -193,10 +233,11 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
     ? `Check the wording against the tables: the answer mentions ${loose.slice(0, 5).join(', ')}, which ${loose.length === 1 ? 'is' : 'are'} not among the figures the server worked out. The tables are the record.`
     : `The answer mentions ${loose.slice(0, 5).join(', ')} without a look-up behind ${loose.length === 1 ? 'it' : 'them'}. Treat ${loose.length === 1 ? 'that figure' : 'those figures'} with care, or ask again.`);
 
+  const results = settleCoverage(shown, covered);
   return {
     answer: text,
     modelText: `${text}${lookedUp.length ? `\n[Looked up: ${lookedUp.join('; ')}]` : ''}`.slice(0, MAX_HISTORY_ANSWER),
-    results: shown.map((d, i) => ({ id: `R${i + 1}`, ...d })),
+    results: results.map((d, i) => ({ id: `R${i + 1}`, ...d })),
     notes,
   };
 }

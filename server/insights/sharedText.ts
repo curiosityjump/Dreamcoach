@@ -56,7 +56,9 @@ function capped<T extends { text: string }>(items: T[], budget = MAX_TOTAL, maxI
  * share; written entries get whatever is left (at least 12,000).
  */
 const PERSON_SHARE = { dreams: 4_000, sessions: 6_000, actions: 1_300 } as const;
-const capNote = (leftOut: number, what: string) => (leftOut > 0 ? [`${plural(leftOut, what)} more ${leftOut === 1 ? 'is' : 'are'} not included, to keep this to a readable size. Narrow the dates or the group to see them.`] : []);
+/** Plurals that are not "add an s". */
+const PLURALS: Record<string, string> = { entry: 'entries', 'comment or answer': 'comments or answers' };
+const capNote = (leftOut: number, what: string) => (leftOut > 0 ? [`${plural(leftOut, what, PLURALS[what])} more ${leftOut === 1 ? 'is' : 'are'} not included, to keep this to a readable size. Narrow the dates or the group to see them.`] : []);
 const realmLine = (ctx: Ctx) => (ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)');
 const PRIVATE_LINE = 'Only what is shared with staff: entries a dreamer marked private, notes on private values, and anything on an Only-me dream are not read, exactly as on the dreamer’s page.';
 
@@ -114,13 +116,16 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   const writers = new Set(all.map((w) => w.dreamerId)).size;
   const writersAny = new Set(everything.map((w) => w.dreamerId)).size;
   const unmatched = terms.filter((t) => !all.some((w) => w.matched?.includes(t)));
+  // Entries come newest first, so the ones left out are the oldest: say which days they span, so a second look-up can read them.
+  const leftOutRange = leftOut ? { from: all[all.length - 1]!.on, to: all[kept.length]!.on } : null;
+  const leftOutCaveat = leftOutRange ? `${plural(leftOut, 'entry', 'entries')} more ${leftOut === 1 ? 'is' : 'are'} not included here (written ${fmtDay(leftOutRange.from)}${leftOutRange.to !== leftOutRange.from ? ` to ${fmtDay(leftOutRange.to)}` : ''}), to keep this to a readable size. A look-up for those dates reads them.` : null;
   const caveats = [
     ...cohort.notes,
     ...(!cohort.people.length ? ['Nobody matches these filters.'] : []),
     ...(cohort.people.length && !all.length ? [`Nobody in this group shared anything in writing${from || to ? ' in this period' : ''}${terms.length ? ` that mentions ${terms.length > 1 ? 'any of ' : ''}${quoted}` : ''}.`] : []),
     ...(terms.length ? [`This is a word search (${quoted}, each at the start of a word). Writing on the same theme in other words is not found, so ${plural(writers, 'person', 'people')} is how many mentioned these words, not how many wrote about the theme. ${plural(writersAny, 'person', 'people')} shared ${everything.length === 1 ? 'an entry' : `${everything.length} entries`} in all in this period; to be sure of a theme, read them without a search (in shorter periods if they do not fit) or search more words.`] : []),
     ...smallNote(writers),
-    ...capNote(leftOut, 'entry'),
+    ...(leftOutCaveat ? [leftOutCaveat] : []),
     ...(all.length ? ['These are the people who chose to write and share something, not everyone in the group.'] : []),
   ];
   const dates = from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}, by the day each entry was written.` : 'All dates, newest first.';
@@ -130,7 +135,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       ...(terms.length
         ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}) }
         : { peopleWhoShared: writers, entriesFound: all.length }),
-      entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut } : {}), from, to,
+      entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut, leftOutWereWritten: leftOutRange, readTheRestWith: `the same look-up with to: ${leftOutRange!.to}${from ? ` and from: ${from}` : ''}` } : {}), from, to,
       writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), text: w.text })), caveats,
     },
     display: {
@@ -147,6 +152,11 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
         notes: [`At most ${MAX_ITEMS} entries and ${MAX_TEXT} characters each are passed on; longer entries are shortened.`],
       },
       caveats,
+    },
+    // So the answer can say when a later look-up in the same question read the entries this one left out.
+    coverage: {
+      key: JSON.stringify(['shared_writing', args.cohort ?? {}, writtenBy, terms]), from, to, complete: !leftOut,
+      ...(leftOutRange && leftOutCaveat ? { leftOut: { ...leftOutRange, count: leftOut, caveat: leftOutCaveat } } : {}),
     },
   };
 }
@@ -271,6 +281,8 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   const ratings: { sid: number; session: string; on: string; name: string; rating: number; leftAComment: boolean }[] = [];
   // Who was there and who was not, per session, so a missing rating is not mistaken for someone choosing not to rate.
   const presence = new Map<number, { came: string[]; cameButDidNotRate: string[]; membersNotThere: string[] }>();
+  // Polls the room was told are anonymous. The session page still shows a Director who chose what; the answer should say so.
+  const anonymousPolls = new Map<string, string[]>();
   for (const s of picked) {
     let room;
     try { room = groups.getSession(ctx.db, ctx.viewer, s.id); } catch (e) { if (e instanceof HttpError) continue; throw e; }
@@ -290,11 +302,15 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       if (b.poll) pollRuns.push({ session: label, on: s.day, poll: b.title, kind: b.poll.kind, opened: b.poll.state !== 'ready' || !!b.poll.openedAt, answered: b.poll.answered, eligible: b.poll.eligible });
       const res = b.poll?.results;
       if (!b.poll || !res) continue;
+      const opened = b.poll.state !== 'ready' || !!b.poll.openedAt;
+      // A poll never opened has no results to show: it is listed once, as never opened (pollsInThePlan), not as "0 of 0".
+      if (!opened && b.poll.answered === 0) continue;
+      if (b.poll.anonymous && b.poll.answered > 0) anonymousPolls.set(b.title, [...(anonymousPolls.get(b.title) ?? []), label]);
       if (b.poll.kind === 'text') {
         for (const t of res.texts) items.push({ session: label, on: s.day, kind: 'poll answer', name: t.names?.join(', ') ?? null, prompt: b.title, rating: null, text: clean(t.text) });
       } else {
         polls.push({
-          session: label, on: s.day, poll: b.title, kind: b.poll.kind, state: b.poll.state, opened: b.poll.state !== 'ready' || !!b.poll.openedAt, answered: b.poll.answered, eligible: b.poll.eligible, average: res.average,
+          session: label, on: s.day, poll: b.title, kind: b.poll.kind, state: b.poll.state, opened, answered: b.poll.answered, eligible: b.poll.eligible, average: res.average,
           counts: (b.poll.kind === 'scale' ? res.distribution.filter((d) => d.count).map((d) => ({ answer: String(d.value), count: d.count, ...(d.names ? { names: d.names } : {}) })) : res.counts.map((c) => ({ answer: c.label, count: c.count, ...(c.names ? { names: c.names } : {}) }))),
         });
       }
@@ -304,26 +320,44 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   // Polls grouped by title: never opened, opened with no answers.
   const byTitle = (list: typeof pollRuns) => [...new Map(list.map((p) => [p.poll, list.filter((x) => x.poll === p.poll)])).entries()];
   const sessionsWords = (list: typeof pollRuns) => list.map((p) => p.session).join(', ');
-  const notOpened = byTitle(pollRuns.filter((p) => !p.opened));
+  // A poll not opened in a session that is still going may yet be opened: "not opened yet", not "never opened".
+  const liveLabels = new Set(picked.filter((s) => s.live).map((s) => s.title));
+  const notOpened = byTitle(pollRuns.filter((p) => !p.opened && !liveLabels.has(p.session)));
+  const notOpenedYet = byTitle(pollRuns.filter((p) => !p.opened && liveLabels.has(p.session)));
   const openedUnanswered = byTitle(pollRuns.filter((p) => p.opened && p.answered === 0));
   const anyAnswer = pollRuns.some((p) => p.answered > 0);
-  const notThereAny = picked.some((s) => (presence.get(s.id)?.membersNotThere.length ?? 0) > 0);
+  const liveSessions = picked.filter((s) => s.live);
+  const notThereAny = picked.some((s) => !s.live && (presence.get(s.id)?.membersNotThere.length ?? 0) > 0);
+  // The model is told which fields to read; the Director's page gets the same point in plain words.
+  const NOT_THERE_MODEL = 'A member with no rating for a session may simply not have been there: membersNotThere lists who was absent, and cameButDidNotRate who came and gave no rating.';
+  const NOT_THERE_PLAIN = 'A member with no rating for a session may not have been there: the table marks who was not there, and who came but did not rate.';
+  const liveWords = liveSessions.map((s) => {
+    const n = presence.get(s.id)?.came.length ?? 0;
+    return `${s.title} (${fmtDay(s.day)}) is in progress now: ${n ? `${plural(n, 'person', 'people')} let in so far` : 'nobody has been let in yet'}, so it has no ratings or poll answers yet${n ? ' beyond what is shown' : ''}, and members not there may still join.`;
+  });
+  const anonWords = [...anonymousPolls.entries()].map(([title, list]) => `The poll “${title}” (${list.join(', ')}) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous.`);
   const caveats = [
     ...g.notes,
     ...(!g.sessions.length ? [`${g.name} has no sessions yet.`] : []),
     ...(g.sessions.length && !items.length && !anyAnswer ? [`Nobody left a comment with a rating${pollRuns.length ? ' and no poll has any answers' : ''} in these sessions.`] : []),
     ...notOpened.map(([title, list]) => `The poll “${title}” was in the plan but never opened in ${sessionsWords(list)}, so there are no answers to it: nobody was asked, which is not the same as nobody answering.`),
+    ...notOpenedYet.map(([title, list]) => `The poll “${title}” has not been opened yet in ${sessionsWords(list)}, which is still in progress, so it has no answers so far.`),
     ...openedUnanswered.map(([title, list]) => `The poll “${title}” was opened but nobody answered it in ${sessionsWords(list)}.`),
-    ...(notThereAny ? ['A member with no rating for a session may simply not have been there: membersNotThere lists who was absent, and cameButDidNotRate who came and gave no rating.'] : []),
+    ...liveWords,
+    ...anonWords,
+    ...(notThereAny ? [NOT_THERE_PLAIN] : []),
     ...(args.sessionId == null && g.sessions.length > 12 ? ['Only the latest 12 sessions are read.'] : []),
     ...capNote(leftOut, 'comment or answer'),
   ];
+  const modelCaveats = caveats.map((c) => (c === NOT_THERE_PLAIN ? NOT_THERE_MODEL : c));
   return {
     forModel: {
       about: ABOUT_TEXT, group: { id: g.id, name: g.name, kind: g.kind }, sessionsRead: picked.map((s) => ({ id: s.id, title: s.title, on: s.day })),
       written: kept.map((k) => ({ session: k.session, on: k.on, kind: k.kind, name: k.name, ...(k.prompt ? { poll: k.prompt } : {}), ...(k.rating != null ? { rating: k.rating } : {}), text: k.text })),
       polls: polls.map(({ on: _on, ...p }) => p),
-      pollsInThePlan: pollRuns.map(({ on: _on, ...p }) => ({ ...p, ...(p.opened ? {} : { neverOpened: true }) })),
+      pollsInThePlan: pollRuns.map(({ on: _on, ...p }) => ({ ...p, ...(p.opened ? {} : liveLabels.has(p.session) ? { notOpenedYetSessionInProgress: true } : { neverOpened: true }) })),
+      ...(anonymousPolls.size ? { pollsAnonymousToTheRoom: [...anonymousPolls.keys()] } : {}),
+      ...(liveSessions.length ? { sessionsInProgressNow: liveSessions.map((s) => ({ session: s.title, on: s.day, letInSoFar: presence.get(s.id)?.came.length ?? 0, membersNotLetInYet: presence.get(s.id)?.membersNotThere ?? [] })) } : {}),
       ratingsGiven: picked.map((s) => {
         const mine = ratings.filter((r) => r.sid === s.id);
         const who = presence.get(s.id);
@@ -332,7 +366,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
           ...(who ? { came: who.came.length, cameButDidNotRate: who.cameButDidNotRate, membersNotThere: who.membersNotThere } : {}),
         };
       }).filter((x) => x.ratings.length || ('came' in x && x.came)),
-      caveats,
+      caveats: modelCaveats,
     },
     display: {
       title: `Comments and poll answers: ${g.name}`,
@@ -344,8 +378,8 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
           ...polls.flatMap((p) => p.counts.map((c) => [`${p.session} (${fmtDay(p.on)})`, c.names?.join(', ') || '—', `Poll: ${p.poll}`, `${c.answer}: ${c.count} of ${p.answered}`])),
           ...ratings.filter((r) => !r.leftAComment).map((r) => [`${r.session} (${fmtDay(r.on)})`, r.name, `Rated ${r.rating}`, '(no comment)']),
           // Polls with no answers still get a row, so the table shows they were not run (or not answered).
-          ...pollRuns.filter((p) => p.answered === 0).map((p) => [`${p.session} (${fmtDay(p.on)})`, '—', `Poll: ${p.poll}`, p.opened ? `Opened, 0 of ${p.eligible} answered` : 'Never opened in this session (no answers)']),
-          ...picked.flatMap((s) => (presence.get(s.id)?.membersNotThere ?? []).map((n) => [`${s.title} (${fmtDay(s.day)})`, n, 'Not there', '(member, not at this session)'])),
+          ...pollRuns.filter((p) => p.answered === 0).map((p) => [`${p.session} (${fmtDay(p.on)})`, '—', `Poll: ${p.poll}`, p.opened ? `Opened, 0 of ${p.eligible} answered` : liveLabels.has(p.session) ? 'Not opened yet (the session is still in progress)' : 'Never opened in this session (no answers)']),
+          ...picked.flatMap((s) => (presence.get(s.id)?.membersNotThere ?? []).map((n) => [`${s.title} (${fmtDay(s.day)})`, n, s.live ? 'Not let in yet' : 'Not there', s.live ? '(member; the session is still in progress)' : '(member, not at this session)'])),
         ],
       },
       chart: null,

@@ -139,7 +139,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'kpi_values',
-      description: 'Every logged value of ONE Dream Team KPI with dates, target, mean, lowest and highest, whether each value met the target, how many did (againstTarget, with the misses), and which values were recorded in a KPI review rather than by the owner. For how the team’s KPIs are doing (several KPIs, or on/off target), use kpi_overview instead: it returns them all in one look-up.',
+      description: 'Every logged value of ONE Dream Team KPI with dates, target, mean, lowest and highest, whether each value met the target, how many did (againstTarget, with the misses), and which values were recorded in a KPI review rather than by the owner, and when the KPI was set up and first logged. For how the team’s KPIs are doing (several KPIs, or on/off target), use kpi_overview instead: it returns them all in one look-up.',
       input_schema: { type: 'object', required: ['kpi_id'], properties: { kpi_id: { type: 'integer', description: 'A KPI id from the catalog.' }, from: daySchema('First day'), to: daySchema('Last day') } },
     },
     schema: z.object({ kpi_id: id, from: day, to: day }),
@@ -196,7 +196,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'group_session_feedback',
-      description: 'For a Dream Circle or Accelerator group: the comments people left with their session ratings, every rating, their written poll answers, and how choice and scale polls were answered, with names, as the session page shows a Director. Also, per session, who came but did not rate and which members were not there, and every poll in the plan with whether it was ever opened. Latest 12 sessions, or one session by id.',
+      description: 'For a Dream Circle or Accelerator group: the comments people left with their session ratings, every rating, their written poll answers, and how choice and scale polls were answered, with names, as the session page shows a Director. Also, per session, who came but did not rate and which members were not there, and every poll in the plan with whether it was ever opened, which polls the room was told were anonymous, and any session still in progress (with how many have been let in). Latest 12 sessions, or one session by id.',
       input_schema: { type: 'object', required: ['group_id'], properties: { group_id: { type: 'integer', description: 'A group id from the catalog.' }, session_id: { type: 'integer', description: 'One session of that group.' } } },
     },
     schema: z.object({ group_id: id, session_id: id.nullish() }),
@@ -206,7 +206,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'coach_activity',
-      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), the dreamers seen by name, any of them who are not on that coach’s caseload now (with their current coach), caseload size now with how many are active and who is paused, active dreamers on the caseload with no session in the last not_seen_days calendar days (with the day of their last session), sessions in progress, ended group sessions they facilitated with attendance and average wrap-up rating (and any live now, separately), actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). With several coaches it also gives team totals for the period (teamTotalsForThePeriod). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately", and "were any one-on-ones run by someone other than the dreamer’s current coach": that check is given for the period AND for all time (oneOnOnesRunBySomeoneOtherThanTheCoachNow), so no other tool is needed.',
+      description: 'What each coach did in a period, in one look-up (or one coach with coach_id): one-on-ones they RAN (credited to whoever ran the session, even if the dreamer has since moved coach), the dreamers seen by name, any of them who are not on that coach’s caseload now (with their current coach), caseload size now with how many are active and who is paused, active dreamers on the caseload with no session in the last not_seen_days calendar days (with the day of their last session), the most recent one-on-one before the period (who, with whom, when, and whether it falls right on the line), sessions in progress, ended group sessions they facilitated with attendance and average wrap-up rating (and any live now, separately), actions set in their sessions, and the figures on their coach page today (participation, CARE change, commitment, satisfaction, dream progress, follow-through). With several coaches it also gives team totals for the period (teamTotalsForThePeriod). Use it for "which coach ran the most sessions", "how is Maya doing", "who has dreamers not seen lately", and "were any one-on-ones run by someone other than the dreamer’s current coach": that check is given for the period AND for all time (oneOnOnesRunBySomeoneOtherThanTheCoachNow), so no other tool is needed.',
       input_schema: {
         type: 'object',
         properties: {
@@ -268,7 +268,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'project_tasks',
-      description: 'Team project tasks matching filters, each with project, column, who it is with, date, whether the date is a target or a deadline and its state (missed deadline / target passed / ahead), importance, labels, checklist progress and whose top 3 it is in. Open tasks unless state says otherwise. Filters combine.',
+      description: 'Team project tasks matching filters, each with project, column, who it is with, date, whether the date is a target or a deadline and its state (missed deadline / target passed / ahead), importance, labels, checklist progress and whose top 3 it is in. Open tasks unless state says otherwise. Filters combine. With unassigned, it also lists the tasks at the same filters that ARE with someone (assignedAtTheseFilters), with any missed deadline, so "nothing important is unassigned" can name who has the important ones.',
       input_schema: {
         type: 'object',
         properties: {
@@ -281,7 +281,8 @@ const TOOLS = [
           due: { type: 'string', enum: ['missed_deadline', 'passed_target', 'ahead', 'no_date'], description: 'missed_deadline: open, deadline before today. passed_target: open, target before today (ready when you are; not overdue). ahead: today or later. no_date.' },
           within_days: { type: 'integer', minimum: 1, maximum: 366, description: 'Dated from today to today + N − 1, both ends included: 7 means "in the next 7 days" (today and the six days after it). Use this instead of working out due_from/due_to yourself.' },
           due_from: daySchema('Dated on or after this day (included)'), due_to: daySchema('Dated on or before this day (included: due_from 3 Dec to due_to 9 Dec is 7 days)'),
-          importance: { type: 'string', enum: ['nice_to_have', 'normal', 'important', 'critical'] },
+          importance: { type: 'string', enum: ['nice_to_have', 'normal', 'important', 'critical'], description: 'Only tasks of exactly this importance.' },
+          importance_at_least: { type: 'string', enum: ['normal', 'important', 'critical'], description: 'Only tasks of this importance or higher: "important" covers important and critical in one call.' },
           label: { type: 'string', description: 'Tasks with this label.' },
           done_from: daySchema('Done on or after this day'), done_to: daySchema('Done on or before this day'),
           include_archived: { type: 'boolean', description: 'Also tasks in archived projects.' },
@@ -292,12 +293,12 @@ const TOOLS = [
     schema: z.object({
       project_id: id.nullish(), assignee_id: id.nullish(), unassigned: z.boolean().nullish(), column: z.string().max(60).nullish(), state: z.enum(['open', 'done', 'all']).nullish(),
       date_kind: z.enum(['target', 'deadline']).nullish(), due: z.enum(['missed_deadline', 'passed_target', 'ahead', 'no_date']).nullish(), due_from: day, due_to: day, within_days: z.number().int().min(1).max(366).nullish(),
-      importance: z.enum(['nice_to_have', 'normal', 'important', 'critical', 'low', 'high', 'urgent']).nullish(), label: z.string().max(40).nullish(), done_from: day, done_to: day,
+      importance: z.enum(['nice_to_have', 'normal', 'important', 'critical', 'low', 'high', 'urgent']).nullish(), importance_at_least: z.enum(['normal', 'important', 'critical', 'high', 'urgent']).nullish(), label: z.string().max(40).nullish(), done_from: day, done_to: day,
       include_archived: z.boolean().nullish(), limit: z.number().int().min(1).max(150).nullish(),
     }),
     run: (ctx, x) => team.projectTasks(ctx, {
       projectId: x.project_id, assigneeId: x.assignee_id, unassigned: x.unassigned, column: x.column, state: x.state, dateKind: x.date_kind, due: x.due, dueFrom: x.due_from, dueTo: x.due_to, withinDays: x.within_days,
-      importance: x.importance, label: x.label, doneFrom: x.done_from, doneTo: x.done_to, includeArchived: x.include_archived, limit: x.limit,
+      importance: x.importance, importanceAtLeast: x.importance_at_least, label: x.label, doneFrom: x.done_from, doneTo: x.done_to, includeArchived: x.include_archived, limit: x.limit,
     }),
   }),
   tool({
@@ -330,7 +331,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'groups_overview',
-      description: 'Dream Circle and Accelerator groups as the Groups pages show a Director. Without group_id: every group with facilitator, members, sessions held, average attendance and average wrap-up rating. With group_id: its members by name, and each session with date, attendance, number of ratings and average rating. For comments and poll results, use group_session_feedback.',
+      description: 'Dream Circle and Accelerator groups as the Groups pages show a Director. Without group_id: every group with facilitator, description, members, sessions held, when it last met (or a session in progress now), average attendance and average wrap-up rating. With group_id: its members by name, and each session with date, attendance, number of ratings and average rating. For comments and poll results, use group_session_feedback.',
       input_schema: { type: 'object', properties: { group_id: { type: 'integer', description: 'One group, by id from the catalog.' } } },
     },
     schema: z.object({ group_id: id.nullish() }),
@@ -340,7 +341,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'survey_response_rates',
-      description: 'Response rates of sent surveys: how many people each was sent to, how many answered, and the rate, overall and per org. All sent surveys, or one with survey_id; with survey_id it also names who has not answered yet (notAnsweredYet, with their org), as the survey’s People tab does, unless the survey is anonymous.',
+      description: 'Response rates of sent surveys: how many people each was sent to, how many answered, and the rate, overall and per org. All sent surveys, or one with survey_id; with survey_id it also names who has not answered yet (notAnsweredYet, with their org and whether they are paused), as the survey’s People tab does, unless the survey is anonymous.',
       input_schema: { type: 'object', properties: { survey_id: { type: 'integer', description: 'One survey, by id from the catalog.' } } },
     },
     schema: z.object({ survey_id: id.nullish() }),
@@ -351,7 +352,7 @@ const TOOLS = [
 export const TOOL_DEFS: ToolDef[] = TOOLS.map((t) => t.def);
 export const TOOL_NAMES = TOOLS.map((t) => t.def.name);
 
-export interface ToolRun { ok: boolean; forModel: unknown; display: ToolOutput['display']; shows: boolean }
+export interface ToolRun { ok: boolean; forModel: unknown; display: ToolOutput['display']; shows: boolean; coverage?: ToolOutput['coverage'] }
 
 /** Run one tool call from the model. Never throws for a bad request: the model gets a plain message instead. */
 export function runTool(ctx: Ctx, name: string, input: unknown): ToolRun {
@@ -364,7 +365,7 @@ export function runTool(ctx: Ctx, name: string, input: unknown): ToolRun {
   }
   try {
     const out = t.run(ctx, parsed.data);
-    return { ok: true, forModel: out.forModel, display: out.display, shows: t.shows };
+    return { ok: true, forModel: out.forModel, display: out.display, shows: t.shows, ...(out.coverage ? { coverage: out.coverage } : {}) };
   } catch (e) {
     if (e instanceof a.AnalyticsError) return { ok: false, forModel: { error: e.message }, display: null, shows: false };
     throw e;
