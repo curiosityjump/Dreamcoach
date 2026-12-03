@@ -15,7 +15,8 @@
 import type { DB } from '../db.ts';
 import type { Viewer } from '../auth.ts';
 import { HAS_VIEW, parseViews } from '../auth.ts';
-import type { Role } from '../../shared/types.ts';
+import type { KpiDirection, Role } from '../../shared/types.ts';
+import { kpiStatus } from '../kpis.ts';
 import { staffScope } from '../privacy.ts';
 import * as q from '../queries.ts';
 import * as admin from '../admin.ts';
@@ -710,7 +711,11 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const cohort = resolveCohort(ctx, s.spec);
     const obs = observations(ctx, m, cohort.people, source, cohort.group, cohort.sessionIds);
     const notActive = cohort.people.filter((p) => (status.get(p.dreamerId)?.status ?? 'active') !== 'active').map((p) => `${p.name} (${status.get(p.dreamerId)!.status})`);
-    const base = { ...s, dreamerIds: cohort.people.map((p) => p.dreamerId), people: cohort.people.length, notActive };
+    // A group's last meeting: a group that last met long ago is not being compared "right now" with one still meeting.
+    const g = cohort.group;
+    const lastMet = g && g.sessions.length ? (g.sessions.some((x) => x.live) ? null : g.finish) : null;
+    const meeting = g ? { sessionsHeld: g.sessions.length, ...(g.sessions.some((x) => x.live) ? { sessionLiveNow: true } : {}), ...(lastMet ? { lastSessionEndedOn: lastMet, daysSinceLastSession: Math.round((Date.parse(`${today.slice(0, 10)}T00:00:00Z`) - Date.parse(`${lastMet}T00:00:00Z`)) / 86400000) } : {}) } : null;
+    const base = { ...s, dreamerIds: cohort.people.map((p) => p.dreamerId), people: cohort.people.length, notActive, meeting };
     if (mode === 'latest') {
       const latest = cohort.people.map((p) => ({ p, o: latestAt(obs.get(p.dreamerId)!, today) }));
       const used = latest.filter((x): x is { p: Person; o: Obs } => !!x.o);
@@ -726,6 +731,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const nums = changeNumbers(pairUp(cohort.people, obs, { kind: 'first_to_last' }, MEASURES[m].label.toLowerCase()).pairs);
     return { ...base, n: nums.n, value: nums.meanChange, stale: [] as string[], noValue: [] as { name: string; joinedOn: string | null }[], cells: [fixed1(nums.meanStart), fixed1(nums.meanEnd), signed1(nums.meanChange)] as (string | null)[], model: { peopleWithBothValues: nums.n, meanAtStart: nums.meanStart, meanAtEnd: nums.meanEnd, meanChange: nums.meanChange, ...(notActive.length ? { notActiveButCounted: notActive } : {}) } };
   });
+  if (args.by === 'group') for (const r of rows) if (r.meeting) notes.push(`${r.name}: ${r.meeting.sessionLiveNow ? 'a session is live now' : r.meeting.lastSessionEndedOn ? `last met on ${fmtDay(r.meeting.lastSessionEndedOn)}` : 'has not met yet'} (${plural(r.meeting.sessionsHeld, 'session')} so far).`);
   // Someone counted in more than one row (two orgs, two groups, or seen by two coaches).
   const rowCount = new Map<number, number>();
   for (const r of rows) for (const id of r.dreamerIds) rowCount.set(id, (rowCount.get(id) ?? 0) + 1);
@@ -739,6 +745,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const noValue = rows.flatMap((r) => r.noValue);
     const joinedRecently = noValue.filter((x) => x.joinedOn && x.joinedOn >= staleBefore.slice(0, 10));
     const notActive = rows.filter((r) => r.notActive.length);
+    const lastMetLongAgo = rows.filter((r) => r.meeting && 'daysSinceLastSession' in r.meeting && r.meeting.daysSinceLastSession! > STALE_DAYS);
+    const notMet = rows.filter((r) => r.meeting && !r.meeting.sessionsHeld);
     return [
       ...(!rows.length ? [`There are no ${args.by === 'coach' ? (basis === 'sessions_run' ? 'coaches who ran one-on-ones' : 'coaches with dreamers') : `${args.by}s`} to compare.`] : []),
       ...(small.length ? [`Small groups (fewer than ${SMALL_N} people with a value): ${small.join(', ')}. A difference there may be one person.`] : []),
@@ -748,6 +756,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(stale.length ? [`“Latest” is each person’s most recent value, and some are more than ${STALE_DAYS} days old: ${stale.map((r) => `${r.name}: ${r.stale.join(', ')}`).join('; ')}.`] : []),
       ...(notActive.length ? [`Counted although not active now: ${notActive.map((r) => `${r.name}: ${r.notActive.join(', ')}`).join('; ')}.`] : []),
       ...directorRows.map((r) => `${r.name} is the Director, not a staff coach, and is in this comparison for the dreamers they coach.`),
+      ...(lastMetLongAgo.length ? [`Not a like-for-like “right now” comparison: ${lastMetLongAgo.map((r) => `${r.name} last met on ${fmtDay(r.meeting!.lastSessionEndedOn!)} (${r.meeting!.daysSinceLastSession} days ago${r.meeting!.sessionsHeld ? `, after ${plural(r.meeting!.sessionsHeld, 'session')}` : ''})`).join('; ')}, so its members’ latest values may date from during or soon after its sessions, while a group still meeting has newer ones. Say when each group last met.`] : []),
+      ...(notMet.length ? [`Not met yet: ${notMet.map((r) => r.name).join(', ')}, so its members’ values come from before the group.`] : []),
       ...(args.by !== 'coach' ? (inSeveral ? [`${plural(inSeveral, 'person', 'people')} belong${inSeveral === 1 ? 's' : ''} to more than one ${args.by} and ${inSeveral === 1 ? 'is' : 'are'} counted in each.`] : [])
         : basis === 'sessions_run' ? ['By who ran the session: each coach’s row holds the dreamers they ran a completed one-on-one with (whoever coaches them now), and only values recorded in those one-on-ones. A dreamer seen by two coaches is in both rows; self check-ins belong to no coach and are left out.']
         : ['By current caseload: dreamers are counted under the coach assigned to them now, whoever coached them earlier.']),
@@ -756,7 +766,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   })();
   const what = args.by === 'org' ? 'Org' : args.by === 'group' ? 'Group' : 'Coach';
   return {
-    forModel: { measure: m, scale: scaleText(m), by: args.by, ...(basis ? { byCoach: basis === 'sessions_run' ? 'by who ran the session' : 'by current caseload' } : {}), mode, rows: rows.map((r) => ({ name: r.name, ...(directorRows.includes(r) ? { role: 'Director' } : {}), peopleInCohort: r.people, ...r.model })), caveats },
+    forModel: { measure: m, scale: scaleText(m), by: args.by, ...(basis ? { byCoach: basis === 'sessions_run' ? 'by who ran the session' : 'by current caseload' } : {}), mode, rows: rows.map((r) => ({ name: r.name, ...(directorRows.includes(r) ? { role: 'Director' } : {}), ...(r.meeting ? { groupMeetings: r.meeting } : {}), peopleInCohort: r.people, ...r.model })), caveats },
     display: {
       title: `${mode === 'latest' ? MEASURES[m].label : `Change in ${MEASURES[m].label.toLowerCase()}`} by ${what.toLowerCase()}`,
       table: { columns: mode === 'latest' ? [what, 'People', 'Average', 'Median', 'Lowest', 'Highest', 'Latest values dated'] : [what, 'People with both values', 'Average at start', 'Average at end', 'Average change'], rows: rows.map((r) => [directorRows.includes(r) ? `${r.name} (Director)` : r.name, `${r.n} of ${r.people}`, ...r.cells]) },
@@ -902,25 +912,42 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
   if (!k || !kpiRoleHeld(k)) throw new AnalyticsError(`There is no KPI with id ${args.kpiId}. Use an id from the catalog.`);
   const from = toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
   // Values and dates only: the note beside a KPI value is free text and is not selected.
-  const all = ctx.db.prepare('SELECT value, occurred_at AS at FROM kpi_entries WHERE kpi_id = ? ORDER BY occurred_at, id').all(k.id) as { value: number; at: string }[];
+  // Who logged each value (the owner, or a Director in a KPI review) is shown beside it on the KPI page.
+  const all = ctx.db.prepare('SELECT e.value, e.occurred_at AS at, e.source, b.name AS by FROM kpi_entries e LEFT JOIN users b ON b.id = e.created_by WHERE e.kpi_id = ? ORDER BY e.occurred_at, e.id').all(k.id) as { value: number; at: string; source: string; by: string | null }[];
   const inRange = all.filter((e) => (!from || e.at >= dayStart(from)) && (!to || e.at <= dayEnd(to)));
   const entries = inRange.slice(-60);
   const s = stats(entries.map((e) => e.value));
   const first = entries[0]; const last = entries[entries.length - 1];
   const unit = k.unit ? ` ${k.unit}` : '';
-  const caveats = [...(!entries.length ? ['No values have been logged for this KPI in this period.'] : []), ...(inRange.length > entries.length ? ['Only the latest 60 values are shown.'] : []), 'A KPI is one person’s own measure, logged by them (or in a KPI review).'];
+  // On target value by value, by the KPI pages' own rule, so "how many weeks on target" is the server's count.
+  const met = (v: number) => kpiStatus(k.direction as KpiDirection, k.target, v) === 'on_target';
+  const misses = k.target == null ? [] : entries.filter((e) => !met(e.value));
+  const onTarget = k.target == null ? null : { target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher', valuesConsidered: entries.length, onTarget: entries.length - misses.length, offTarget: misses.length, misses: misses.map((e) => ({ on: e.at.slice(0, 10), value: e.value })) };
+  const fromReview = entries.filter((e) => e.source === 'review');
+  const caveats = [
+    ...(!entries.length ? ['No values have been logged for this KPI in this period.'] : []), ...(inRange.length > entries.length ? ['Only the latest 60 values are shown.'] : []),
+    'A KPI is one person’s own measure, logged by them (or in a KPI review).',
+    ...(fromReview.length ? [`Not all of these were logged by ${k.owner}: ${fromReview.map((e) => `${fmtDay(e.at)} (${e.value}) was recorded in a KPI review${e.by ? ` by ${e.by}` : ''}`).join('; ')}.`] : []),
+  ];
   return {
-    forModel: { kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher' }, values: entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value })), count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, caveats },
+    forModel: {
+      kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher' },
+      values: entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
+      count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, ...(onTarget ? { againstTarget: onTarget } : {}), caveats,
+    },
     display: {
       title: `KPI: ${k.name} (${k.owner})`,
-      table: { columns: ['Date', `Value${k.unit ? ` (${k.unit})` : ''}`], rows: entries.map((e) => [fmtDay(e.at), e.value]) },
+      table: { columns: ['Date', `Value${k.unit ? ` (${k.unit})` : ''}`, ...(k.target != null ? ['On target'] : []), 'Logged'], rows: entries.map((e) => [fmtDay(e.at), e.value, ...(k.target != null ? [met(e.value) ? 'Yes' : 'No'] : []), e.source === 'review' ? `In a KPI review${e.by ? ` (${e.by})` : ''}` : 'By the owner']) },
       chart: entries.length >= 2 ? { kind: 'bars', title: `${k.name}${k.target != null ? ` · target ${k.target}${unit}` : ''}`, unit: '', max: null, points: entries.slice(-12).map((e) => ({ label: fmtDay(e.at), value: e.value })) } : null,
       method: {
         data: `Values logged for the KPI “${k.name}”${k.target != null ? `, target ${k.target}${unit}` : ''} (${k.cadence}; ${k.direction === 'down' ? 'lower' : 'higher'} is better). The notes beside values are not read.`,
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', `Owner: ${k.owner}`],
         people: 'One Dream Team member’s own measure.',
         dates: entries.length ? `${plural(entries.length, 'value')} from ${fmtDay(first!.at)} to ${fmtDay(last!.at)}.` : 'No values in this period.',
-        notes: s.n ? [`Average ${s.mean}${unit}, lowest ${s.min}${unit}, highest ${s.max}${unit}.`] : [],
+        notes: [
+          ...(s.n ? [`Average ${s.mean}${unit}, lowest ${s.min}${unit}, highest ${s.max}${unit}.`] : []),
+          ...(onTarget && entries.length ? [`${onTarget.onTarget} of ${entries.length} values met the target of ${k.target}${unit} (${k.direction === 'down' ? 'at or below' : 'at or above'})${misses.length ? `; missed: ${misses.map((e) => `${fmtDay(e.at)} (${e.value})`).join(', ')}` : ''}. Periods with no value logged are not counted either way.`] : []),
+        ],
       },
       caveats,
     },

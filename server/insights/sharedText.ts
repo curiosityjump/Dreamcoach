@@ -82,7 +82,22 @@ function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, 
     .map((j) => ({ who: p.name, dreamerId: p.dreamerId, on: q.activityAt(j).slice(0, 10), ...describeEntry(j, dreams), by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body) }));
 }
 
-export interface SharedWritingArgs { cohort?: CohortSpec; from?: string | null; to?: string | null; writtenBy?: 'dreamer' | 'anyone'; search?: string | null }
+export interface SharedWritingArgs { cohort?: CohortSpec; from?: string | null; to?: string | null; writtenBy?: 'dreamer' | 'anyone'; search?: string | string[] | null }
+
+/** Most words in one search. */
+export const MAX_SEARCH_TERMS = 16;
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Search words match at the start of a word, whatever follows ("sleep" finds "sleeping" and "sleepy"; "rest" finds
+ * "restful" but not "interest"). Several words are combined with OR.
+ */
+export function searchTerms(search: string | string[] | null | undefined): string[] {
+  const list = Array.isArray(search) ? search : search ? [search] : [];
+  return [...new Set(list.map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, MAX_SEARCH_TERMS);
+}
+export function matchedTerms(text: string, terms: string[]): string[] {
+  return terms.filter((t) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(t)}`, 'iu').test(text));
+}
 
 /** What a group of dreamers shared in writing in a date range: reflections, check-in reflections, notes on values, milestones. */
 export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
@@ -90,16 +105,20 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   const from = toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
   if (from && to && to < from) throw new AnalyticsError('The end date is before the start date.');
   const writtenBy = args.writtenBy ?? 'dreamer';
-  const term = args.search?.trim().toLowerCase() || null;
-  const all = cohort.people.flatMap((p) => journalOf(ctx, p, from, to, writtenBy))
-    .filter((w) => !term || w.text.toLowerCase().includes(term))
+  const terms = searchTerms(args.search);
+  const quoted = terms.map((t) => `“${t}”`).join(', ');
+  const everything = cohort.people.flatMap((p) => journalOf(ctx, p, from, to, writtenBy))
     .sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
+  const all = (terms.length ? everything.map((w) => ({ ...w, matched: matchedTerms(w.text, terms) })).filter((w) => w.matched.length) : everything) as (Written & { matched?: string[] })[];
   const { kept, leftOut } = capped(all);
   const writers = new Set(all.map((w) => w.dreamerId)).size;
+  const writersAny = new Set(everything.map((w) => w.dreamerId)).size;
+  const unmatched = terms.filter((t) => !all.some((w) => w.matched?.includes(t)));
   const caveats = [
     ...cohort.notes,
     ...(!cohort.people.length ? ['Nobody matches these filters.'] : []),
-    ...(cohort.people.length && !all.length ? [`Nobody in this group shared anything in writing${from || to ? ' in this period' : ''}${term ? ` that mentions “${term}”` : ''}.`] : []),
+    ...(cohort.people.length && !all.length ? [`Nobody in this group shared anything in writing${from || to ? ' in this period' : ''}${terms.length ? ` that mentions ${terms.length > 1 ? 'any of ' : ''}${quoted}` : ''}.`] : []),
+    ...(terms.length ? [`This is a word search (${quoted}, each at the start of a word). Writing on the same theme in other words is not found, so ${plural(writers, 'person', 'people')} is how many mentioned these words, not how many wrote about the theme. ${plural(writersAny, 'person', 'people')} shared ${everything.length === 1 ? 'an entry' : `${everything.length} entries`} in all in this period; to be sure of a theme, read them without a search (in shorter periods if they do not fit) or search more words.`] : []),
     ...smallNote(writers),
     ...capNote(leftOut, 'entry'),
     ...(all.length ? ['These are the people who chose to write and share something, not everyone in the group.'] : []),
@@ -107,8 +126,12 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   const dates = from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}, by the day each entry was written.` : 'All dates, newest first.';
   return {
     forModel: {
-      about: ABOUT_TEXT, cohort: cohort.label, peopleInCohort: cohort.people.length, peopleWhoShared: writers, entriesFound: all.length, entriesIncluded: kept.length, from, to,
-      writtenBy, search: term, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), text: w.text })), caveats,
+      about: ABOUT_TEXT, cohort: cohort.label, peopleInCohort: cohort.people.length,
+      ...(terms.length
+        ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}) }
+        : { peopleWhoShared: writers, entriesFound: all.length }),
+      entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut } : {}), from, to,
+      writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), text: w.text })), caveats,
     },
     display: {
       title: `What people shared: ${cohort.label}`,
@@ -116,8 +139,10 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       chart: null,
       method: {
         data: `Written entries as they appear to staff on each dreamer’s page: reflections, check-in reflections, notes on ratings and dream progress, milestones${writtenBy === 'anyone' ? ', and notes coaches added' : ' (written by the dreamer)'}. ${PRIVATE_LINE}`,
-        filters: [...cohort.filters, ...(term ? [`Mentions “${term}”`] : [])],
-        people: `${plural(writers, 'person', 'people')} shared something, of ${cohort.people.length} in this group.`,
+        filters: [...cohort.filters, ...(terms.length ? [`Mentions ${terms.length > 1 ? 'any of ' : ''}${quoted} (at the start of a word)`] : [])],
+        people: terms.length
+          ? `${plural(writers, 'person', 'people')} wrote something that mentions ${terms.length > 1 ? 'these words' : 'this word'}; ${plural(writersAny, 'person', 'people')} shared something in this period, of ${cohort.people.length} in this group.`
+          : `${plural(writers, 'person', 'people')} shared something, of ${cohort.people.length} in this group.`,
         dates,
         notes: [`At most ${MAX_ITEMS} entries and ${MAX_TEXT} characters each are passed on; longer entries are shortened.`],
       },
@@ -238,36 +263,58 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   const picked = args.sessionId != null ? g.sessions.filter((s) => s.id === args.sessionId) : g.sessions.slice(-12);
   if (args.sessionId != null && !picked.length) throw new AnalyticsError(`${g.name} has no session with id ${args.sessionId}.`);
   const items: { session: string; on: string; kind: 'rating comment' | 'poll answer'; name: string | null; prompt: string | null; rating: number | null; text: string }[] = [];
-  const polls: { session: string; on: string; poll: string; kind: string; answered: number; average: number | null; counts: { answer: string; count: number; names?: string[] }[] }[] = [];
+  const polls: { session: string; on: string; poll: string; kind: string; state: string; opened: boolean; answered: number; eligible: number; average: number | null; counts: { answer: string; count: number; names?: string[] }[] }[] = [];
+  // Every poll in each session's plan, whether or not it was ever opened: a poll that was never opened has no answers
+  // because nobody was asked, which is not the same as people choosing not to answer.
+  const pollRuns: { session: string; on: string; poll: string; kind: string; opened: boolean; answered: number; eligible: number }[] = [];
   // Every wrap-up rating given (not only those with a comment), so "ratings were 8, 9 and 10" can be said.
   const ratings: { sid: number; session: string; on: string; name: string; rating: number; leftAComment: boolean }[] = [];
+  // Who was there and who was not, per session, so a missing rating is not mistaken for someone choosing not to rate.
+  const presence = new Map<number, { came: string[]; cameButDidNotRate: string[]; membersNotThere: string[] }>();
   for (const s of picked) {
     let room;
     try { room = groups.getSession(ctx.db, ctx.viewer, s.id); } catch (e) { if (e instanceof HttpError) continue; throw e; }
     const label = s.title;
-    for (const a of room.attendees) {
-      if (a.status !== 'approved') continue;
+    const came = room.attendees.filter((a) => a.status === 'approved');
+    const memberIds = new Set(g.memberUserIds);
+    presence.set(s.id, {
+      came: came.map((a) => a.name),
+      cameButDidNotRate: came.filter((a) => a.rating == null).map((a) => a.name),
+      membersNotThere: [...room.notHere.map((n) => n.name), ...room.attendees.filter((a) => a.status !== 'approved' && memberIds.has(a.userId)).map((a) => a.name)].sort((x, y) => x.localeCompare(y)),
+    });
+    for (const a of came) {
       if (a.rating != null) ratings.push({ sid: s.id, session: label, on: s.day, name: a.name, rating: a.rating, leftAComment: !!a.ratingComment.trim() });
       if (a.ratingComment.trim()) items.push({ session: label, on: s.day, kind: 'rating comment', name: a.name, prompt: null, rating: a.rating, text: clean(a.ratingComment) });
     }
     for (const b of room.flow) {
+      if (b.poll) pollRuns.push({ session: label, on: s.day, poll: b.title, kind: b.poll.kind, opened: b.poll.state !== 'ready' || !!b.poll.openedAt, answered: b.poll.answered, eligible: b.poll.eligible });
       const res = b.poll?.results;
       if (!b.poll || !res) continue;
       if (b.poll.kind === 'text') {
         for (const t of res.texts) items.push({ session: label, on: s.day, kind: 'poll answer', name: t.names?.join(', ') ?? null, prompt: b.title, rating: null, text: clean(t.text) });
       } else {
         polls.push({
-          session: label, on: s.day, poll: b.title, kind: b.poll.kind, answered: b.poll.answered, average: res.average,
+          session: label, on: s.day, poll: b.title, kind: b.poll.kind, state: b.poll.state, opened: b.poll.state !== 'ready' || !!b.poll.openedAt, answered: b.poll.answered, eligible: b.poll.eligible, average: res.average,
           counts: (b.poll.kind === 'scale' ? res.distribution.filter((d) => d.count).map((d) => ({ answer: String(d.value), count: d.count, ...(d.names ? { names: d.names } : {}) })) : res.counts.map((c) => ({ answer: c.label, count: c.count, ...(c.names ? { names: c.names } : {}) }))),
         });
       }
     }
   }
   const { kept, leftOut } = capped(items);
+  // Polls grouped by title: never opened, opened with no answers.
+  const byTitle = (list: typeof pollRuns) => [...new Map(list.map((p) => [p.poll, list.filter((x) => x.poll === p.poll)])).entries()];
+  const sessionsWords = (list: typeof pollRuns) => list.map((p) => p.session).join(', ');
+  const notOpened = byTitle(pollRuns.filter((p) => !p.opened));
+  const openedUnanswered = byTitle(pollRuns.filter((p) => p.opened && p.answered === 0));
+  const anyAnswer = pollRuns.some((p) => p.answered > 0);
+  const notThereAny = picked.some((s) => (presence.get(s.id)?.membersNotThere.length ?? 0) > 0);
   const caveats = [
     ...g.notes,
     ...(!g.sessions.length ? [`${g.name} has no sessions yet.`] : []),
-    ...(g.sessions.length && !items.length && !polls.length ? ['Nobody left a comment with a rating or answered a poll in these sessions.'] : []),
+    ...(g.sessions.length && !items.length && !anyAnswer ? [`Nobody left a comment with a rating${pollRuns.length ? ' and no poll has any answers' : ''} in these sessions.`] : []),
+    ...notOpened.map(([title, list]) => `The poll “${title}” was in the plan but never opened in ${sessionsWords(list)}, so there are no answers to it: nobody was asked, which is not the same as nobody answering.`),
+    ...openedUnanswered.map(([title, list]) => `The poll “${title}” was opened but nobody answered it in ${sessionsWords(list)}.`),
+    ...(notThereAny ? ['A member with no rating for a session may simply not have been there: membersNotThere lists who was absent, and cameButDidNotRate who came and gave no rating.'] : []),
     ...(args.sessionId == null && g.sessions.length > 12 ? ['Only the latest 12 sessions are read.'] : []),
     ...capNote(leftOut, 'comment or answer'),
   ];
@@ -276,10 +323,15 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       about: ABOUT_TEXT, group: { id: g.id, name: g.name, kind: g.kind }, sessionsRead: picked.map((s) => ({ id: s.id, title: s.title, on: s.day })),
       written: kept.map((k) => ({ session: k.session, on: k.on, kind: k.kind, name: k.name, ...(k.prompt ? { poll: k.prompt } : {}), ...(k.rating != null ? { rating: k.rating } : {}), text: k.text })),
       polls: polls.map(({ on: _on, ...p }) => p),
+      pollsInThePlan: pollRuns.map(({ on: _on, ...p }) => ({ ...p, ...(p.opened ? {} : { neverOpened: true }) })),
       ratingsGiven: picked.map((s) => {
         const mine = ratings.filter((r) => r.sid === s.id);
-        return { session: s.title, on: s.day, ratings: mine.map((r) => ({ name: r.name, rating: r.rating, leftAComment: r.leftAComment })), average: mine.length ? Math.round((mine.reduce((n, r) => n + r.rating, 0) / mine.length) * 10) / 10 : null };
-      }).filter((x) => x.ratings.length),
+        const who = presence.get(s.id);
+        return {
+          session: s.title, on: s.day, ratings: mine.map((r) => ({ name: r.name, rating: r.rating, leftAComment: r.leftAComment })), average: mine.length ? Math.round((mine.reduce((n, r) => n + r.rating, 0) / mine.length) * 10) / 10 : null,
+          ...(who ? { came: who.came.length, cameButDidNotRate: who.cameButDidNotRate, membersNotThere: who.membersNotThere } : {}),
+        };
+      }).filter((x) => x.ratings.length || ('came' in x && x.came)),
       caveats,
     },
     display: {
@@ -291,6 +343,9 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
           // Choice and scale polls: one row per answer, the ones nobody chose included.
           ...polls.flatMap((p) => p.counts.map((c) => [`${p.session} (${fmtDay(p.on)})`, c.names?.join(', ') || '—', `Poll: ${p.poll}`, `${c.answer}: ${c.count} of ${p.answered}`])),
           ...ratings.filter((r) => !r.leftAComment).map((r) => [`${r.session} (${fmtDay(r.on)})`, r.name, `Rated ${r.rating}`, '(no comment)']),
+          // Polls with no answers still get a row, so the table shows they were not run (or not answered).
+          ...pollRuns.filter((p) => p.answered === 0).map((p) => [`${p.session} (${fmtDay(p.on)})`, '—', `Poll: ${p.poll}`, p.opened ? `Opened, 0 of ${p.eligible} answered` : 'Never opened in this session (no answers)']),
+          ...picked.flatMap((s) => (presence.get(s.id)?.membersNotThere ?? []).map((n) => [`${s.title} (${fmtDay(s.day)})`, n, 'Not there', '(member, not at this session)'])),
         ],
       },
       chart: null,

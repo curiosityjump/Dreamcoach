@@ -201,12 +201,13 @@ test('KPI overview: every KPI in one look-up, on or off target with "lower is be
   assert.deepEqual(m.byPerson.map((p: any) => [p.person, p.kpis, p.onTarget, p.offTarget]), [['Ana Cruz', 1, 1, 0], ['Ben Diaz', 3, 1, 1], ['Dana Fixture', 1, 0, 0]]);
   // The period: from 1 Apr, Ben's days went 9 → 8 (a fall, which is better); Ana's 5 → 7 over three values.
   const since = model(team.kpiOverview(ctx, { from: '2026-04-01' }));
-  assert.deepEqual(since.kpis.find((k: any) => k.kpiId === x.benDays).inPeriod, { values: 2, first: { value: 9, on: '2026-04-01' }, last: { value: 8, on: '2026-05-01' }, change: -1, trend: 'better' });
-  assert.deepEqual(since.kpis.find((k: any) => k.kpiId === f.kpi).inPeriod, { values: 3, first: { value: 5, on: '2026-04-01' }, last: { value: 7, on: '2026-06-01' }, change: 2, trend: 'better' });
+  // Round 2: how many values in the period met the target (9 and 8 against "at most 7": none).
+  assert.deepEqual(since.kpis.find((k: any) => k.kpiId === x.benDays).inPeriod, { values: 2, onTarget: 0, offTarget: 2, first: { value: 9, on: '2026-04-01' }, last: { value: 8, on: '2026-05-01' }, change: -1, trend: 'better' });
+  assert.deepEqual(since.kpis.find((k: any) => k.kpiId === f.kpi).inPeriod, { values: 3, onTarget: 2, offTarget: 1, first: { value: 5, on: '2026-04-01' }, last: { value: 7, on: '2026-06-01' }, change: 2, trend: 'better' });
   // Filters.
   assert.deepEqual(model(run(ctx, 'kpi_overview', { status: 'off_target' })).kpis.map((k: any) => k.name), ['Days to first session']);
   assert.deepEqual(model(run(ctx, 'kpi_overview', { owner_id: f.coach2 })).kpis.map((k: any) => k.name), ['Days to first session', 'Response time', 'Calls made']);
-  assert.deepEqual(out.display!.table.rows.find((r) => r[1] === 'Days to first session'), ['Ben Diaz', 'Days to first session', '8 days (1 May 2026)', '≤ 7 days', 'Off target', 'better (from 9 days)', '12 days (1 Mar 2026)', 'better', 3]);
+  assert.deepEqual(out.display!.table.rows.find((r) => r[1] === 'Days to first session'), ['Ben Diaz', 'Days to first session', '8 days (1 May 2026)', '≤ 7 days', 'Off target', 'better (from 9 days)', '12 days (1 Mar 2026)', 'better', 3, '0 of 3', 'Never']);
   assert.match(out.display!.caveats.join(' '), /lower is better/);
   assert.equal(runTool(ctx, 'kpi_overview', { owner_id: f.users[0] }).ok, false, 'a dreamer has no KPIs');
 });
@@ -217,16 +218,16 @@ test('KPI reviews: what the review page shows, latest first; private notes and v
   assert.equal(m.reviewsFound, 1);
   const r = m.reviews[0];
   assert.deepEqual([r.reviewId, r.person, r.director, r.status, r.startedOn, r.completedOn], [x.reviewNew, 'Ana Cruz', 'Dana Fixture', 'completed', '2026-06-01', '2026-06-01']);
-  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, comment: { text: 'REVIEW-COMMENT on sessions' } }]);
+  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, sinceReview: 'same', comparedWith: 'the value recorded in the review', newValueLoggedSinceReview: false, comment: { text: 'REVIEW-COMMENT on sessions' } }]);
   assert.deepEqual(r.sharedNotes, { text: 'REVIEW-SHARED-NOTE: steady quarter.' });
   assert.deepEqual(r.commitments, [{ text: 'Book two first sessions a week', done: true }, { text: 'Write notes the same day', done: false }]);
-  assert.deepEqual(r.counts, { kpisCovered: 1, valuesRecorded: 1, commitmentsSet: 2, commitmentsDone: 1 });
+  assert.deepEqual(r.counts, { kpisCovered: 1, valuesRecorded: 1, commitmentsSet: 2, commitmentsDone: 1, sinceReview: { better: 0, worse: 0, same: 1, noValueToCompare: 0, statusChanged: 0 } });
   assert.equal(latest.display!.title, 'KPI review: Ana Cruz, 1 Jun 2026');
   assert.deepEqual(latest.display!.table.rows, [
-    ['Fixture sessions held', '7 sessions', '7 sessions', '≥ 6 sessions', '7 sessions (1 Jun 2026), on target', 'REVIEW-COMMENT on sessions'],
-    ['Shared notes', null, null, null, null, 'REVIEW-SHARED-NOTE: steady quarter.'],
-    ['Commitment (done)', null, null, null, null, 'Book two first sessions a week'],
-    ['Commitment (open)', null, null, null, null, 'Write notes the same day'],
+    ['Fixture sessions held', '7 sessions', '7 sessions', '≥ 6 sessions', '7 sessions (1 Jun 2026), on target', 'same', 'REVIEW-COMMENT on sessions'],
+    ['Shared notes', null, null, null, null, null, 'REVIEW-SHARED-NOTE: steady quarter.'],
+    ['Commitment (done)', null, null, null, null, null, 'Book two first sessions a week'],
+    ['Commitment (open)', null, null, null, null, null, 'Write notes the same day'],
   ]);
   // Every review, newest first; the latest of each person; a date range.
   assert.deepEqual(model(run(ctx, 'kpi_reviews', {})).reviews.map((v: any) => v.reviewId), [x.reviewBen, x.reviewNew, x.reviewOld]);

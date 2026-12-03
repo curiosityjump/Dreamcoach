@@ -106,6 +106,8 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
     ['Ana Cruz', 2, '2: Yara Betancourt (last 1 Jun 2026), Zed Alphason (last 5 May 2026)', '1 (+1 live now)'],
     ['Ben Diaz', '2 (1 active)', 0, 0],
     ['Dana Fixture (Director)', 1, '1: Xan Gammage (last never)', 0],
+    // Round 2: team totals as a row of their own (group sessions 1 + 0 + 0), so a sum across coaches is a server figure.
+    ['All coaches', null, null, 1],
   ]);
   // In Los Angeles (UTC−7) it is 1 Jul 13:00, and Ben's 2 Jun 01:00 UTC session with Wilhelmina was on 1 Jun there:
   // the Director's own day decides, so she is exactly 30 days out too.
@@ -113,7 +115,7 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   assert.deepEqual(la.activeNotSeenInDays.people, [{ name: 'Wilhelmina Deltoro', lastSessionOn: '2026-06-01', daysSince: 30, justOutsideTheWindow: true }]);
   // A period with no coach change says so plainly (Ana ran Zed's 5 May session; nobody else ran any).
   const quiet = m(run(ctx, 'coach_activity', { from: '2026-04-01', to: '2026-05-31' }));
-  assert.match(quiet.coachChanges, /^Every dreamer seen in this period was seen by the coach they have now/);
+  assert.match(quiet.coachChanges, /^In this period \(1 Apr 2026 to 31 May 2026\) every dreamer seen was seen by the coach they have now/);
   assert.ok(quiet.coaches.every((c: any) => c.dreamersSeenNotOnCaseloadNow === 0));
 });
 
@@ -124,10 +126,11 @@ test('KPI overview: the pages’ own trend beside the change since the first val
   assert.deepEqual(r.offTargetKpis, ['Ben Diaz: Weekly calls']);
   const calls = r.kpis.find((k: any) => k.kpiId === benWeekly);
   assert.deepEqual([calls.trendSincePreviousValue, calls.previousValue, calls.inPeriod.first, calls.inPeriod.trend, calls.latestMayBeOutOfDate], ['worse', 6, { value: 3, on: '2026-04-01' }, 'better', 'last logged 30 days ago, more than a whole weekly period']);
-  assert.deepEqual(out.display!.table.columns, ['Owner', 'KPI', 'Latest', 'Target', 'Status', 'Since previous value', 'First value in period', 'Since first value', 'Values']);
-  assert.deepEqual(out.display!.table.rows.find((x) => x[1] === 'Weekly calls'), ['Ben Diaz', 'Weekly calls', '4 calls (1 Jun 2026)', '≥ 5 calls', 'Off target', 'worse (from 6 calls)', '3 calls (1 Apr 2026)', 'better', 3]);
-  // Ana's: 3 → 5 → 7, better both ways, first logged 1 Mar.
-  assert.deepEqual(out.display!.table.rows.find((x) => x[1] === 'Fixture sessions held')!.slice(5), ['better (from 5 sessions)', '3 sessions (1 Mar 2026)', 'better', 3]);
+  assert.deepEqual(out.display!.table.columns, ['Owner', 'KPI', 'Latest', 'Target', 'Status', 'Since previous value', 'First value in period', 'Since first value', 'Values', 'On target in period', 'Last on target']);
+  // Round 2: of 3, 6, 4 only 6 (1 May) meets "at least 5".
+  assert.deepEqual(out.display!.table.rows.find((x) => x[1] === 'Weekly calls'), ['Ben Diaz', 'Weekly calls', '4 calls (1 Jun 2026)', '≥ 5 calls', 'Off target', 'worse (from 6 calls)', '3 calls (1 Apr 2026)', 'better', 3, '1 of 3', '6 calls (1 May 2026)']);
+  // Ana's: 3 → 5 → 7, better both ways, first logged 1 Mar; only 7 meets "at least 6".
+  assert.deepEqual(out.display!.table.rows.find((x) => x[1] === 'Fixture sessions held')!.slice(5), ['better (from 5 sessions)', '3 sessions (1 Mar 2026)', 'better', 3, '1 of 3', '7 sessions (1 May 2026)']);
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /can point different ways for the same KPI/);
   // Both are due on the KPI pages and older than a whole period of their cadence (61 days for a monthly KPI, 30 for a weekly one).
@@ -146,7 +149,7 @@ test('KPI reviews: each KPI now beside the review’s record of its day, and who
   assert.match(out.display!.caveats.join(' '), /Since the review: Ana Cruz’s “Fixture sessions held” was off target at the review and is on target now \(7 sessions on 1 May 2026\)/);
   assert.match(out.display!.method.people, /No completed review yet: Ben Diaz\./);
   const one = run(ctx, 'kpi_reviews', { person_id: f.coach1 });
-  assert.deepEqual(one.display!.table.columns, ['KPI', 'Before', 'In the review', 'Target', 'Now', 'Comment']);
+  assert.deepEqual(one.display!.table.columns, ['KPI', 'Before', 'In the review', 'Target', 'Now', 'Since the review', 'Comment']);
   assert.equal(one.display!.table.rows[0]![4], '7 sessions (1 May 2026), on target');
   assert.equal(m(one).coachesWithNoCompletedReview, undefined, 'only asked of the whole team');
   assert.ok(!JSON.stringify(out).includes('REVIEW-PRIVATE-SECRET'));
@@ -171,8 +174,8 @@ test('groups: who came and which members were not there; every rating; choice po
   const fr = m(fb);
   assert.deepEqual(fr.ratingsGiven, [{ session: 'Finish line', on: '2026-05-01', ratings: [
     { name: 'Xan Gammage', rating: 8, leftAComment: false }, { name: 'Yara Betancourt', rating: 7, leftAComment: true }, { name: 'Zed Alphason', rating: 9, leftAComment: true },
-  ], average: 8 }]);
-  assert.deepEqual(fr.polls, [{ session: 'Finish line', poll: 'What would help?', kind: 'single', answered: 3, average: null, counts: [
+  ], average: 8, came: 3, cameButDidNotRate: [], membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro'] }]);
+  assert.deepEqual(fr.polls, [{ session: 'Finish line', poll: 'What would help?', kind: 'single', state: 'closed', opened: true, answered: 3, eligible: 3, average: null, counts: [
     { answer: 'A quiet hour', count: 2, names: ['Yara Betancourt', 'Zed Alphason'] }, { answer: 'Someone to check in', count: 1, names: ['Xan Gammage'] }, { answer: 'An introduction', count: 0, names: [] },
   ] }]);
   // The table now holds every poll figure the answer can quote, and the rating that came without a comment.
