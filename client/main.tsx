@@ -20,6 +20,7 @@ import './styles/features/data.css';
 import './styles/features/groups.css';
 import './styles/features/kpis.css';
 import './styles/features/insights.css';
+import './styles/features/explore.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

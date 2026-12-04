@@ -548,6 +548,18 @@ CREATE TABLE IF NOT EXISTS admin_assistant_audit (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_admin_assistant_audit ON admin_assistant_audit(is_demo, created_at);
+-- Explore: a Director's saved analyses (an analysis name and its settings, never any figures). One person's own.
+CREATE TABLE IF NOT EXISTS saved_views (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  is_demo INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  input TEXT NOT NULL,          -- JSON: the analysis settings, exactly as the analysis takes them
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_saved_views_user ON saved_views(user_id, is_demo);
 `;
 
 export function openDatabase(file: string): DB {

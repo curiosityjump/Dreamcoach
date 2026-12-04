@@ -420,3 +420,13 @@ export function runTool(ctx: Ctx, name: string, input: unknown): ToolRun {
     throw e;
   }
 }
+
+/** Check an input against a tool's own schema without running it (Explore checks a view before saving it). */
+export function checkToolInput(name: string, input: unknown): string | null {
+  const t = TOOLS.find((x) => x.def.name === name);
+  if (!t) return `There is no analysis called "${String(name).slice(0, 40)}".`;
+  const parsed = t.schema.safeParse(input ?? {});
+  if (parsed.success) return null;
+  const issue = parsed.error.issues[0];
+  return `The settings for ${name} are not valid: ${issue?.path.join('.') || 'input'}: ${issue?.message ?? 'invalid'}.`;
+}

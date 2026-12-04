@@ -15,6 +15,7 @@ import { Button, Card, LoadingPage, PageHeader, TextArea } from '@/components/ui
 import { TrendChart } from '@/components/charts';
 import { IconArrowLeft, IconInfo, IconLock, IconSparkle } from '@/components/icons';
 import { NotFoundPage } from '@/features/shared/NotFoundPage';
+import { exploreHref } from './exploreSpec';
 
 interface Turn { id: number; question: string; answer: InsightsAnswer }
 
@@ -90,7 +91,7 @@ function Bars({ chart }: { chart: InsightChart }) {
   );
 }
 
-function ResultChart({ chart }: { chart: InsightChart }) {
+export function ResultChart({ chart }: { chart: InsightChart }) {
   const drawn = chart.points.filter((p): p is typeof p & { value: number; at: string } => p.value != null && !!p.at);
   if (chart.kind === 'line' && (chart.max === 10 || chart.max === 100) && drawn.length >= 2) {
     const summary = `${chart.title}: ${drawn.length} points from ${drawn[0]!.label} (${drawn[0]!.value}${chart.unit}) to ${drawn[drawn.length - 1]!.label} (${drawn[drawn.length - 1]!.value}${chart.unit}). The table above has every value.`;
@@ -163,6 +164,10 @@ function ResultCard({ result }: { result: InsightResult }) {
         </dl>
         <p className="muted small">Worked out by this app from its own records. The AI service chose what to look up and wrote the sentence above; it did not do the sums.</p>
       </details>
+      {result.source && (
+        // The same look-up, by hand: its exact settings open in Explore, to check the working or take it further.
+        <Link to={exploreHref(result.source.tool, result.source.input)} className="ask-explore-link" data-testid="ask-open-explore">Open in Explore</Link>
+      )}
     </section>
   );
 }
@@ -249,6 +254,7 @@ export function AskDataPage() {
         eyebrow={auth?.isDemo ? 'Director · sample data' : 'Director'}
         title="Ask the data"
         lead="Ask about the programme in plain words. This app works out the numbers; an AI service chooses what to look up and puts the result into a sentence."
+        actions={<Link to="/director/explore" className="btn btn-secondary" data-testid="ask-explore-page">Explore by hand</Link>}
       />
       {/* One polite live region for the whole page: "working", the answer, or what went wrong. */}
       <div className="sr-only" role="status" aria-live="polite" data-testid="ask-live">{announce}</div>

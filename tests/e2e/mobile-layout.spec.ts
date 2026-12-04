@@ -366,6 +366,15 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys a
       await p.getByTestId('ask-how').first().locator('summary').click();
       for (const el of [p.getByTestId('ask-send'), p.getByTestId('ask-how').first().locator('summary')]) expect((await el.boundingBox())!.height, 'Ask the data: full-size touch targets').toBeGreaterThanOrEqual(44);
     } },
+    // Explore: the list of analyses, then a result with a wide table that scrolls inside its own box.
+    { path: '/director/explore', nav: NONE },
+    { path: '/director/explore?a=coach_activity&in=%7B%7D', nav: NONE, then: async (p) => {
+      await expect(p.getByTestId('explore-table')).toBeVisible();
+      await p.getByTestId('explore-analysis-select').selectOption('measure_change');
+      await expect(p.getByTestId('explore-result')).toBeVisible();
+      await p.getByTestId('explore-cohort').locator('summary').click();
+      for (const el of [p.getByTestId('explore-run'), p.getByTestId('explore-csv'), p.getByTestId('explore-cohort').locator('summary')]) expect((await el.boundingBox())!.height, 'Explore: full-size touch targets').toBeGreaterThanOrEqual(44);
+    } },
     { path: '/kpis/team', nav: 'KPIs' },
     { path: '/kpis', nav: 'KPIs' },
     { path: `/kpis/people/${coach}`, nav: 'KPIs' },

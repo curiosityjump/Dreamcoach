@@ -242,3 +242,19 @@ Everything under `/projects` lives in `client/features/team/` with styles in `cl
 - **Prioritizer** `current` prop: the ids the list holds now; the result names any that would come off.
 - End-to-end tests: `tests/e2e/team-flow.spec.ts`; the phone walk in `tests/e2e/mobile-layout.spec.ts` covers the
   date sheet, the Prioritizer, ideas, the team's top 3 and both Think out loud steps.
+
+## Explore (Director)
+
+`/director/explore` (`client/features/insights/`, styles in `client/styles/features/explore.css`, `explore-` prefix;
+results reuse Ask the data's `ask-` parts). DECISIONS #113–118.
+
+- **Never work a figure out on the page.** Every number comes from `POST /api/insights/run`, which is the AI's own
+  `runTool`. Show `display` as it is, exactly like an Ask the data result.
+- **Adding an analysis**: add the tool name to `EXPLORE_TOOLS` (`shared/explore.ts`) and an entry to `ANALYSES`
+  (`exploreSpec.ts`) whose field `key`s are the tool's own argument names (dots for nesting, `cohort.org_id`). The
+  privacy sweep in `tests/api/explore.test.ts` must then exercise it.
+- The address is the state: `?a=<tool>&in=<JSON>` runs, `&v=<id>` marks an open saved view. Choose an analysis with
+  a link, not with local state, so the back button works.
+- Tables use `SortableTable` (our own; sorts by a cell's leading number, keeps a closing summary row last, scrolls
+  inside its box on a phone). CSV via `lib/csv.ts`. No new dependencies (DECISIONS #118).
+- Tests: `tests/e2e/explore.spec.ts`; the phone walk in `tests/e2e/mobile-layout.spec.ts` includes the page.
