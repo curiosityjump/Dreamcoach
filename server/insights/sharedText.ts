@@ -97,7 +97,7 @@ export const timelineCell = (t: DreamTimeline) => `${t.target ? `target ${t.targ
 /* ---------- Journal entries, as the dreamer's page lists them for staff ---------- */
 
 interface Written {
-  who: string; dreamerId: number; on: string; kind: string; about: string | null; dream: string | null; by: string; text: string;
+  who: string; dreamerId: number; on: string; /** The stored moment it was written (UTC), for "since" an event on the same day. */ at: string; kind: string; about: string | null; dream: string | null; by: string; text: string;
   /** For a note on a progress update: when that update was made and who recorded it (the note may be written later). */
   progressUpdate?: { on: string; value: number; recordedBy: string; words: string };
   /** The entry's text names an action that was completed on an earlier day. */
@@ -128,7 +128,7 @@ function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, 
     const body = j.body.toLowerCase();
     const act = doneActions.find((a) => body.includes(a.title.trim().toLowerCase()) && a.completedAt!.slice(0, 10) < on);
     return {
-      who: p.name, dreamerId: p.dreamerId, on, ...describeEntry(j, dreams), dream: j.dreamId != null ? dreams.get(j.dreamId) ?? null : null, by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body),
+      who: p.name, dreamerId: p.dreamerId, on, at: q.activityAt(j), ...describeEntry(j, dreams), dream: j.dreamId != null ? dreams.get(j.dreamId) ?? null : null, by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body),
       ...(pr && prOn ? { progressUpdate: { on: prOn, value: pr.value, recordedBy: pr.recordedBy.id === p.userId ? 'the dreamer' : `${pr.recordedBy.name} (${pr.recordedBy.role}${pr.source === 'session' ? ', in a one-on-one' : ''})`, words: prOn !== on ? `a note written on ${on} about a progress update made on ${prOn}${pr.source === 'session' ? ` in a one-on-one, recorded by ${pr.recordedBy.name}` : ''}: say what they wrote and when they wrote it, and that it is about the progress recorded on ${prOn}${pr.source === 'session' ? ' in that one-on-one' : ''} (“wrote on ${on} about the progress recorded in their ${prOn} one-on-one”), not that something happened on ${on}` : 'a note written the same day as the progress update' } } : {}),
       ...(act ? { actionCompletedEarlier: { title: clean(act.title), completedOn: act.completedAt!.slice(0, 10), words: `the text names the action “${clean(act.title)}”, completed on ${act.completedAt!.slice(0, 10)}, before this entry was written: say they wrote that it was done, not that they did it on ${on}` } } : {}),
     };
@@ -204,7 +204,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
     forModel: {
       about: ABOUT_TEXT, cohort: cohort.label, peopleInCohort: cohort.people.length,
       ...(terms.length
-        ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}) }
+        ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, entriesMatchingEachWord: terms.map((t) => ({ word: t, entries: all.filter((w) => w.matched?.includes(t)).length })), ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}), searchWords: 'When you report this search, name every word in searchedFor, the way entriesMatchingEachWord counts them. If some words matched only unrelated uses (“first job”, “in my position”), say that they matched and that those entries are not about the theme; never say a word list found nothing while entries here matched any of the words searched.' }
         : { peopleWhoShared: writers, entriesFound: all.length }),
       ...(silent.length ? { peopleWhoSharedNothingInThisPeriod: nameSilent ? silent.map((x) => ({ name: x.name, dreamerId: x.dreamerId })) : silent.length } : {}),
       themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an action the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
@@ -237,15 +237,19 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
 
 /* ---------- One person, as their page shows them to the Director ---------- */
 
-export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: string | null; to?: string | null }): ToolOutput {
+export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: string | null; to?: string | null; sinceLastOneOnOne?: boolean | null }): ToolOutput {
   // Looked up among the viewer's realm only: an id from elsewhere does not exist.
   const p = directory(ctx).find((x) => x.dreamerId === args.dreamerId);
   if (!p) throw new AnalyticsError(`There is no dreamer with id ${args.dreamerId}. Use a dreamerId from the catalog’s people.`);
-  const from = toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
-  if (from && to && to < from) throw new AnalyticsError('The end date is before the start date.');
   const scope = staffScope(ctx.viewer, p.dreamerId);
+  // Their last completed one-on-one, to the minute: an entry written earlier on the same day is before it, not "since".
+  const lastOneOnOne = q.listSessions(ctx.db, scope).filter((s) => s.status === 'completed').at(-1) ?? null;
+  if (args.sinceLastOneOnOne && !lastOneOnOne) throw new AnalyticsError(`${p.name} has no completed one-on-one yet, so there is no “since their last one-on-one”. Leave out since_last_one_on_one.`);
+  const since = args.sinceLastOneOnOne && lastOneOnOne ? lastOneOnOne.occurredAt : null;
+  const from = since ? since.slice(0, 10) : toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
+  if (from && to && to < from) throw new AnalyticsError('The end date is before the start date.');
   const profile = q.getDreamerProfile(ctx.db, p.dreamerId)!;
-  const inRange = (at: string) => (!from || at >= dayStart(from)) && (!to || at <= dayEnd(to));
+  const inRange = (at: string) => (!from || at >= dayStart(from)) && (!to || at <= dayEnd(to)) && (!since || at > since);
   const about = profile.about ? clean(profile.about) : null;
   const today = nowOf(ctx).toISOString().slice(0, 10);
   const dreamsAll = q.listDreams(ctx.db, scope).slice(0, 20).map((d) => {
@@ -256,7 +260,12 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
     .map((s) => { const focus = clean(s.focus); const notes = clean(s.notes); return { on: s.occurredAt.slice(0, 10), number: s.number, coach: s.coach.name, status: s.status, focus, notes, text: `${focus}${notes}` }; });
   const actionsAll = q.listActions(ctx.db, scope, 'all').filter((a) => inRange(a.createdAt) || (a.completedAt != null && inRange(a.completedAt))).slice(0, 30)
     .map((a) => { const title = clean(a.title); return { title, status: a.status, completedOn: a.completedAt?.slice(0, 10) ?? null, text: title }; });
-  const writing = journalOf(ctx, p, from, to, 'anyone');
+  const writingAll = journalOf(ctx, p, from, to, 'anyone');
+  const writing = since ? writingAll.filter((w) => w.at > since) : writingAll;
+  // Entries written on the day of the last one-on-one, before it started: never "since" that one-on-one.
+  const lastDay = lastOneOnOne ? lastOneOnOne.occurredAt.slice(0, 10) : null;
+  const beforeItThatDay = lastOneOnOne ? writingAll.filter((w) => w.on === lastDay && w.at < lastOneOnOne.occurredAt) : [];
+  const relative = (w: Written) => (lastOneOnOne && w.on === lastDay ? { relativeToLastOneOnOne: w.at < lastOneOnOne.occurredAt ? 'written earlier that day, before the last one-on-one' : 'written after the last one-on-one, the same day' } : lastOneOnOne ? { relativeToLastOneOnOne: w.at > lastOneOnOne.occurredAt ? 'after the last one-on-one' : 'before the last one-on-one' } : {});
   // What they wrote with their wrap-up rating at group sessions they were let in to, as each session page shows it to a
   // Director: their own words too, so "what has X been saying" does not leave them out.
   const groupComments = (ctx.db.prepare(`SELECT s.id, s.started_at AS at, g.name AS grp FROM group_session_attendees a JOIN group_sessions s ON s.id = a.session_id JOIN groups g ON g.id = s.group_id WHERE a.user_id = ? AND a.status = 'approved' AND s.status = 'ended' AND g.is_demo = ? AND TRIM(a.rating_comment) != '' ORDER BY s.started_at DESC, s.id DESC`).all(p.userId, ctx.viewer.isDemo ? 1 : 0) as { id: number; at: string; grp: string }[])
@@ -281,7 +290,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const rows: (string | number | null)[][] = [
     ...(about ? [['About', '', about]] : []),
     ...dreams.map((d) => ['Dream', d.status, `${d.title} (${[d.progress != null ? `${d.progress}%` : null, timelineCell(d.timeline)].filter(Boolean).join(', ')})${d.description ? ` — ${d.description}` : ''}`]),
-    ...kept.map((w) => [w.about ? `${w.kind} · ${w.about}` : w.kind, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
+    ...kept.map((w) => [`${w.about ? `${w.kind} · ${w.about}` : w.kind}${lastOneOnOne && w.on === lastDay ? (w.at < lastOneOnOne.occurredAt ? ' (before that day’s one-on-one)' : ' (after that day’s one-on-one)') : ''}`, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
     ...sessions.map((s) => [`Session ${s.number}`, fmtDay(s.on), [s.focus && `Focus: ${s.focus}`, s.notes && `Notes: ${s.notes}`].filter(Boolean).join(' · ')]),
     ...groupComments.map((c) => [`Group session rating comment · ${c.group}, ${c.session}`, fmtDay(c.on), `${c.text}${c.rating != null ? ` (rated ${c.rating})` : ''}`]),
   ];
@@ -291,7 +300,15 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       person: { dreamerId: p.dreamerId, name: p.name, coach: profile.coach?.name ?? null, orgs: profile.orgs.map((o) => o.name), joinedOn: profile.joinedOn, status: profile.status, aboutThemselves: about },
       from, to, dreams,
       dreamTimelinesMean: 'Each dream’s timeline is the target month (or rough timeframe) the dreamer chose, as the dream page shows it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null.',
-      writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, ...whenItHappened(w), text: w.text })), writingFound: writing.length,
+      writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, ...relative(w), ...whenItHappened(w), text: w.text })), writingFound: writing.length,
+      ...(lastOneOnOne ? {
+        lastOneOnOne: {
+          on: lastDay, coach: lastOneOnOne.coach.name, ...(since ? { onlyAfterIt: true } : {}),
+          entriesAfterIt: writing.filter((w) => w.at > lastOneOnOne.occurredAt).length,
+          ...(beforeItThatDay.length && !since ? { writtenEarlierThatDayBeforeIt: beforeItThatDay.map((w) => ({ on: w.on, kind: w.kind, text: w.text.slice(0, 120) })) } : {}),
+          words: `For “since they last saw X” or “since their last one-on-one” (${lastDay}, with ${lastOneOnOne.coach.name}), quote only entries whose relativeToLastOneOnOne says after it, and make the count you state match the entries you quote (entriesAfterIt). An entry written earlier on ${lastDay}, before the one-on-one, is not “since”: leave it out (or name it as written before that one-on-one). since_last_one_on_one: true reads exactly from the moment it was held.`,
+        },
+      } : {}),
       writingAndDreams: 'attachedToDream names the dream an entry was written on; notAttachedToADream entries are general (a reflection, or a note on a rating). When you list what someone wrote about one dream, label any general entry you include as general, not written on that dream.',
       ...((() => {
         // How many entries were written on each dream (in this period), so a list of "what they wrote on this dream" can be
@@ -312,7 +329,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
         data: `What ${p.name}’s page shows staff: their profile, shared dreams, written entries, notes from coaching sessions and action titles, with the comments they left with their ratings at group sessions (as each session page shows them). ${PRIVATE_LINE}`,
         filters: [realmLine(ctx), `Dreamer: ${p.name}`],
         people: 'One person.',
-        dates: from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'} (dreams and the profile are as they are today).` : 'All dates, newest first.',
+        dates: since && lastOneOnOne ? `Since the last one-on-one (${fmtDay(lastDay!)}, with ${lastOneOnOne.coach.name}): only what was written or held after it, ${to ? `to ${fmtDay(to)}` : 'to today'} (dreams and the profile are as they are today).` : from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'} (dreams and the profile are as they are today).` : 'All dates, newest first.',
         notes: [`At most ${MAX_ITEMS} written entries, 20 dreams, 20 sessions and 30 actions, ${MAX_TEXT} characters each and ${MAX_TOTAL.toLocaleString('en-GB')} characters of text in all.`],
       },
       caveats,
@@ -689,12 +706,16 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
         timeline: x.t,
       })),
       ...(peopleWithNone.length ? { peopleWithNoSharedDream: peopleWithNone.map((p) => p.name) } : {}),
-      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached. lifeArea is the life area the dreamer chose for the dream (Work & career, Learning & growth…): when you group dreams yourself (“job dreams”), say how you chose them (by lifeArea, or by what the titles say) and which dreams that leaves in or out.',
+      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached. lifeArea is the life area the dreamer chose for the dream (Work & career, Learning & growth…): when you group dreams yourself (“job dreams”), say how you chose them (by lifeArea, or by what the titles say) and which dreams that leaves in or out. When you group them by lifeArea, every dream in that area is in dreamsByLifeArea: list each one, or give the count and name the ones you leave out and why; never split one life area across two headings.',
+      dreamsByLifeArea: [...new Set(shown.map((x) => (x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'none chosen')))].map((area) => {
+        const inArea = shown.filter((x) => (x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'none chosen') === area);
+        return { lifeArea: area, dreams: inArea.length, list: inArea.map((x) => `${x.p.name}: ${clean(x.d.title)} (${x.d.status}${x.d.progress != null ? `, ${x.d.progress}%` : ''})`) };
+      }),
       caveats,
     },
     display: {
       title: `Dream timelines: ${cohort.label}`,
-      table: { columns: ['Dreamer', 'Dream', 'Focus', 'Status', 'Target', 'Latest progress'], rows: shown.map((x) => [nameCell(x.p), clean(x.d.title), x.d.isFocus ? 'Focus' : '', STATUS_META[x.d.status as DreamStatus]?.label ?? x.d.status, timelineCell(x.t), x.d.progress != null ? `${x.d.progress}%${x.d.progressAt ? ` (${fmtDay(x.d.progressAt.slice(0, 10))})` : ''}` : 'None shared']) },
+      table: { columns: ['Dreamer', 'Dream', 'Focus', 'Status', 'Target', 'Latest progress', 'Life area'], rows: shown.map((x) => [nameCell(x.p), clean(x.d.title), x.d.isFocus ? 'Focus' : '', STATUS_META[x.d.status as DreamStatus]?.label ?? x.d.status, timelineCell(x.t), x.d.progress != null ? `${x.d.progress}%${x.d.progressAt ? ` (${fmtDay(x.d.progressAt.slice(0, 10))})` : ''}` : 'None shared', x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'None chosen']) },
       chart: null,
       method: {
         data: `Each shared dream as its dream page shows it to staff: title, status, whether it is a focus dream, the target month or rough timeframe the dreamer chose, and its latest shared progress. ${PRIVATE_LINE}`,

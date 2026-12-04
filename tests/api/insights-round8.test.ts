@@ -236,7 +236,7 @@ test('dream_timelines: target months for everyone in one look-up; a passed month
   ]);
   assert.deepEqual([r.dreamsFound, r.peopleWithADreamListed], [2, 2]);
   assert.ok(jan.display!.caveats.includes('1 dream has no target month (a rough timeframe or “Someday”), so it cannot be placed in these months: Zed Alphason’s “Learn the cello” (1–3 years).'), jan.display!.caveats.join(' | '));
-  assert.deepEqual(jan.display!.table.rows[0], ['Zed Alphason', 'Open a bakery', 'Focus', 'Active', 'target Jan 2027', '60% (1 May 2026)']);
+  assert.deepEqual(jan.display!.table.rows[0], ['Zed Alphason', 'Open a bakery', 'Focus', 'Active', 'target Jan 2027', '60% (1 May 2026)', 'None chosen']);
 
   const all = run(ctx, 'dream_timelines', {});
   const every = m(all);

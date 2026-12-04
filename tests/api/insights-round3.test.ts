@@ -101,7 +101,9 @@ test('coach_activity: the most recent one-on-one before the period, flagged when
   assert.equal(r.teamTotalsForThePeriod.oneOnOnesRun, 0);
   assert.deepEqual([r.period.days, r.period.words], [14, 'the last 14 calendar days, today included']);
   assert.deepEqual(r.lastOneOnOneBeforePeriod, { on: '2026-06-17', daysAgo: 14, dreamer: 'Wilhelmina Deltoro', ranBy: 'Ben Diaz', justBeforeTheWindow: true });
-  assert.match(out.display!.caveats.join(' | '), /Right on the line: the most recent one-on-one before this period, Wilhelmina Deltoro with Ben Diaz on 17 Jun 2026 \(exactly 14 days ago\), was the day before the period starts \(18 Jun 2026\), so it is just outside it\./);
+  // Round 13: the boundary is said by dates only (no "14 days ago" inside and outside at once), with the counts from the day before.
+  assert.match(out.display!.caveats.join(' | '), /Right on the line: this period starts on 18 Jun 2026\. The most recent one-on-one before it, Wilhelmina Deltoro with Ben Diaz on 17 Jun 2026, was the day before, so it is not counted here\. Starting one day earlier, from 17 Jun 2026 to 1 Jul 2026, the one-on-ones run would be: Ana Cruz 0, Ben Diaz 1 \(1 in all\)\./);
+  assert.doesNotMatch(out.display!.caveats.join(' | '), /exactly 14 days ago|Counted inclusively/);
   assert.match(out.display!.method.dates, /18 Jun 2026 to 1 Jul 2026 \(14 days, both ends included\).*The most recent one-on-one before this period: 17 Jun 2026 \(Wilhelmina Deltoro with Ben Diaz\)\./);
   // A window that starts earlier: the last one before 10 Jun is Zed's on 5 May (57 days ago), not on the line.
   const wider = m(run(ctx, 'coach_activity', { from: '2026-06-10' }));

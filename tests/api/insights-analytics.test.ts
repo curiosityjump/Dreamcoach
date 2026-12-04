@@ -291,6 +291,7 @@ function everyCall(): [string, unknown][] {
   calls.push(['coach_activity', {}], ['coach_activity', { coach_id: f.coach1, from: '2026-01-01', to: '2026-12-31' }], ['kpi_overview', {}], ['kpi_overview', { owner_id: f.coach1, from: '2026-01-01' }], ['kpi_reviews', {}], ['kpi_reviews', { person_id: f.coach1, latest_only: true }]);
   calls.push(['projects_overview', { include_archived: true }], ['project_tasks', { state: 'all' }], ['team_workload', {}], ['team_top3', {}], ['team_ideas', {}], ['groups_overview', {}], ['groups_overview', { group_id: f.group }], ['survey_response_rates', {}], ['survey_response_rates', { survey_id: f.surveyB }]);
   calls.push(['kpi_overview', { owner_ids: [f.coach1, f.coach2] }], ['dream_timelines', {}], ['dream_timelines', { from_month: '2026-01', to_month: '2027-12', cohort: { org_id: f.org1 } }], ['dream_timelines', { focus_only: true }], ['list_session_plans', {}]);
+  calls.push(['one_on_one_gaps', {}], ['one_on_one_gaps', { coach_id: f.coach1, include_completed: true }], ['person_shared_notes', { dreamer_id: f.d[0], since_last_one_on_one: true }], ['count_activity', { kind: 'any_check_in_or_session', from: '2026-01-01' }]);
   return calls;
 }
 

@@ -138,7 +138,7 @@ test('project_tasks: checklist steps ticked and still open, a Steps column, the 
   const t = m(out).tasks.find((x: any) => x.title === 'Book the room');
   assert.equal(t.steps, '2 of 3 done');
   assert.deepEqual(t.checklist, { stepsTicked: ['Call the venue', 'Confirm date'], stepsStillOpen: ['Pay the deposit'] });
-  assert.deepEqual(out.display!.table.columns, ['Task', 'Project', 'Column', 'With', 'Date', 'Importance', 'Steps']);
+  assert.deepEqual(out.display!.table.columns, ['Task', 'Project', 'Column', 'With', 'Date', 'Importance', 'Steps', 'In a top 3']);
   assert.equal(out.display!.table.rows.find((x) => x[0] === 'Book the room')![6], '2 of 3 (open: Pay the deposit)');
   assert.ok(out.display!.caveats.some((c) => c.startsWith('The board shows the team’s tasks and checklist steps, not what has happened in the world')));
 

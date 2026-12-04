@@ -145,7 +145,10 @@ test('person_overview: gaps between one-on-ones, the current gap against the lon
   // Vee: 1 Sep, 1 Oct, 20 Oct: gaps 30 and 19 (median 24.5); 45 days since 20 Oct, longer than every earlier gap.
   const v = run(ctx, 'person_overview', { dreamer_id: f.d[4] });
   assert.deepEqual([m(v).oneOnOneGaps.medianGap, m(v).oneOnOneGaps.currentGap.comparedWithEarlierGaps, m(v).oneOnOneGaps.currentGap.earlierGapsLongerThanThis], [24.5, 'longer than every earlier gap', undefined]);
-  assert.equal(row(v, 'Gaps between one-on-ones'), '45 days since the last one (20 Oct 2026), longer than every earlier gap; longest earlier gap 30 days (1 Sep 2026 to 1 Oct 2026); median gap 24.5 days; earlier gaps 19 to 30 days (2 gaps)');
+  // Round 13: two earlier gaps are too little history for a usual gap, so the row does not offer a median as "usual".
+  assert.match(m(v).oneOnOneGaps.tooLittleHistory, /^Only 2 earlier gaps: too little history for a usual gap/);
+  assert.equal(row(v, 'Gaps between one-on-ones'), '45 days since the last one (20 Oct 2026); only 2 earlier gaps (30 days, 1 Sep 2026 to 1 Oct 2026; 19 days, 1 Oct 2026 to 20 Oct 2026): too little history for a usual gap');
+  assert.equal(m(w).oneOnOneGaps.tooLittleHistory, undefined);
   // Yara has one one-on-one (21 Mar): no earlier gap to compare with, and no row.
   const y = run(ctx, 'person_overview', { dreamer_id: f.d[1] });
   assert.deepEqual(m(y).oneOnOneGaps.currentGap, { since: '2026-03-21', daysSoFar: 258 });
@@ -191,21 +194,21 @@ test('coach_activity and the catalog: survey answers as own activity; the progra
 
 test('kpi_values and kpi_reviews: the run at or above target, own values and with the review value (r12q08)', () => {
   // Up to the review (4 Nov): 6 (review), 6, 7, 6 back to 14 Oct; 5 on 7 Oct broke it. Own values only: 3.
-  const upToReview = { endingAt: '2026-11-04', values: 4, from: '2026-10-14', to: '2026-11-04', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 3, from: '2026-10-14', to: '2026-10-28' }, brokenBy: { on: '2026-10-07', value: 5 } };
+  const upToReview = { endingAt: '2026-11-04', values: 4, from: '2026-10-14', to: '2026-11-04', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 3, from: '2026-10-14', to: '2026-10-28' }, brokenBy: { on: '2026-10-07', value: 5 }, ownValuesBeforeThisRunThatMetTheTarget: 'none' };
   const rv = m(run(ctx, 'kpi_reviews', { review_id: ids.review })).reviews[0];
   assert.deepEqual(rv.kpis[0].runAtOrBeyondTargetUpToTheReview, upToReview);
   assert.match(rv.runAtOrBeyondTargetMeans, /say whether it was right, then give the actual run/);
   // Up to the latest value (11 Nov): 7, 6 (review), 6, 7, 6: five values, four of them the owner's own.
   const out = run(ctx, 'kpi_values', { kpi_id: ids.kpi });
   const r = m(out).runAtOrBeyondTarget;
-  assert.deepEqual(r.upToTheLatestValue, { endingAt: '2026-11-11', values: 5, from: '2026-10-14', to: '2026-11-11', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 4, from: '2026-10-14', to: '2026-11-11' }, brokenBy: { on: '2026-10-07', value: 5 } });
+  assert.deepEqual(r.upToTheLatestValue, { endingAt: '2026-11-11', values: 5, from: '2026-10-14', to: '2026-11-11', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 4, from: '2026-10-14', to: '2026-11-11' }, brokenBy: { on: '2026-10-07', value: 5 }, ownValuesBeforeThisRunThatMetTheTarget: 'none' });
   assert.deepEqual(r.upToEachCompletedReview, [{ reviewId: ids.review, reviewCompletedOn: '2026-11-04', ...upToReview }]);
   assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the latest value: 5 values in a row at or above the target, 14 Oct 2026 to 11 Nov 2026 (1 of them recorded in a KPI review; 4 values in a row counting the owner’s own values only); before that, 5 on 7 Oct 2026 missed it.'));
   assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the KPI review of 4 Nov 2026: 4 values in a row at or above the target, 14 Oct 2026 to 4 Nov 2026 (1 of them recorded in a KPI review; 3 values in a row counting the owner’s own values only); before that, 5 on 7 Oct 2026 missed it.'));
   // A run that has just been broken; the first value missing; a lower-is-better target.
   const met = (v: number) => v >= 6;
   const e = (day: string, value: number, fromReview = false) => ({ value, at: at(day), fromReview });
-  assert.deepEqual(a.targetRun([e('2026-01-01', 7), e('2026-01-08', 4)], met, at('2026-02-01')), { endingAt: '2026-01-08', values: 0, valuesRecordedInAKpiReview: 0, ownValuesOnly: { values: 0 }, brokenBy: { on: '2026-01-08', value: 4 } });
+  assert.deepEqual(a.targetRun([e('2026-01-01', 7), e('2026-01-08', 4)], met, at('2026-02-01')), { endingAt: '2026-01-08', values: 0, valuesRecordedInAKpiReview: 0, ownValuesOnly: { values: 0 }, brokenBy: { on: '2026-01-08', value: 4 }, ownValuesBeforeThisRunThatMetTheTarget: [{ on: '2026-01-01', value: 7 }] });
   assert.deepEqual(a.targetRun([e('2026-01-01', 7), e('2026-01-08', 8)], met, at('2026-02-01'))!.brokenBy, 'no earlier value: the run starts with the first value logged');
   // A review value that missed is skipped when only the owner's own values count.
   assert.deepEqual(a.targetRun([e('2026-01-01', 7), e('2026-01-08', 5, true), e('2026-01-15', 6)], met, at('2026-02-01'))!.ownValuesOnly, { values: 2, from: '2026-01-01', to: '2026-01-15' });

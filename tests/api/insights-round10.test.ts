@@ -129,7 +129,9 @@ test('person_overview: CARE averages and single area ratings, the occasion with 
   assert.deepEqual([r.careCounts.careAverages, r.careCounts.areaRatings], [2, 11]);
   assert.deepEqual(r.careCounts.byArea.map((x: any) => x.ratings), [3, 3, 3, 2]);
   assert.deepEqual(r.careCounts.occasionsWithoutACareAverage, [{ on: '2026-03-20', from: 'one-on-one, recorded by Ana Cruz', areasRated: ['Contribution', 'Alignment', 'Relationships'], areasNotRated: ['Energy'] }]);
-  assert.match(r.careCounts.words, /give both: 2 CARE averages and 11 single area ratings/);
+  assert.match(r.careCounts.words, /give both: 2 CARE averages \(1 from one-on-ones, 1 from self check-ins\), then the area ratings as one total split by source/);
+  // Of the 11 area ratings: 4 from the 5 Mar self check-in, 3 + 4 from the one-on-ones of 20 Mar and 5 May (round 13).
+  assert.deepEqual([r.careCounts.areaRatingsBySource.fromOneOnOnes, r.careCounts.areaRatingsBySource.fromSelfCheckIns, r.careCounts.areaRatingsBySource.total], [7, 4, 11]);
   const care = r.measures.find((x: any) => x.measure === 'care_average');
   assert.deepEqual([care.occasions.oneOnOnes, care.occasions.selfCheckIns], [1, 1]);
   assert.match(care.occasions.words, /over 1 one-on-one and 1 self check-in/);

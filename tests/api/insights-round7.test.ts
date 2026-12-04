@@ -112,7 +112,7 @@ test('kpi_overview: "not over yet" for every KPI logged this period, never for a
   // Weekly: both logged on Wednesday 2 Dec, the owners' usual weekday, on and off target alike.
   assert.deepEqual([by.weekly.periodStarts, by.weekly.periodEnds], ['2026-11-30', '2026-12-06']);
   assert.deepEqual([...by.weekly.notOverYetFor.kpis].sort(), ['Ana Cruz’s “R7 sessions” (on target so far)', 'Ben Diaz’s “R7 notes” (off target so far)']);
-  assert.match(by.weekly.notOverYetFor.words, /say it for every one listed here, in the same words; when every one was logged at the owner’s usual point, you may instead say nothing about it for any of them\./);
+  assert.match(by.weekly.notOverYetFor.words, /say it for every one listed here that your answer mentions, in the same words \(do not bring in KPIs the question is not about just to say this\); when every one was logged at the owner’s usual point, you may instead say nothing about it for any of them\./);
   // Monthly: nothing logged for December. "R7 checked in" is off target, but 66% is November's final figure: it is not
   // "off target while the month is still running".
   assert.equal(by.monthly.offTargetWhileThePeriodIsStillRunning, undefined);
@@ -222,7 +222,7 @@ test('the prompt carries the round 7 rules', () => {
     'Give a session\'s attendance as N of M members and name the members who were not there',
     'do not suggest reasons for the difference',
     'do not open with who ran the most',
-    'say it for every KPI in that cadence\'s notOverYetFor, on or off target',
+    'say it for every KPI in that cadence\'s notOverYetFor that your answer mentions, on or off target',
     'never say the current period is not over for it',
     'name that period in the comparison',
     'use joined_before / joined_on_or_after',

@@ -460,7 +460,7 @@ export interface Catalog {
   programmesMean: string;
 }
 
-export const ACTIVITY_KINDS = ['coaching_sessions', 'self_check_ins', 'actions_completed', 'group_sessions_attended'] as const;
+export const ACTIVITY_KINDS = ['coaching_sessions', 'self_check_ins', 'actions_completed', 'group_sessions_attended', 'any_check_in_or_session'] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
 /** What exists in the viewer's realm, as the Director's own screens list it: orgs, groups, surveys, questions, KPIs, coaches and dreamers by name. */
@@ -1472,8 +1472,17 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
         : `logged part-way through this ${noun} (on ${on}).${off} The KPI pages count it toward this ${noun}, which is not over: it is the figure for ${fmtDay(starts)} to ${fmtDay(today)} so far, not the ${noun}’s final one, and the owner’s earlier values are figures for earlier ${noun}s. Say the day it was logged and that the ${noun} is not over, the same way for every KPI this applies to.`,
     };
   })();
+  // For a higher-is-better KPI whose figure so far is below its target: how much more this period needs to reach it,
+  // worked out here, so "how many more do I need" is the server's subtraction and never the model's.
+  const ends = (() => {
+    if (k.cadence === 'weekly') return new Date(Date.parse(`${starts}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+    const d = new Date(`${starts}T00:00:00Z`);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (k.cadence === 'quarterly' ? 3 : 1), 0)).toISOString().slice(0, 10);
+  })();
+  const short = last && k.target != null && k.direction === 'up' && last.value < k.target ? Math.round((k.target - last.value) * 1000) / 1000 : null;
   return {
     starts, today, words: `the current ${PERIOD_WORDS[k.cadence] ?? 'period'}, from ${starts}; it is not over yet, so its final figure cannot be told`,
+    ...(short != null ? { toReachTheTargetThisPeriod: { more: short, by: ends, words: `The figure so far (${last!.value}) is ${short} short of the target of ${k.target}: for “how many more”, say ${short} more by ${fmtDay(ends)}, in those words.` } } : {}),
     ...(last
       ? { valueLoggedThisPeriod: { value: last.value, on: local(last.at), ...(k.cadence !== 'weekly' ? { figureSoFarFor: { from: starts, to: today } } : {}), ...loggedWords! }, ...(k.target != null ? { onTargetSoFar: kpiStatus(k.direction as KpiDirection, k.target, last.value) === 'on_target' } : {}) }
       : { nothingLoggedYetThisPeriod: true }),
@@ -1518,21 +1527,28 @@ export function targetRun(entries: { value: number; at: string; fromReview: bool
   let j = own.length - 1;
   while (j >= 0 && met(own[j]!.value)) j--;
   const ownRun = own.slice(j + 1);
+  // The owner's own values before this run that met the target anyway: a run counts only consecutive values, so an
+  // earlier value at target outside it is not "never at target".
+  const earlierMet = own.slice(0, j + 1).filter((e) => met(e.value));
   return {
     endingAt: day(upTo[upTo.length - 1]!.at),
     values: run.length, ...(run.length ? { from: day(run[0]!.at), to: day(run[run.length - 1]!.at) } : {}),
     valuesRecordedInAKpiReview: run.filter((e) => e.fromReview).length,
     ownValuesOnly: { values: ownRun.length, ...(ownRun.length ? { from: day(ownRun[0]!.at), to: day(ownRun[ownRun.length - 1]!.at) } : {}) },
     brokenBy: brokenBy ? { on: day(brokenBy.at), value: brokenBy.value, ...(brokenBy.fromReview ? { recordedInAKpiReview: true } : {}) } : 'no earlier value: the run starts with the first value logged',
+    ownValuesBeforeThisRunThatMetTheTarget: earlierMet.length ? earlierMet.slice(-10).map((e) => ({ on: day(e.at), value: e.value })) : 'none',
   };
 }
 const runWords = (r: NonNullable<ReturnType<typeof targetRun>>, unit: string, word: string) =>
-  `${r.values ? `${plural(r.values, 'value')} in a row ${word} the target, ${fmtDay(r.from!)} to ${fmtDay(r.to!)}` : `no run: the value on ${fmtDay(r.endingAt)} missed the target`}${r.valuesRecordedInAKpiReview ? ` (${r.valuesRecordedInAKpiReview} of them recorded in a KPI review; ${plural(r.ownValuesOnly.values, 'value')} in a row counting the owner’s own values only)` : ''}${r.values && typeof r.brokenBy !== 'string' ? `; before that, ${r.brokenBy.value}${unit} on ${fmtDay(r.brokenBy.on)} missed it` : ''}`;
+  `${r.values ? `${plural(r.values, 'value')} in a row ${word} the target, ${fmtDay(r.from!)} to ${fmtDay(r.to!)}` : `no run: the value on ${fmtDay(r.endingAt)} missed the target`}${r.valuesRecordedInAKpiReview ? ` (${r.valuesRecordedInAKpiReview} of them recorded in a KPI review; ${plural(r.ownValuesOnly.values, 'value')} in a row counting the owner’s own values only)` : ''}${r.values && typeof r.brokenBy !== 'string' ? `; before that, ${r.brokenBy.value}${unit} on ${fmtDay(r.brokenBy.on)} missed it` : ''}${typeof r.ownValuesBeforeThisRunThatMetTheTarget !== 'string' ? `; earlier, outside this run, ${r.ownValuesBeforeThisRunThatMetTheTarget.map((e) => `${e.value}${unit} on ${fmtDay(e.on)}`).join(', ')} also met it` : ''}`;
+
+/** Text people wrote (a KPI's description), trimmed and cut to a length, control characters dropped. */
+const clipText = (t: string, max: number) => { const x = t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim(); return x.length > max ? `${x.slice(0, max - 1)}…` : x; };
 
 export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null; to?: string | null }): ToolOutput {
   const k = ctx.db
-    .prepare(`SELECT k.id, k.name, k.unit, k.direction, k.target, k.cadence, k.user_id, k.created_at, u.name AS owner, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${ACTIVE_KPI_SQL}`)
-    .get(args.kpiId, demo(ctx)) as ({ id: number; name: string; unit: string; direction: string; target: number | null; cadence: string; user_id: number; created_at: string; owner: string } & KpiOwnerRow) | undefined;
+    .prepare(`SELECT k.id, k.name, k.unit, k.direction, k.target, k.cadence, k.user_id, k.created_at, k.description, u.name AS owner, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${ACTIVE_KPI_SQL}`)
+    .get(args.kpiId, demo(ctx)) as ({ id: number; name: string; unit: string; direction: string; target: number | null; cadence: string; user_id: number; created_at: string; description: string | null; owner: string } & KpiOwnerRow) | undefined;
   if (!k || !kpiRoleHeld(k)) throw new AnalyticsError(`There is no KPI with id ${args.kpiId}. Use an id from the catalog.`);
   const from = toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
   // Values and dates only: the note beside a KPI value is free text and is not selected.
@@ -1543,6 +1559,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
   const s = stats(entries.map((e) => e.value));
   const first = entries[0]; const last = entries[entries.length - 1];
   const unit = k.unit ? ` ${k.unit}` : '';
+  const described = k.description?.trim() ? clipText(k.description, 300) : null;
   // On target value by value, by the KPI pages' own rule, so "how many weeks on target" is the server's count.
   const met = (v: number) => kpiStatus(k.direction as KpiDirection, k.target, v) === 'on_target';
   const misses = k.target == null ? [] : entries.filter((e) => !met(e.value));
@@ -1579,7 +1596,8 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
   ];
   return {
     forModel: {
-      kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher', setUpOn, firstLoggedOn },
+      kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher', setUpOn, firstLoggedOn, ...(described ? { whatItCounts: { text: described } } : {}) },
+      ...(described ? { whatItCountsMeans: 'The KPI’s own description of what it counts. It is self-logged, not worked out from the app’s records. When what it counts is something the app also records (check-ins, one-on-ones, group sessions, reviews), work out the app’s own figure for the same period with the tool that counts it (count_activity, coach_activity, kpi_reviews) and give it beside the logged value as N of M (and its percentage when the result gives one); never say it cannot be checked when a tool returns it.' } : {}),
       loggedBy: fromReview.length ? `${fromReview.length} of these ${entries.length} values were recorded in a KPI review; the rest by the owner` : 'every value here was logged by the owner (the normal case): do not mention who logged them at all (no “logged by X themselves”); this says nothing about the owner’s other KPIs',
       valuePeriods: `Each value counts toward the KPI’s calendar ${PERIOD_WORDS[k.cadence] ?? 'period'} that holds the day it was logged (countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting), as the KPI pages count it. What span the owner actually measured is not recorded: never describe what a value covers beyond this (not “a week counted from the day it was logged”). For “how many weeks on target”, say these are the values logged, one per ${PERIOD_NOUN[k.cadence] ?? 'period'} they were logged in.`,
       values: entries.map((e) => ({ on: e.at.slice(0, 10), [`countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting`]: kpiPeriodOf(k.cadence, e.at.slice(0, 10)), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), ...(loggedEarlyInPeriod(k.cadence, e.at.slice(0, 10)) ? { loggedInTheFirstDaysOfItsPeriod: true } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
@@ -1587,7 +1605,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
       spanOfAValue: 'Do not add a caveat of your own about what span a value covers or which period it is "really" for. loggedInTheFirstDaysOfItsPeriod is only the day: if you mention it for one value, mention it for every value that has it, in the same words, or for none.',
       count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, ...(onTarget ? { againstTarget: onTarget } : {}),
       ...(entries.length >= 2 ? { ranges: kpiRanges(entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value }))) } : {}),
-      ...(runToLatest ? { runAtOrBeyondTarget: { upToTheLatestValue: runToLatest, ...(runAtReviews.length ? { upToEachCompletedReview: runAtReviews } : {}), words: `Consecutive values ${metWord} the target, counted back from the last value up to that point until the first miss (brokenBy). values counts every value, including one recorded in a KPI review; ownValuesOnly counts the owner’s own logged values only. To check a claim of “N weeks running” (in a review comment or notes), say whether it was right and give the actual run from here: the owner’s own values and, when different, the count with the review’s value, with the dates and the value that broke it. Do not apply that verdict to other text unless it makes the same specific claim.` } } : {}),
+      ...(runToLatest ? { runAtOrBeyondTarget: { upToTheLatestValue: runToLatest, ...(runAtReviews.length ? { upToEachCompletedReview: runAtReviews } : {}), words: `Consecutive values ${metWord} the target, counted back from the last value up to that point until the first miss (brokenBy). values counts every value, including one recorded in a KPI review; ownValuesOnly counts the owner’s own logged values only. To check a claim of “N weeks running” (in a review comment or notes), say whether it was right and give the actual run from here: the owner’s own values and, when different, the count with the review’s value, with the dates and the value that broke it. Do not apply that verdict to other text unless it makes the same specific claim. A run counts only consecutive values: never say a value was the only one at target (or that none met it before) unless againstTarget and values show that; ownValuesBeforeThisRunThatMetTheTarget names the owner’s own earlier values that met it outside the run, so name them. A value recorded in a KPI review is “recorded in the review”, not one of the owner’s values: say so when you count “her values”.` } } : {}),
       currentPeriod: currentKpiPeriod(ctx, k, all), caveats,
     },
     display: {
@@ -1595,7 +1613,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
       table: { columns: ['Date', `Value${k.unit ? ` (${k.unit})` : ''}`, ...(k.target != null ? ['On target'] : []), 'Logged'], rows: entries.map((e) => [fmtDay(e.at), e.value, ...(k.target != null ? [met(e.value) ? 'Yes' : 'No'] : []), e.source === 'review' ? `In a KPI review${e.by ? ` (${e.by})` : ''}` : `By ${k.owner}`]) },
       chart: entries.length >= 2 ? { kind: 'bars', title: `${k.name}${k.target != null ? ` · target ${k.target}${unit}` : ''}`, unit: '', max: null, points: entries.slice(-12).map((e) => ({ label: fmtDay(e.at), value: e.value })) } : null,
       method: {
-        data: `Values logged for the KPI “${k.name}”${k.target != null ? `, target ${k.target}${unit}` : ''} (${k.cadence}; ${k.direction === 'down' ? 'lower' : 'higher'} is better). The notes beside values are not read.`,
+        data: `Values logged for the KPI “${k.name}”${k.target != null ? `, target ${k.target}${unit}` : ''} (${k.cadence}; ${k.direction === 'down' ? 'lower' : 'higher'} is better).${described ? ` What it counts, as its owner describes it: ${clipText(described, 200)}` : ''} The notes beside values are not read.`,
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', `Owner: ${k.owner}`],
         people: 'One Dream Team member’s own measure.',
         dates: entries.length ? `${plural(entries.length, 'value')} from ${fmtDay(first!.at)} to ${fmtDay(last!.at)}.` : 'No values in this period.',
@@ -1613,12 +1631,13 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
 
 /* ---------- Activity counts ---------- */
 
-const ACTIVITY_LABEL: Record<ActivityKind, string> = { coaching_sessions: 'Completed one-on-one sessions', self_check_ins: 'Self check-ins', actions_completed: 'Actions completed', group_sessions_attended: 'Group sessions attended' };
+const ACTIVITY_LABEL: Record<ActivityKind, string> = { coaching_sessions: 'Completed one-on-one sessions', self_check_ins: 'Self check-ins', actions_completed: 'Actions completed', group_sessions_attended: 'Group sessions attended', any_check_in_or_session: 'Any check-in or session' };
 const ACTIVITY_DATA: Record<ActivityKind, string> = {
   coaching_sessions: 'One-on-one coaching sessions marked completed, by the day they took place.',
   self_check_ins: 'Self check-ins with at least one shared entry. A check-in whose every entry is private is not counted.',
   actions_completed: 'Shared action items marked completed, by the day they were completed. Private actions are not read.',
   group_sessions_attended: 'Dream Circle and Accelerator sessions a person was let in to, by the day the session started.',
+  any_check_in_or_session: 'Any of: a self check-in with at least one shared entry, a completed one-on-one, or a group session the person was let in to, each by its day. A person counts once however many they had.',
 };
 
 /** count_activity names who had at least one (and who had none) for a group up to this size. */
@@ -1632,6 +1651,7 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   if (from && to && to < from) throw new AnalyticsError('The end date is before the start date.');
   const ids = cohort.people.map((p) => p.dreamerId);
   const lo = from ? dayStart(from) : '0000'; const hi = to ? dayEnd(to) : '9999';
+  const eventsOf = (kind: Exclude<ActivityKind, 'any_check_in_or_session'>): { d: number; at: string; kind: string }[] => {
   let events: { d: number; at: string }[] = [];
   if (kind === 'coaching_sessions') {
     // The sessions listed on each person's page.
@@ -1653,7 +1673,15 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
       )
       .all(demo(ctx), ...users, ...(cohort.group ? [cohort.group.id] : []), lo, hi) as { u: number; at: string }[]).map((e) => ({ d: byUser.get(e.u)!, at: e.at }));
   }
+  return events.map((e) => ({ ...e, kind }));
+  };
+  // "A check-in or a session": every self check-in, one-on-one and group session attended, so the share of people with
+  // any of them is one count of distinct people, never a merge of three lists by the model.
+  const events = kind === 'any_check_in_or_session'
+    ? [...eventsOf('self_check_ins'), ...eventsOf('coaching_sessions'), ...eventsOf('group_sessions_attended')]
+    : eventsOf(kind);
   events.sort((a, b) => (a.at < b.at ? -1 : 1));
+  const KIND_WORD: Record<string, string> = { self_check_ins: 'self check-in', coaching_sessions: 'one-on-one', group_sessions_attended: 'group session' };
   const months = new Map<string, number>();
   for (const e of events) months.set(e.at.slice(0, 7), (months.get(e.at.slice(0, 7)) ?? 0) + 1);
   let keys: string[] = [];
@@ -1664,7 +1692,7 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   // Who, and on which days: the Director sees each of these on the person's own page (a check-in is listed for staff
   // only when it has a shared entry), so naming them shows nothing private.
   const localDayOf = (iso: string) => new Date(Date.parse(iso) + (ctx.viewer.tzOffsetMin ?? 0) * 60000).toISOString().slice(0, 10);
-  const perPerson = cohort.people.map((p) => ({ id: p.dreamerId, name: p.name, days: events.filter((e) => e.d === p.dreamerId).map((e) => localDayOf(e.at)) }));
+  const perPerson = cohort.people.map((p) => ({ id: p.dreamerId, name: p.name, days: events.filter((e) => e.d === p.dreamerId).map((e) => localDayOf(e.at)), kinds: events.filter((e) => e.d === p.dreamerId).map((e) => KIND_WORD[e.kind] ?? e.kind) }));
   const withSome = perPerson.filter((x) => x.days.length).sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name));
   // Someone who joined after the period ended was not in the programme yet: not among those with none, and not counted
   // in "of N". Someone with none who is not active now (paused) has that said beside their name.
@@ -1679,12 +1707,27 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   const noneLabel = (n: string) => { const st = noneNotActive.find((x) => x.name === n); return st ? `${n} (${st.status})` : n; };
   const listed = cohort.people.length <= MAX_NAMED_IN_COUNT;
   const dayList = (days: string[]) => { const shown = days.slice(-MAX_DAYS_PER_PERSON); return `${days.length > shown.length ? `latest ${shown.length}: ` : ''}${shown.map((d) => fmtDay(d)).join(', ')}`; };
-  const caveats = [...cohort.notes, ...(!cohort.people.length ? ['Nobody matches these filters.'] : []), ...smallNote(cohort.people.length)];
+  // Per org, for "which org": who had at least one of those in the programme then, as N of M, for every org at once.
+  const orgRows = listed && args.cohort?.orgId == null && cohort.people.length ? (() => {
+    const users = cohort.people.map((p) => p.userId);
+    const memberships = ctx.db.prepare(`SELECT o.name AS org, m.user_id AS u FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE o.is_demo = ? AND o.archived_at IS NULL AND m.user_id IN (${inList(users)}) ORDER BY o.name COLLATE NOCASE`).all(demo(ctx), ...users) as { org: string; u: number }[];
+    const byUserId = new Map(perPerson.map((x) => [cohort.people.find((p) => p.dreamerId === x.id)!.userId, x]));
+    const names = [...new Set(memberships.map((m) => m.org))];
+    return names.map((org) => {
+      const inOrg = memberships.filter((m) => m.org === org).map((m) => byUserId.get(m.u)!).filter((x) => x && !joinedAfter(x));
+      const some = inOrg.filter((x) => x.days.length);
+      return { org, people: inOrg.length, withAtLeastOne: some.length, percent: inOrg.length ? Math.round((some.length / inOrg.length) * 100) : null, withNone: inOrg.filter((x) => !x.days.length).map((x) => noneLabel(x.name)) };
+    });
+  })() : [];
+  const share = inProgramme ? Math.round((people / inProgramme) * 1000) / 10 : null;
+  const caveats = [...cohort.notes, ...(!cohort.people.length ? ['Nobody matches these filters.'] : []), ...(cohort.people.length && !inProgramme ? ['Nobody in this group was in the programme during this period (everyone joined after it).'] : smallNote(inProgramme))];
   return {
     forModel: {
       counting: kind, cohort: cohort.label, ...coachBasisOf(cohort), peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })),
       ...(listed ? {
-        byPerson: withSome.map((x) => ({ name: x.name, count: x.days.length, days: x.days.slice(-MAX_DAYS_PER_PERSON) })), peopleWithNone: withNone,
+        byPerson: withSome.map((x) => ({ name: x.name, count: x.days.length, days: x.days.slice(-MAX_DAYS_PER_PERSON), ...(kind === 'any_check_in_or_session' ? { what: [...new Set(x.kinds)] } : {}) })), peopleWithNone: withNone,
+        shareWithAtLeastOne: { people, of: inProgramme, percent: share, words: `${people} of ${inProgramme} in the programme during this period had at least one (${share ?? 0}%).` },
+        ...(orgRows.length ? { byOrg: orgRows, byOrgMeans: 'Each org’s members in this result (in the programme during the period), how many had at least one, and who had none. A person can be in more than one org. Give the orgs side by side from here, each as N of M.' } : {}),
         ...(noneNotActive.length ? { peopleWithNoneNotActiveNow: noneNotActive } : {}),
         ...(notYetJoined.length ? { joinedAfterThisPeriod: notYetJoined, peopleInTheProgrammeDuringThePeriod: inProgramme } : {}),
         byPersonMeans: `Who had at least one, with how many and on which days (the Director sees each on the person’s page), and who had none. Name them from here when asked who; never take names from shared writing for this.${noneNotActive.length ? ' Name a person in peopleWithNoneNotActiveNow with their status beside their name (“Victor Alvarez, paused”).' : ''}${notYetJoined.length ? ` joinedAfterThisPeriod joined after the period ended, so they were not in the programme yet: never list them as having gone without, say when they joined, and count “of ${inProgramme}” (peopleInTheProgrammeDuringThePeriod), not of peopleInCohort.` : ''}`,
@@ -1702,6 +1745,8 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
         dates: from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}. Months are in UTC.` : 'All dates. Months are in UTC.',
         notes: listed && cohort.people.length ? [
           ...(withSome.length ? [`By person: ${withSome.map((x) => `${x.name} ${x.days.length} (${dayList(x.days)})`).join('; ')}.`] : []),
+          ...(kind === 'any_check_in_or_session' && inProgramme ? [`${people} of ${inProgramme} people had at least one (${share}%).`] : []),
+          ...(kind === 'any_check_in_or_session' && orgRows.length ? [`By org: ${orgRows.map((o) => `${o.org} ${o.withAtLeastOne} of ${o.people}${o.withNone.length ? ` (none: ${o.withNone.join(', ')})` : ''}`).join('; ')}.`] : []),
           ...(withNone.length ? [`None in this period: ${withNone.map(noneLabel).join(', ')}.`] : []),
           ...(notYetJoined.length ? [`Not in the programme yet in this period: ${notYetJoined.map((x) => `${x.name} (joined ${fmtDay(x.joinedOn)})`).join(', ')}.`] : []),
         ] : [],
