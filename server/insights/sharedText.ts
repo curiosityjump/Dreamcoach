@@ -257,6 +257,15 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const actionsAll = q.listActions(ctx.db, scope, 'all').filter((a) => inRange(a.createdAt) || (a.completedAt != null && inRange(a.completedAt))).slice(0, 30)
     .map((a) => { const title = clean(a.title); return { title, status: a.status, completedOn: a.completedAt?.slice(0, 10) ?? null, text: title }; });
   const writing = journalOf(ctx, p, from, to, 'anyone');
+  // What they wrote with their wrap-up rating at group sessions they were let in to, as each session page shows it to a
+  // Director: their own words too, so "what has X been saying" does not leave them out.
+  const groupComments = (ctx.db.prepare(`SELECT s.id, s.started_at AS at, g.name AS grp FROM group_session_attendees a JOIN group_sessions s ON s.id = a.session_id JOIN groups g ON g.id = s.group_id WHERE a.user_id = ? AND a.status = 'approved' AND s.status = 'ended' AND g.is_demo = ? AND TRIM(a.rating_comment) != '' ORDER BY s.started_at DESC, s.id DESC`).all(p.userId, ctx.viewer.isDemo ? 1 : 0) as { id: number; at: string; grp: string }[])
+    .filter((x) => inRange(x.at)).slice(0, 20).flatMap((x) => {
+      let room;
+      try { room = groups.getSession(ctx.db, ctx.viewer, x.id); } catch (e) { if (e instanceof HttpError) return []; throw e; }
+      const me = room.attendees.find((a) => a.userId === p.userId && a.status === 'approved');
+      return me && me.ratingComment.trim() ? [{ group: x.grp, session: room.title || 'Session', on: x.at.slice(0, 10), rating: me.rating, text: clean(me.ratingComment) }] : [];
+    });
   const d = capped(dreamsAll, PERSON_SHARE.dreams);
   const se = capped(sessionsAll, PERSON_SHARE.sessions);
   const ac = capped(actionsAll, PERSON_SHARE.actions);
@@ -267,13 +276,14 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const actions = ac.kept.map(strip);
   const caveats = [
     ...capNote(leftOut, 'entry'), ...capNote(d.leftOut, 'dream'), ...capNote(se.leftOut, 'session'), ...capNote(ac.leftOut, 'action'),
-    ...(!writing.length && !sessionsAll.length ? [`${p.name} has nothing shared in writing${from || to ? ' in this period' : ''}.`] : []),
+    ...(!writing.length && !sessionsAll.length && !groupComments.length ? [`${p.name} has nothing shared in writing${from || to ? ' in this period' : ''}.`] : []),
   ];
   const rows: (string | number | null)[][] = [
     ...(about ? [['About', '', about]] : []),
     ...dreams.map((d) => ['Dream', d.status, `${d.title} (${[d.progress != null ? `${d.progress}%` : null, timelineCell(d.timeline)].filter(Boolean).join(', ')})${d.description ? ` — ${d.description}` : ''}`]),
     ...kept.map((w) => [w.about ? `${w.kind} · ${w.about}` : w.kind, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
     ...sessions.map((s) => [`Session ${s.number}`, fmtDay(s.on), [s.focus && `Focus: ${s.focus}`, s.notes && `Notes: ${s.notes}`].filter(Boolean).join(' · ')]),
+    ...groupComments.map((c) => [`Group session rating comment · ${c.group}, ${c.session}`, fmtDay(c.on), `${c.text}${c.rating != null ? ` (rated ${c.rating})` : ''}`]),
   ];
   return {
     forModel: {
@@ -291,6 +301,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
         for (const w of kept) if (w.dream) per.get(w.dream)!.listed++;
         return per.size ? { entriesOnEachDream: { dreams: [...per.entries()].map(([dream, e]) => ({ dream: { text: clean(dream) }, entries: e.found, ...(e.listed < e.found ? { listedHere: e.listed } : {}) })), words: 'How many entries were written on each dream. When asked what someone wrote on a dream, quote every one of these entries, oldest first, or say how many there are and which you left out; never present part of the list as the whole.' } } : {};
       })()),
+      groupSessionRatingComments: groupComments, groupSessionRatingCommentsMean: 'What they wrote with their wrap-up rating at a group session (the group, the session and its day): their own words, shared with the group’s facilitator and Directors. Include these when asked what they have been saying or sharing; a list without them is not everything they shared.',
       coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, caveats,
     },
     display: {
@@ -298,7 +309,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       table: { columns: ['What', 'Date', 'Text'], rows },
       chart: null,
       method: {
-        data: `What ${p.name}’s page shows staff: their profile, shared dreams, written entries, notes from coaching sessions and action titles. ${PRIVATE_LINE}`,
+        data: `What ${p.name}’s page shows staff: their profile, shared dreams, written entries, notes from coaching sessions and action titles, with the comments they left with their ratings at group sessions (as each session page shows them). ${PRIVATE_LINE}`,
         filters: [realmLine(ctx), `Dreamer: ${p.name}`],
         people: 'One person.',
         dates: from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'} (dreams and the profile are as they are today).` : 'All dates, newest first.',
@@ -532,6 +543,28 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
     ...(args.sessionId == null && g.sessions.length > 12 ? ['Only the latest 12 sessions are read.'] : []),
     ...capNote(leftOut, 'comment or answer'),
   ];
+  // Each person's own wrap-up ratings in session order (ended sessions read here), with their first, last, change and
+  // average, and how many went up, stayed the same or went down: "did everyone's rating rise, or was it one or two
+  // people?" is then the server's count, person by person.
+  const endedIds = new Set(picked.filter((s) => !s.live).map((s) => s.id));
+  const raters = [...new Set(ratings.filter((r) => endedIds.has(r.sid)).map((r) => r.name))].sort((x, y) => x.localeCompare(y));
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const eachPerson = raters.map((name) => {
+    const mine = ratings.filter((r) => r.name === name && endedIds.has(r.sid));
+    const first = mine[0]!; const last = mine[mine.length - 1]!;
+    const steps = mine.slice(1).map((r, i) => r.rating - mine[i]!.rating);
+    return {
+      name, ratings: mine.map((r) => ({ session: r.session, on: r.on, rating: r.rating })), sessionsRated: mine.length,
+      first: first.rating, last: last.rating, change: mine.length >= 2 ? last.rating - first.rating : null, average: r2(mine.reduce((n, r) => n + r.rating, 0) / mine.length),
+      ...(mine.length >= 2 ? { neverWentDown: steps.every((x) => x >= 0) } : {}),
+    };
+  });
+  const withTwo = eachPerson.filter((x) => x.change != null);
+  const eachPersonsRatings = withTwo.length ? {
+    people: eachPerson, wentUp: withTwo.filter((x) => x.change! > 0).length, stayedTheSame: withTwo.filter((x) => x.change === 0).length, wentDown: withTwo.filter((x) => x.change! < 0).length, ratedOnlyOnce: eachPerson.length - withTwo.length,
+    words: 'Each person’s own wrap-up ratings, first rated session to last. For “did everyone’s scores go up, or was it carried by one or two people”, answer from these counts and each person’s first and last rating (and average), not only from the session averages. Session ratings are the group’s own “scores”; a CARE average is a different measure.',
+  } : null;
+  const eachPersonWords = eachPersonsRatings ? [`Each person’s own rating, first rated session to last: ${eachPersonsRatings.wentUp} went up, ${eachPersonsRatings.stayedTheSame} stayed the same, ${eachPersonsRatings.wentDown} went down${eachPersonsRatings.ratedOnlyOnce ? `, ${eachPersonsRatings.ratedOnlyOnce} rated only once` : ''} (${eachPerson.map((x) => `${x.name} ${x.change == null ? `${x.first}, rated once` : `${x.first} to ${x.last}, average ${x.average}`}`).join('; ')}).`] : [];
   const modelCaveats = caveats.map((c) => (c === NOT_THERE_PLAIN ? NOT_THERE_MODEL : c));
   return {
     forModel: {
@@ -553,6 +586,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
           ...(who ? { came: who.came.length, cameButDidNotRate: who.cameButDidNotRate, membersNotThere: who.membersNotThere } : {}),
         };
       }).filter((x) => x.ratings.length || ('came' in x && x.came)),
+      ...(eachPersonsRatings ? { eachPersonsRatings } : {}),
       caveats: modelCaveats,
     },
     display: {
@@ -585,7 +619,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
         filters: [realmLine(ctx), `Group: ${g.name}`],
         people: 'Everyone let in to these sessions who rated, commented or answered a poll.',
         dates: picked.length ? `${plural(picked.length, 'session')} from ${fmtDay(picked[0]!.day)} to ${picked.some((s) => s.live) ? `today (${fmtDay(g.finish)}; a session is still in progress)` : fmtDay(picked[picked.length - 1]!.day)}.` : 'No sessions.',
-        notes: [`At most ${MAX_ITEMS} comments and answers, ${MAX_TEXT} characters each.`],
+        notes: [...eachPersonWords, `At most ${MAX_ITEMS} comments and answers, ${MAX_TEXT} characters each.`],
       },
       caveats,
     },

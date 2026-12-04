@@ -83,7 +83,8 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   // time of day (a rolling 30 × 24 hours would have counted it as seen). Zed: 5 May, 57 days ago.
   assert.deepEqual(ana.activeNotSeenInDays, { days: 30, count: 2, people: [
     { name: 'Yara Betancourt', lastSessionOn: '2026-06-01', daysSince: 30, justOutsideTheWindow: true },
-    { name: 'Zed Alphason', lastSessionOn: '2026-05-05', daysSince: 57 },
+    // Round 12: Zed answered the named survey “Fixture: after” on 11 May, after that one-on-one (his own activity).
+    { name: 'Zed Alphason', lastSessionOn: '2026-05-05', daysSince: 57, answeredASurveySince: { on: '2026-05-11', survey: 'Fixture: after' } },
   ] });
   // Group sessions: "Finish line" (1 May: 3 let in, ratings 9, 7, 8) has ended; "Live one" is live and not counted.
   assert.deepEqual([ana.groupSessionsFacilitated, ana.groupAttendees, ana.averageAttendancePerGroupSession, ana.groupWrapUpRatings, ana.averageGroupWrapUpRating], [1, 3, 3, 3, 8]);
@@ -94,7 +95,7 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   assert.deepEqual([ben.caseloadNow, ben.activeOnCaseloadNow, ben.notActiveOnCaseload, ben.activeNotSeenInDays.count], [2, 1, [{ name: 'Vee Epsilonas', status: 'paused', lastSessionOn: null, noOneOnOneInThoseDays: true }], 0]);
   // Dana is the Director and coaches Xan, who has never had a one-on-one.
   const dana = row(r, 'Dana Fixture');
-  assert.deepEqual([dana.role, dana.caseloadNow, dana.activeNotSeenInDays.people], ['Director', 1, [{ name: 'Xan Gammage', lastSessionOn: null, daysSince: null }]]);
+  assert.deepEqual([dana.role, dana.caseloadNow, dana.activeNotSeenInDays.people], ['Director', 1, [{ name: 'Xan Gammage', lastSessionOn: null, daysSince: null, answeredASurveySince: { on: '2026-02-03', survey: 'Fixture: before' } }]]); // round 12: his last named survey answer (no one-on-one ever)
   assert.match(r.coachChanges, /Ben Diaz saw Yara Betancourt \(coached by Ana Cruz now\)/);
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /Dana Fixture is the Director, not a staff coach, and also coaches 1 dreamer\./);

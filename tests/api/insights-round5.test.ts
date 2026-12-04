@@ -41,7 +41,7 @@ const m = (r: { forModel: unknown }) => r.forModel as any;
  *    Quin Paused 6, 6, 6, 5 = 5.75 (1 Mar) → 7, 7, 6, 7 = 6.75 (1 Jun): +1.00; Quin is paused, last one-on-one (Ben) 20 May;
  *    Rory Whole 6, 6, 6, 6 = 6.00 (1 Mar) → 7, 7, 7, 7 = 7.00 (1 Jun): +1.00.
  *    Ben's three: start 17.5 / 3 = 5.833 (5.83), end 21.75 / 3 = 7.25, change 7.25 − 5.83 = +1.42 (two decimals: at one,
- *    5.8 → 7.3 is +1.5 but the change rounds to +1.4). Without Quin (paused): start 5.875 (5.88), end 7.50, +1.62.
+ *    5.8 → 7.3 is +1.5 but the change rounds to +1.4). Without Quin (paused): start 5.875 (5.88), end 7.50, +1.63 (the exact mean change 1.625, rounded once).
  *    Ana's caseload has one person with CARE (Zed: 6.00 on 5 Mar, 8.00 on 5 May): +2.00, the highest, from one person.
  *  - Wilhelmina (Ben's dreamer) was let in to the group's "Finish line" (1 May, facilitated by Ana), with no rating.
  *  - A live session of the group started 1 Jul 18:00 with nobody let in.
@@ -192,13 +192,16 @@ test('measure_change: two decimals for every row when one would not add up; leav
     ['Rory Whole', '6.00 (1 Mar 2026)', '7.00 (1 Jun 2026)', '+1.00'],
     ['Average of 3', '5.83', '7.25', '+1.42'],
   ]);
-  // "Without Quin", by name or as active only: Pia and Rory, 5.88 → 7.50, +1.62.
+  // "Without Quin", by name or as active only: Pia and Rory, 5.88 → 7.50. Round 12 (r12q12): the change is the exact
+  // mean change (2.25 + 1) / 2 = 1.625 rounded once, +1.63 (as compare_cohorts gives it since round 9), not 7.50 − 5.88;
+  // the start and end are said to be rounded separately.
   const named = run(ctx, 'measure_change', { measure: 'care_average', cohort: { coach_id: f.coach2, exclude_dreamer_ids: [extra['Quin Paused']] }, period: { kind: 'first_to_last' } });
-  assert.deepEqual([m(named).peopleWithBothValues, m(named).meanAtStart, m(named).meanAtEnd, m(named).meanChange], [2, 5.88, 7.5, 1.62]);
+  assert.deepEqual([m(named).peopleWithBothValues, m(named).meanAtStart, m(named).meanAtEnd, m(named).meanChange], [2, 5.88, 7.5, 1.63]);
+  assert.match(m(named).startAndEndRoundedSeparately, /exact mean of each person’s own change, rounded once/);
   assert.equal(m(named).cohort, 'Ben Diaz’s dreamers (without Quin Paused)');
   assert.match(named.display!.method.filters.join(' | '), /Left out on request: Quin Paused/);
   const active = run(ctx, 'measure_change', { measure: 'care_average', cohort: { coach_id: f.coach2, active_only: true }, period: { kind: 'first_to_last' } });
-  assert.deepEqual([m(active).peopleWithBothValues, m(active).meanChange], [2, 1.62]);
+  assert.deepEqual([m(active).peopleWithBothValues, m(active).meanChange], [2, 1.63]);
   assert.match(m(active).caveats.join(' '), /Left out because they are not active now: Quin Paused \(paused\)/);
   // Satisfaction stays at one decimal where it adds up (the existing results do not change).
   // Ana's caseload: Zed 4 → 9, Yara 5 → 5, Xan 6 → 4: 5 → 6, +1.

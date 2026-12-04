@@ -125,7 +125,7 @@ test('coach activity: one-on-ones credited to whoever ran them, the caseload as 
   const anaRow = coachRow(m, 'Ana Cruz');
   assert.deepEqual([anaRow.oneOnOnesRun, anaRow.dreamersSeen, anaRow.dreamersSeenNotOnCaseloadNow, anaRow.caseloadNow, anaRow.activeOnCaseloadNow, anaRow.sessionsInProgressNow], [2, 2, 1, 2, 2, 1]);
   // No one-on-one in the last 30 calendar days (2 Jun to 1 Jul, today included): Zed (5 May, 57 days ago) and Yara (21 Mar, 102 days ago).
-  assert.deepEqual(anaRow.activeNotSeenInDays, { days: 30, count: 2, people: [{ name: 'Yara Betancourt', lastSessionOn: '2026-03-21', daysSince: 102 }, { name: 'Zed Alphason', lastSessionOn: '2026-05-05', daysSince: 57 }] });
+  assert.deepEqual(anaRow.activeNotSeenInDays, { days: 30, count: 2, people: [{ name: 'Yara Betancourt', lastSessionOn: '2026-03-21', daysSince: 102, answeredASurveySince: { on: '2026-05-11', survey: 'Fixture: after' } }, { name: 'Zed Alphason', lastSessionOn: '2026-05-05', daysSince: 57, answeredASurveySince: { on: '2026-05-11', survey: 'Fixture: after' } }] }); // round 12: both answered “Fixture: after” on 11 May
   // Ana facilitates the Accelerator: Midpoint (1 Apr, nobody) and Finish line (1 May: 3 people, ratings 9, 7, 8).
   assert.deepEqual([anaRow.groupSessionsFacilitated, anaRow.groupAttendees, anaRow.averageAttendancePerGroupSession, anaRow.groupWrapUpRatings, anaRow.averageGroupWrapUpRating], [2, 3, 1.5, 3, 8]);
   // One shared action chosen in her session with Xan; the private one is never read.
@@ -222,7 +222,10 @@ test('KPI reviews: what the review page shows, latest first; private notes and v
   assert.equal(m.reviewsFound, 1);
   const r = m.reviews[0];
   assert.deepEqual([r.reviewId, r.person, r.director, r.status, r.startedOn, r.completedOn], [x.reviewNew, 'Ana Cruz', 'Dana Fixture', 'completed', '2026-06-01', '2026-06-01']);
-  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, sinceReview: 'same', comparedWith: 'the value recorded in the review', newValueLoggedSinceReview: false, comment: { text: 'REVIEW-COMMENT on sessions' } }]);
+  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, sinceReview: 'same', comparedWith: 'the value recorded in the review', newValueLoggedSinceReview: false,
+    // Round 12: values in a row at or above 6 up to the review: 7 (1 Jun, recorded in it) and 7 (1 May); 5 on 1 Apr broke it.
+    runAtOrBeyondTargetUpToTheReview: { endingAt: '2026-06-01', values: 2, from: '2026-05-01', to: '2026-06-01', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 1, from: '2026-05-01', to: '2026-05-01' }, brokenBy: { on: '2026-04-01', value: 5 } },
+    comment: { text: 'REVIEW-COMMENT on sessions' } }]);
   assert.deepEqual(r.sharedNotes, { text: 'REVIEW-SHARED-NOTE: steady quarter.' });
   assert.deepEqual(r.commitments, [{ text: 'Book two first sessions a week', done: true }, { text: 'Write notes the same day', done: false }]);
   assert.deepEqual(r.counts, { kpisCovered: 1, valuesRecorded: 1, commitmentsSet: 2, commitmentsDone: 1, sinceReview: { better: 0, worse: 0, same: 1, noValueToCompare: 0, statusChanged: 0 } });

@@ -114,7 +114,7 @@ test('coach_activity: dreamers with no coach, who was seen in the window, one-on
   // Ana ran no one-on-one in the period, so no list. Yara's last one-on-one was 21 Mar, but she shared a reflection on 20 Jun.
   const ana = r.coaches.find((c: any) => c.name === 'Ana Cruz');
   assert.equal(ana.oneOnOnesInPeriod, undefined);
-  assert.deepEqual(ana.activeNotSeenInDays.people.find((p: any) => p.name === 'Yara Betancourt'), { name: 'Yara Betancourt', lastSessionOn: '2026-03-21', daysSince: 102, ownActivityInTheAppSince: { on: '2026-06-20', kind: 'reflection' } });
+  assert.deepEqual(ana.activeNotSeenInDays.people.find((p: any) => p.name === 'Yara Betancourt'), { name: 'Yara Betancourt', lastSessionOn: '2026-03-21', daysSince: 102, ownActivityInTheAppSince: { on: '2026-06-20', kind: 'reflection' }, answeredASurveySince: { on: '2026-05-11', survey: 'Fixture: after' } }); // round 12: her survey answer of 11 May
   // Zed's own entries (5 and 6 Mar) are older than his last one-on-one (5 May): nothing to add.
   assert.equal(ana.activeNotSeenInDays.people.find((p: any) => p.name === 'Zed Alphason').ownActivityInTheAppSince, undefined);
   assert.match(r.notSeenMeans, /call it their "last one-on-one", never "last seen"/);
@@ -200,7 +200,7 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
   const r = m(out);
   assert.deepEqual(r.person, { dreamerId: f.d[2], name: 'Xan Gammage', status: 'active', joinedOn: '2026-01-05', coachNow: 'Ana Cruz', orgs: ['Northside Fixture'] });
   assert.deepEqual(r.oneOnOnes, { completed: 0, inProgressNow: 0 });
-  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', facilitatorNow: 'Ana Cruz', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
+  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', facilitatorNow: 'Ana Cruz', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 }, groupNow: { now: 'no session in progress; last met 1 May 2026, 61 days ago. The app has no “finished” mark for a group: say it has finished only if its description says so', daysSinceLastSession: 61, archived: false, description: { text: 'A test group' } } }]);
   assert.deepEqual(r.lastTimeInASession, { on: '2026-05-01', kind: 'group session (Dream Accelerator: Fixture cohort, “Finish line”)' });
   assert.deepEqual(r.surveys.map((s: any) => [s.title, s.sentOn, s.open, s.answered, s.answeredOn]), [['Fixture: before', '2026-02-01', false, true, '2026-02-03'], ['Fixture: after', '2026-05-10', false, true, '2026-05-12']]);
   const sat = r.measures.find((x: any) => x.measure === 'satisfaction');
