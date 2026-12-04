@@ -111,18 +111,52 @@ export function sessionAttendance(ctx: Ctx, sessionId: number): { came: string[]
 export const attendanceWords = (w: { came: string[]; members: number; membersThere: number; membersNotThere: string[]; cameNotMembers: string[] }) =>
   `${w.membersThere} of ${plural(w.members, 'member')}${w.membersNotThere.length ? ` (${w.membersNotThere.join(', ')} not there)` : ' (every member there)'}${w.cameNotMembers.length ? `, and ${w.cameNotMembers.join(', ')}, not ${w.cameNotMembers.length === 1 ? 'a member' : 'members'}` : ''}`;
 
+/** Most items of each kind listed under everythingOfTheirOwnSince (the counts are always complete). */
+const MAX_OWN_ACTIVITY_LISTED = 10;
+interface OwnActivitySince {
+  ownActivityInTheAppSince?: { on: string; kind: string };
+  answeredASurveySince?: { on: string; survey: string };
+  everythingOfTheirOwnSince?: {
+    checkInsAndWrittenEntries: { count: number; list: { on: string; kind: string }[] };
+    surveysAnswered: { count: number; list: { on: string; survey: string }[] };
+    groupSessionsAttended: { count: number; list: { on: string; group: string; session: string }[] };
+  };
+}
 /**
  * A dreamer's own latest activity (a shared check-in or written entry, as the Dreamers page shows it, and the last named
- * survey they answered), each only when it falls after the given day (their last one-on-one, say).
+ * survey they answered), each only when it falls after the given day (their last one-on-one, say). With `full`, also
+ * everything of their own after that day, complete: each shared check-in and written entry, each named survey answered
+ * and each group session they were let in to, so "the only thing since" is never read from the latest alone.
  */
-function ownActivityAfter(ctx: Ctx, dreamerId: number, after: string | null): { ownActivityInTheAppSince?: { on: string; kind: string }; answeredASurveySince?: { on: string; survey: string } } {
+function ownActivityAfter(ctx: Ctx, dreamerId: number, after: string | null, full = false): OwnActivitySince {
   const self = q.getSnapshot(ctx.db, staffScope(ctx.viewer, dreamerId)).lastSelfActivity;
-  const survey = ctx.db.prepare(`SELECT s.title, r.submitted_at AS at FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id JOIN dreamers d ON d.user_id = r.user_id WHERE d.id = ? AND s.anonymous = 0 AND s.status != 'draft' AND s.is_demo = ? AND r.submitted_at IS NOT NULL ORDER BY r.submitted_at DESC LIMIT 1`).get(dreamerId, demo(ctx)) as { title: string; at: string } | undefined;
-  const surveyOn = survey ? localDay(ctx, survey.at) : null;
+  const surveys = (ctx.db.prepare(`SELECT s.title, r.submitted_at AS at FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id JOIN dreamers d ON d.user_id = r.user_id WHERE d.id = ? AND s.anonymous = 0 AND s.status != 'draft' AND s.is_demo = ? AND r.submitted_at IS NOT NULL ORDER BY r.submitted_at DESC, s.id DESC`).all(dreamerId, demo(ctx)) as { title: string; at: string }[])
+    .map((x) => ({ on: localDay(ctx, x.at), survey: x.title }));
+  const survey = surveys[0];
   const on = self ? localDay(ctx, self.at) : null;
+  const isAfter = (day: string) => !after || day > after;
+  const out: OwnActivitySince = {
+    ...(self && on && isAfter(on) ? { ownActivityInTheAppSince: { on, kind: self.kind } } : {}),
+    ...(survey && isAfter(survey.on) ? { answeredASurveySince: { on: survey.on, survey: survey.survey } } : {}),
+  };
+  if (!full || !after) return out;
+  const scope = staffScope(ctx.viewer, dreamerId);
+  // Shared check-ins (any visible entry), and what the dreamer wrote outside a check-in, as the snapshot counts them.
+  const checkIns = q.listCheckIns(ctx.db, scope).map((c) => ({ on: localDay(ctx, c.occurredAt), kind: 'check-in' }));
+  const written = (ctx.db.prepare(`SELECT ${q.ACTIVITY_AT('j')} AS at FROM journal_entries j WHERE j.dreamer_id = ? AND ${q.WRITTEN_BY_DREAMER('j')} AND j.check_in_id IS NULL AND ${q.JOURNAL_VISIBLE('j')}`).all(dreamerId, 0, 0, 0) as { at: string }[])
+    .map((x) => ({ on: localDay(ctx, x.at), kind: 'reflection' }));
+  const own = [...checkIns, ...written].filter((x) => isAfter(x.on)).sort((a, b) => a.on.localeCompare(b.on));
+  const answered = surveys.filter((x) => isAfter(x.on)).reverse();
+  const attended = (ctx.db.prepare(`SELECT s.started_at AS at, g.name AS grp, s.title FROM group_session_attendees a JOIN group_sessions s ON s.id = a.session_id JOIN groups g ON g.id = s.group_id JOIN dreamers d ON d.user_id = a.user_id
+     WHERE d.id = ? AND a.status = 'approved' AND g.is_demo = ? ORDER BY s.started_at, s.id`).all(dreamerId, demo(ctx)) as { at: string; grp: string; title: string }[])
+    .map((x) => ({ on: localDay(ctx, x.at), group: x.grp, session: x.title || 'Session' })).filter((x) => isAfter(x.on));
   return {
-    ...(self && on && (!after || on > after) ? { ownActivityInTheAppSince: { on, kind: self.kind } } : {}),
-    ...(survey && surveyOn && (!after || surveyOn > after) ? { answeredASurveySince: { on: surveyOn, survey: survey.title } } : {}),
+    ...out,
+    everythingOfTheirOwnSince: {
+      checkInsAndWrittenEntries: { count: own.length, list: own.slice(-MAX_OWN_ACTIVITY_LISTED) },
+      surveysAnswered: { count: answered.length, list: answered.slice(-MAX_OWN_ACTIVITY_LISTED) },
+      groupSessionsAttended: { count: attended.length, list: attended.slice(-MAX_OWN_ACTIVITY_LISTED) },
+    },
   };
 }
 
@@ -333,7 +367,9 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     ...(rows.length > 1 ? ['Caseloads differ in size, in who is on them and in how long people have been in the program, so these figures are context for a conversation with each coach, not a ranking.'] : []),
     ...directors.map((x) => `${x.c.name} is the Director, not a staff coach, and also coaches ${plural(x.caseload, 'dreamer')}.`),
     ...(paused.length ? [`Not everyone on a caseload is active: ${paused.map((x) => `${x.c.name} has ${x.caseload} on their caseload, ${x.active} active (${x.notActive.map((n) => `${n.name} is ${n.status}`).join(', ')}): ${x.notActive.map((n) => `${n.name}${n.lastSessionOn ? `’s last one-on-one was ${fmtDay(n.lastSessionOn)}, ${plural(n.daysSince ?? 0, 'day')} ago${n.noOneOnOneInThoseDays ? (n.daysSince === days ? `, exactly on the ${days}-day line` : `, over the ${days}-day line`) : `, inside the last ${days} days`}` : ' has had no one-on-one yet'}`).join(', ')}`).join('; ')}.`] : []),
-    ...(few.length ? [`Small numbers: ${few.join(', ')} ran fewer than ${SMALL_N} one-on-ones in this period, so a difference there may be one or two sessions.`] : []),
+    ...(few.length ? [rows.length > 1
+      ? `Small numbers: ${few.join(', ')} ran fewer than ${SMALL_N} one-on-ones in this period, so a difference between coaches there may be one or two sessions.`
+      : `Small numbers: ${few.join(', ')} ran ${plural(rows[0]!.ran, 'one-on-one')} in this period, fewer than ${SMALL_N}; a count this small changes a lot with one or two sessions.`] : []),
     ...(moved.length && coachChanges ? [coachChanges] : []),
     ...(groupMixed.length && groupWords ? [groupWords] : []),
     ...(liveNow.length ? [`Group sessions live now are not counted as run, and their attendance and ratings are left out until they end: ${liveNow.flatMap((x) => x.live.map((l) => `${l.group}, “${l.title}” (${x.c.name}, started ${fmtDay(l.startedOn)}, ${plural(l.letInSoFar, 'person', 'people')} let in so far)`)).join('; ')}.`] : []),
@@ -1006,10 +1042,15 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
     outsideKinds.datedEarlierStillAhead ? `${outsideKinds.datedEarlierStillAhead} dated before ${fmtDay(dueFrom!)}` : '',
     outsideKinds.datedLater ? `${outsideKinds.datedLater} dated after ${fmtDay(dueTo!)}` : '',
   ].filter(Boolean).join(', ') : '';
+  // Where a task outside the window falls, by its own date: "2 days after the window ends", never just "outside".
+  const dayGap = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+  const whereItFalls = (t: TaskInfo) => (!t.dueOn ? 'no date'
+    : dueTo && t.dueOn > dueTo ? `${plural(dayGap(dueTo, t.dueOn), 'day')} after the window ends (${fmtDay(dueTo)})`
+      : dueFrom && t.dueOn < dueFrom ? `${plural(dayGap(t.dueOn, dueFrom), 'day')} before the window starts (${fmtDay(dueFrom)})` : 'inside the dates');
   const caveats = [
     ...(!hits.length ? ['No task matches this.'] : []),
     ...(outsideKinds ? [`Outside these dates, ${plural(outsideKinds.total, 'other open task')} at the same filters: ${outsideWords}.`] : []),
-    ...(unassignedOutside.length ? [`Outside these dates, still open with no one assigned: ${unassignedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; ${t.dueOn ? `${t.dueKind === 'deadline' ? 'deadline' : 'target'} ${fmtDay(t.dueOn)}` : 'no date'}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()})`).join('; ')}${unassignedOutside.length > 10 ? `; and ${unassignedOutside.length - 10} more` : ''}.`] : []),
+    ...(unassignedOutside.length ? [`Outside these dates, still open with no one assigned: ${unassignedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; ${t.dueOn ? `${t.dueKind === 'deadline' ? 'deadline' : 'target'} ${fmtDay(t.dueOn)}, ${whereItFalls(t)}` : 'no date'}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()})`).join('; ')}${unassignedOutside.length > 10 ? `; and ${unassignedOutside.length - 10} more` : ''}.`] : []),
     ...(missedOutside.length ? [`Outside these dates, still open with a missed deadline: ${missedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; deadline ${fmtDay(t.dueOn!)}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()}; ${t.assignee ? `with ${withWords(t)}` : 'no one assigned'}${tops.get(t.id) ? `; in the top 3 of ${tops.get(t.id)!.join(', ')}` : '; in nobody’s top 3'})`).join('; ')}.`] : []),
     ...(shown.some((t) => !t.done) ? [BOARD_NOT_WORLD] : []),
     ...(hits.length > shown.length ? [`${hits.length} tasks match; the first ${shown.length} are listed.`] : []),
@@ -1019,10 +1060,10 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   return {
     forModel: {
       kind: 'project_tasks', about: ABOUT_NAMES, today, tasksFound: hits.length,
-      ...(dueFrom || dueTo ? { datedWindow: { from: dueFrom, to: dueTo, ...(dayCount ? { days: dayCount, words: dueFrom === today ? `in the next ${plural(dayCount, 'day')} (today included)` : `${plural(dayCount, 'day')}, both ends included` } : {}) }, datedWindowReading: 'Say which reading of a loose phrase you used ("this week" as the next 7 days, or Monday to Sunday).' } : {}),
+      ...(dueFrom || dueTo ? { datedWindow: { from: dueFrom, to: dueTo, ...(dayCount ? { days: dayCount, words: dueFrom === today ? `in the next ${plural(dayCount, 'day')} (today included)` : `${plural(dayCount, 'day')}, both ends included` } : {}) }, datedWindowReading: `Say which reading of a loose phrase you used ("this week" as the next 7 days, or Monday to Sunday), and give both ends of the window as dates in the answer (${dueFrom ? fmtDay(dueFrom) : 'any date'} to ${dueTo ? fmtDay(dueTo) : 'any date'}), not "from today" alone.` } : {}),
       ...(outsideKinds ? { openOutsideTheseDates: { ...outsideKinds, words: 'Every other open task at the same filters that these dates leave out, counted by kind. The tasks named elsewhere in this result from outside the dates (unassigned, missed deadlines) are only some of them: give a count of what lies outside only from here.' } } : {}),
       ...(missedOutside.length ? { missedDeadlinesOutsideTheseDates: { words: 'Open tasks whose deadline has already passed, so they are outside these dates (same project and person filters). For "this week" or "due soon", name each one in a separate calm sentence (a critical one especially), with its deadline, who has it, and whether it is in anyone’s top 3.', count: missedOutside.length, tasks: missedOutside.slice(0, 10).map((t) => ({ taskId: t.id, title: t.title, project: t.project, with: t.assignee, ...(t.assigneeId === me ? { withTheDirectorAsking: true } : {}), deadline: t.dueOn, importance: IMPORTANCE_WORDS[t.priority], inTopThreeOf: tops.get(t.id) ?? [] })) } } : {}),
-      ...(unassignedOutside.length ? { unassignedOutsideTheseDates: { words: 'Open tasks with no one assigned that are outside these dates or have no date (same project filter). When the question also asks what is unassigned, say what is unassigned inside the dates, then name these in one calm sentence, deadlines especially, each with its date and whether it is a deadline or a target.', count: unassignedOutside.length, tasks: unassignedOutside.slice(0, 10).map((t) => ({ taskId: t.id, title: t.title, project: t.project, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state], importance: IMPORTANCE_WORDS[t.priority] })) } } : {}),
+      ...(unassignedOutside.length ? { unassignedOutsideTheseDates: { words: 'Open tasks with no one assigned that are outside these dates or have no date (same project filter). When the question also asks what is unassigned, say what is unassigned inside the dates, then name these in one calm sentence, deadlines especially, each with its date and whether it is a deadline or a target. Say where each falls from whereItFalls (its own date and how far from the window), never "just outside" or "soon" unless whereItFalls shows a day or two.', count: unassignedOutside.length, tasks: unassignedOutside.slice(0, 10).map((t) => ({ taskId: t.id, title: t.title, project: t.project, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, whereItFalls: whereItFalls(t), dateState: STATE_WORDS[t.state], importance: IMPORTANCE_WORDS[t.priority] })) } } : {}),
       tasks: shown.map((t) => ({
         taskId: t.id, title: t.title, project: t.project, column: t.column, done: t.done, with: t.assignee, ...(t.assigneeId === me ? { withTheDirectorAsking: true } : {}), date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null,
         dateState: STATE_WORDS[t.state], importance: IMPORTANCE_WORDS[t.priority], labels: t.labels, steps: t.steps.total ? `${t.steps.done} of ${t.steps.total} done` : null,
@@ -1223,6 +1264,19 @@ function groupNow(ctx: Ctx, sessions: { status: string; startedAt: string }[]): 
 const LONG_OPEN_HOURS = 4;
 const hoursOpen = (ctx: Ctx, startedAt: string) => Math.floor((nowOf(ctx).getTime() - Date.parse(startedAt)) / 3600000);
 const leftOpenWords = (h: number) => (h >= LONG_OPEN_HOURS ? ` It started ${plural(h, 'hour')} ago and is still marked in progress, so it may have been left open rather than still running.` : '');
+/** A live session's polls by state (not opened yet, open now, closed), as its session page shows a Director. Null with no polls. */
+function livePolls(ctx: Ctx, sessionId: number): { polls: number; notOpenedYet: number; openNow: number; closed: number } | null {
+  try {
+    const list = groups.getSession(ctx.db, ctx.viewer, sessionId).flow.filter((b) => b.type === 'poll' && b.poll);
+    if (!list.length) return null;
+    const n = (st: string) => list.filter((b) => b.poll!.state === st).length;
+    return { polls: list.length, notOpenedYet: n('ready'), openNow: n('open'), closed: n('closed') };
+  } catch (e) { if (e instanceof HttpError) return null; throw e; }
+}
+const pollWords = (p: { polls: number; notOpenedYet: number; openNow: number; closed: number }) =>
+  ` ${p.notOpenedYet === p.polls ? `${p.polls === 1 ? 'Its one poll has not' : p.polls === 2 ? 'Neither of its 2 polls has' : `None of its ${p.polls} polls has`} been opened yet.`
+    : `Of its ${plural(p.polls, 'poll')}: ${[p.closed ? `${p.closed} closed` : '', p.openNow ? `${p.openNow} open now` : '', p.notOpenedYet ? `${p.notOpenedYet} not opened yet` : ''].filter(Boolean).join(', ')}.`}`;
+
 export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): ToolOutput {
   const list = groups.listGroups(ctx.db, ctx.viewer);
   const ratingsOf = (ids: number[]) => (ctx.db.prepare(`SELECT a.rating FROM group_session_attendees a WHERE a.status = 'approved' AND a.rating IS NOT NULL AND a.session_id IN (${inList(ids)})`).all(...ids) as { rating: number }[]).map((x) => x.rating);
@@ -1276,7 +1330,7 @@ export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): Too
       ...(hint ? [hint] : []),
       ...(applied ? [`Applied, not a member yet: ${applicants.map((a) => `${a.name} (applied ${fmtDay(a.appliedOn)})`).join(', ')}. Letting them in is the facilitator’s decision.`] : []),
       ...(smallRatings ? [`Small numbers: ${plural(sessions.length, 'session')} and ${plural(all.length, 'rating')} so far, so one person’s rating moves the average a lot.`] : []),
-      ...sessions.filter((s) => s.status === 'live').map((s) => `${s.title || 'A session'} (started ${fmtDay(localDay(ctx, s.startedAt))}) is in progress, so its figures can still change: ${(who.get(s.id)?.came.length ?? s.attended) ? `${plural(who.get(s.id)?.came.length ?? s.attended, 'person', 'people')} let in so far` : 'nobody has been let in yet'}, and members not there may still join.${leftOpenWords(hoursOpen(ctx, s.startedAt))}`),
+      ...sessions.filter((s) => s.status === 'live').map((s) => { const polls = livePolls(ctx, s.id); return `${s.title || 'A session'} (started ${fmtDay(localDay(ctx, s.startedAt))}) is in progress, so its figures can still change: ${(who.get(s.id)?.came.length ?? s.attended) ? `${plural(who.get(s.id)?.came.length ?? s.attended, 'person', 'people')} let in so far` : 'nobody has been let in yet'}, and members not there may still join.${polls ? pollWords(polls) : ''}${leftOpenWords(hoursOpen(ctx, s.startedAt))}`; }),
     ];
     return {
       forModel: {
@@ -1287,7 +1341,7 @@ export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): Too
         sessionsHeld: sessions.length, averageAttendance: avg(attended), wrapUpRatings: all.length, averageWrapUpRating: avg(all),
         sessions: sessions.map((s) => ({
           sessionId: s.id, title: s.title, on: localDay(ctx, s.startedAt), status: s.status, attended: s.attended, ...(who.get(s.id) ? { cameNames: who.get(s.id)!.came, membersNotThere: who.get(s.id)!.notThere, ...(s.status !== 'live' ? { attendance: who.get(s.id)!.words } : {}) } : {}), ratings: s.ratings, averageRating: sessionAvg.get(s.id) ?? null,
-          ...(s.status === 'live' ? { inProgressNow: { hoursSinceItStarted: hoursOpen(ctx, s.startedAt), ...(hoursOpen(ctx, s.startedAt) >= LONG_OPEN_HOURS ? { mayHaveBeenLeftOpen: `Started ${plural(hoursOpen(ctx, s.startedAt), 'hour')} ago and still marked in progress: say it may have been left open, rather than describing it as a meeting happening now.` } : {}), letInSoFar: who.get(s.id)?.came.length ?? s.attended, membersNotJoinedYet: who.get(s.id)?.notJoined ?? [], waitingToBeLetIn: who.get(s.id)?.waiting ?? [], membersNotThereMeans: 'the session is still going, so they may still join: membersNotJoinedYet have not asked to join (not waiting); only waitingToBeLetIn are waiting to be let in' } } : {}),
+          ...(s.status === 'live' ? { inProgressNow: { ...(livePolls(ctx, s.id) ? { polls: livePolls(ctx, s.id) } : {}), hoursSinceItStarted: hoursOpen(ctx, s.startedAt), ...(hoursOpen(ctx, s.startedAt) >= LONG_OPEN_HOURS ? { mayHaveBeenLeftOpen: `Started ${plural(hoursOpen(ctx, s.startedAt), 'hour')} ago and still marked in progress: say it may have been left open, rather than describing it as a meeting happening now.` } : {}), letInSoFar: who.get(s.id)?.came.length ?? s.attended, membersNotJoinedYet: who.get(s.id)?.notJoined ?? [], waitingToBeLetIn: who.get(s.id)?.waiting ?? [], membersNotThereMeans: 'the session is still going, so they may still join: membersNotJoinedYet have not asked to join (not waiting); only waitingToBeLetIn are waiting to be let in' } } : {}),
         })),
         ...(attendanceByMember ? { attendanceByMember } : {}),
         ...(firstToLast ? { ratingsFirstToLastSession: { ...firstToLast, words: 'For how ratings moved: give the first and last session averages, the change between them and the overall average with its number of ratings, as given here (session averages are to 2 decimals when 1 would round them).' } } : {}),
@@ -1314,7 +1368,7 @@ export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): Too
     const applicants = detail.people.filter((p) => p.status === 'applied').map((p) => ({ name: p.name, appliedOn: localDay(ctx, p.appliedAt) }));
     // Only ended sessions count as held: one in progress now is reported on its own (nobody let in yet is not "nobody came").
     const ended = sessions.filter((s) => s.status !== 'live');
-    const live = sessions.filter((s) => s.status === 'live').map((s) => ({ title: s.title || 'A session', startedOn: localDay(ctx, s.startedAt), hoursSinceItStarted: hoursOpen(ctx, s.startedAt), letInSoFar: s.attended }));
+    const live = sessions.filter((s) => s.status === 'live').map((s) => { const polls = livePolls(ctx, s.id); return { title: s.title || 'A session', startedOn: localDay(ctx, s.startedAt), hoursSinceItStarted: hoursOpen(ctx, s.startedAt), letInSoFar: s.attended, ...(polls ? { polls } : {}) }; });
     const all = ratingsOf(ended.map((s) => s.id));
     const ordered = [...sessions].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
     return { g, sessions: ended.length, live, attended: ended.reduce((n, s) => n + s.attended, 0), attendance: avg(ended.map((s) => s.attended)), ratingList: all, ratings: all.length, rating: avg(all), last: ended.map((s) => s.startedAt).sort().pop() ?? null, now: groupNow(ctx, sessions), hint: earlierMeetingsHint(g.name, ordered.map((s) => s.title)), applicants };
@@ -1331,7 +1385,7 @@ export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): Too
     meaning: 'Ended sessions only (a session in progress is left out). The average rating is the mean of every rating given across all groups, not the mean of the group averages.',
   } : null;
   const sharedFacilitator = [...new Map(rows.map((x) => [x.g.facilitator.name, rows.filter((y) => y.g.facilitator.name === x.g.facilitator.name)])).entries()].filter(([, list]) => list.length > 1);
-  const liveWords = rows.flatMap((x) => x.live.map((l) => `${x.g.name}: ${l.title} (started ${fmtDay(l.startedOn)}) is in progress now, so it is not counted in Sessions or attendance yet (${l.letInSoFar ? `${plural(l.letInSoFar, 'person', 'people')} let in so far` : 'nobody let in yet'}).${leftOpenWords(l.hoursSinceItStarted)}`));
+  const liveWords = rows.flatMap((x) => x.live.map((l) => `${x.g.name}: ${l.title} (started ${fmtDay(l.startedOn)}) is in progress now, so it is not counted in Sessions or attendance yet (${l.letInSoFar ? `${plural(l.letInSoFar, 'person', 'people')} let in so far` : 'nobody let in yet'}).${l.polls ? pollWords(l.polls) : ''}${leftOpenWords(l.hoursSinceItStarted)}`));
   const fewRatings = rows.filter((x) => x.ratings > 0 && (x.sessions === 1 || x.ratings < FEW_N)).map((x) => `${x.g.name} (${plural(x.sessions, 'session')}, ${plural(x.ratings, 'rating')})`);
   const fewWords = fewRatings.length ? [`Small numbers: ${fewRatings.join('; ')}. An average from one session or fewer than ${FEW_N} ratings moves a lot with one person: say how many ratings it rests on.`] : [];
   return {
@@ -1598,7 +1652,7 @@ export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | n
       ...(g?.medianGap != null ? { medianEarlierGap: g.medianGap, longestEarlierGap: { days: g.longestGap!.days, between: g.longestGap!.between } } : {}),
       ...(g?.tooLittleHistory || (g && !g.earlierGaps) ? { tooLittleHistory: true } : {}),
       ...(usual != null ? { daysPastTheirMedianGap: round1(g!.currentGap.daysSoFar - usual), currentGapComparedWithEarlierGaps: g!.currentGap.comparedWithEarlierGaps } : {}),
-      ...ownActivityAfter(ctx, p.id, days.at(-1) ?? null),
+      ...ownActivityAfter(ctx, p.id, days.at(-1) ?? null, true),
     };
   });
   // Furthest past their own median first; then those with too little history, and those with no one-on-one yet, by name.
@@ -1609,7 +1663,16 @@ export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | n
   const byName = args.order === 'name';
   const ordered = byName ? [...rows].sort((a, b) => a.name.localeCompare(b.name)) : [...ranked, ...thin, ...none];
   const pastIt = ranked.filter((x) => x.daysPastTheirMedianGap! > 0);
-  const activityWords = (x: (typeof rows)[number]) => [x.ownActivityInTheAppSince ? `${x.ownActivityInTheAppSince.kind} ${fmtDay(x.ownActivityInTheAppSince.on)}` : '', x.answeredASurveySince ? `survey answered ${fmtDay(x.answeredASurveySince.on)}` : ''].filter(Boolean).join('; ') || (x.lastOneOnOneOn ? 'Nothing of their own since' : null);
+  const activityWords = (x: (typeof rows)[number]) => {
+    const e = x.everythingOfTheirOwnSince;
+    if (!e) return null;
+    const parts = [
+      e.checkInsAndWrittenEntries.count ? `${e.checkInsAndWrittenEntries.list.map((a) => `${a.kind} ${fmtDay(a.on)}`).join(', ')}${e.checkInsAndWrittenEntries.count > e.checkInsAndWrittenEntries.list.length ? ` (${e.checkInsAndWrittenEntries.count} in all)` : ''}` : '',
+      e.surveysAnswered.count ? `survey${e.surveysAnswered.count === 1 ? '' : 's'} answered: ${e.surveysAnswered.list.map((a) => `“${a.survey}” ${fmtDay(a.on)}`).join(', ')}` : '',
+      e.groupSessionsAttended.count ? `group session${e.groupSessionsAttended.count === 1 ? '' : 's'}: ${e.groupSessionsAttended.list.map((a) => `${a.group}, ${a.session} ${fmtDay(a.on)}`).join('; ')}` : '',
+    ].filter(Boolean);
+    return parts.join('; ') || 'Nothing of their own since';
+  };
   const caveats = [
     ...(!rows.length ? ['No dreamers match.'] : []),
     `Gaps are calendar days between completed one-on-ones. A person’s usual gap is the median of their own earlier gaps, given only when they have at least ${MIN_GAPS_FOR_USUAL} earlier gaps; with fewer there is too little history to tell what is usual for them.`,
@@ -1624,7 +1687,7 @@ export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | n
       kind: 'one_on_one_gaps', about: ABOUT_NAMES, today,
       people: ordered,
       furthestPastTheirMedian: pastIt.slice(0, 10).map((x) => ({ name: x.name, daysPast: x.daysPastTheirMedianGap, daysSince: x.daysSinceLastOneOnOne, medianEarlierGap: x.medianEarlierGap })),
-      words: `Every ${args.includeCompleted ? '' : 'active or paused '}dreamer${args.coachId != null ? ' on this coach’s caseload' : ''}, ${byName ? 'in order of name (a neutral order: never present it as a ranking)' : 'ordered by how far their current gap is past the median of their own earlier gaps'} (daysPastTheirMedianGap; negative means still inside it). tooLittleHistory: fewer than ${MIN_GAPS_FOR_USUAL} earlier gaps, so no usual gap: give their earlier gaps and days since, and never say they are past what is usual for them. ownActivityInTheAppSince and answeredASurveySince are their own activity after their last one-on-one: give them beside the gap, for paused people too. For “who might we lose”, this is current facts, not a prediction: give people in a neutral order (by name), never ranked by risk.`,
+      words: `Every ${args.includeCompleted ? '' : 'active or paused '}dreamer${args.coachId != null ? ' on this coach’s caseload' : ''}, ${byName ? 'in order of name (a neutral order: never present it as a ranking)' : 'ordered by how far their current gap is past the median of their own earlier gaps'} (daysPastTheirMedianGap; negative means still inside it). tooLittleHistory: fewer than ${MIN_GAPS_FOR_USUAL} earlier gaps, so no usual gap: give their earlier gaps and days since, and never say they are past what is usual for them. everythingOfTheirOwnSince is everything of their own after their last one-on-one, complete: shared check-ins and written entries, named surveys answered and group sessions they were let in to (each with its count and dates). Give it beside the gap, for paused people too, and when you say what someone has done since, name each kind it lists (a group session too); say \"the only\" or \"nothing else\" only from these counts. ownActivityInTheAppSince and answeredASurveySince are only the latest of their kind, never the whole record. For “who might we lose”, this is current facts, not a prediction: give people in a neutral order (by name), never ranked by risk.`,
       caveats,
     },
     display: {
@@ -1635,7 +1698,7 @@ export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | n
       },
       chart: null,
       method: {
-        data: 'Completed one-on-ones of each dreamer, as their page lists them, with the gaps between them; their own latest shared check-in or written entry and the last named survey they answered.',
+        data: 'Completed one-on-ones of each dreamer, as their page lists them, with the gaps between them; and everything of their own since their last one-on-one: shared check-ins and written entries, named surveys answered, and group sessions they were let in to.',
         filters: [realmLine(ctx), args.includeCompleted ? 'Every dreamer' : 'Active and paused dreamers', ...(args.coachId != null ? [`Coach: ${teamMember(ctx, args.coachId, 'coach').name}`] : [])],
         people: `${plural(rows.length, 'person', 'people')}: ${ranked.length} with enough history for a usual gap (${pastIt.length} past it now), ${thin.length} with too little history, ${none.length} with no one-on-one yet.`,
         dates: `Up to today (${fmtDay(today)}).`,
@@ -2110,25 +2173,50 @@ export function personDreamHistory(ctx: Ctx, args: { dreamerId: number; dreamId?
  * session in the realm the plan it was started from, as the session page shows a Director. Other people's libraries are
  * not readable: a session started from someone else's plan shows only that plan's name.
  */
+type FlowPart = { id: string; type: string; title: string; body: string; prompts: string[]; link: unknown; canOpen?: boolean; poll: { kind: string; options: { label: string }[]; lowLabel: string; highLabel: string; showResults: string; anonymous: boolean } | null };
+/**
+ * A session's parts against a saved plan's (by id, type, title, text, prompts, link and poll set-up): how many of the
+ * plan's parts differ or are missing, how many parts were added, and whether the order changed. All zero and in order
+ * means the session was run as saved. Null when the session's parts cannot be read.
+ */
+export function flowAgainstPlan(flow: FlowPart[], blocks: FlowPart[]): { planParts: number; differOrMissing: number; added: number; reordered: boolean } | null {
+  if (flow.some((b) => b.canOpen === false)) return null;
+  const sig = (b: FlowPart) => JSON.stringify([b.type, b.title, b.body, b.prompts, b.link ?? null, b.poll ? [b.poll.kind, b.poll.options.map((o) => o.label), b.poll.lowLabel, b.poll.highLabel, b.poll.showResults, b.poll.anonymous] : null]);
+  // The same parts in the same order, whatever their ids: run as saved.
+  if (flow.length === blocks.length && flow.every((b, i) => sig(b) === sig(blocks[i]!))) return { planParts: blocks.length, differOrMissing: 0, added: 0, reordered: false };
+  const inFlow = new Map(flow.map((b) => [b.id, b]));
+  const differOrMissing = blocks.filter((b) => !inFlow.has(b.id) || sig(inFlow.get(b.id)!) !== sig(b)).length;
+  const planIds = new Set(blocks.map((b) => b.id));
+  const added = flow.filter((b) => !planIds.has(b.id)).length;
+  const common = flow.filter((b) => planIds.has(b.id)).map((b) => b.id);
+  const reordered = common.join('|') !== blocks.filter((b) => inFlow.has(b.id)).map((b) => b.id).join('|');
+  return { planParts: blocks.length, differOrMissing, added, reordered };
+}
+const againstPlanWords = (x: ReturnType<typeof flowAgainstPlan>) => (x == null ? 'its parts could not be compared with the plan'
+  : !x.differOrMissing && !x.added && !x.reordered ? 'run as saved: every part is the same as the plan now'
+    : `changed from the plan: ${[x.differOrMissing ? `${x.differOrMissing} of its ${plural(x.planParts, 'part')} differ or are missing` : '', x.added ? `${plural(x.added, 'part')} added` : '', x.reordered ? 'parts in a different order' : ''].filter(Boolean).join(', ')}`);
+
 export function sessionPlans(ctx: Ctx): ToolOutput {
   const lib = (() => { try { return groupPlans.listPlans(ctx.db, ctx.viewer); } catch (e) { if (e instanceof HttpError) throw new AnalyticsError(e.message); throw e; } })();
   const rows = ctx.db.prepare('SELECT s.id, s.title, s.status, s.started_at FROM group_sessions s JOIN groups g ON g.id = s.group_id WHERE g.is_demo = ? ORDER BY s.started_at, s.id').all(demo(ctx)) as { id: number; title: string; status: string; started_at: string }[];
   const sessions = rows.flatMap((r) => {
     try {
       const room = groups.getSession(ctx.db, ctx.viewer, r.id);
-      return [{ sessionId: r.id, group: room.group.name, session: room.title || 'Session', on: localDay(ctx, r.started_at), live: r.status !== 'ended', plan: room.plan }];
+      return [{ sessionId: r.id, group: room.group.name, session: room.title || 'Session', on: localDay(ctx, r.started_at), live: r.status !== 'ended', plan: room.plan, flow: room.flow }];
     } catch (e) { if (e instanceof HttpError) return []; throw e; }
   });
   const sessionWords = (x: (typeof sessions)[number]) => `${x.group}: ${x.session} (${fmtDay(x.on)}${x.live ? ', in progress' : ''})`;
   const plans = lib.plans.map((pl) => {
     const full = (() => { try { return groupPlans.getPlan(ctx.db, ctx.viewer, pl.id); } catch (e) { if (e instanceof HttpError) return null; throw e; } })();
-    const used = sessions.filter((x) => x.plan?.id === pl.id);
+    const used = sessions.filter((x) => x.plan?.id === pl.id).map((x) => ({ ...x, asSaved: full ? flowAgainstPlan(x.flow, full.blocks) : null }));
     return {
       planId: pl.id, name: { text: clip(pl.name, 120) }, ...(pl.description.trim() ? { description: { text: clip(pl.description, 300) } } : {}), parts: pl.parts, polls: pl.polls, updatedOn: localDay(ctx, pl.updatedAt),
       ...(full ? { partTitles: full.blocks.slice(0, 20).map((b) => ({ type: b.type, title: { text: clip(b.title, 120) } })) } : {}),
-      sessionsStartedFromIt: used.map((x) => ({ group: x.group, session: x.session, on: x.on, ...(x.live ? { inProgressNow: true } : {}) })),
+      sessionsStartedFromIt: used.map((x) => ({ group: x.group, session: x.session, on: x.on, ...(x.live ? { inProgressNow: true } : {}), partsAgainstThePlan: againstPlanWords(x.asSaved) })),
     };
   });
+  const compared = plans.flatMap((p) => p.sessionsStartedFromIt.map((x) => ({ plan: p.name.text, ...x })));
+  const changed = compared.filter((x) => x.partsAgainstThePlan !== 'run as saved: every part is the same as the plan now');
   const others = [...new Map(sessions.filter((x) => x.plan && x.plan.id == null).map((x) => [x.plan!.name, sessions.filter((y) => y.plan && y.plan.id == null && y.plan.name === x.plan!.name)])).entries()];
   const noPlan = sessions.filter((x) => !x.plan);
   const unused = plans.filter((p) => !p.sessionsStartedFromIt.length);
@@ -2137,7 +2225,8 @@ export function sessionPlans(ctx: Ctx): ToolOutput {
     ...(plans.length ? [`Your saved plans: ${plans.map((p) => `“${p.name.text}” (${p.sessionsStartedFromIt.length ? `used for ${p.sessionsStartedFromIt.length === 1 ? '1 session' : `${p.sessionsStartedFromIt.length} sessions`}` : 'not used for any session yet'})`).join('; ')}.`] : []),
     ...(others.length ? [`Sessions started from a plan that is not in your library (another person’s plan, or one since deleted; only its name is shown): ${others.map(([name, list]) => `“${name}”: ${list.map(sessionWords).join(', ')}`).join('; ')}.`] : []),
     ...(noPlan.length ? [`Not started from a saved plan: ${noPlan.map(sessionWords).join(', ')}.`] : []),
-    'Plans belong to the person who saved them: other coaches’ libraries are not readable here, so a session started from someone else’s plan shows only that plan’s name. A plan is a starting point; the session keeps its own copy, so it may have been changed on the day.',
+    ...(compared.length ? [`Sessions started from your plans, part by part against the plan as it is now: ${compared.map((x) => `${x.group}: ${x.session} (${fmtDay(x.on)}) from “${x.plan}”, ${x.partsAgainstThePlan}`).join('; ')}.`] : []),
+    `Plans belong to the person who saved them: other coaches’ libraries are not readable here, so a session started from someone else’s plan shows only that plan’s name.${others.length || changed.length ? ' A session keeps its own copy of its plan, so its parts can differ from the plan.' : ''}`,
   ];
   return {
     forModel: {

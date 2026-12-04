@@ -182,7 +182,7 @@ test('project_tasks: unassigned open tasks outside a dated window are named (r16
     ['R16 later unassigned deadline', '2027-03-02', 'deadline', 'Normal'],
     ['R16 undated unassigned', null, null, 'Nice to have'],
   ]);
-  assert.ok(out.display!.caveats.includes('Outside these dates, still open with no one assigned: “R16 later unassigned deadline” (R16 project; deadline 2 Mar 2027; normal); “R16 undated unassigned” (R16 project; no date; nice to have).'), out.display!.caveats.join(' | '));
+  assert.ok(out.display!.caveats.includes('Outside these dates, still open with no one assigned: “R16 later unassigned deadline” (R16 project; deadline 2 Mar 2027, 75 days after the window ends (17 Dec 2026); normal); “R16 undated unassigned” (R16 project; no date; nice to have).'), out.display!.caveats.join(' | '));
   // Asking for unassigned tasks, or one person's: not given.
   assert.equal(m(run(ctx, 'project_tasks', { within_days: 14, unassigned: true })).unassignedOutsideTheseDates, undefined);
   assert.equal(m(run(ctx, 'project_tasks', { within_days: 14, assignee_id: f.coach1 })).unassignedOutsideTheseDates, undefined);
@@ -211,8 +211,8 @@ test('groups_overview: open to applications, and a session left open for hours (
   assert.deepEqual(out.display!.table.columns, ['Group', 'Facilitator', 'Members', 'Open to applications', 'Sessions held', 'Avg attendance', 'Avg rating']);
   assert.equal(out.display!.table.rows.find((x) => x[0] === 'R16 Late group')![3], 'Yes');
   // 3 Dec 15:24 to 4 Dec 12:00 UTC: 20 hours 36 minutes, so 20 hours.
-  assert.deepEqual(g('R16 Late group').sessionInProgressNow, [{ title: 'Session 2', startedOn: '2026-12-03', hoursSinceItStarted: 20, letInSoFar: 0 }]);
-  assert.ok(out.display!.caveats.includes('R16 Late group: Session 2 (started 3 Dec 2026) is in progress now, so it is not counted in Sessions or attendance yet (nobody let in yet). It started 20 hours ago and is still marked in progress, so it may have been left open rather than still running.'), out.display!.caveats.join(' | '));
+  assert.deepEqual(g('R16 Late group').sessionInProgressNow, [{ title: 'Session 2', startedOn: '2026-12-03', hoursSinceItStarted: 20, letInSoFar: 0, polls: { polls: 2, notOpenedYet: 2, openNow: 0, closed: 0 } }]);
+  assert.ok(out.display!.caveats.includes('R16 Late group: Session 2 (started 3 Dec 2026) is in progress now, so it is not counted in Sessions or attendance yet (nobody let in yet). Neither of its 2 polls has been opened yet. It started 20 hours ago and is still marked in progress, so it may have been left open rather than still running.'), out.display!.caveats.join(' | '));
   assert.match(r.words, /say for each group whether it is open to applications \(openToApplications\)/);
   assert.match(r.words, /never that its members are “still in the programme”/);
   const one = run(ctx, 'groups_overview', { group_id: ids.late });

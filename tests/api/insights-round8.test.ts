@@ -194,7 +194,7 @@ test('list_session_plans: the Director’s own library, which sessions used each
   // The ready-made "Dream Circle: the classic": 7 parts, 2 of them polls.
   assert.deepEqual([p.planId, p.name.text, p.parts, p.polls, p.updatedOn], [ids.plan, 'Dana circle plan', 7, 2, '2026-11-01']);
   assert.deepEqual(p.partTitles[0], { type: 'checkin', title: { text: 'Check in' } });
-  assert.deepEqual(p.sessionsStartedFromIt, [{ group: 'R8 Plans group', session: 'Plan run', on: '2026-11-20' }]);
+  assert.deepEqual(p.sessionsStartedFromIt, [{ group: 'R8 Plans group', session: 'Plan run', on: '2026-11-20', partsAgainstThePlan: 'run as saved: every part is the same as the plan now' }]); // the circle's default parts, the same as the ready-made plan Dana's was copied from
   assert.deepEqual(r.sessionsFromPlansNotInYourLibrary, [{ planName: 'Thursday circle (Ben)', sessions: [{ group: 'R8 Circle', session: 'Session 1', on: '2026-12-02' }] }]);
   // The fixture cohort's three sessions were not started from a saved plan.
   assert.deepEqual(r.sessionsNotStartedFromASavedPlan.map((s: any) => s.session), ['Kick-off', 'Midpoint', 'Finish line']);

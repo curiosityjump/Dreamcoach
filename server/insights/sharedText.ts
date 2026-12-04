@@ -713,6 +713,8 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
   const nameCell = (p: { dreamerId: number; name: string }) => (dreamerStatus.get(p.dreamerId) !== 'active' ? `${p.name} (${dreamerStatus.get(p.dreamerId)})` : p.name);
   const passed = picked.filter((x) => x.t.targetMonthPassed);
   const peopleWithNone = cohort.people.filter((p) => !all.some((x) => x.p.dreamerId === p.dreamerId));
+  // Every dream read, by kind of target, so "the rest" is never summed up as one kind ("Someday" is not a timeframe).
+  const kinds = { withATargetMonth: all.filter((x) => x.t.targetMonth).length, roughTimeframeNoMonth: all.filter((x) => !x.t.targetMonth && x.t.timeframe !== 'Someday').length, someday: all.filter((x) => !x.t.targetMonth && x.t.timeframe === 'Someday').length };
   const rangeWords = ranged ? `target month ${from && to ? (from === to ? `in ${monthWords(from)}` : `from ${monthWords(from)} to ${monthWords(to)}`) : from ? `in or after ${monthWords(from)}` : `in or before ${monthWords(to!)}`}` : '';
   const caveats = [
     ...cohort.notes,
@@ -724,12 +726,14 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
     ...(passed.length ? [`Target month passed (a hope the dreamer set, not a deadline: never call it overdue or late): ${passed.map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.t.target})`).join('; ')}.`] : []),
     ...(peopleWithNone.length ? [`No shared dream${args.focusOnly ? ' worked on with their coach' : ''}: ${peopleWithNone.map((p) => p.name).join(', ')}.`] : []),
     ...(picked.length > shown.length ? [`Only ${MAX_DREAM_ROWS} of ${picked.length} dreams are listed; narrow the months or the group.`] : []),
+    ...(all.length ? [`Of the ${plural(all.length, 'shared dream')} read: ${kinds.withATargetMonth} with a target month, ${kinds.roughTimeframeNoMonth} with a rough timeframe and no month, ${kinds.someday} with no target set (“Someday”).`] : []),
     'A target month is the month the dreamer hopes to be living the dream by, as they chose it on the dream page; progress is the latest value they or their coach shared. The data does not predict whether a dream will be reached by then.',
     'Only dreams shared with staff: an Only-me dream is never read.',
   ];
   return {
     forModel: {
       about: ABOUT_TEXT, kind: 'dream_timelines', today, cohort: cohort.label, peopleInCohort: cohort.people.length, ...(ranged ? { targetMonths: { from, to } } : {}),
+      dreamsByKindOfTarget: { ...kinds, words: 'Every shared dream read, by kind of target. When you sum up dreams by their targets, keep these three kinds apart: a target month, a rough timeframe with no month, and “Someday” (no target set at all).' },
       dreamsFound: picked.length, peopleWithADreamListed: new Set(picked.map((x) => x.p.dreamerId)).size,
       dreams: shown.map((x) => ({
         name: x.p.name, dreamerId: x.p.dreamerId, ...(dreamerStatus.get(x.p.dreamerId) !== 'active' ? { dreamerStatus: dreamerStatus.get(x.p.dreamerId) } : {}), title: { text: clean(x.d.title) }, focus: x.d.isFocus, dreamStatus: x.d.status, lifeArea: x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'none chosen',

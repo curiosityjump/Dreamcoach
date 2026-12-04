@@ -129,7 +129,7 @@ test('r17q08: kpi_values since a review splits at the moment the review was comp
   // 4 → 8 (higher is better): +4, better.
   assert.deepEqual(s.latestComparedWithTheValueBefore, { from: 4, to: 8, change: 4, movement: 'better' });
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('Since the KPI review of Ben Diaz (completed 11 Nov 2026): the last value before it was 4 sessions (4 Nov 2026); after it: 6 sessions (11 Nov 2026, logged after the review ended that day), 8 sessions (18 Nov 2026).'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('Since the KPI review of Ben Diaz (completed 11 Nov 2026): going into it: 4 sessions (4 Nov 2026); after it: 6 sessions (11 Nov 2026, logged after the review ended that day), 8 sessions (18 Nov 2026).'), d.caveats.join(' | '));
   // Without it, nothing changes; a review that does not exist is an error a person can read.
   assert.equal(m(run(ctx, 'kpi_values', { kpi_id: f.kpi })).sinceTheReview, undefined);
   const bad = runTool(ctx, 'kpi_values', { kpi_id: f.kpi, since_review_id: 987654 });
