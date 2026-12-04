@@ -102,6 +102,8 @@ interface Written {
   progressUpdate?: { on: string; value: number; recordedBy: string; words: string };
   /** The entry's text names an action that was completed on an earlier day. */
   actionCompletedEarlier?: { title: string; completedOn: string; words: string };
+  /** A note filed against a one-on-one held on another day than the note was added. */
+  onAOneOnOne?: { sessionOn: string; addedOn: string; words: string };
 }
 
 function describeEntry(j: JournalEntry, dreams: Map<number, string>): { kind: string; about: string | null } {
@@ -121,6 +123,7 @@ function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, 
     .filter((j) => j.body.trim() && (writtenBy === 'anyone' || j.author.id === p.userId));
   const progress = entries.some((j) => j.progressId != null) ? new Map(q.listProgress(ctx.db, scope).map((r) => [r.id, r])) : new Map<number, never>();
   const doneActions = q.listActions(ctx.db, scope, 'completed').filter((a) => a.completedAt && a.title.trim().length >= 6);
+  const sessionDay = entries.some((j) => j.sessionId != null) ? new Map(q.listSessions(ctx.db, scope).map((x) => [x.id, x.occurredAt.slice(0, 10)] as const)) : new Map<number, string>();
   return entries.map((j) => {
     const on = q.activityAt(j).slice(0, 10);
     const pr = j.progressId != null ? progress.get(j.progressId) : undefined;
@@ -130,12 +133,13 @@ function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, 
     return {
       who: p.name, dreamerId: p.dreamerId, on, at: q.activityAt(j), ...describeEntry(j, dreams), dream: j.dreamId != null ? dreams.get(j.dreamId) ?? null : null, by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body),
       ...(pr && prOn ? { progressUpdate: { on: prOn, value: pr.value, recordedBy: pr.recordedBy.id === p.userId ? 'the dreamer' : `${pr.recordedBy.name} (${pr.recordedBy.role}${pr.source === 'session' ? ', in a one-on-one' : ''})`, words: prOn !== on ? `a note written on ${on} about a progress update made on ${prOn}${pr.source === 'session' ? ` in a one-on-one, recorded by ${pr.recordedBy.name}` : ''}: say what they wrote and when they wrote it, and that it is about the progress recorded on ${prOn}${pr.source === 'session' ? ' in that one-on-one' : ''} (“wrote on ${on} about the progress recorded in their ${prOn} one-on-one”), not that something happened on ${on}` : 'a note written the same day as the progress update' } } : {}),
+      ...(j.sessionId != null && !pr && sessionDay.get(j.sessionId) && sessionDay.get(j.sessionId) !== on ? { onAOneOnOne: { sessionOn: sessionDay.get(j.sessionId)!, addedOn: on, words: `a note on the one-on-one of ${sessionDay.get(j.sessionId)}, added on ${on}: when you date it, say both (“a note on the ${sessionDay.get(j.sessionId)} one-on-one, added ${on}”)` } } : {}),
       ...(act ? { actionCompletedEarlier: { title: clean(act.title), completedOn: act.completedAt!.slice(0, 10), words: `the text names the action “${clean(act.title)}”, completed on ${act.completedAt!.slice(0, 10)}, before this entry was written: say they wrote that it was done, not that they did it on ${on}` } } : {}),
     };
   });
 }
 /** What journalOf adds about when the thing written about happened, for a result. */
-const whenItHappened = (w: Written) => ({ ...(w.progressUpdate ? { progressUpdate: w.progressUpdate } : {}), ...(w.actionCompletedEarlier ? { actionCompletedEarlier: w.actionCompletedEarlier } : {}) });
+const whenItHappened = (w: Written) => ({ ...(w.onAOneOnOne ? { onAOneOnOne: w.onAOneOnOne } : {}), ...(w.progressUpdate ? { progressUpdate: w.progressUpdate } : {}), ...(w.actionCompletedEarlier ? { actionCompletedEarlier: w.actionCompletedEarlier } : {}) });
 
 export interface SharedWritingArgs { cohort?: CohortSpec; from?: string | null; to?: string | null; writtenBy?: 'dreamer' | 'anyone'; search?: string | string[] | null }
 
@@ -210,11 +214,12 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an action the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
       ...(after ? { afterThisPeriod: { ...after, words: 'This look-up stopped before today. Claims about after its last day (“since then”, “most recent”, “has not shared since”) rest only on these figures.' } } : {}),
       entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut, leftOutWereWritten: leftOutRange, readTheRestWith: `the same look-up with to: ${leftOutRange!.to}${from ? ` and from: ${from}` : ''}` } : {}), from, to,
+      periodRead: { from: from ?? 'the first entry', to: to ?? today, words: `The dates read: ${from ? fmtDay(from) : 'from the first entry'} to ${fmtDay(to ?? today)}. When the question gives a relative period (“since September”, “this year”), state both ends as dates (“${from ? fmtDay(from) : '…'} to ${fmtDay(to ?? today)}”). Quote entries word for word and whole, with their own punctuation (curly apostrophes and dashes as written); if you shorten one, mark the cut with “…”. A headline count of people for a theme counts only entries on that theme; give entries near it (tiredness beside sleep) under their own label, outside that count.` },
       writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), ...whenItHappened(w), text: w.text })), caveats,
     },
     display: {
       title: `What people shared: ${cohort.label}`,
-      table: { columns: ['Dreamer', 'Date', 'What', 'Shared text'], rows: kept.map((w) => [w.who, fmtDay(w.on), w.about ? `${w.kind} · ${w.about}` : w.kind, w.text]) },
+      table: { columns: ['Dreamer', 'Date', 'What', 'Shared text'], rows: kept.map((w) => [w.who, fmtDay(w.on), `${w.about ? `${w.kind} · ${w.about}` : w.kind}${w.onAOneOnOne ? ` (on the ${fmtDay(w.onAOneOnOne.sessionOn)} one-on-one)` : ''}`, w.text]) },
       chart: null,
       method: {
         data: `Written entries as they appear to staff on each dreamer’s page: reflections, check-in reflections, notes on ratings and dream progress, milestones${writtenBy === 'anyone' ? ', and notes coaches added' : ' (written by the dreamer)'}. ${PRIVATE_LINE}`,
