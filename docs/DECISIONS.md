@@ -823,7 +823,8 @@ The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd
     "this task has 1 comment, which Ask the data does not read; open the task" rather than
     implying there are none.
 111. **Groups and survey response rates.** `groups_overview` gives members, applications waiting
-    (a count; their notes are not read), sessions held, attendance and wrap-up ratings per session
+    (a count; their notes are not read, though which applicants wrote one is said, so an answer about what someone
+    has written can say their application note was not read), sessions held, attendance and wrap-up ratings per session
     and overall. `survey_response_rates` gives, per sent survey, how many it was sent to and how
     many answered, overall and per org, from the survey's own audience.
 112. **The team look-ups count the way the team pages do.** Found in review and fixed: (a) "due in
