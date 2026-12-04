@@ -134,7 +134,8 @@ test('groups_overview: a session in progress is not counted as held; few ratings
   // Ended: Kick-off 2, Midpoint 0, Finish line 4 (with Wilhelmina) → 6 / 3 = 2. Counting the live one would give 1.5.
   assert.deepEqual([g.sessionsHeld, g.averageAttendance, g.wrapUpRatings, g.averageWrapUpRating], [3, 2, 5, 7.6]);
   assert.deepEqual(g.sessionInProgressNow, [{ title: 'Live now', startedOn: '2026-07-01', hoursSinceItStarted: 2, letInSoFar: 0, polls: { polls: 1, notOpenedYet: 1, openNow: 0, closed: 0 } }]);
-  assert.deepEqual(out.display!.table.rows[0], ['Dream Accelerator: Fixture cohort', 'Ana Cruz', 5, 'No', '3 (+1 in progress now)', 2, 7.6]);
+  // (Round 21) Turnout: members there at the 3 ended sessions (2 + 0 + 4 = 6, all members) of 5 members × 3 sessions = 15.
+  assert.deepEqual(out.display!.table.rows[0], ['Dream Accelerator: Fixture cohort', 'Ana Cruz', 5, 'No', '3 (+1 in progress now)', 2, '6 of 15 (40%)', 7.6]);
   assert.match(out.display!.caveats.join(' | '), /Dream Accelerator: Fixture cohort: Live now \(started 1 Jul 2026\) is in progress now, so it is not counted in Sessions or attendance yet \(nobody let in yet\)/);
   // One session read, with 2 ratings (Zed 6, Yara 8): small numbers, said with the counts.
   const kickOff = run(ctx, 'group_session_feedback', { group_id: f.group, session_id: f.sessions[0] });

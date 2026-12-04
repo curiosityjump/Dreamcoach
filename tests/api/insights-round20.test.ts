@@ -118,7 +118,9 @@ test('r20q03: coach_activity with a period and a matching not-seen count names o
   assert.equal(find(o, 'notSeenSince'), '2026-10-23');
   assert.equal(find(o, 'notSeenDays'), 43);
   assert.match(find(o, 'notSeenMeans'), /from 2026-10-23 to 2026-12-04: 43 calendar days, both ends included, starting on the period’s own first day; give this window once, as 23 Oct 2026 to 4 Dec 2026\./);
-  assert.match(out.display!.method.people, /from 23 Oct 2026 to 4 Dec 2026 \(43 calendar days/);
+  // (Round 21) A window that starts on a given day is named by that day, not by its 43 calendar days.
+  assert.match(out.display!.method.people, /“Active, no session since 23 Oct 2026”: .*from 23 Oct 2026 to 4 Dec 2026, with the day of their last one\./);
+  assert.ok(out.display!.table.columns.includes('Active, no session since 23 Oct 2026'));
   // A not-seen count far from the period's span (30 against 43) is its own window: 5 Nov to 4 Dec.
   const other = m(run(ctx, 'coach_activity', { from: '2026-10-23', to: '2026-12-04', not_seen_days: 30 }));
   assert.equal(find(other, 'notSeenSince'), undefined);
@@ -148,10 +150,12 @@ test('r20q05: a value logged before the first one-on-one never covers it; one pe
   // R20 Newcomer: joined 3 Oct, first one-on-one 15 Oct = 12 days, the only first one-on-one in October. Values that may
   // cover October: 10 on 2 Oct is logged before both the joining and the one-on-one, so it cannot; 9 on 1 Nov (first days
   // of November) can; 8 on 29 Nov counts toward November.
-  assert.deepEqual(o.setBesideTheLoggedValues, [{ name: 'R20 Newcomer', period: 'Oct 2026', daysToFirstOneOnOne: 12, loggedValuesThatMayCoverIt: [{ on: '2026-11-01', value: 9 }], agrees: false }]);
+  // (Round 21) The 10 logged on 2 Oct, which a reader would take for October's figure, is named as logged before they joined.
+  assert.deepEqual(o.setBesideTheLoggedValues, [{ name: 'R20 Newcomer', joinedOn: '2026-10-03', period: 'Oct 2026', daysToFirstOneOnOne: 12, loggedValuesThatMayCoverIt: [{ on: '2026-11-01', value: 9 }], loggedBeforeItSoCannotIncludeIt: [{ on: '2026-10-02', value: 10, why: 'logged before R20 Newcomer joined on 2026-10-03' }], agrees: false }]);
   for (const c of o.setBesideTheLoggedValues) for (const v of c.loggedValuesThatMayCoverIt) assert.ok(v.on >= '2026-10-15', `${v.on} is before the first one-on-one`);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('R20 Newcomer’s first one-on-one, 12 days after joining, is the only one in the app in Oct 2026. The value logged after it that may cover that month (9 days on 1 Nov 2026) is a different figure. What a logged value counts is not recorded, and one person’s figure can neither confirm nor rule out a figure logged for the month.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('R20 Newcomer’s first one-on-one, 12 days after joining, is the only one in the app in Oct 2026, a different figure from the value logged after it that may cover that month (9 days on 1 Nov 2026); one person’s figure can neither confirm nor rule out a figure logged for the month, and what a logged value counts is not recorded.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('The 10 days logged on 2 Oct 2026 was logged before R20 Newcomer joined on 3 Oct 2026, so it cannot include R20 Newcomer.'), d.caveats.join(' | '));
   assert.ok(!d.caveats.some((c: string) => /does not confirm/.test(c)));
   assert.match(o.words, /never say the logged value is wrong, off or unconfirmed because of it/);
   assert.doesNotMatch(SYSTEM_PROMPT, /so it does not confirm the 10 or 9 logged/);
@@ -232,7 +236,7 @@ test('r20q17: the change split at the group’s first session, each person’s j
   const d = plainForPerson(out);
   const note = d.method.notes.find((n: string) => n.startsWith('Dream Accelerator: Fixture cohort: the change runs from each person’s first value'));
   assert.ok(note, d.method.notes.join(' | '));
-  assert.match(note!, /\(20 Feb 2026 to 25 Feb 2026\) come before the group’s first session recorded here \(1 Mar 2026\), but none of the change came before it\. Split at that session \(each person’s latest value on or before 1 Mar 2026\): 0\.00 up to it and \+1\.00 after it, on average over 3 people \(each rounded on its own\)\. Changed after it: (Zed Alphason \+5\.00, Xan Gammage -2\.00|Xan Gammage -2\.00, Zed Alphason \+5\.00); nobody else’s value changed after it\./);
+  assert.match(note!, /\(20 Feb 2026 to 25 Feb 2026\) come before the group’s first session recorded here \(1 Mar 2026\), but none of the change came before it\. Split at that session \(each person’s latest value before it started on 1 Mar 2026\): 0\.00 up to it and \+1\.00 after it, on average over 3 people \(each rounded on its own\)\. Changed after it: (Zed Alphason \+5\.00, Xan Gammage -2\.00|Xan Gammage -2\.00, Zed Alphason \+5\.00); nobody else’s value changed after it\./);
   // From joining (let in on 1 Apr): latest value on or before 1 Apr: Zed 4, Yara 5, Xan 6; latest 9, 5, 4.
   const j = o.fromJoiningTheGroup.rows.find((r: any) => r.name === 'Dream Accelerator: Fixture cohort');
   assert.equal(j.meanAtStart, 5); assert.equal(j.meanAtEnd, 6); assert.equal(j.meanChange, 1);

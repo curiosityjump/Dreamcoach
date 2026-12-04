@@ -123,7 +123,11 @@ test('KPIs: a value logged on the owner’s usual weekday carries no “differen
   assert.deepEqual({ ...notes.currentPeriod.valueLoggedThisPeriod, words: undefined }, { value: 91, on: '2026-07-01', loggedAtTheUsualPointInThePeriod: true, words: undefined });
   assert.match(notes.currentPeriod.valueLoggedThisPeriod.words, /^logged on 2026-07-01 \(a Wednesday\), the same point in the week as the owner’s earlier values \(3 of the last 3\)/);
   assert.doesNotMatch(notes.currentPeriod.valueLoggedThisPeriod.words, /it may reflect|week before|part-way/);
-  assert.match(notes.currentPeriod.valueLoggedThisPeriod.words, /do not add a caveat that it may cover a different span\.$/);
+  assert.match(notes.currentPeriod.valueLoggedThisPeriod.words, /do not add a caveat that it may cover a different span\. Say the day it was logged\.$/);
+  // (Round 21) A weekly value at the usual point is that week's figure: not one "so far", and the week is not said to be running.
+  assert.match(notes.currentPeriod.valueLoggedThisPeriod.words, /so it is the owner’s figure for this week, as comparable as the earlier ones\. .*do not call it a figure “so far”, do not say the week is not over/);
+  assert.doesNotMatch(notes.currentPeriod.valueLoggedThisPeriod.words, /which is not over yet/);
+  assert.match(notes.currentPeriod.words, /its value is already logged, at the owner’s usual point in the week$/);
   const calls = m(run(ctx, 'kpi_values', { kpi_id: ids.calls }));
   assert.equal(calls.currentPeriod.valueLoggedThisPeriod.loggedAtTheUsualPointInThePeriod, false);
   assert.match(calls.currentPeriod.valueLoggedThisPeriod.words, /^logged part-way through this week \(on 2026-06-30\)\. That is a Tuesday, not the point in the week where the owner’s earlier values were logged \(only 0 of the last 3 were\)\..*it may reflect the week before rather than this one/);
@@ -210,7 +214,7 @@ test('team_ideas filtered to a project with no ideas still names the project (r6
 test('groups_overview: all groups together with pooled ratings; exact session averages; earlier meetings not recorded (r6q12, r6q13)', () => {
   const out = run(ctx, 'groups_overview', {});
   assert.deepEqual({ ...m(out).acrossAllGroups, meaning: undefined }, { groups: 2, sessionsHeld: 5, attendances: 11, averageAttendancePerSession: 2.2, wrapUpRatings: 11, averageWrapUpRating: 7.45, meaning: undefined });
-  assert.deepEqual(out.display!.table.rows.at(-1), ['All groups', null, null, null, 5, 2.2, 7.45]);
+  assert.deepEqual(out.display!.table.rows.at(-1), ['All groups', null, null, null, 5, 2.2, null, 7.45]);
   assert.match(out.display!.method.notes.join(' '), /“All groups”: 5 sessions held, 11 attendances in all, and the mean of all 11 ratings given \(not the mean of the group averages\)\./);
   const hint = 'Thursday Circle’s earliest session recorded in Dream Coach is titled “Circle 5”, so it probably met before that without those meetings being recorded here. Say “2 sessions are recorded”, never that the group has met only 2 times.';
   assert.ok(out.display!.caveats.includes(hint));

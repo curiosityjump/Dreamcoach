@@ -120,9 +120,11 @@ test('r18q05: the app’s first one-on-one is set beside the logged values that 
   // Joined since 1 Sep: only R18 Newcomer (3 Oct), first one-on-one 15 Oct = 12 days, the only first one in October.
   // Values that may cover October: 9 (1 Nov, in the first days of November). The 10 logged on 2 Oct came before the
   // first one-on-one (15 Oct) and before R18 Newcomer joined (3 Oct), so it cannot include it (round 20).
-  assert.deepEqual(o.setBesideTheLoggedValues, [{ name: 'R18 Newcomer', period: 'Oct 2026', daysToFirstOneOnOne: 12, loggedValuesThatMayCoverIt: [{ on: '2026-11-01', value: 9 }], agrees: false }]);
+  // (Round 21) The 10 logged on 2 Oct, which a reader would take for October's figure, is named as logged before they joined.
+  assert.deepEqual(o.setBesideTheLoggedValues, [{ name: 'R18 Newcomer', joinedOn: '2026-10-03', period: 'Oct 2026', daysToFirstOneOnOne: 12, loggedValuesThatMayCoverIt: [{ on: '2026-11-01', value: 9 }], loggedBeforeItSoCannotIncludeIt: [{ on: '2026-10-02', value: 10, why: 'logged before R18 Newcomer joined on 2026-10-03' }], agrees: false }]);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('R18 Newcomer’s first one-on-one, 12 days after joining, is the only one in the app in Oct 2026. The value logged after it that may cover that month (9 days on 1 Nov 2026) is a different figure. What a logged value counts is not recorded, and one person’s figure can neither confirm nor rule out a figure logged for the month.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('R18 Newcomer’s first one-on-one, 12 days after joining, is the only one in the app in Oct 2026, a different figure from the value logged after it that may cover that month (9 days on 1 Nov 2026); one person’s figure can neither confirm nor rule out a figure logged for the month, and what a logged value counts is not recorded.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('The 10 days logged on 2 Oct 2026 was logged before R18 Newcomer joined on 3 Oct 2026, so it cannot include R18 Newcomer.'), d.caveats.join(' | '));
   assert.ok(d.caveats.includes('The app’s figures cover only dreamers on Ben Diaz’s caseload now; the logged values are self-logged and are not checked by the app.'));
   assert.match(m(out).firstOneOnOnesInTheApp.words, /give no reason for a difference/);
 
@@ -254,7 +256,7 @@ test('r18q22: everything of a person’s own since their last one-on-one, comple
   assert.deepEqual(zed.answeredASurveySince, { on: '2026-05-11', survey: 'Fixture: after' });
   const d = plainForPerson(out);
   const row = (d.table!.rows as unknown[][]).find((r) => r[0] === 'Zed Alphason')!;
-  assert.equal(row[8], 'survey answered: “Fixture: after” 11 May 2026; group session: R18 circle, R18 Circle 1 20 Jun 2026; applied to R18 circle 9 Jun 2026 (let in)');
+  assert.equal(row[d.table!.columns.indexOf('Own activity since')], 'survey answered: “Fixture: after” 11 May 2026; group session: R18 circle, R18 Circle 1 20 Jun 2026; applied to R18 circle 9 Jun 2026 (let in)');
   assert.match(m(out).words, /say "the only" or "nothing else" only from these counts/);
   for (const p of PRIVATE_TEXT) assert.ok(!JSON.stringify(out).includes(p), p);
   assert.match(SYSTEM_PROMPT, /Never say "the only thing", "nothing else" or "nothing since" about what someone did unless a result gives that list as complete/);

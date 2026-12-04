@@ -95,10 +95,10 @@ const TOOLS = [
     def: {
       name: 'person_overview',
       description: 'ONE dreamer’s whole picture in one look-up: status, coach and orgs; one-on-ones (how many, first and last, with whom); every group they are in, with who facilitates it, and each session attended (and the rating they gave at each) or missed; groups they have applied to and are not a member of yet (groupApplications, with the group as it stands now); every sent survey with whether they answered it and whether it is still open; the first and latest value of every measure (CARE average and each CARE area, commitment, satisfaction, dream progress) with dates, lowest and highest; each shared focus dream with its dreamId, latest and first progress (focusDreams; dream progress among the measures is their mean; person_dream_history gives one dream step by step); who ran their one-on-ones (oneOnOnesRunBy, counted in sessions); actions with the latest completed, completed in the last 90 days and follow-through as on the coach page; whether they have ever shared writing (sharedWritingEver); their own last check-in or written entry, what they shared in writing in the last 30 days (recentSharedWriting) and since their last one-on-one (sharedWritingSinceLastOneOnOne); how many measures are up, the same or down (measureDirections); and when they were last in a session of either kind (lastTimeInASession). It is large: for gaps between one-on-ones or recent contact across several people, use one_on_one_gaps (everyone in one look-up) instead of calling this once per person. Use it first for any question about how one person is doing, when they were last seen, or with several parts about one person; then use person_measure_history or person_shared_notes only for more detail. Nothing marked private is included.',
-      input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' } } },
+      input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' }, from: { type: 'string', description: 'YYYY-MM-DD. Optional: when the question asks about a period ("since September"), its first day. Each measure then also gets inThePeriod: the last value before it, every value in it (with where it came from) and only the falls inside it.' } } },
     },
-    schema: z.object({ dreamer_id: id }),
-    run: (ctx, x) => team.personOverview(ctx, { dreamerId: x.dreamer_id }),
+    schema: z.object({ dreamer_id: id, from: day }),
+    run: (ctx, x) => team.personOverview(ctx, { dreamerId: x.dreamer_id, from: x.from }),
   }),
   tool({
     shows: true,

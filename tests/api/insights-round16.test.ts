@@ -165,9 +165,14 @@ test('kpi_values: “days to first session” beside who joined the caseload and
   assert.equal(fo.noneJoinedAfter, '2026-10-03');
   assert.equal(fo.noneJoinedSince, undefined);
   assert.ok(out.display!.caveats.includes('In the app, for Ben Diaz’s caseload now: joined since 1 Oct 2026: Vee Epsilonas joined 3 Oct 2026, first one-on-one 15 Oct 2026 (12 days). Nobody has joined the caseload since 3 Oct 2026 (Vee Epsilonas, the newest), so the app has no later first one-on-one to set beside a logged value.'), out.display!.caveats.join(' | '));
-  // From 1 Nov: nobody joined, so there is nothing in the app to check the logged value against.
+  // From 1 Nov (round 21): the first value, 1 Nov, was logged in the first days of November and may be October's
+  // figure, so joins are read from 1 Oct too: Vee (joined 3 Oct) is named, not "nobody joined".
   const nov = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-01' })).firstOneOnOnesInTheApp;
-  assert.deepEqual([nov.since, nov.joinedSince, nov.noneJoinedSince], ['2026-11-01', [], '2026-11-01']);
+  assert.deepEqual([nov.since, nov.joinedSince.map((x: any) => x.name), nov.noneJoinedSince], ['2026-10-01', ['Vee Epsilonas'], undefined]);
+  assert.match(nov.sinceWhy, /^joins are read from 2026-10-01, the start of the month before the first value here/);
+  // From 15 Nov (no value logged early in it): joins are read from 15 Nov only, and nobody joined.
+  const mid = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-15' })).firstOneOnOnesInTheApp;
+  assert.deepEqual([mid.since, mid.joinedSince, mid.noneJoinedSince, mid.sinceWhy], ['2026-11-15', [], '2026-11-15', undefined]);
   assert.match(SYSTEM_PROMPT, /When a review hoped a KPI would move .*give the app's own check for each such KPI where one exists/);
   plainForPerson(out);
 });
@@ -208,7 +213,7 @@ test('groups_overview: open to applications, and a session left open for hours (
   const r = m(out);
   const g = (n: string) => r.groups.find((x: any) => x.name === n);
   assert.deepEqual([g('Dream Accelerator: Fixture cohort').openToApplications, g('R16 Late group').openToApplications], [false, true]);
-  assert.deepEqual(out.display!.table.columns, ['Group', 'Facilitator', 'Members', 'Open to applications', 'Sessions held', 'Avg attendance', 'Avg rating']);
+  assert.deepEqual(out.display!.table.columns, ['Group', 'Facilitator', 'Members', 'Open to applications', 'Sessions held', 'Avg attendance', 'Turnout (members there)', 'Avg rating']);
   assert.equal(out.display!.table.rows.find((x) => x[0] === 'R16 Late group')![3], 'Yes');
   // 3 Dec 15:24 to 4 Dec 12:00 UTC: 20 hours 36 minutes, so 20 hours.
   assert.deepEqual(g('R16 Late group').sessionInProgressNow, [{ title: 'Session 2', startedOn: '2026-12-03', hoursSinceItStarted: 20, letInSoFar: 0, polls: { polls: 2, notOpenedYet: 2, openNow: 0, closed: 0 } }]);
@@ -234,10 +239,10 @@ test('compare_cohorts by group: first values from before the group’s first ses
   assert.deepEqual({ ...row('Dream Accelerator: Fixture cohort').startsBeforeTheGroup, words: undefined }, { groupFirstSessionOn: '2026-03-01', firstValuesBeforeIt: 2, of: 3, firstValuesFrom: '2026-02-20', firstValuesTo: '2026-02-25', latestValuesAlsoBeforeIt: [], changeUpToAndAfterTheFirstSession: { meanChangeUpToIt: 0, meanChangeAfterIt: 2.33, people: 3, peopleWhoseValueChangedAfterIt: [{ name: 'Zed Alphason', changeAfterIt: 5 }, { name: 'Yara Betancourt', changeAfterIt: 4 }, { name: 'Xan Gammage', changeAfterIt: -2 }], noChangeUpToIt: true }, words: undefined });
   // R16 Late group (first session 1 Jun): Xan's first (10 Mar) and latest (30 Apr) are both from before it.
   // Round 20: all of Xan's −2 (6 to 4) came before 1 Jun.
-  assert.deepEqual({ ...row('R16 Late group').startsBeforeTheGroup, words: undefined }, { groupFirstSessionOn: '2026-06-01', firstValuesBeforeIt: 1, of: 1, firstValuesFrom: '2026-03-10', firstValuesTo: '2026-03-10', latestValuesAlsoBeforeIt: [{ name: 'Xan Gammage', latestOn: '2026-04-30' }], changeUpToAndAfterTheFirstSession: { meanChangeUpToIt: -2, meanChangeAfterIt: 0, people: 1, peopleWhoseValueChangedAfterIt: [], noChangeAfterIt: true }, words: undefined });
+  assert.deepEqual({ ...row('R16 Late group').startsBeforeTheGroup, words: undefined }, { groupFirstSessionOn: '2026-06-01', firstValuesBeforeIt: 1, of: 1, firstValuesFrom: '2026-03-10', firstValuesTo: '2026-03-10', latestValuesAlsoBeforeIt: [{ name: 'Xan Gammage', latestOn: '2026-04-30' }], changeUpToAndAfterTheFirstSession: { meanChangeUpToIt: -2, meanChangeAfterIt: 0, people: 1, peopleWhoseValueChangedAfterIt: [], peopleWhoseValueChangedUpToIt: [{ name: 'Xan Gammage', changeUpToIt: -2 }], noChangeAfterIt: true }, words: undefined });
   const notes = out.display!.method.notes;
-  assert.ok(notes.includes('Dream Accelerator: Fixture cohort: the change runs from each person’s first value in the programme, not from joining the group. 2 of 3 first values (20 Feb 2026 to 25 Feb 2026) come before the group’s first session recorded here (1 Mar 2026), but none of the change came before it. Split at that session (each person’s latest value on or before 1 Mar 2026): 0.00 up to it and +2.33 after it, on average over 3 people (each rounded on its own). Changed after it: Zed Alphason +5.00, Yara Betancourt +4.00, Xan Gammage -2.00; nobody else’s value changed after it.'), notes.join(' | '));
-  assert.ok(notes.includes('R16 Late group: the change runs from each person’s first value in the programme, not from joining the group. The first value (10 Mar 2026) comes before the group’s first session recorded here (1 Jun 2026), so all of the change came before the group met. Split at that session (each person’s latest value on or before 1 Jun 2026): -2.00 up to it and 0.00 after it, on average over 1 person (each rounded on its own). Nobody’s value changed after it. The latest value is from before that session too for Xan Gammage (30 Apr 2026), so none of their change came while the group was meeting.'), notes.join(' | '));
+  assert.ok(notes.includes('Dream Accelerator: Fixture cohort: the change runs from each person’s first value in the programme, not from joining the group. 2 of 3 first values (20 Feb 2026 to 25 Feb 2026) come before the group’s first session recorded here (1 Mar 2026), but none of the change came before it. Split at that session (each person’s latest value before it started on 1 Mar 2026): 0.00 up to it and +2.33 after it, on average over 3 people (each rounded on its own). Changed after it: Zed Alphason +5.00, Yara Betancourt +4.00, Xan Gammage -2.00; nobody else’s value changed after it.'), notes.join(' | '));
+  assert.ok(notes.includes('R16 Late group: the change runs from each person’s first value in the programme, not from joining the group. The first value (10 Mar 2026) comes before the group’s first session recorded here (1 Jun 2026), so all of the change came before the group met. Split at that session (each person’s latest value before it started on 1 Jun 2026): -2.00 up to it and 0.00 after it, on average over 1 person (each rounded on its own). Nobody’s value changed after it. The latest value is from before that session too for Xan Gammage (30 Apr 2026), so none of their change came while the group was meeting.'), notes.join(' | '));
   // Latest values only: nothing to say about a baseline.
   assert.ok(m(run(ctx, 'compare_cohorts', { measure: 'satisfaction', by: 'group', mode: 'latest' })).rows.every((x: any) => !x.startsBeforeTheGroup));
   assert.match(SYSTEM_PROMPT, /the change runs from each person's first value in the programme, not from joining the group/);

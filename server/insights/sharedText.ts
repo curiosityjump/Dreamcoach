@@ -329,6 +329,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       from, to, dreams,
       dreamTimelinesMean: 'Each dream’s timeline is the target month (or rough timeframe) the dreamer chose, as the dream page shows it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null.',
       writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, ...relative(w), ...whenItHappened(w), text: w.text })), writingFound: writing.length,
+      everyEntryCounts: `For “what has ${p.name} said” or “has ${p.name} said anything”, give every entry here in the period (${plural(kept.length, 'entry', 'entries')}${writing.length > kept.length ? ` listed of ${writing.length} found` : ''}), of every kind (notes on dream progress and action notes as well as check-in reflections and journal entries), or say how many you left out and of what kind; never present part of them as everything they said.`,
       ...(lastOneOnOne ? {
         lastOneOnOne: {
           on: lastDay, coach: lastOneOnOne.coach.name, ...(since ? { onlyAfterIt: true } : {}),

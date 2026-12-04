@@ -196,7 +196,7 @@ test('survey_response_rates: per-org rates on surveys sent to everyone, and on c
   const closed = Object.fromEntries(r.byOrgClosedSurveysOnly.byOrg.map((o: any) => [o.org, [o.answered, o.sentTo]]));
   assert.deepEqual([closed['Northside Fixture'], closed['Southside Fixture'], closed['in no org']], [[6, 6], [0, 1], undefined]);
   assert.deepEqual([r.byOrgClosedSurveysOnly.leftOut, r.byOrgClosedSurveysOnly.orderChanges], [['R14 everyone'], false]);
-  assert.ok(out.display!.caveats.some((c) => /^2 surveys went only to some people \(.*\), so the per-org figures across all surveys mix different audiences\. Counting only the 1 survey sent to everyone in the programme: .*Northside Fixture 3 of 4 \(75%\).*Southside Fixture 1 of 1 \(100%\).*\. The order of the orgs is different on that basis\.$/.test(c)));
+  assert.ok(out.display!.caveats.some((c) => /^2 surveys went only to some people \(.*\), so the per-org figures across all surveys mix different audiences\. Counting only the 1 survey sent to everyone in the programme \(R14 everyone still open, so not answered yet counts as not answered there\): .*Northside Fixture 3 of 4 \(75%\).*Southside Fixture 1 of 1 \(100%\).*\. The order of the orgs is different on that basis\.$/.test(c)));
   assert.ok(out.display!.caveats.some((c) => /^The per-org figures across all surveys include R14 everyone, which is still open, .*Counting closed surveys only: .*Northside Fixture 6 of 6 \(100%\)/.test(c)));
   plainForPerson(out);
   assert.match(SYSTEM_PROMPT, /acrossAllSurveys\.whichSurveysAreCounted.*say plainly when the order of the orgs changes/);

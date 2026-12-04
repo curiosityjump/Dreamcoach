@@ -105,7 +105,9 @@ test('coach_activity: a period starting the day after the last one-on-one also g
   const out = run(ctx, 'coach_activity', { from: '2026-09-05', to: '2026-12-04' });
   const r = m(out);
   assert.equal(r.period.days, 91);
-  assert.deepEqual(r.lastOneOnOneBeforePeriod, { on: '2026-09-04', daysAgo: 91, dreamer: 'Wilhelmina Deltoro', ranBy: 'Ben Diaz', justBeforeTheWindow: true });
+  const { justBeforeTheWindowMeans, ...lastBefore } = r.lastOneOnOneBeforePeriod;
+  assert.deepEqual(lastBefore, { on: '2026-09-04', daysAgo: 91, dreamer: 'Wilhelmina Deltoro', ranBy: 'Ben Diaz', justBeforeTheWindow: true });
+  assert.match(justBeforeTheWindowMeans, /^It was on 4 Sep 2026, the day before this period started \(91 days ago\)\./);
   const ben = r.coaches.find((c: any) => c.name === 'Ben Diaz');
   assert.equal(ben.oneOnOnesRun, 2);
   const from4 = r.countedFromTheDayBefore;
@@ -115,8 +117,10 @@ test('coach_activity: a period starting the day after the last one-on-one also g
   assert.equal(r.coaches.find((c: any) => c.name === 'Ana Cruz').oneOnOnesRun, 6);
   assert.equal(from4.byCoach.find((x: any) => x.coach === 'Ana Cruz').oneOnOnesRun, 6);
   assert.deepEqual([r.teamTotalsForThePeriod.oneOnOnesRun, from4.oneOnOnesRunInAll], [8, 9]);
-  const caveat = out.display!.caveats.find((c) => c.startsWith('Right on the line'))!;
-  assert.match(caveat, /^Right on the line: this period starts on 5 Sep 2026\. The most recent one-on-one before it, Wilhelmina Deltoro with Ben Diaz on 4 Sep 2026, was the day before, so it is not counted here\. Starting one day earlier, from 4 Sep 2026 to 4 Dec 2026, the one-on-ones run would be: .*Ana Cruz 6, Ben Diaz 3.*\(9 in all\)\.$/);
+  // (Round 21) No "right on the line" in the caveat: it says the day before, and the counts from that day.
+  const caveat = out.display!.caveats.find((c) => c.startsWith('This period starts on'))!;
+  assert.match(caveat, /^This period starts on 5 Sep 2026\. The most recent one-on-one before it, Wilhelmina Deltoro with Ben Diaz on 4 Sep 2026, was the day before it started, so it is not counted here\. Counted from 4 Sep 2026 instead, the one-on-ones run would be: .*Ana Cruz 6, Ben Diaz 3.*\(9 in all\)\.$/);
+  assert.ok(!out.display!.caveats.some((c) => /Right on the line/.test(c)));
   assert.doesNotMatch(caveat, /days ago/);
   // No line, no second count: from 4 Sep the last one before is not the day before.
   assert.equal(m(run(ctx, 'coach_activity', { from: '2026-09-04', to: '2026-12-04' })).countedFromTheDayBefore, undefined);
