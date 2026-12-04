@@ -100,3 +100,7 @@ together (DECISIONS #72).
 - Timestamps are stored in UTC and shown in the browser's local time; the seed
   writes its times for a program running in US Eastern time.
 - The demo database lives in `data/dreamcoach.db`; `npm run seed` resets it.
+- The demo accounts are shared by everyone trying the demo, so what one visitor writes in the sample data is seen
+  by the next, as on any shared demo. Explore's saved views are the exception: they belong to the sign-in that
+  saved them, are cleared after 14 days untouched, and the sample realm holds at most 2,000; Explore's run limit
+  (120 a minute) is per sign-in there (DECISIONS #116).

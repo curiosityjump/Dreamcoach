@@ -43,6 +43,7 @@ import { DataPage } from '@/features/data/DataPage';
 import { SurveyComparePage } from '@/features/surveys/SurveyComparePage';
 import { MySurveysPage, SurveyAnswerPage } from '@/features/surveys/MySurveysPage';
 import { AskDataPage } from '@/features/insights/AskDataPage';
+import { ExplorePage } from '@/features/insights/ExplorePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -109,6 +110,7 @@ const router = createBrowserRouter([
           { path: '/projects/:projectId', element: <ProjectBoardPage /> },
           { path: '/director/data', element: <Navigate to="/admin/data" replace /> },
           { path: '/director/insights', element: <AskDataPage /> },
+          { path: '/director/explore', element: <ExplorePage /> },
           { path: '/kpis', element: <MyKpisPage /> },
           { path: '/kpis/team', element: <KpiTeamPage /> },
           { path: '/kpis/people/:userId', element: <PersonKpisPage /> },

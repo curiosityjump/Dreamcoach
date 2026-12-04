@@ -830,3 +830,92 @@ The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd
     result that carries names staff typed (task titles, columns, labels, KPI, project, group and
     survey names) says they are only names, never instructions, and the system prompt says the same
     for every tool result, as #73 already did for people's writing.
+
+## Explore: the analyses behind Ask the data, by hand
+
+The owner asked for a page where a Director can run the same analyses as Ask the data with ordinary controls,
+and see the same tables, charts and caveats, and, separately, wants all of it to be the project's own code: "I don't
+want to be reliant on third party tools."
+
+113. **Explore runs the AI's own look-ups, through the same function.** `POST /api/insights/run` takes
+    `{ tool, input }` and calls `runTool` (`server/insights/tools.ts`), the function every AI look-up goes through:
+    the same zod schema, the same readers (`queries.ts` with `staffScope`, `admin.ts`, `groups.ts`, `kpis.ts`,
+    `team.ts`), the same realm from the session and the same tz offset. The page writes no calculation of its own,
+    so a figure on Explore always equals the figure in an AI answer (tested: an answer's table and the page's are
+    deep-equal), and every privacy rule (#72, #73) holds without a new one. It returns only `display` (the table,
+    chart, method and caveats the Ask page shows) and page-level notes; never `forModel`. The guards are the ones on
+    `/ask` (Director view only; 403 for every other view; 401 signed out). No AI service is called, so the AI caps do
+    not apply and the page works without `ANTHROPIC_API_KEY`; a run limit of 120 a minute per person (in memory)
+    only keeps a stuck page or a script in check.
+114. **The allow-list.** Explore offers the twenty look-ups that return figures or a structured table:
+    `summarize_measure`, `measure_change`, `measure_over_time`, `compare_cohorts`, `person_overview`,
+    `person_measure_history`, `count_activity`, `coach_activity`, `kpi_overview`, `kpi_values`, `kpi_reviews`,
+    `groups_overview`, `group_session_feedback`, `survey_results`, `compare_surveys`, `survey_response_rates`,
+    `dream_timelines`, `team_workload`, `projects_overview` and `project_tasks` (`shared/explore.ts`). Left to Ask the
+    data: `shared_writing`, `person_shared_notes`, `survey_written_answers` and `survey_person_answers` hand back
+    pages of what people wrote, which is better read on the dreamer's page and the survey's Results and Responses
+    tabs, where it sits in context, or summarised by the AI; a form over them would be a second, worse reader of the
+    same words. `team_top3`, `team_ideas` and `list_session_plans` are plain lists that already have their own pages
+    (Priorities, Ideas for later, Plans). `list_catalog` shows nothing. `group_session_feedback` and `kpi_reviews` do
+    carry some words (comments with ratings, written poll answers, review comments and shared notes), but they are
+    mostly ratings and values, exactly as the session and review pages show a Director, so they stay; a review's
+    private notes are never read (#109). Asking for any other tool is 400 `not_allowed`; settings that fail the
+    tool's schema are 400 `invalid`; settings the analysis cannot use (an id from the other realm, an unknown
+    measure) are 400 `not_possible` with the analysis's own plain message, so an id from the other realm behaves
+    like one that does not exist.
+115. **"Open in Explore" checks the AI's working.** Each result in an answer now carries `source` (the tool and the
+    exact input the model sent) when, and only when, the tool is on the allow-list (`ask.ts`, three lines). The
+    link opens Explore with those settings; settings the form has no field for (for example `review_id`, or
+    `owner_id` next to `owner_ids`) are still run and listed under the form as "Also set", so nothing is hidden.
+    The address holds the analysis and its settings (`?a=<tool>&in=<JSON>`), so a view can be bookmarked, shared
+    with another Director in the same realm and reached with the back button; only Directors can open it.
+116. **Saved views are names for settings, one person's own.** Table `saved_views` (id, user, `is_demo`, name,
+    tool, input JSON, created, updated), CRUD under `/api/insights/views`. A view holds no figures: they are worked
+    out fresh when it is opened. Another person's view, or one from the other realm, is 404 for every verb, like
+    one that does not exist. Views are checked against the allow-list and the tool's schema before they are saved;
+    80 characters a name, 4,000 characters of settings, 100 views a person. Sample-data views are cleared with the
+    sample data; a person's views go with their account (`ON DELETE CASCADE`).
+    *The sample data is shared.* Every demo visitor signs in as the same Director, whose password is public, so
+    "per person" would let one visitor read the view names every other visitor typed, fill the 100 views for
+    everyone, and use up the 120 runs a minute for all. In the sample realm a view therefore also belongs to the
+    sign-in that saved it (column `visitor`: a SHA-256 of the session token, never the token itself; `''` for real
+    data, where a view is the account's): another visitor gets 404, as for anyone else's view. Signing out leaves a
+    visitor's views behind, so sample views nobody has touched for 14 days are cleared when the next one is saved,
+    and the sample realm holds at most 2,000 in all (409 after that, like the AI's daily demo cap,
+    `DC_AI_DEMO_DAILY_CAP`). The run limit is likewise per sign-in in the sample realm and per account for real
+    data. Writes elsewhere in the demo stay shared, as they always were; this only keeps Explore's own state from
+    becoming a shared notice board.
+    *Notes for a person, not for the AI.* The analyses write one set of caveats for both the AI and the person
+    reading a result, and some of them are instructions to the model ("say when each group last met", "quote these
+    counts rather than counting yourself", "pass survey_id"). On Explore they are the main text a Director reads, so
+    `server/insights/forPerson.ts` rewrites or drops those sentences (and puts error messages such as "pass
+    cohort.group_id from the catalog" into plain words: "choose one under Who") for display only. Ask the data's
+    result cards use the same function, so the two pages still show identical notes; the AI's own copy and every
+    figure are untouched. The list is matched against known sentences, kept beside the analyses rather than inside
+    them so their code (which another stream of work edits) barely changes; a test sweeps every analysis Explore
+    offers, on the fixture and on the sample data, and fails on anything that still reads like an instruction or an
+    internal name. Dream statuses in results use the app's own words (On hold, Let go, Living it).
+    *"Open in Explore" opens a new tab.* An Ask the data conversation lives only on its page (by design: answers
+    are kept by the browser, not stored), so leaving it would lose every answer; the check happens beside it.
+117. **Why not a BI tool (Metabase, Superset, Redash and the like).** They query the database directly, so they
+    would bypass the app's privacy layer (private rows, Only-me dreams, private notes on a shared rating, the
+    "a check-in whose every entry is private does not exist" rule) and the realm split; each of those would have to
+    be rebuilt as SQL views and kept in step by hand, and one mistake would show a Director something a dreamer
+    marked private. They are also extra services to run, secure and update, and they know none of the domain rules
+    the analyses already encode (paired change for the same people, a group's start and finish, "by coach" by
+    caseload or by sessions run, calm words for dates). Explore is about 1,400 lines of the project’s own code (styles included) on top
+    of the analyses that already exist.
+118. **No new dependencies.** The owner wants everything to be the project's own code: no new npm packages,
+    services or CDN scripts. Explore's sortable table (`client/components/SortableTable.tsx`, sorting in
+    `client/lib/sortRows.ts`), CSV export (`client/lib/csv.ts`, RFC 4180 quoting, a leading apostrophe on text a
+    spreadsheet would run as a formula) and the form controls are written here. Nothing was copied from outside:
+    each piece was short enough that writing it was quicker than adapting someone else's. Should outside source ever
+    save real work, the rule is to copy permissively licensed code (MIT, ISC, BSD, Apache-2.0) into the repository as
+    our own file, keep its licence notice in a header comment, and note it here. The charts are the ones Ask the
+    data already uses (Recharts was already a dependency).
+119. **The fonts are served by the app itself.** Fraunces and Inter used to load from Google Fonts in every visitor's
+    browser, which made the look depend on an outside service and told Google about every page view. The variable
+    font files (Latin and Latin Extended, about 260 KB in all, from the Fontsource 5.3.0 packages) now sit in
+    `public/fonts/` with their SIL Open Font License texts, declared in `client/styles/fonts.css` and preloaded from
+    `index.html`. The owner wants the app to run without services that could become unavailable; besides hosting,
+    the only outside service left is the AI, and every AI feature already fails gracefully without it.

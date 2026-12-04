@@ -17,6 +17,8 @@ import { INSIGHTS_MAX_HISTORY, INSIGHTS_MAX_QUESTION, type InsightResult, type I
 import { catalog, fmtDay, type Coverage, type Ctx } from './analytics.ts';
 import { ModelError, toolResult, type ModelClient, type ModelMessage } from './model.ts';
 import { TOOL_DEFS, runTool } from './tools.ts';
+import { isExploreTool } from '../../shared/explore.ts';
+import { displayForPerson } from './forPerson.ts';
 
 export const MAX_TOOL_CALLS = 8;
 /** Model turns per question: the look-ups, plus room to write the answer. */
@@ -328,6 +330,8 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.deadlineMs ?? QUESTION_DEADLINE_MS);
   const shown: Omit<InsightResult, 'id'>[] = [];
+  /** Which look-up produced each shown result (same order), for "Open in Explore". */
+  const sources: InsightResult['source'][] = [];
   const toolJson: string[] = [];
   const lookedUp: string[] = [];
   const covered: { coverage: Coverage; display: Omit<InsightResult, 'id'> | null }[] = [];
@@ -376,7 +380,11 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
         if (run.ok && call.name === 'kpi_overview') kpiResults.push(run.forModel);
         if (run.ok) series.push(...seriesIn(run.forModel, call.name));
         if (run.ok) { toolJson.push(json); lookedUp.push(`${call.name} ${JSON.stringify(call.input ?? {}).slice(0, 200)}`); }
-        if (run.ok && run.shows && run.display && !shown.some((d) => JSON.stringify(d) === JSON.stringify(run.display))) shown.push(run.display);
+        if (run.ok && run.shows && run.display && !shown.some((d) => JSON.stringify(d) === JSON.stringify(run.display))) {
+          shown.push(run.display);
+          const input = call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input as Record<string, unknown> : {};
+          sources.push(isExploreTool(call.name) ? { tool: call.name, input } : undefined);
+        }
         if (run.ok && run.coverage) covered.push({ coverage: run.coverage, display: run.display });
         return toolResult(call.id, json, !run.ok);
       });
@@ -408,7 +416,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
   return {
     answer: text,
     modelText: `${text}${lookedUp.length ? `\n[Looked up: ${lookedUp.join('; ')}]` : ''}`.slice(0, MAX_HISTORY_ANSWER),
-    results: results.map((d, i) => ({ id: `R${i + 1}`, ...d })),
+    results: results.map((d, i) => ({ id: `R${i + 1}`, ...displayForPerson(d), ...(sources[i] ? { source: sources[i] } : {}) })),
     notes,
   };
 }

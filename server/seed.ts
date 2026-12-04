@@ -1595,6 +1595,7 @@ export function clearDemoData(db: DB): void {
   const demoDreamers = `(SELECT d.id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = 1)`;
   const demoUsers = `(SELECT id FROM users WHERE is_demo = 1)`;
   db.exec(`
+    DELETE FROM saved_views WHERE is_demo = 1;
     DELETE FROM team_ideas WHERE is_demo = 1;
     DELETE FROM team_priorities WHERE user_id IN ${demoUsers};
     DELETE FROM team_ai_pauses WHERE user_id IN ${demoUsers};

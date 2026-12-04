@@ -35,6 +35,11 @@ export interface InsightResult {
   chart: InsightChart | null;
   method: { data: string; filters: string[]; people: string; dates: string; notes: string[] };
   caveats: string[];
+  /**
+   * The look-up that produced this result, exactly as it ran: present only for the analyses Explore offers, so the page
+   * can show "Open in Explore" and the Director can run the same thing by hand.
+   */
+  source?: { tool: string; input: Record<string, unknown> };
 }
 
 /** One earlier exchange, kept by the browser only. `modelText` is the answer as the AI wrote it, with what it looked up. */

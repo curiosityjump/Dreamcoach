@@ -15,6 +15,7 @@ import { IconArrowRight, IconInfo, IconUsers } from '@/components/icons';
 import { num, pct, plural } from '@/lib/format';
 import { CareChangeValue, ComparisonCaveat, HowCalculated, KeyFigures, MoreFacts, RateWithN, StatGroup, TableScroll, Th, fmtDayRange, programMonth, type StatItem } from './DirectorMetrics';
 import { AskDataLink } from '@/features/insights/AskDataPage';
+import { ExploreLink } from '@/features/insights/ExplorePage';
 import { ActionsChart, CARE_DEF, CareLinesChart, DREAMS_DEF, DreamProgressChart, SessionsChart, TrendCard, monthRows } from './DirectorCharts';
 
 const coachPath = (id: number) => `/director/coaches/${id}`;
@@ -221,7 +222,7 @@ export function DirectorOverviewPage() {
             {program.description}
           </>
         }
-        actions={<><AskDataLink /><Link to={`/director/dreamers${orgId != null ? `?org=${orgId}` : ''}`} className="btn btn-secondary" data-testid="director-all-dreamers-link"><IconUsers /> All dreamers</Link></>}
+        actions={<><AskDataLink /><ExploreLink /><Link to={`/director/dreamers${orgId != null ? `?org=${orgId}` : ''}`} className="btn btn-secondary" data-testid="director-all-dreamers-link"><IconUsers /> All dreamers</Link></>}
       />
 
       {(orgs.data?.length ?? 0) > 0 && (

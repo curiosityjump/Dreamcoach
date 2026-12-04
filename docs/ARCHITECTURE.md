@@ -230,6 +230,29 @@ names and what dreamers chose to share. Never sent: anything marked private, Onl
 everything in them, emails, passwords. The sample data uses the real model when a key is set, with
 a realm-wide daily cap. Details and the reasons: DECISIONS #71 to #80.
 
+## Explore (Director)
+
+`/director/explore` runs the analyses behind Ask the data by hand. It adds no calculation: the router
+(`server/routes/explore.ts`, mounted under `/api/insights` beside Ask the data, Director view only) calls
+`server/insights/explore.ts`, which checks the allow-list in `shared/explore.ts` and the tool's own schema, then calls
+`runTool` exactly as an AI look-up does, and returns only `display` (table, chart, method, caveats).
+
+```
+GET  /api/insights/catalog     the pickers' lists (analytics.catalog, trimmed)
+POST /api/insights/run         { tool, input } ──> runTool ──> analytics.ts / teamData.ts / sharedText.ts
+GET|POST /api/insights/views, GET|PATCH|DELETE /api/insights/views/:id   saved views (table saved_views)
+```
+
+- The client (`client/features/insights/ExplorePage.tsx`, `ExploreFields.tsx`, `exploreSpec.ts`) builds each form
+  from a per-analysis field list whose keys are the tool's own argument names, so "Open in Explore" on an Ask the
+  data result (`InsightResult.source`, set in `ask.ts` for allow-listed tools) opens the exact look-up. The address
+  holds the analysis and its settings (`?a=&in=&v=`). Tables use `components/SortableTable.tsx`; CSV comes from
+  `lib/csv.ts`. No new dependency.
+- Caveats, method notes and errors are shown through `server/insights/forPerson.ts`, which drops or rewrites the
+  sentences written as instructions to the AI; Ask the data's result cards use it too, so both show the same notes.
+- Schema (additive, on start): `saved_views` (per person and realm, and in the sample realm per sign-in via
+  `visitor`; cleared with the sample data). Details and the reasons: DECISIONS #113 to #118.
+
 ## Add account and the Admin assistant (Admin view)
 
 `POST /api/admin/people` (`admin.createAccount`) and `POST /api/admin/people/generate-password` add
