@@ -913,3 +913,9 @@ want to be reliant on third party tools."
     save real work, the rule is to copy permissively licensed code (MIT, ISC, BSD, Apache-2.0) into the repository as
     our own file, keep its licence notice in a header comment, and note it here. The charts are the ones Ask the
     data already uses (Recharts was already a dependency).
+119. **The fonts are served by the app itself.** Fraunces and Inter used to load from Google Fonts in every visitor's
+    browser, which made the look depend on an outside service and told Google about every page view. The variable
+    font files (Latin and Latin Extended, about 260 KB in all, from the Fontsource 5.3.0 packages) now sit in
+    `public/fonts/` with their SIL Open Font License texts, declared in `client/styles/fonts.css` and preloaded from
+    `index.html`. The owner wants the app to run without services that could become unavailable; besides hosting,
+    the only outside service left is the AI, and every AI feature already fails gracefully without it.
