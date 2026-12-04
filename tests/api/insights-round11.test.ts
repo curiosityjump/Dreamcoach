@@ -109,7 +109,7 @@ test('person_overview: who facilitates the group and who ran the sessions attend
   assert.deepEqual(g.attendedSessionsRunBy, [{ facilitator: 'Ana Cruz', sessions: 1 }, { facilitator: 'Ben Diaz', sessions: 1 }]);
   assert.match(m(out).words, /facilitatorNow is who facilitates that group .*that is group contact, not coaching/);
   const row = (what: string) => out.display!.table.rows.find((x) => x[0] === what)?.[1];
-  assert.equal(row('Group: Dream Accelerator: Fixture cohort'), 'Facilitated by Ana Cruz (sessions attended run by Ana Cruz: 1, Ben Diaz: 1); 2 of 3 recorded sessions attended; missed Midpoint (1 Apr 2026); ratings given: Kick-off 6, Finish line 9; last met 1 May 2026'); // round 12: when the group last met
+  assert.equal(row('Group: Dream Accelerator: Fixture cohort'), 'Facilitated by Ana Cruz (sessions attended run by Ana Cruz: 1, Ben Diaz: 1); 2 of 3 recorded sessions attended; missed Midpoint (1 Apr 2026); ratings given: Kick-off 6, Finish line 9 (mean 7.5 over 2 rated sessions); last met 1 May 2026'); // round 12: when the group last met
   // CARE averages: the 5 Mar check-in (6) and the 5 May one-on-one (8). Satisfaction: four one-on-one ratings, 4 to 9.
   assert.equal(row('CARE average'), '2 CARE averages (from 1 one-on-one and 1 self check-in); one-on-one on 20 Mar 2026 rated only 3 of 4 areas, so it has no CARE average: first 6 (5 Mar 2026), latest 8 (5 May 2026), lowest 6, highest 8');
   assert.equal(row('Satisfaction'), '4 ratings (from 4 one-on-ones): first 4 (20 Feb 2026), latest 9 (10 Jun 2026), lowest 4, highest 9');

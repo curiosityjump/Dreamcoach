@@ -200,7 +200,10 @@ test('survey results and the matched before/after comparison reuse the app’s o
   assert.deepEqual([mm.questions[0].perSurvey.map((p: any) => [p.answered, p.average]), mm.questions[0].changeInAverage], [[[2, 4], [2, 5.5]], 1.5]);
   assert.match(matched.display!.caveats.join(' '), /Small group: this is based on only 2 people/);
   // Each person's own change, from the answers the Director sees per person: Zed 3 → 6 (up), Yara 5 → 5 (same).
-  assert.deepEqual(mm.questions[0].eachPersonsOwnChange, { people: 2, wentUp: 1, stayedTheSame: 1, wentDown: 0, medianChange: 1.5 });
+  assert.deepEqual(mm.questions[0].eachPersonsOwnChange, {
+    people: 2, wentUp: 1, stayedTheSame: 1, wentDown: 0, medianChange: 1.5,
+    byPerson: [{ name: 'Yara Betancourt', first: 5, last: 5, change: 0 }, { name: 'Zed Alphason', first: 3, last: 6, change: 3 }], biggestRise: { change: 3, people: ['Zed Alphason'] }, peopleWhoWentDown: [],
+  });
   assert.deepEqual(matched.display!.table.rows[0], ['How hopeful do you feel about your dreams?', '4 (2)', '5.5 (2)', '+1.5', '1 up · 1 same · 0 down']);
   // The surveys' own totals ride along with the matched figures: "before" 3 of 3 answered, "after" 3 of 4.
   assert.deepEqual(mm.surveys.map((s: any) => [s.matchedPeopleCounted, s.everyoneWhoAnswered, s.everyoneSentTo]), [[2, 3, 3], [2, 3, 4]]);

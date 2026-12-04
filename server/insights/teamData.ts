@@ -741,7 +741,7 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
       ...(completed ? { statusChangedMeans: 'counts.sinceReview.statusChanged is how many of the same KPIs moved between on and off target: they are already among better, worse and same, so never add it to them as a further group; give it as a clause on the KPI that moved.' } : {}),
       commitmentsDoneMeans: 'done means ticked done on the review page; whether the thing itself has happened is not recorded',
       ...(completed && kpiRows.some((k) => 'runAtOrBeyondTargetUpToTheReview' in k) ? { runAtOrBeyondTargetMeans: 'runAtOrBeyondTargetUpToTheReview counts the values in a row that met the target, back from the last value logged by the time the review was completed until the first miss (brokenBy): values includes a value recorded in the review, ownValuesOnly counts the owner’s own logged values only. To check a written claim of “N weeks running” (in a comment or the notes), say whether it was right, then give the actual run from here (the owner’s own values, and with the review’s value when different, with the dates and the value that broke it). Do not apply that verdict to other text (shared notes) unless it makes the same specific claim. Values outside the run (ownValuesBeforeThisRunThatMetTheTarget) are separate from it: a missed value lies between them and the run. Never add them to the run, never give a longer run or say what the run “would have been” if they counted; name them as also meeting the target, with their dates, and say the miss in between (brokenBy) breaks the run.' } : {}),
-      ...(completed && v.completedAt ? { completedAt: v.completedAt, sinceTheReviewMeans: `values logged after the review was completed (${v.completedAt}); the baseline for "has it picked up since" is the last value logged before then (each KPI's before, or kpi_values for a KPI not in this review)` } : {}),
+      ...(completed && v.completedAt ? { completedAt: v.completedAt, sinceTheReviewMeans: `values logged after the review was completed (${v.completedAt}); the baseline for "has it picked up since" is the last value logged before then (each KPI's before, or kpi_values with since_review_id ${v.id} for a KPI not in this review, such as one a commitment names: a value logged later on the review's own day is already after it)` } : {}),
       counts: {
         kpisCovered: v.items.length, valuesRecorded: v.items.filter((i) => i.entry).length, commitmentsSet: v.commitments.length, commitmentsDone: v.commitments.filter((c) => c.done).length,
         ...(completed ? { sinceReview: { better: n('better'), worse: n('worse'), same: n('same'), noValueToCompare: kpiRows.filter((k) => k.sinceReview === 'no value to compare').length, statusChanged: kpiRows.filter((k) => k.now && k.now.status !== k.statusThen).length } } : {}),
@@ -943,14 +943,14 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   const all = loadTasks(ctx, today, !!args.includeArchived || args.projectId != null);
   // Every filter but "no one assigned", so an unassigned look-up can also say what at the same filters IS assigned
   // ("is anything critical unassigned?": no, and here is who has the critical tasks, with any missed deadline).
-  const matchesOthers = (t: TaskInfo) =>
+  const matchesOthers = (t: TaskInfo, ignoreWindow = false) =>
     (args.projectId == null || t.projectId === args.projectId)
     && (args.assigneeId == null || t.assigneeId === args.assigneeId)
     && (!column || t.column.toLowerCase() === column)
     && (state === 'all' || (state === 'done') === t.done)
     && (!args.dateKind || (t.dueOn != null && t.dueKind === args.dateKind))
     && (!args.due || (args.due === 'no_date' ? !t.dueOn : t.state === DUE_TO_STATE[args.due]))
-    && (!dueFrom || (t.dueOn != null && t.dueOn >= dueFrom)) && (!dueTo || (t.dueOn != null && t.dueOn <= dueTo))
+    && (ignoreWindow || ((!dueFrom || (t.dueOn != null && t.dueOn >= dueFrom)) && (!dueTo || (t.dueOn != null && t.dueOn <= dueTo))))
     && (!priority || t.priority === priority)
     && (!atLeast || PRIORITY_ORDER[t.priority] >= PRIORITY_ORDER[atLeast])
     && (!label || t.labels.some((l) => l.toLowerCase() === label))
@@ -987,8 +987,28 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
     ? all.filter((t) => !t.done && t.assigneeId == null && !hits.includes(t) && (args.projectId == null || t.projectId === args.projectId))
       .sort((a, b) => Number(b.dueOn != null && b.dueKind === 'deadline') - Number(a.dueOn != null && a.dueKind === 'deadline') || (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999') || a.id - b.id)
     : [];
+  // Every other open task at the same filters that the dated window leaves out, counted by kind, so the tasks named
+  // from outside it (unassigned, missed deadlines) are never read as all there is.
+  const openOutside = (dueFrom || dueTo) && state !== 'done'
+    ? all.filter((t) => !t.done && !hits.includes(t) && matchesOthers(t, true) && (!args.unassigned || t.assigneeId == null)) : [];
+  const outsideKinds = openOutside.length ? {
+    total: openOutside.length,
+    missedDeadline: openOutside.filter((t) => t.state === 'missedDeadline').length,
+    passedTarget: openOutside.filter((t) => t.state === 'pastTarget').length,
+    noDate: openOutside.filter((t) => !t.dueOn).length,
+    datedLater: openOutside.filter((t) => t.dueOn && dueTo && t.dueOn > dueTo && t.state !== 'missedDeadline' && t.state !== 'pastTarget').length,
+    datedEarlierStillAhead: openOutside.filter((t) => t.dueOn && dueFrom && t.dueOn < dueFrom && t.state === 'ahead').length,
+  } : null;
+  const outsideWords = outsideKinds ? [
+    outsideKinds.missedDeadline ? `${outsideKinds.missedDeadline} with a missed deadline` : '',
+    outsideKinds.passedTarget ? `${outsideKinds.passedTarget} with a passed target (not overdue)` : '',
+    outsideKinds.noDate ? `${outsideKinds.noDate} with no date` : '',
+    outsideKinds.datedEarlierStillAhead ? `${outsideKinds.datedEarlierStillAhead} dated before ${fmtDay(dueFrom!)}` : '',
+    outsideKinds.datedLater ? `${outsideKinds.datedLater} dated after ${fmtDay(dueTo!)}` : '',
+  ].filter(Boolean).join(', ') : '';
   const caveats = [
     ...(!hits.length ? ['No task matches this.'] : []),
+    ...(outsideKinds ? [`Outside these dates, ${plural(outsideKinds.total, 'other open task')} at the same filters: ${outsideWords}.`] : []),
     ...(unassignedOutside.length ? [`Outside these dates, still open with no one assigned: ${unassignedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; ${t.dueOn ? `${t.dueKind === 'deadline' ? 'deadline' : 'target'} ${fmtDay(t.dueOn)}` : 'no date'}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()})`).join('; ')}${unassignedOutside.length > 10 ? `; and ${unassignedOutside.length - 10} more` : ''}.`] : []),
     ...(missedOutside.length ? [`Outside these dates, still open with a missed deadline: ${missedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; deadline ${fmtDay(t.dueOn!)}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()}; ${t.assignee ? `with ${withWords(t)}` : 'no one assigned'}${tops.get(t.id) ? `; in the top 3 of ${tops.get(t.id)!.join(', ')}` : '; in nobody’s top 3'})`).join('; ')}.`] : []),
     ...(shown.some((t) => !t.done) ? [BOARD_NOT_WORLD] : []),
@@ -1000,6 +1020,7 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
     forModel: {
       kind: 'project_tasks', about: ABOUT_NAMES, today, tasksFound: hits.length,
       ...(dueFrom || dueTo ? { datedWindow: { from: dueFrom, to: dueTo, ...(dayCount ? { days: dayCount, words: dueFrom === today ? `in the next ${plural(dayCount, 'day')} (today included)` : `${plural(dayCount, 'day')}, both ends included` } : {}) }, datedWindowReading: 'Say which reading of a loose phrase you used ("this week" as the next 7 days, or Monday to Sunday).' } : {}),
+      ...(outsideKinds ? { openOutsideTheseDates: { ...outsideKinds, words: 'Every other open task at the same filters that these dates leave out, counted by kind. The tasks named elsewhere in this result from outside the dates (unassigned, missed deadlines) are only some of them: give a count of what lies outside only from here.' } } : {}),
       ...(missedOutside.length ? { missedDeadlinesOutsideTheseDates: { words: 'Open tasks whose deadline has already passed, so they are outside these dates (same project and person filters). For "this week" or "due soon", name each one in a separate calm sentence (a critical one especially), with its deadline, who has it, and whether it is in anyone’s top 3.', count: missedOutside.length, tasks: missedOutside.slice(0, 10).map((t) => ({ taskId: t.id, title: t.title, project: t.project, with: t.assignee, ...(t.assigneeId === me ? { withTheDirectorAsking: true } : {}), deadline: t.dueOn, importance: IMPORTANCE_WORDS[t.priority], inTopThreeOf: tops.get(t.id) ?? [] })) } } : {}),
       ...(unassignedOutside.length ? { unassignedOutsideTheseDates: { words: 'Open tasks with no one assigned that are outside these dates or have no date (same project filter). When the question also asks what is unassigned, say what is unassigned inside the dates, then name these in one calm sentence, deadlines especially, each with its date and whether it is a deadline or a target.', count: unassignedOutside.length, tasks: unassignedOutside.slice(0, 10).map((t) => ({ taskId: t.id, title: t.title, project: t.project, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state], importance: IMPORTANCE_WORDS[t.priority] })) } } : {}),
       tasks: shown.map((t) => ({
@@ -1725,8 +1746,12 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
     for (const s of attended) if (s.ranBy) ranByMap.set(s.ranBy, (ranByMap.get(s.ranBy) ?? 0) + 1);
     const attendedRunBy = [...ranByMap.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([by, n]) => ({ facilitator: by, sessions: n }));
     const otherFacilitators = attendedRunBy.some((x) => x.facilitator !== g.facilitator);
+    // The mean of the wrap-up ratings they gave (sessions they rated only), so "how did they find it" has the server's figure.
+    const rated = attended.filter((s) => s.rating != null);
+    const meanRating = rated.length ? Math.round((rated.reduce((n, s) => n + s.rating!, 0) / rated.length) * 10) / 10 : null;
     return {
-      group: g.name, facilitatorNow: g.facilitator, ...(otherFacilitators ? { attendedSessionsRunBy: attendedRunBy } : {}),
+      group: g.name, membership: 'member now (their membership is current, whether or not the group still meets)', facilitatorNow: g.facilitator, ...(otherFacilitators ? { attendedSessionsRunBy: attendedRunBy } : {}),
+      ...(meanRating != null ? { meanRatingGiven: { mean: meanRating, sessionsRated: rated.length, ofSessionsAttended: attended.length } } : {}),
       sessionsRecordedInDreamCoach: ended.length, attended: attended.length, ...(hint ? { earlierMeetingsNotRecorded: hint } : {}),
       // Every ended session they came to, with the wrap-up rating they gave (null: none given), so "how did they do in
       // the group" has each session's rating, not only the last.
@@ -1939,7 +1964,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
       ? `${plural(oneOnOneGaps.currentGap.daysSoFar, 'day')} since the last one (${fmtDay(oneOnOneGaps.currentGap.since)}); only ${plural(oneOnOneGaps.earlierGaps, 'earlier gap')} (${oneOnOneGaps.gaps!.map((g) => `${plural(g.days, 'day')}, ${fmtDay(g.from)} to ${fmtDay(g.to)}`).join('; ')}): too little history for a usual gap`
       : `${plural(oneOnOneGaps.currentGap.daysSoFar, 'day')} since the last one (${fmtDay(oneOnOneGaps.currentGap.since)}), ${oneOnOneGaps.currentGap.comparedWithEarlierGaps}; longest earlier gap ${plural(oneOnOneGaps.longestGap.days, 'day')} (${oneOnOneGaps.longestGap.between.map((b) => `${fmtDay(b.from)} to ${fmtDay(b.to)}`).join('; ')}); median gap ${plural(oneOnOneGaps.medianGap!, 'day')}; earlier gaps ${oneOnOneGaps.shortestGap} to ${oneOnOneGaps.longestGap.days} days (${plural(oneOnOneGaps.earlierGaps, 'gap')})`]] : []),
     ...(done.length ? [['One-on-ones run by', `${runBy.map((r) => `${r.coach}: ${r.oneOnOnes} of ${done.length}`).join('; ')}${notByCoachNow ? `; ${notByCoachNow} run by someone other than the coach now` : ''}`]] : []),
-    ...groupRows.map((g) => [`Group: ${g.group}`, `Facilitated by ${g.facilitatorNow}${g.groupNow.archived ? ' (archived)' : ''}${g.attendedSessionsRunBy ? ` (sessions attended run by ${g.attendedSessionsRunBy.map((x) => `${x.facilitator}: ${x.sessions}`).join(', ')})` : ''}; ${g.attended} of ${g.sessionsRecordedInDreamCoach} recorded sessions attended${g.missed.length ? `; missed ${g.missed.map((m) => `${m.session} (${fmtDay(m.on)})`).join(', ')}` : ''}${g.attendedSessions.length ? `; ratings given: ${g.attendedSessions.map((x) => `${x.session} ${x.rating ?? 'not rated'}`).join(', ')}` : ''}${g.sessionLiveNow ? `; ${g.sessionLiveNow.map((l) => `${l.session} in progress since ${fmtDay(l.startedOn)}: ${p.name} ${l.them === 'let in' ? 'has been let in' : l.them === 'waiting to be let in' ? 'is waiting to be let in' : l.them === 'asked to join, not let in' ? 'asked to join and was not let in' : 'has not joined it yet'}`).join('; ')}` : g.groupNow.daysSinceLastSession != null ? `; last met ${fmtDay(addDays(today, -g.groupNow.daysSinceLastSession))}` : ''}`]),
+    ...groupRows.map((g) => [`Group: ${g.group}`, `Facilitated by ${g.facilitatorNow}${g.groupNow.archived ? ' (archived)' : ''}${g.attendedSessionsRunBy ? ` (sessions attended run by ${g.attendedSessionsRunBy.map((x) => `${x.facilitator}: ${x.sessions}`).join(', ')})` : ''}; ${g.attended} of ${g.sessionsRecordedInDreamCoach} recorded sessions attended${g.missed.length ? `; missed ${g.missed.map((m) => `${m.session} (${fmtDay(m.on)})`).join(', ')}` : ''}${g.attendedSessions.length ? `; ratings given: ${g.attendedSessions.map((x) => `${x.session} ${x.rating ?? 'not rated'}`).join(', ')}` : ''}${g.meanRatingGiven ? ` (mean ${g.meanRatingGiven.mean} over ${plural(g.meanRatingGiven.sessionsRated, 'rated session')})` : ''}${g.sessionLiveNow ? `; ${g.sessionLiveNow.map((l) => `${l.session} in progress since ${fmtDay(l.startedOn)}: ${p.name} ${l.them === 'let in' ? 'has been let in' : l.them === 'waiting to be let in' ? 'is waiting to be let in' : l.them === 'asked to join, not let in' ? 'asked to join and was not let in' : 'has not joined it yet'}`).join('; ')}` : g.groupNow.daysSinceLastSession != null ? `; last met ${fmtDay(addDays(today, -g.groupNow.daysSinceLastSession))}` : ''}`]),
     ...applications.map((a) => [`Group application: ${a.group}`, `${a.status === 'applied, waiting to be let in (not a member yet)' ? 'Applied' : 'Declined'} ${fmtDay(a.appliedOn)}; not a member${a.groupNow.sessionLiveNow ? `; ${a.groupNow.sessionLiveNow.map((l) => `${l.session} live since ${fmtDay(l.startedOn)}, ${plural(l.letInSoFar, 'person', 'people')} let in so far`).join('; ')}` : ''}; members now: ${a.groupNow.members.join(', ') || 'none'}`]),
     ...surveys.map((s) => [`Survey: ${s.title}`, `${s.answered ? `Answered${s.answeredOn ? ` ${fmtDay(s.answeredOn)}` : ''}` : s.open ? 'Not answered yet (open)' : 'Did not answer (closed)'}${s.sentOn ? `; sent ${fmtDay(s.sentOn)}` : ''}`]),
     ...measures.filter((m) => m.values).map((m) => [m.label, `${plural(m.values!, m.measure === 'care_average' ? 'CARE average' : m.measure === 'dream_progress' ? 'value' : 'rating')} (from ${[m.occasions!.oneOnOnes ? plural(m.occasions!.oneOnOnes, 'one-on-one') : '', m.occasions!.selfCheckIns ? plural(m.occasions!.selfCheckIns, 'self check-in') : ''].filter(Boolean).join(' and ')})${m.measure === 'care_average' && careIncomplete.length ? `; ${careIncompleteCell(careIncomplete)}` : ''}: first ${m.first!.value}${MEASURES[m.measure].unit} (${fmtDay(m.first!.on)}), latest ${m.latest!.value}${MEASURES[m.measure].unit} (${fmtDay(m.latest!.on)}), lowest ${m.lowest}, highest ${m.highest}${'fallsAlongTheWay' in m && m.fallsAlongTheWay ? `; fell along the way: ${fallWords(m.fallsAlongTheWay)}` : ''}`]),
@@ -1958,7 +1983,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
     forModel: {
       kind: 'person_overview', about: ABOUT_NAMES, today,
       person: { dreamerId: p.dreamerId, name: p.name, status: profile.status, joinedOn: profile.joinedOn, coachNow: profile.coach?.name ?? null, orgs: profile.orgs.map((o) => o.name) },
-      oneOnOnes, ...(lastOneOnOneDaysAgo != null ? { lastOneOnOneDaysAgo } : {}), ...(oneOnOneGaps ? { oneOnOneGaps } : {}), selfCheckIns, ...(oneOnOnesRunBy ? { oneOnOnesRunBy } : {}), groups: groupRows, ...(applications.length ? { groupApplications: applications } : {}), surveys, ...(anonymousSent ? { anonymousSurveysNotListed: anonymousSent } : {}),
+      oneOnOnes, ...(lastOneOnOneDaysAgo != null ? { lastOneOnOneDaysAgo } : {}), ...(oneOnOneGaps ? { oneOnOneGaps } : {}), selfCheckIns, ...(oneOnOnesRunBy ? { oneOnOnesRunBy } : {}), groups: groupRows, ...(applications.length ? { groupApplications: applications } : { noGroupApplications: 'They have not applied to any group they are not a member of.' }), surveys, ...(anonymousSent ? { anonymousSurveysNotListed: anonymousSent } : {}),
       measures, ...(measureDirections ? { measureDirections } : {}), careCounts, focusDreams: { count: dreams.length, dreams, words: `Dream progress in measures is the mean of ${plural(dreams.length, 'focus dream')} after each occasion: say it is the mean of the focus dreams, and when asked how far along someone's dreams are, give each dream's latest value too. Each dream's timeline is the target month (or rough timeframe) the dreamer chose: a target month that has passed is “target month passed”, never overdue; say “no target month set” only when timeline.targetMonth is null. For everyone's dream dates at once, use dream_timelines.` },
       recentSharedWriting: { ...recentSharedWriting, latest: recentSharedWriting.latest.map((x) => ({ on: x.on, text: { text: x.text }, ...(x.aboutDream ? { aboutDream: x.aboutDream } : {}) })), words: 'Entries they wrote and shared in the last 30 days, from the date given in from (private ones are never read). Cite them when asked whether someone is engaged or drifting. This window is always these 30 days: never present it as “since” an event. When you quote an entry with aboutDream, name that dream.' },
       ...(sharedWritingSinceLastOneOnOne ? { sharedWritingSinceLastOneOnOne } : {}),
@@ -1966,7 +1991,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
       actions: { ...actionCounts, ...actionsRecent, activeTitles: actions.filter((a) => a.status === 'active').slice(0, 10).map((a) => ({ text: clip(a.title, 200) })), words: 'Shared actions only (private ones are never read). Archived actions were set aside: call them archived, never “neither completed nor open”. For "are they keeping up with their actions", give followThrough (say what it is a share of) and the latest completion with its date and completedLast90Days, not only the lifetime count. For "lately" or "recently", give completedLast30Days beside completedLast90Days (and oldestOpenAction, with when it was set, when one is open), stated plainly without judging.' },
       lastTimeInASession: lastInASession ?? 'never',
       ownActivityInTheApp: { ...(self ? { lastOn: self.on, kind: self.kind } : { checkInOrWriting: 'none shared' }), ...(lastSurvey ? { lastSurveyAnswered: { title: lastSurvey.title, on: lastSurvey.answeredOn } } : {}), words: 'lastOn is their own last shared check-in or written entry, as the Dreamers page shows it; lastSurveyAnswered is the last named survey they answered. Both are their own activity: give a survey answer beside check-ins and writing when you say how recently they were active.' },
-      words: 'groups[].facilitatorNow is who facilitates that group (attendedSessionsRunBy, when given, counts who ran the sessions they came to): that is group contact, not coaching. When a group’s groupNow shows no session in progress and its description (or archived) says it has finished, say who facilitated it in the past tense (“Daniel facilitated the Winter cohort”). groups[].sessionLiveNow[].them says whether they are in a session in progress now: “has not joined it yet” means they have not asked to join, never that they are waiting or have not been let in. For "how did they do in a group", give every session they attended with the rating they gave (groups[].attendedSessions) and any session they missed. A group they applied to and are not a member of is in groupApplications (with the group as it stands now): say plainly that they are not a member yet. For "when did we last see them", use lastTimeInASession (one-on-ones AND group sessions), and say which kind it was. A group\'s sessionsRecordedInDreamCoach counts the sessions recorded here: when earlierMeetingsNotRecorded is given, say "one session is recorded", never that the group has met only once. Dream Coach does not record why someone missed a session or a survey. Measures are given to 2 decimals; each value is one occasion (a one-on-one or a self check-in): word how many from each measure’s occasions ("over 8 one-on-ones", or "over 5 one-on-ones and 3 self check-ins"), never a stock "sessions and check-ins" and never "N values", and dream progress is the mean of the focus dreams after that occasion. Never say a measure "stayed" at a value when sameAtFirstAndLatestButMovedInBetween lists other values.',
+      words: 'groups[].facilitatorNow is who facilitates that group (attendedSessionsRunBy, when given, counts who ran the sessions they came to): that is group contact, not coaching. When a group’s groupNow shows no session in progress and its description (or archived) says it has finished, say who facilitated it in the past tense (“Daniel facilitated the Winter cohort”). Only the facilitation and the sessions are past: membership says they are a member now, so say they are a member of that group (which has finished), never that they were. meanRatingGiven is the mean of the ratings they gave (sessionsRated of the sessions they attended): give it for "how did they find the group". groups[].sessionLiveNow[].them says whether they are in a session in progress now: “has not joined it yet” means they have not asked to join, never that they are waiting or have not been let in. For "how did they do in a group", give every session they attended with the rating they gave (groups[].attendedSessions) and any session they missed. A group they applied to and are not a member of is in groupApplications (with the group as it stands now): say plainly that they are not a member yet. For "when did we last see them", use lastTimeInASession (one-on-ones AND group sessions), and say which kind it was. A group\'s sessionsRecordedInDreamCoach counts the sessions recorded here: when earlierMeetingsNotRecorded is given, say "one session is recorded", never that the group has met only once. Dream Coach does not record why someone missed a session or a survey. Measures are given to 2 decimals; each value is one occasion (a one-on-one or a self check-in): word how many from each measure’s occasions ("over 8 one-on-ones", or "over 5 one-on-ones and 3 self check-ins"), never a stock "sessions and check-ins" and never "N values", and dream progress is the mean of the focus dreams after that occasion. Never say a measure "stayed" at a value when sameAtFirstAndLatestButMovedInBetween lists other values.',
       caveats,
     },
     display: {
@@ -2011,10 +2036,13 @@ export function personDreamHistory(ctx: Ctx, args: { dreamerId: number; dreamId?
   const picked = (args.dreamId != null ? all.filter((d) => d.id === args.dreamId) : [...all].sort((a, b) => Number(b.isFocus) - Number(a.isFocus))).slice(0, MAX_DREAMS_IN_HISTORY);
   const rowsAll = q.listProgress(ctx.db, scope);
   const day = (iso: string) => localDay(ctx, iso);
+  // Shared actions linked to each dream (private ones are never read), so "how is that dream coming along" can give its
+  // actions as the data links them, and whether any is open now.
+  const actionsAll = q.listActions(ctx.db, scope, 'all');
   const dreams = picked.map((d) => {
     const list = rowsAll.filter((r) => r.dreamId === d.id).sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : a.id - b.id));
     const fromWords = (r: (typeof list)[number]) => (r.source === 'session' ? `one-on-one, recorded by ${r.recordedBy.name}` : r.recordedBy.id === p.userId ? 'their own self check-in' : `recorded by ${r.recordedBy.name}`);
-    const values = list.map((r, i) => ({ on: day(r.occurredAt), value: r.value, ...(i ? { step: r.value - list[i - 1]!.value } : {}), from: fromWords(r) }));
+    const values = list.map((r, i) => ({ on: day(r.occurredAt), value: r.value, ...(i ? { step: r.value - list[i - 1]!.value } : {}), from: fromWords(r), ...(r.recordedBy.id === ctx.viewer.user.id ? { recordedByTheDirectorAsking: true } : {}) }));
     const sum = (pred: (r: (typeof list)[number]) => boolean) => list.reduce((n, r, i) => (i && pred(r) ? n + (r.value - list[i - 1]!.value) : n), 0);
     const self = sum((r) => r.source !== 'session' && r.recordedBy.id === p.userId);
     const sessions = sum((r) => r.source === 'session');
@@ -2034,6 +2062,16 @@ export function personDreamHistory(ctx: Ctx, args: { dreamerId: number; dreamId?
         ...(biggestFalls.length ? { biggestFalls: biggestFalls.map((v) => ({ on: v.on, step: v.step, to: v.value, from: v.from })), ...(tieWords(biggestFalls, 3) ? { biggestFallsTied: tieWords(biggestFalls, 3) } : {}) } : {}),
       } : {}),
       history: values,
+      actions: (() => {
+        const mine = actionsAll.filter((x) => x.dreamId === d.id);
+        const open = mine.filter((x) => x.status === 'active');
+        const done = mine.filter((x) => x.status === 'completed').sort((x, y) => (x.completedAt ?? '').localeCompare(y.completedAt ?? ''));
+        return {
+          linked: mine.length, openNow: open.length, completed: done.length, archived: mine.length - open.length - done.length,
+          open: open.slice(0, 10).map((x) => ({ title: { text: clip(x.title, 200) }, setOn: day(x.createdAt) })),
+          completedList: done.slice(-10).map((x) => ({ title: { text: clip(x.title, 200) }, completedOn: x.completedAt ? day(x.completedAt) : null })),
+        };
+      })(),
     };
   });
   const caveats = [
@@ -2046,7 +2084,7 @@ export function personDreamHistory(ctx: Ctx, args: { dreamerId: number; dreamId?
   return {
     forModel: {
       kind: 'person_dream_history', about: ABOUT_NAMES, dreamerId: p.dreamerId, name: p.name, dreams,
-      words: 'For how one dream moved: give the first and latest value with dates, then where the rise was recorded, from changeRecordedInOwnCheckIns and changeRecordedInOneOnOnes (the steps the dreamer recorded in their own check-ins, and those recorded by a coach in one-on-ones), and the biggest steps with their dates and source. Never credit one-on-ones with a step recorded in a self check-in, or the other way round. Never use a coach note’s “up N points” as the dream’s change on that day.',
+      words: 'For how one dream moved: give the first and latest value with dates, then where the rise was recorded, from changeRecordedInOwnCheckIns and changeRecordedInOneOnOnes (the steps the dreamer recorded in their own check-ins, and those recorded by a coach in one-on-ones), and the biggest steps with their dates and source. Never credit one-on-ones with a step recorded in a self check-in, or the other way round. Never use a coach note’s “up N points” as the dream’s change on that day. actions lists the shared actions linked to each dream in the data (openNow, completedList with dates): give them as linked to that dream, and say plainly when none is open now. A value with recordedByTheDirectorAsking was recorded by the person asking: say “you” or “your one-on-ones”, not their name.',
       caveats,
     },
     display: {
@@ -2057,6 +2095,7 @@ export function personDreamHistory(ctx: Ctx, args: { dreamerId: number; dreamId?
         data: `Every shared progress value on ${args.dreamId != null ? 'this dream' : `${p.name}’s shared dreams`}, as the dream page lists them for staff, with who recorded each. Private values and Only-me dreams are not read.`,
         filters: [realmLine(ctx), `Dreamer: ${p.name}`], people: 'One person.', dates: 'All dates up to today.',
         notes: ['“Step”: the change from the previous value on the same dream. The steps recorded in self check-ins and in one-on-ones add up to the change from first to latest.',
+          ...dreams.map((d) => `Shared actions linked to “${d.title.text}”: ${d.actions.linked ? `${d.actions.completed} completed${d.actions.completedList.length ? ` (${d.actions.completedList.map((x) => `“${x.title.text}”${x.completedOn ? ` ${fmtDay(x.completedOn)}` : ''}`).join(', ')})` : ''}, ${d.actions.openNow ? `${d.actions.openNow} open now (${d.actions.open.map((x) => `“${x.title.text}”`).join(', ')})` : 'none open now'}${d.actions.archived ? `, ${d.actions.archived} archived` : ''}` : 'none'}.`),
           ...dreams.filter((d) => 'biggestRises' in d && d.biggestRises?.length).map((d) => `Largest rises on “${d.title.text}”: ${d.biggestRises!.map((v) => `+${v.step} (${fmtDay(v.on)})`).join(', ')}${d.biggestRises!.length > 3 ? ' (the last ones are tied)' : ''}.`)],
       },
       caveats,

@@ -49,6 +49,7 @@ const ERRORS: Rewrite[] = [
   [/Use coach_activity for/g, 'See “What each coach did” for'],
   [/One of the dreamers to leave out is not in the catalog\..*$/s, 'One of the dreamers to leave out could not be found.'],
   [/: say that Dream Coach does not hold bookings, and do not suggest another screen for them\./g, '.'],
+  [/ Members’ own values from first to latest can still be compared: use compare_cohorts by group \(first to latest\), which says when values came before the group’s first session\./g, ' “Compare orgs, groups or coaches” can still compare members’ own values from first to latest.'],
   [/^(.+) has no session with id \d+\.$/s, (_m, group) => `${group} has no such session. Choose a session from the list.`],
 ];
 

@@ -16,7 +16,7 @@ import type { DB } from '../db.ts';
 import type { Viewer } from '../auth.ts';
 import { HAS_VIEW, parseViews } from '../auth.ts';
 import type { KpiCadence, KpiDirection, Role } from '../../shared/types.ts';
-import { kpiStatus, periodStart } from '../kpis.ts';
+import { kpiStatus, listReviews, periodStart } from '../kpis.ts';
 import { staffScope } from '../privacy.ts';
 import * as q from '../queries.ts';
 import * as admin from '../admin.ts';
@@ -655,6 +655,9 @@ export function measureChange(ctx: Ctx, args: ChangeArgs): ToolOutput {
   const notes: string[] = [];
   if (period.kind === 'group_start_to_finish') {
     if (!cohort.group) throw new AnalyticsError('"From start to finish of a group" needs a group: pass cohort.group_id from the catalog.');
+    // A group whose start and finish are the same day (one recorded session, ended) has no span to measure a change
+    // over: a zero-day window would leave everyone out and read as "nobody has values before and after it".
+    if (cohort.group.start === cohort.group.finish) throw new AnalyticsError(`${cohort.group.name} has only one session recorded (${fmtDay(cohort.group.start)}), so its start and finish are the same day and there is no span to measure a change over. Members’ own values from first to latest can still be compared: use compare_cohorts by group (first to latest), which says when values came before the group’s first session.`);
     notes.push(`${cohort.group.name}: start ${fmtDay(cohort.group.start)} (${cohort.group.sessions.length ? 'its first session' : 'the day it was created'}), finish ${fmtDay(cohort.group.finish)} (${cohort.group.sessions.length ? 'its latest session' : 'today'}).`, ...cohort.group.notes);
     period = { kind: 'between_dates', from: cohort.group.start, to: cohort.group.finish };
   }
@@ -710,7 +713,14 @@ export function measureChange(ctx: Ctx, args: ChangeArgs): ToolOutput {
       wentUp: nums.wentUp, stayedTheSame: nums.stayedTheSame, wentDown: nums.wentDown,
       ...(twoDp ? { precision: 'Given to 2 decimals (one decimal would not add up: start + change ≠ end). Quote start, end and change exactly as given, for each person and the average; never round them again.' } : {}),
       ...(roundedApart ? { startAndEndRoundedSeparately: 'meanChange is the exact mean of each person’s own change, rounded once; meanAtStart and meanAtEnd are each rounded on their own, so they are 0.01 away from it here. Quote meanChange as given (never meanAtEnd minus meanAtStart), and when you give the start and end in the same sentence, add that each is rounded on its own.' } : {}),
-      period: { from: paired.from, to: paired.to, how: paired.how }, leftOut: paired.excluded, caveats,
+      period: { from: paired.from, to: paired.to, how: paired.how }, leftOut: paired.excluded,
+      ...(startDates.length ? { startValuesDated: { from: startDates[0]!.slice(0, 10), to: startDates[startDates.length - 1]!.slice(0, 10) }, endValuesDated: { from: endDates[0]!.slice(0, 10), to: endDates[endDates.length - 1]!.slice(0, 10) } } : {}),
+      ...(args.period.kind === 'group_start_to_finish' && cohort.group?.sessions.length && startDates.length ? (() => {
+        const firstSession = cohort.group!.sessions[0]!.day;
+        const early = paired.pairs.filter((x) => x.start.at.slice(0, 10) < firstSession).map((x) => ({ name: x.p.name, startOn: x.start.at.slice(0, 10) }));
+        return early.length ? { startValuesBeforeTheGroupsFirstSession: { firstSession, people: early, words: `These start values were recorded before the group’s first session (${firstSession}): give the start values’ dates as a range (startValuesDated), never one day as “the start”, and say these came before the group met.` } } : {};
+      })() : {}),
+      caveats,
       ...(args.includePeople ? { people: everyone.map((e) => ({ dreamerId: e.p.dreamerId, name: e.p.name, start: e.start, startOn: e.startOn, end: e.end, endOn: e.endOn, change: e.change, valuesFromStartToEnd: e.values })) } : {}),
     },
     display: {
@@ -1405,6 +1415,22 @@ export function surveyResults(ctx: Ctx, args: { surveyId: number; orgId?: number
   };
 }
 
+/**
+ * Each matched person's own change on a number, scale or star question, by name, with who rose most (every one tied
+ * on it) and who went down: so "how much for each person" and "who moved most" are the server's, never worked out.
+ */
+function ownChangeDetail(byPerson: { name: string; first: number; last: number; change: number }[] | undefined) {
+  if (!byPerson?.length) return {};
+  const top = Math.max(...byPerson.map((p) => p.change));
+  const risers = byPerson.filter((p) => p.change === top);
+  return {
+    byPerson,
+    ...(top > 0 ? { biggestRise: { change: top, people: risers.map((p) => p.name), ...(risers.length > 1 ? { tied: `${risers.length} people are tied on the biggest rise (+${top}): name them all` } : {}) } } : { biggestRise: 'nobody went up' }),
+    peopleWhoWentDown: byPerson.filter((p) => p.change < 0).map((p) => p.name),
+  };
+}
+const ownChangeWords = (byPerson: { name: string; change: number }[] | undefined) => (byPerson?.length ? byPerson.map((p) => `${p.name} ${p.change > 0 ? '+' : ''}${p.change}`).join(', ') : null);
+
 export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: boolean; orgId?: number | null }): ToolOutput {
   const org = orgFilter(ctx, args.orgId);
   const wantMatched = args.matched !== false;
@@ -1491,7 +1517,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
       questions: c.questions.map((x) => ({
         prompt: x.question.prompt, type: x.question.type, perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: avgOf(x, p), ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: changeOf(x),
         ...(twoDp.has(x) ? { precision: 'Averages and change are given to 2 decimals because at 1 decimal the averages would not subtract to the change: quote them exactly as given, never re-rounded.' } : {}),
-        ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange } } : {}),
+        ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange, ...ownChangeDetail(x.individual.byPerson) } } : {}),
         ...(x.answerChanges ? { eachPersonsOwnAnswer: { ...x.answerChanges, ...(x.answerChanges.kind === 'ordered' ? { everyoneWentUpOneStep: x.answerChanges.wentUp.length === x.answerChanges.people && x.answerChanges.stepsUp.every((p) => p.steps === 1) } : {}), words: x.answerChanges.kind === 'yes_no' ? 'Each matched person’s own answer, first survey to last, by name: say who went from no to yes, whether anyone went from yes to no, and who said no both times.' : x.answerChanges.kind === 'ordered' ? 'The options are a scale (order, lowest first): each matched person’s own step up, same or down, by name. Give the full spread at each survey too (perSurvey counts), unfavourable answers included.' : 'The options are not a scale: only who gave the same answer and who a different one.' } } : {}),
       })),
       notAskedInAll: c.notShared.filter((n) => n.prompts.length).map((n) => ({ survey: title(n.surveyId), questions: n.prompts.length })),
@@ -1508,7 +1534,8 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
           ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people. In all${org.label ? ` at ${org.label}` : ''}: ${c.surveys.map((s) => ((totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg ? `“${s.title}” was not sent there` : `${totals.get(s.id)!.answered} of ${totals.get(s.id)!.sentTo} answered “${s.title}”`)).join(', ')}.`
           : `Everyone who answered each survey: ${c.surveys.map((s) => `${s.responses} for “${s.title}”`).join(', ')}.`,
         dates: `Surveys in the order they were sent: ${c.surveys.map((s) => `${s.title}${s.sentAt ? ` (${fmtDay(s.sentAt)})` : ''}`).join(', ')}.`,
-        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s, worked out from the unrounded averages (for matched people, the same as the mean of each person’s own change).', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first. For yes/no questions, who went from no to yes, from yes to no, or gave the same answer both times; for a choice question whose options are a scale (disagree to agree), who moved up, stayed the same or moved down it.'] : [])],
+        notes: ['In each cell the number in brackets is how many people answered that question.',
+          ...c.questions.filter((x) => x.individual?.byPerson?.length).map((x) => `Each person’s own change on “${x.question.prompt}” (first answer to last): ${ownChangeWords(x.individual!.byPerson)}.`), 'Change in average = the last survey’s average minus the first survey’s, worked out from the unrounded averages (for matched people, the same as the mean of each person’s own change).', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first. For yes/no questions, who went from no to yes, from yes to no, or gave the same answer both times; for a choice question whose options are a scale (disagree to agree), who moved up, stayed the same or moved down it.'] : [])],
       },
       caveats,
     },
@@ -1730,7 +1757,7 @@ export function kpiAppRecords(name: string, description: string | null | undefin
 /** Most people in a group for which the possible shares (0%, 50%, 100% …) are listed. */
 const MAX_SHARES_LISTED = 10;
 
-export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null; to?: string | null }): ToolOutput {
+export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null; to?: string | null; sinceReviewId?: number | null }): ToolOutput {
   const k = ctx.db
     .prepare(`SELECT k.id, k.name, k.unit, k.direction, k.target, k.cadence, k.user_id, k.created_at, k.description, u.name AS owner, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${ACTIVE_KPI_SQL}`)
     .get(args.kpiId, demo(ctx)) as ({ id: number; name: string; unit: string; direction: string; target: number | null; cadence: string; user_id: number; created_at: string; description: string | null; owner: string } & KpiOwnerRow) | undefined;
@@ -1795,6 +1822,28 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
     const newest = rows.at(-1) ?? null;
     return { caseloadOf: k.owner, since, joinedSince, newestOnTheCaseload: newest, ...(newest ? { noneJoinedAfter: newest.joinedOn } : {}), ...(!joinedSince.length ? { noneJoinedSince: since } : {}) };
   })() : null;
+  // "Since a KPI review" for this KPI, split at the moment the review was completed (not its day): a value logged later
+  // on the review's own day is already after it, and the baseline is the last value logged before it. For any review,
+  // including one about someone else that names this KPI in a commitment.
+  const sinceReview = args.sinceReviewId != null ? (() => {
+    let r;
+    try { r = listReviews(ctx.db, ctx.viewer, null, true).find((x) => x.id === args.sinceReviewId); } catch (e) { if (!(e instanceof HttpError)) throw e; }
+    if (!r) throw new AnalyticsError(`There is no KPI review with id ${args.sinceReviewId}. Use a review id from the catalog.`);
+    if (r.status !== 'completed' || !r.completedAt) throw new AnalyticsError(`The KPI review of ${r.subject.name} is not completed yet, so nothing can be counted from it.`);
+    const doneMs = Date.parse(r.completedAt); const doneOn = r.completedAt.slice(0, 10);
+    const before = all.filter((e) => Date.parse(e.at) <= doneMs).at(-1) ?? null;
+    const after = all.filter((e) => Date.parse(e.at) > doneMs);
+    const latest = after.at(-1) ?? null;
+    const moved = before && latest ? (latest.value === before.value ? 'same' : (latest.value > before.value) === (k.direction !== 'down') ? 'better' : 'worse') : null;
+    const loggedBy = (e: { source: string; by: string | null }) => (e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner');
+    return {
+      reviewId: r.id, reviewOf: r.subject.name, completedAt: r.completedAt, completedOn: doneOn,
+      lastValueBeforeTheReview: before ? { on: before.at.slice(0, 10), value: before.value, ...(k.target != null ? { onTarget: met(before.value) } : {}), loggedBy: loggedBy(before) } : null,
+      valuesAfterTheReview: after.map((e) => ({ on: e.at.slice(0, 10), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), ...(e.at.slice(0, 10) === doneOn ? { loggedLaterOnTheReviewDay: true } : {}), loggedBy: loggedBy(e) })),
+      ...(before && latest ? { latestComparedWithTheValueBefore: { from: before.value, to: latest.value, change: Math.round((latest.value - before.value) * 100) / 100, movement: moved } } : {}),
+      words: `Split at the moment the review was completed (${r.completedAt}), not at its day. lastValueBeforeTheReview is the baseline for "has it moved since the review"; a value with loggedLaterOnTheReviewDay was logged after the review ended, on the same day, so it is one of the values since, never the baseline. movement is by the KPI's own direction (${k.direction === 'down' ? 'lower' : 'higher'} is better).`,
+    };
+  })() : null;
   const unevenWords = unevenPeriods.map((u) => (u.values ? `${plural(u.values, 'value')} ${u.values === 1 ? 'was' : 'were'} logged in ${u.period} (${u.on.map((d) => fmtDay(d)).join(', ')})` : `none was logged in ${u.period}`));
   const caveats = [
     ...(!entries.length ? ['No values have been logged for this KPI in this period.'] : []), ...(inRange.length > entries.length ? ['Only the latest 60 values are shown.'] : []),
@@ -1803,6 +1852,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
     ...(unevenWords.length ? [`Not one value per ${PERIOD_NOUN[k.cadence] ?? 'period'}: ${unevenWords.join('; ')}. Each value is shown by the day it was logged; what span it measures is not recorded.`] : []),
     ...(records?.personWords ? [records.personWords] : []),
     ...(firstOnes ? [`In the app, for ${firstOnes.caseloadOf}’s caseload now: ${firstOnes.joinedSince.length ? `joined since ${fmtDay(firstOnes.since)}: ${firstOnes.joinedSince.map((x) => `${x.name} joined ${fmtDay(x.joinedOn)}, ${x.firstOneOnOneOn ? `first one-on-one ${fmtDay(x.firstOneOnOneOn)} (${plural(x.daysToFirstOneOnOne!, 'day')})` : 'no one-on-one yet'}`).join('; ')}` : `nobody joined since ${fmtDay(firstOnes.since)}`}.${firstOnes.newestOnTheCaseload ? ` Nobody has joined the caseload since ${fmtDay(firstOnes.newestOnTheCaseload.joinedOn)} (${firstOnes.newestOnTheCaseload.name}, the newest), so the app has no later first one-on-one to set beside a logged value.` : ' Nobody on the caseload has a joining date.'}`] : []),
+    ...(sinceReview ? [`Since the KPI review of ${sinceReview.reviewOf} (completed ${fmtDay(sinceReview.completedOn)}): ${sinceReview.lastValueBeforeTheReview ? `the last value before it was ${sinceReview.lastValueBeforeTheReview.value}${unit} (${fmtDay(sinceReview.lastValueBeforeTheReview.on)})` : 'no value was logged before it'}; ${sinceReview.valuesAfterTheReview.length ? `after it: ${sinceReview.valuesAfterTheReview.map((v) => `${v.value}${unit} (${fmtDay(v.on)}${v.loggedLaterOnTheReviewDay ? ', logged after the review ended that day' : ''})`).join(', ')}` : 'no value has been logged since'}.`] : []),
     ...(fromReview.length ? [`Not all of these were logged by ${k.owner}: ${fromReview.map((e) => `${fmtDay(e.at)} (${e.value}) was recorded in a KPI review${e.by ? ` by ${e.by}` : ''}`).join('; ')}.`] : []),
   ];
   return {
@@ -1820,6 +1870,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
       count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, ...(onTarget ? { againstTarget: onTarget } : {}),
       ...(entries.length >= 2 ? { ranges: kpiRanges(entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value }))) } : {}),
       ...(runToLatest ? { runAtOrBeyondTarget: { upToTheLatestValue: runToLatest, ...(runAtReviews.length ? { upToEachCompletedReview: runAtReviews } : {}), words: `Consecutive values ${metWord} the target, counted back from the last value up to that point until the first miss (brokenBy). values counts every value, including one recorded in a KPI review; ownValuesOnly counts the owner’s own logged values only. To check a claim of “N weeks running” (in a review comment or notes), say whether it was right and give the actual run from here: the owner’s own values and, when different, the count with the review’s value, with the dates and the value that broke it. Do not apply that verdict to other text unless it makes the same specific claim. A run counts only consecutive values: never say a value was the only one at target (or that none met it before) unless againstTarget and values show that; ownValuesBeforeThisRunThatMetTheTarget names the owner’s own earlier values that met it outside the run, so name them. Values outside the run (ownValuesBeforeThisRunThatMetTheTarget) are separate from it: a missed value lies between them and the run. Never add them to the run, never give a longer run or say what the run “would have been” if they counted; name them as also meeting the target, with their dates, and say the miss in between (brokenBy) breaks the run. A value recorded in a KPI review is “recorded in the review”, not one of the owner’s values: say so when you count “her values”.` } } : {}),
+      ...(sinceReview ? { sinceTheReview: sinceReview } : {}),
       currentPeriod: currentKpiPeriod(ctx, k, all), caveats,
     },
     display: {

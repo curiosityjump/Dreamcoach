@@ -155,7 +155,10 @@ test('compare_surveys: few people, a change is not a cause, and who was left out
   const out = run(ctx, 'compare_surveys', { survey_ids: [f.surveyA, f.surveyB], matched: true });
   const r = m(out);
   assert.equal(r.matchedPeople, 3);
-  assert.deepEqual(r.questions[0].eachPersonsOwnChange, { people: 3, wentUp: 2, stayedTheSame: 1, wentDown: 0, medianChange: 1 });
+  assert.deepEqual(r.questions[0].eachPersonsOwnChange, {
+    people: 3, wentUp: 2, stayedTheSame: 1, wentDown: 0, medianChange: 1,
+    byPerson: [{ name: 'Xan Gammage', first: 7, last: 8, change: 1 }, { name: 'Yara Betancourt', first: 5, last: 5, change: 0 }, { name: 'Zed Alphason', first: 3, last: 6, change: 3 }], biggestRise: { change: 3, people: ['Zed Alphason'] }, peopleWhoWentDown: [],
+  });
   assert.deepEqual(r.leftOutOfMatch, [{ name: 'Wilhelmina Deltoro', answered: ['Fixture: after'], didNotAnswer: ['Fixture: before'] }]);
   const cav = out.display!.caveats;
   assert.ok(cav.includes('Only 3 people answered all of these surveys, so one person can move an average a lot: read it as these people’s own changes, not a pattern to generalise from.'));
@@ -200,7 +203,7 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
   const r = m(out);
   assert.deepEqual(r.person, { dreamerId: f.d[2], name: 'Xan Gammage', status: 'active', joinedOn: '2026-01-05', coachNow: 'Ana Cruz', orgs: ['Northside Fixture'] });
   assert.deepEqual(r.oneOnOnes, { completed: 0, inProgressNow: 0 });
-  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', facilitatorNow: 'Ana Cruz', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 }, groupNow: { now: 'no session in progress; last met 1 May 2026, 61 days ago. The app has no “finished” mark for a group: say it has finished only if its description says so', daysSinceLastSession: 61, archived: false, description: { text: 'A test group' } } }]);
+  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', membership: 'member now (their membership is current, whether or not the group still meets)', meanRatingGiven: { mean: 8, sessionsRated: 1, ofSessionsAttended: 1 }, facilitatorNow: 'Ana Cruz', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 }, groupNow: { now: 'no session in progress; last met 1 May 2026, 61 days ago. The app has no “finished” mark for a group: say it has finished only if its description says so', daysSinceLastSession: 61, archived: false, description: { text: 'A test group' } } }]);
   assert.deepEqual(r.lastTimeInASession, { on: '2026-05-01', kind: 'group session (Dream Accelerator: Fixture cohort, “Finish line”)' });
   assert.deepEqual(r.surveys.map((s: any) => [s.title, s.sentOn, s.open, s.answered, s.answeredOn]), [['Fixture: before', '2026-02-01', false, true, '2026-02-03'], ['Fixture: after', '2026-05-10', false, true, '2026-05-12']]);
   const sat = r.measures.find((x: any) => x.measure === 'satisfaction');

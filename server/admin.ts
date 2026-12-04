@@ -873,11 +873,16 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
         .map((row) => { let v: unknown; try { v = JSON.parse(row.value); } catch { v = null; } return [row.user_id, typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null] as const; })
         .filter((x): x is readonly [number, number] => x[1] != null));
       const first = read(asked[0]!); const last = read(asked[asked.length - 1]!);
-      const diffs = everyone.filter((u) => first.has(u) && last.has(u)).map((u) => last.get(u)! - first.get(u)!).sort((x, y) => x - y);
+      const both = everyone.filter((u) => first.has(u) && last.has(u));
+      const diffs = both.map((u) => last.get(u)! - first.get(u)!).sort((x, y) => x - y);
       const mid = diffs.length >> 1;
+      // Each matched person's own first and last answer, by name (a survey that can be matched is never anonymous, and the
+      // Director sees each named person's answers on its responses page).
+      const names = both.length ? new Map((db.prepare(`SELECT id, name FROM users WHERE id IN (${both.map(() => '?').join(',')})`).all(...both) as { id: number; name: string }[]).map((u) => [u.id, u.name])) : new Map<number, string>();
       individual = {
         people: diffs.length, wentUp: diffs.filter((d) => d > 0).length, stayedTheSame: diffs.filter((d) => d === 0).length, wentDown: diffs.filter((d) => d < 0).length,
         medianChange: diffs.length ? round1(diffs.length % 2 ? diffs[mid]! : (diffs[mid - 1]! + diffs[mid]!) / 2) : null,
+        byPerson: both.map((u) => ({ name: names.get(u) ?? 'a person', first: first.get(u)!, last: last.get(u)!, change: round1(last.get(u)! - first.get(u)!) })).sort((x, y) => x.name.localeCompare(y.name)),
       };
     }
     // The same people on a yes/no or single-choice question: each one's own answer, first to last, by name (a survey that

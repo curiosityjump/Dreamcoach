@@ -253,7 +253,11 @@ test('compare_surveys: the change comes from the unrounded averages, to two deci
   assert.deepEqual([q.perSurvey.map((p: any) => p.average), q.changeInAverage], [[5.33, 6.67], 1.34]);
   assert.match(q.precision, /given to 2 decimals/);
   assert.deepEqual(out.display!.table.rows[0], ['How settled do you feel?', '5.33 (3)', '6.67 (3)', '+1.34', '3 up · 0 same · 0 down']);
-  assert.deepEqual(q.eachPersonsOwnChange, { people: 3, wentUp: 3, stayedTheSame: 0, wentDown: 0, medianChange: 1 });
+  // Zed 5 → 7 (+2), Yara 5 → 6 (+1), Xan 6 → 7 (+1): Zed rose most.
+  assert.deepEqual(q.eachPersonsOwnChange, {
+    people: 3, wentUp: 3, stayedTheSame: 0, wentDown: 0, medianChange: 1,
+    byPerson: [{ name: 'Xan Gammage', first: 6, last: 7, change: 1 }, { name: 'Yara Betancourt', first: 5, last: 6, change: 1 }, { name: 'Zed Alphason', first: 5, last: 7, change: 2 }], biggestRise: { change: 2, people: ['Zed Alphason'] }, peopleWhoWentDown: [],
+  });
   assert.match(out.display!.method.notes.join(' '), /worked out from the unrounded averages/);
   // When one decimal subtracts (the fixture's hope question: 4 → 5.5, +1.5), it stays at one decimal.
   const hope = m(run(ctx, 'compare_surveys', { survey_ids: [f.surveyA, f.surveyB] })).questions[0];

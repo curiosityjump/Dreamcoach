@@ -169,7 +169,7 @@ test('person_overview: a live group session in three states, and where the group
   const out = run(ctx, 'person_overview', { dreamer_id: f.d[0] });
   assert.deepEqual(m(out).groups[0].groupNow, { now: 'a session is in progress now', archived: false, description: { text: 'A test group' } });
   // Zed came to Kick-off, Finish line and All hands (4 recorded, ended), missed Midpoint.
-  assert.equal(row(out, 'Group: Dream Accelerator: Fixture cohort'), 'Facilitated by Ana Cruz; 3 of 4 recorded sessions attended; missed Midpoint (1 Apr 2026); ratings given: Kick-off 6, Finish line 9, All hands 8; R12 live in progress since 3 Dec 2026: Zed Alphason has not joined it yet');
+  assert.equal(row(out, 'Group: Dream Accelerator: Fixture cohort'), 'Facilitated by Ana Cruz; 3 of 4 recorded sessions attended; missed Midpoint (1 Apr 2026); ratings given: Kick-off 6, Finish line 9, All hands 8 (mean 7.7 over 3 rated sessions); R12 live in progress since 3 Dec 2026: Zed Alphason has not joined it yet');
   assert.match(m(out).words, /say who facilitated it in the past tense/);
   assert.match(SYSTEM_PROMPT, /A member who "has not joined" a session in progress \(sessionLiveNow.them\) has not asked to join: never say they have not been let in/);
 });

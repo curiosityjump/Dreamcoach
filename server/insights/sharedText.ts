@@ -263,8 +263,11 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   });
   const sessionsAll = q.listSessions(ctx.db, scope).filter((s) => inRange(s.occurredAt) && (s.notes.trim() || s.focus.trim())).reverse().slice(0, 20)
     .map((s) => { const focus = clean(s.focus); const notes = clean(s.notes); return { on: s.occurredAt.slice(0, 10), number: s.number, coach: s.coach.name, status: s.status, focus, notes, text: `${focus}${notes}` }; });
+  // The shared dream each action is linked to, by title (only dreams the Director can see: an action on an Only-me dream
+  // names no dream, and says nothing about it).
+  const dreamTitles = new Map(q.listDreams(ctx.db, scope).map((d) => [d.id, clean(d.title)]));
   const actionsAll = q.listActions(ctx.db, scope, 'all').filter((a) => inRange(a.createdAt) || (a.completedAt != null && inRange(a.completedAt))).slice(0, 30)
-    .map((a) => { const title = clean(a.title); return { title, status: a.status, completedOn: a.completedAt?.slice(0, 10) ?? null, text: title }; });
+    .map((a) => { const title = clean(a.title); const dream = a.dreamId != null ? dreamTitles.get(a.dreamId) ?? null : null; return { title, status: a.status, completedOn: a.completedAt?.slice(0, 10) ?? null, ...(dream ? { linkedToDream: dream } : {}), text: title }; });
   const writingAll = journalOf(ctx, p, from, to, 'anyone');
   const writing = since ? writingAll.filter((w) => Date.parse(w.at) > endMs) : writingAll;
   const duringIt = lastOneOnOne ? writingAll.filter((w) => Date.parse(w.at) >= startMs && Date.parse(w.at) <= endMs) : [];
@@ -347,7 +350,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       ...(outside.length ? { sharedWritingOutsideThisPeriod: { entries: outside.length, latestOn: outsideLatest, words: `Their own shared entries outside the dates read here. When the question is about what they have said in their own words and this period has few or none, call person_shared_notes again with no dates (or dates that reach ${outsideLatest}) and quote those entries with their dates; never say they have shared nothing.` } } : {}),
       groupSessions: { ...groupSessions, words: 'Group sessions they were let in to that have ended: attended, ratings given and comments left, in this period and over all time. Say these as separate facts (“no group sessions since 14 Oct; no comment at any of the 5 they attended”); never say they left no comments “from <date>” when they attended no session then.' },
       groupSessionRatingComments: groupComments, groupSessionRatingCommentsMean: 'What they wrote with their wrap-up rating at a group session (the group, the session and its day): their own words, shared with the group’s facilitator and Directors. Include these when asked what they have been saying or sharing; a list without them is not everything they shared.',
-      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, caveats,
+      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, actionsMean: 'Shared actions only. linkedToDream is the shared dream an action is linked to in the data: say plainly that it is linked to that dream, never guess a link from its title; an action without it is not linked to any dream you can see.', caveats,
     },
     display: {
       title: `Shared by ${p.name}`,
