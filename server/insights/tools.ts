@@ -281,11 +281,12 @@ const TOOLS = [
         properties: {
           coach_id: { type: 'integer', description: 'Only dreamers on this coach’s caseload now (a team member id from the catalog).' },
           include_completed: { type: 'boolean', description: 'Also people whose programme is completed (default: active and paused only).' },
+          order: { type: 'string', enum: ['past_usual', 'name'], description: '"name" lists people alphabetically (use it for drop-out, risk or "who might we lose" questions, so the table is not read as a ranking); "past_usual" (default) lists those furthest past their usual gap first.' },
         },
       },
     },
-    schema: z.object({ coach_id: id.nullish(), include_completed: z.boolean().nullish() }),
-    run: (ctx, x) => team.oneOnOneGapsAll(ctx, { coachId: x.coach_id, includeCompleted: x.include_completed }),
+    schema: z.object({ coach_id: id.nullish(), include_completed: z.boolean().nullish(), order: z.enum(['past_usual', 'name']).nullish() }),
+    run: (ctx, x) => team.oneOnOneGapsAll(ctx, { coachId: x.coach_id, includeCompleted: x.include_completed, order: x.order }),
   }),
   tool({
     shows: true,

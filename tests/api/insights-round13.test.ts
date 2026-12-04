@@ -225,7 +225,7 @@ test('projects: share of tasks done and when created; each task’s place in a t
   const p = m(ov).projects.find((x: any) => x.name === 'R13 board');
   assert.deepEqual([p.createdOn, p.doneShare], ['2026-12-03', '1 of 3 tasks done (33%)']);
   assert.match(m(ov).furthestAlongMeans, /tasks done of all tasks, by count/);
-  assert.deepEqual(ov.display!.table.rows.find((x) => x[0] === 'R13 board'), ['R13 board', '3 Dec 2026', 2, 1, '1 of 3 (33%)', 0, 0, 0, 1]);
+  assert.deepEqual(ov.display!.table.rows.find((x) => x[0] === 'R13 board'), ['R13 board', '3 Dec 2026', 2, 1, '1 of 3 (33%)', 0, 0, 0, 0, 1]);
   const tasks = run(ctx, 'project_tasks', { project_id: ids.project });
   assert.deepEqual(tasks.display!.table.rows.map((x) => [x[0], x[7]]), [['Open one', 'Ana Cruz #1'], ['Open two', 'No one’s']]);
   assert.ok(tasks.display!.method.notes.some((n) => n.startsWith('“In a top 3”: checked against each person’s own top 3 on the Priorities page')));

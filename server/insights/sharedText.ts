@@ -249,7 +249,12 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const from = since ? since.slice(0, 10) : toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
   if (from && to && to < from) throw new AnalyticsError('The end date is before the start date.');
   const profile = q.getDreamerProfile(ctx.db, p.dreamerId)!;
-  const inRange = (at: string) => (!from || at >= dayStart(from)) && (!to || at <= dayEnd(to)) && (!since || at > since);
+  // The moments the last one-on-one started and ended (compared as instants, since stored strings differ in form). An
+  // entry written while it was under way is not "since" it. A session marked complete long after it was held ends, for
+  // this, at most three hours after it started.
+  const startMs = lastOneOnOne ? Date.parse(lastOneOnOne.occurredAt) : 0;
+  const endMs = lastOneOnOne ? Math.max(startMs, Math.min(lastOneOnOne.completedAt ? Date.parse(lastOneOnOne.completedAt) : 0, startMs + 3 * 3600000)) : 0;
+  const inRange = (at: string) => (!from || at >= dayStart(from)) && (!to || at <= dayEnd(to)) && (!since || Date.parse(at) > startMs);
   const about = profile.about ? clean(profile.about) : null;
   const today = nowOf(ctx).toISOString().slice(0, 10);
   const dreamsAll = q.listDreams(ctx.db, scope).slice(0, 20).map((d) => {
@@ -261,11 +266,17 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const actionsAll = q.listActions(ctx.db, scope, 'all').filter((a) => inRange(a.createdAt) || (a.completedAt != null && inRange(a.completedAt))).slice(0, 30)
     .map((a) => { const title = clean(a.title); return { title, status: a.status, completedOn: a.completedAt?.slice(0, 10) ?? null, text: title }; });
   const writingAll = journalOf(ctx, p, from, to, 'anyone');
-  const writing = since ? writingAll.filter((w) => w.at > since) : writingAll;
+  const writing = since ? writingAll.filter((w) => Date.parse(w.at) > endMs) : writingAll;
+  const duringIt = lastOneOnOne ? writingAll.filter((w) => Date.parse(w.at) >= startMs && Date.parse(w.at) <= endMs) : [];
   // Entries written on the day of the last one-on-one, before it started: never "since" that one-on-one.
   const lastDay = lastOneOnOne ? lastOneOnOne.occurredAt.slice(0, 10) : null;
-  const beforeItThatDay = lastOneOnOne ? writingAll.filter((w) => w.on === lastDay && w.at < lastOneOnOne.occurredAt) : [];
-  const relative = (w: Written) => (lastOneOnOne && w.on === lastDay ? { relativeToLastOneOnOne: w.at < lastOneOnOne.occurredAt ? 'written earlier that day, before the last one-on-one' : 'written after the last one-on-one, the same day' } : lastOneOnOne ? { relativeToLastOneOnOne: w.at > lastOneOnOne.occurredAt ? 'after the last one-on-one' : 'before the last one-on-one' } : {});
+  const beforeItThatDay = lastOneOnOne ? writingAll.filter((w) => w.on === lastDay && Date.parse(w.at) < startMs) : [];
+  const relative = (w: Written) => {
+    if (!lastOneOnOne) return {};
+    const t = Date.parse(w.at);
+    if (t >= startMs && t <= endMs) return { relativeToLastOneOnOne: 'written while the last one-on-one was under way (not since it)' };
+    return w.on === lastDay ? { relativeToLastOneOnOne: t < startMs ? 'written earlier that day, before the last one-on-one' : 'written after the last one-on-one, the same day' } : { relativeToLastOneOnOne: t > endMs ? 'after the last one-on-one' : 'before the last one-on-one' };
+  };
   // What they wrote with their wrap-up rating at group sessions they were let in to, as each session page shows it to a
   // Director: their own words too, so "what has X been saying" does not leave them out.
   const groupComments = (ctx.db.prepare(`SELECT s.id, s.started_at AS at, g.name AS grp FROM group_session_attendees a JOIN group_sessions s ON s.id = a.session_id JOIN groups g ON g.id = s.group_id WHERE a.user_id = ? AND a.status = 'approved' AND s.status = 'ended' AND g.is_demo = ? AND TRIM(a.rating_comment) != '' ORDER BY s.started_at DESC, s.id DESC`).all(p.userId, ctx.viewer.isDemo ? 1 : 0) as { id: number; at: string; grp: string }[])
@@ -290,7 +301,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const rows: (string | number | null)[][] = [
     ...(about ? [['About', '', about]] : []),
     ...dreams.map((d) => ['Dream', d.status, `${d.title} (${[d.progress != null ? `${d.progress}%` : null, timelineCell(d.timeline)].filter(Boolean).join(', ')})${d.description ? ` — ${d.description}` : ''}`]),
-    ...kept.map((w) => [`${w.about ? `${w.kind} · ${w.about}` : w.kind}${lastOneOnOne && w.on === lastDay ? (w.at < lastOneOnOne.occurredAt ? ' (before that day’s one-on-one)' : ' (after that day’s one-on-one)') : ''}`, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
+    ...kept.map((w) => [`${w.about ? `${w.kind} · ${w.about}` : w.kind}${lastOneOnOne && w.on === lastDay ? (Date.parse(w.at) < startMs ? ' (before that day’s one-on-one)' : Date.parse(w.at) <= endMs ? ' (during that day’s one-on-one)' : ' (after that day’s one-on-one)') : ''}`, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
     ...sessions.map((s) => [`Session ${s.number}`, fmtDay(s.on), [s.focus && `Focus: ${s.focus}`, s.notes && `Notes: ${s.notes}`].filter(Boolean).join(' · ')]),
     ...groupComments.map((c) => [`Group session rating comment · ${c.group}, ${c.session}`, fmtDay(c.on), `${c.text}${c.rating != null ? ` (rated ${c.rating})` : ''}`]),
   ];
@@ -304,7 +315,8 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       ...(lastOneOnOne ? {
         lastOneOnOne: {
           on: lastDay, coach: lastOneOnOne.coach.name, ...(since ? { onlyAfterIt: true } : {}),
-          entriesAfterIt: writing.filter((w) => w.at > lastOneOnOne.occurredAt).length,
+          entriesAfterIt: writing.filter((w) => Date.parse(w.at) > endMs).length,
+          ...(duringIt.length ? { writtenWhileItWasUnderWay: duringIt.length } : {}),
           ...(beforeItThatDay.length && !since ? { writtenEarlierThatDayBeforeIt: beforeItThatDay.map((w) => ({ on: w.on, kind: w.kind, text: w.text.slice(0, 120) })) } : {}),
           words: `For “since they last saw X” or “since their last one-on-one” (${lastDay}, with ${lastOneOnOne.coach.name}), quote only entries whose relativeToLastOneOnOne says after it, and make the count you state match the entries you quote (entriesAfterIt). An entry written earlier on ${lastDay}, before the one-on-one, is not “since”: leave it out (or name it as written before that one-on-one). since_last_one_on_one: true reads exactly from the moment it was held.`,
         },
