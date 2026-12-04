@@ -157,7 +157,12 @@ test('kpi_overview: every KPI already logged this period and every one not yet, 
     ['Ben Diaz’s “R6 calls”', '3', '2026-06-30', false, false],
   ]);
   // Monthly: the one monthly KPI has nothing for July yet.
-  assert.deepEqual([by.monthly.kpis, by.monthly.periodStarts, by.monthly.periodEnds, by.monthly.loggedThisPeriod, by.monthly.noValueYetThisPeriod], [1, '2026-07-01', '2026-07-31', [], { count: 1, of: 1, kpis: ['Ana Cruz’s “Fixture sessions held”'] }]);
+  assert.deepEqual([by.monthly.kpis, by.monthly.periodStarts, by.monthly.periodEnds, by.monthly.loggedThisPeriod, by.monthly.noValueYetThisPeriod], [1, '2026-07-01', '2026-07-31', [], {
+    count: 1, of: 1, kpis: ['Ana Cruz’s “Fixture sessions held”'],
+    // Round 7 (r7q04): its latest value, 7 on 1 May, is May's final figure, said as such.
+    latestValuesAreFinalFiguresOfEarlierPeriods: [{ kpi: 'Ana Cruz’s “Fixture sessions held”', value: '7 sessions', on: '2026-05-01', period: 'May 2026' }],
+    words: 'Their latest values are the final figures for May 2026, logged before this month began, not figures for this month in progress: do not say “the month is not over” about them.',
+  }]);
   // Quarterly: Ben's shadowing is off target while the quarter runs to 30 Sep.
   assert.deepEqual([by.quarterly.periodEnds, by.quarterly.offTargetWhileThePeriodIsStillRunning], ['2026-09-30', ['Ben Diaz’s “R6 shadowing”']]);
   const caveats = out.display!.caveats.join(' | ');

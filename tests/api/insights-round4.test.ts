@@ -173,10 +173,10 @@ test('compare_cohorts: changes that tie at one decimal are all given to two, and
   const row = (n: string) => r.rows.find((x: any) => x.name === n);
   assert.deepEqual([row('Ana Cruz').meanAtStart, row('Ana Cruz').meanAtEnd, row('Ana Cruz').meanChange], [5, 6.33, 1.33]);
   assert.deepEqual([row('Ben Diaz').meanAtStart, row('Ben Diaz').meanAtEnd, row('Ben Diaz').meanChange], [6.5, 7.75, 1.25]);
-  assert.deepEqual(r.closeButNotTheSame, [{ rows: ['Ana Cruz', 'Ben Diaz'], changes: ['+1.33', '+1.25'] }]);
+  assert.deepEqual(r.closeButNotTheSame, [{ rows: ['Ana Cruz', 'Ben Diaz'], changes: ['+1.33', '+1.25'], gap: 0.08 }]);
   assert.match(r.precision, /Every row is given to 2 decimals/);
   assert.deepEqual(out.display!.table.rows.map((x) => x.slice(2)), [['5.00', '6.33', '+1.33'], ['6.50', '7.75', '+1.25']]);
-  assert.ok(out.display!.caveats.some((c) => c.startsWith('Close but not the same: Ana Cruz (+1.33) and Ben Diaz (+1.25) round to the same figure at one decimal')));
+  assert.ok(out.display!.caveats.some((c) => c.startsWith('Close but not the same: Ana Cruz (+1.33) and Ben Diaz (+1.25), a gap of 0.08: they round to the same figure at one decimal')));
   // By org: Northside +1.25 (Zed +5, Yara +1, Xan −2, Wilhelmina +1) and Southside +2.00 (Vee): no tie at one decimal.
   const one = m(run(ctx, 'compare_cohorts', { measure: 'satisfaction', by: 'org', mode: 'change_first_to_last' }));
   assert.equal(one.closeButNotTheSame, undefined);
@@ -200,7 +200,7 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
   const r = m(out);
   assert.deepEqual(r.person, { dreamerId: f.d[2], name: 'Xan Gammage', status: 'active', joinedOn: '2026-01-05', coachNow: 'Ana Cruz', orgs: ['Northside Fixture'] });
   assert.deepEqual(r.oneOnOnes, { completed: 0, inProgressNow: 0 });
-  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', sessionsRecordedInDreamCoach: 3, attended: 1, missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
+  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
   assert.deepEqual(r.lastTimeInASession, { on: '2026-05-01', kind: 'group session (Dream Accelerator: Fixture cohort, “Finish line”)' });
   assert.deepEqual(r.surveys.map((s: any) => [s.title, s.sentOn, s.open, s.answered, s.answeredOn]), [['Fixture: before', '2026-02-01', false, true, '2026-02-03'], ['Fixture: after', '2026-05-10', false, true, '2026-05-12']]);
   const sat = r.measures.find((x: any) => x.measure === 'satisfaction');
