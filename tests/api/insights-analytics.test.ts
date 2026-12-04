@@ -279,7 +279,7 @@ function everyCall(): [string, unknown][] {
   for (const kind of a.ACTIVITY_KINDS) for (const cohort of cohorts) calls.push(['count_activity', { kind, cohort }]);
   for (const cohort of cohorts) for (const written_by of ['dreamer', 'anyone']) calls.push(['shared_writing', { cohort, written_by }]);
   calls.push(['shared_writing', { search: 'secret' }], ['shared_writing', { from: '2026-01-01', to: '2026-12-31', written_by: 'anyone' }]);
-  for (const id of f.d) calls.push(['person_shared_notes', { dreamer_id: id }], ['person_overview', { dreamer_id: id }]);
+  for (const id of f.d) calls.push(['person_shared_notes', { dreamer_id: id }], ['person_overview', { dreamer_id: id }], ['person_dream_history', { dreamer_id: id }]);
   for (const id of f.d) for (const measure of a.MEASURE_KEYS) calls.push(['person_measure_history', { dreamer_id: id, measure }], ['measure_change', { measure, cohort: { dreamer_id: id }, period: { kind: 'first_to_last' }, include_people: true }]);
   calls.push(['survey_written_answers', { survey_id: f.surveyA }], ['survey_written_answers', { survey_id: f.surveyB }], ['survey_written_answers', { survey_id: f.surveyB, org_id: f.org1 }]);
   calls.push(['survey_person_answers', { survey_id: f.surveyA }], ['survey_person_answers', { survey_id: f.surveyB }], ...f.d.map((id): [string, unknown] => ['survey_person_answers', { survey_id: f.surveyB, dreamer_id: id }]));

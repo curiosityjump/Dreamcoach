@@ -96,7 +96,13 @@ export const timelineCell = (t: DreamTimeline) => `${t.target ? `target ${t.targ
 
 /* ---------- Journal entries, as the dreamer's page lists them for staff ---------- */
 
-interface Written { who: string; dreamerId: number; on: string; kind: string; about: string | null; dream: string | null; by: string; text: string }
+interface Written {
+  who: string; dreamerId: number; on: string; kind: string; about: string | null; dream: string | null; by: string; text: string;
+  /** For a note on a progress update: when that update was made and who recorded it (the note may be written later). */
+  progressUpdate?: { on: string; value: number; recordedBy: string; words: string };
+  /** The entry's text names an action that was completed on an earlier day. */
+  actionCompletedEarlier?: { title: string; completedOn: string; words: string };
+}
 
 function describeEntry(j: JournalEntry, dreams: Map<number, string>): { kind: string; about: string | null } {
   const dream = j.dreamId != null ? dreams.get(j.dreamId) ?? null : null;
@@ -111,10 +117,25 @@ function describeEntry(j: JournalEntry, dreams: Map<number, string>): { kind: st
 function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, writtenBy: 'dreamer' | 'anyone'): Written[] {
   const scope = staffScope(ctx.viewer, p.dreamerId);
   const dreams = new Map(q.listDreams(ctx.db, scope).map((d) => [d.id, d.title]));
-  return q.listJournal(ctx.db, scope, { from: from ? dayStart(from) : undefined, to: to ? dayEnd(to) : undefined })
-    .filter((j) => j.body.trim() && (writtenBy === 'anyone' || j.author.id === p.userId))
-    .map((j) => ({ who: p.name, dreamerId: p.dreamerId, on: q.activityAt(j).slice(0, 10), ...describeEntry(j, dreams), dream: j.dreamId != null ? dreams.get(j.dreamId) ?? null : null, by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body) }));
+  const entries = q.listJournal(ctx.db, scope, { from: from ? dayStart(from) : undefined, to: to ? dayEnd(to) : undefined })
+    .filter((j) => j.body.trim() && (writtenBy === 'anyone' || j.author.id === p.userId));
+  const progress = entries.some((j) => j.progressId != null) ? new Map(q.listProgress(ctx.db, scope).map((r) => [r.id, r])) : new Map<number, never>();
+  const doneActions = q.listActions(ctx.db, scope, 'completed').filter((a) => a.completedAt && a.title.trim().length >= 6);
+  return entries.map((j) => {
+    const on = q.activityAt(j).slice(0, 10);
+    const pr = j.progressId != null ? progress.get(j.progressId) : undefined;
+    const prOn = pr ? pr.occurredAt.slice(0, 10) : null;
+    const body = j.body.toLowerCase();
+    const act = doneActions.find((a) => body.includes(a.title.trim().toLowerCase()) && a.completedAt!.slice(0, 10) < on);
+    return {
+      who: p.name, dreamerId: p.dreamerId, on, ...describeEntry(j, dreams), dream: j.dreamId != null ? dreams.get(j.dreamId) ?? null : null, by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body),
+      ...(pr && prOn ? { progressUpdate: { on: prOn, value: pr.value, recordedBy: pr.recordedBy.id === p.userId ? 'the dreamer' : `${pr.recordedBy.name} (${pr.recordedBy.role}${pr.source === 'session' ? ', in a one-on-one' : ''})`, words: prOn !== on ? `a note written on ${on} about a progress update made on ${prOn}: say what they wrote and when they wrote it, not that something happened on ${on}` : 'a note written the same day as the progress update' } } : {}),
+      ...(act ? { actionCompletedEarlier: { title: clean(act.title), completedOn: act.completedAt!.slice(0, 10), words: `the text names the action “${clean(act.title)}”, completed on ${act.completedAt!.slice(0, 10)}, before this entry was written: say they wrote that it was done, not that they did it on ${on}` } } : {}),
+    };
+  });
 }
+/** What journalOf adds about when the thing written about happened, for a result. */
+const whenItHappened = (w: Written) => ({ ...(w.progressUpdate ? { progressUpdate: w.progressUpdate } : {}), ...(w.actionCompletedEarlier ? { actionCompletedEarlier: w.actionCompletedEarlier } : {}) });
 
 export interface SharedWritingArgs { cohort?: CohortSpec; from?: string | null; to?: string | null; writtenBy?: 'dreamer' | 'anyone'; search?: string | string[] | null }
 
@@ -186,10 +207,10 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
         ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}) }
         : { peopleWhoShared: writers, entriesFound: all.length }),
       ...(silent.length ? { peopleWhoSharedNothingInThisPeriod: nameSilent ? silent.map((x) => ({ name: x.name, dreamerId: x.dreamerId })) : silent.length } : {}),
-      themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so).',
+      themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it; actionCompletedEarlier gives an action the text names that was completed before.',
       ...(after ? { afterThisPeriod: { ...after, words: 'This look-up stopped before today. Claims about after its last day (“since then”, “most recent”, “has not shared since”) rest only on these figures.' } } : {}),
       entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut, leftOutWereWritten: leftOutRange, readTheRestWith: `the same look-up with to: ${leftOutRange!.to}${from ? ` and from: ${from}` : ''}` } : {}), from, to,
-      writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), text: w.text })), caveats,
+      writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), ...whenItHappened(w), text: w.text })), caveats,
     },
     display: {
       title: `What people shared: ${cohort.label}`,
@@ -229,7 +250,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const today = nowOf(ctx).toISOString().slice(0, 10);
   const dreamsAll = q.listDreams(ctx.db, scope).slice(0, 20).map((d) => {
     const title = clean(d.title); const description = d.description ? clean(d.description) : '';
-    return { title, description, status: d.status, focus: d.isFocus, progress: d.progress, progressOn: d.progressAt ? d.progressAt.slice(0, 10) : null, timeline: dreamTimeline(d, today), text: `${title}${description}` };
+    return { dreamId: d.id, title, description, status: d.status, focus: d.isFocus, progress: d.progress, progressOn: d.progressAt ? d.progressAt.slice(0, 10) : null, timeline: dreamTimeline(d, today), text: `${title}${description}` };
   });
   const sessionsAll = q.listSessions(ctx.db, scope).filter((s) => inRange(s.occurredAt) && (s.notes.trim() || s.focus.trim())).reverse().slice(0, 20)
     .map((s) => { const focus = clean(s.focus); const notes = clean(s.notes); return { on: s.occurredAt.slice(0, 10), number: s.number, coach: s.coach.name, status: s.status, focus, notes, text: `${focus}${notes}` }; });
@@ -260,9 +281,9 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       person: { dreamerId: p.dreamerId, name: p.name, coach: profile.coach?.name ?? null, orgs: profile.orgs.map((o) => o.name), joinedOn: profile.joinedOn, status: profile.status, aboutThemselves: about },
       from, to, dreams,
       dreamTimelinesMean: 'Each dream’s timeline is the target month (or rough timeframe) the dreamer chose, as the dream page shows it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null.',
-      writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, text: w.text })), writingFound: writing.length,
+      writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, ...whenItHappened(w), text: w.text })), writingFound: writing.length,
       writingAndDreams: 'attachedToDream names the dream an entry was written on; notAttachedToADream entries are general (a reflection, or a note on a rating). When you list what someone wrote about one dream, label any general entry you include as general, not written on that dream.',
-      coachingSessions: sessions, actions, caveats,
+      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, caveats,
     },
     display: {
       title: `Shared by ${p.name}`,
@@ -292,7 +313,12 @@ export function surveyWrittenAnswers(ctx: Ctx, args: { surveyId: number; questio
   const withText = asked.filter((x) => x.texts.length || TEXT_TYPES.includes(x.question.type));
   const flat = withText.flatMap((x) => x.texts.map((t) => ({ questionId: x.question.id, prompt: x.question.prompt, name: t.name, org: t.orgName, other: !TEXT_TYPES.includes(x.question.type), text: clean(t.text) })));
   const { kept, leftOut } = capped(flat);
+  // Who submitted the survey but wrote nothing for a written question (named surveys only, as the Responses tab shows).
+  const submitted = r.survey.anonymous ? [] : r.people.filter((x) => x.submittedAt).map((x) => x.name);
+  const blankOf = (x: (typeof withText)[number]) => (r.survey.anonymous || !TEXT_TYPES.includes(x.question.type) ? [] : submitted.filter((n) => !x.texts.some((t) => t.name === n)));
+  const blanks = withText.map((x) => ({ prompt: x.question.prompt, names: blankOf(x) })).filter((x) => x.names.length);
   const caveats = [
+    ...blanks.map((b) => `Answered the survey but left “${b.prompt.slice(0, 120)}” blank: ${b.names.join(', ')}.`),
     ...(r.suppressed ? ['This survey is anonymous and fewer than five people in this filter answered, so the answers are withheld, as on the Results page.'] : []),
     ...(r.survey.anonymous ? ['This survey is anonymous: answers come without names.'] : []),
     ...(r.responses < r.recipients ? [`${r.responses} of ${r.recipients} people answered.`] : []),
@@ -304,12 +330,13 @@ export function surveyWrittenAnswers(ctx: Ctx, args: { surveyId: number; questio
     forModel: {
       about: ABOUT_TEXT,
       survey: { id: r.survey.id, title: r.survey.title, anonymous: r.survey.anonymous, sentOn: r.survey.sentAt?.slice(0, 10) ?? null }, org: org.label, recipients: r.recipients, responses: r.responses,
-      questions: withText.map((x) => ({ questionId: x.question.id, prompt: x.question.prompt, written: x.texts.length, answers: kept.filter((k) => k.questionId === x.question.id).map((k) => ({ name: k.name, org: k.org, ...(k.other ? { typedUnderOther: true } : {}), text: k.text })) })),
+      questions: withText.map((x) => ({ questionId: x.question.id, prompt: x.question.prompt, written: x.texts.length, answers: kept.filter((k) => k.questionId === x.question.id).map((k) => ({ name: k.name, org: k.org, ...(k.other ? { typedUnderOther: true } : {}), text: k.text })), ...(blankOf(x).length ? { answeredButLeftBlank: blankOf(x) } : {}) })),
+      ...(blanks.length ? { answeredButLeftBlankMeans: 'People who submitted the survey but wrote nothing for that question: when you say how many wrote something, name them too, as having left it blank.' } : {}),
       caveats,
     },
     display: {
       title: `Written answers: ${r.survey.title}${org.label ? ` (${org.label})` : ''}`,
-      table: { columns: ['Question', 'Who', 'Answer'], rows: kept.map((k) => [k.prompt, k.name ?? 'Anonymous', k.other ? `Other: ${k.text}` : k.text]) },
+      table: { columns: ['Question', 'Who', 'Answer'], rows: [...kept.map((k) => [k.prompt, k.name ?? 'Anonymous', k.other ? `Other: ${k.text}` : k.text]), ...blanks.flatMap((b) => b.names.map((n) => [b.prompt, n, '(answered the survey, left this blank)']))] },
       chart: null,
       method: {
         data: `Written answers to “${r.survey.title}”, read the same way as the survey’s Results page${r.survey.anonymous ? ' (an anonymous survey: no names)' : ''}. Only submitted surveys count.`,
@@ -586,7 +613,14 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
   const picked = all.filter(inRange);
   const shown = picked.slice(0, MAX_DREAM_ROWS);
   const outsideRange = ranged ? all.filter((x) => !inRange(x)) : [];
-  const noMonth = outsideRange.filter((x) => !x.t.targetMonth);
+  // "Within a year" first: of the dreams with no month, those are the ones that could fall in a month window.
+  const noMonth = outsideRange.filter((x) => !x.t.targetMonth).sort((a, b) => Number(b.d.horizon === 'within_year') - Number(a.d.horizon === 'within_year'));
+  const withinYear = noMonth.filter((x) => x.d.horizon === 'within_year');
+  // A paused dreamer is said beside their name, as the Dreamers page shows it ("active" in a row is the dream's status).
+  const statusStmt = ctx.db.prepare('SELECT status FROM dreamers WHERE id = ?');
+  const dreamerStatus = new Map(cohort.people.map((p) => [p.dreamerId, (statusStmt.get(p.dreamerId) as { status: string } | undefined)?.status ?? 'active']));
+  const notActive = cohort.people.filter((p) => dreamerStatus.get(p.dreamerId) !== 'active' && all.some((x) => x.p.dreamerId === p.dreamerId && inRange(x)));
+  const nameCell = (p: { dreamerId: number; name: string }) => (dreamerStatus.get(p.dreamerId) !== 'active' ? `${p.name} (${dreamerStatus.get(p.dreamerId)})` : p.name);
   const passed = picked.filter((x) => x.t.targetMonthPassed);
   const peopleWithNone = cohort.people.filter((p) => !all.some((x) => x.p.dreamerId === p.dreamerId));
   const rangeWords = ranged ? `target month ${from && to ? (from === to ? `in ${monthWords(from)}` : `from ${monthWords(from)} to ${monthWords(to)}`) : from ? `in or after ${monthWords(from)}` : `in or before ${monthWords(to!)}`}` : '';
@@ -595,6 +629,8 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
     ...(!cohort.people.length ? ['Nobody matches these filters.'] : []),
     ...(ranged && !picked.length && cohort.people.length ? [`No shared dream has a ${rangeWords}.`] : []),
     ...(ranged && noMonth.length ? [`${plural(noMonth.length, 'dream')} ${noMonth.length === 1 ? 'has' : 'have'} no target month (a rough timeframe or “Someday”), so ${noMonth.length === 1 ? 'it cannot be placed' : 'they cannot be placed'} in these months: ${noMonth.slice(0, 20).map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.t.timeframe})`).join('; ')}${noMonth.length > 20 ? '; …' : ''}.`] : []),
+    ...(ranged && withinYear.length ? [`Dreams with the timeframe “Within a year” and no month chosen could fall in these months or not; the data cannot place them: ${withinYear.slice(0, 20).map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.d.status === 'achieved' ? 'achieved' : x.d.progress != null ? `${x.d.progress}%` : 'no progress shared'})`).join('; ')}.`] : []),
+    ...(notActive.length ? [`Not active as dreamers now: ${notActive.map((p) => `${p.name} (${dreamerStatus.get(p.dreamerId)})`).join(', ')}. A dream’s status (active, achieved, on hold) is the dream’s, not the person’s.`] : []),
     ...(passed.length ? [`Target month passed (a hope the dreamer set, not a deadline: never call it overdue or late): ${passed.map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.t.target})`).join('; ')}.`] : []),
     ...(peopleWithNone.length ? [`No shared dream${args.focusOnly ? ' worked on with their coach' : ''}: ${peopleWithNone.map((p) => p.name).join(', ')}.`] : []),
     ...(picked.length > shown.length ? [`Only ${MAX_DREAM_ROWS} of ${picked.length} dreams are listed; narrow the months or the group.`] : []),
@@ -606,17 +642,17 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
       about: ABOUT_TEXT, kind: 'dream_timelines', today, cohort: cohort.label, peopleInCohort: cohort.people.length, ...(ranged ? { targetMonths: { from, to } } : {}),
       dreamsFound: picked.length, peopleWithADreamListed: new Set(picked.map((x) => x.p.dreamerId)).size,
       dreams: shown.map((x) => ({
-        name: x.p.name, dreamerId: x.p.dreamerId, title: { text: clean(x.d.title) }, focus: x.d.isFocus, status: x.d.status,
+        name: x.p.name, dreamerId: x.p.dreamerId, ...(dreamerStatus.get(x.p.dreamerId) !== 'active' ? { dreamerStatus: dreamerStatus.get(x.p.dreamerId) } : {}), title: { text: clean(x.d.title) }, focus: x.d.isFocus, dreamStatus: x.d.status,
         latestProgress: x.d.progress != null ? { value: x.d.progress, on: x.d.progressAt ? x.d.progressAt.slice(0, 10) : null } : 'no progress shared yet',
         timeline: x.t,
       })),
       ...(peopleWithNone.length ? { peopleWithNoSharedDream: peopleWithNone.map((p) => p.name) } : {}),
-      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached.',
+      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached.',
       caveats,
     },
     display: {
       title: `Dream timelines: ${cohort.label}`,
-      table: { columns: ['Dreamer', 'Dream', 'Focus', 'Status', 'Target', 'Latest progress'], rows: shown.map((x) => [x.p.name, clean(x.d.title), x.d.isFocus ? 'Focus' : '', x.d.status, timelineCell(x.t), x.d.progress != null ? `${x.d.progress}%${x.d.progressAt ? ` (${fmtDay(x.d.progressAt.slice(0, 10))})` : ''}` : 'None shared']) },
+      table: { columns: ['Dreamer', 'Dream', 'Focus', 'Status', 'Target', 'Latest progress'], rows: shown.map((x) => [nameCell(x.p), clean(x.d.title), x.d.isFocus ? 'Focus' : '', x.d.status, timelineCell(x.t), x.d.progress != null ? `${x.d.progress}%${x.d.progressAt ? ` (${fmtDay(x.d.progressAt.slice(0, 10))})` : ''}` : 'None shared']) },
       chart: null,
       method: {
         data: `Each shared dream as its dream page shows it to staff: title, status, whether it is a focus dream, the target month or rough timeframe the dreamer chose, and its latest shared progress. ${PRIVATE_LINE}`,

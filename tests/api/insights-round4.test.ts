@@ -102,7 +102,7 @@ test('coach_activity: dreamers with no coach, who was seen in the window, one-on
   assert.deepEqual(r.dreamersWithNoCoachNow, [{ name: 'Una Newcomer', status: 'active', joinedOn: '2026-07-01' }]);
   assert.deepEqual([r.teamTotalsForThePeriod.dreamersOnACaseload, r.teamTotalsForThePeriod.dreamersWithNoCoach, r.teamTotalsForThePeriod.oneOnOnesRun], [7, 1, 2]);
   assert.ok(out.display!.caveats.includes('1 dreamer has no coach yet, so is on no caseload: Una Newcomer (active, joined 1 Jul 2026).'));
-  assert.deepEqual(out.display!.table.rows.find((x) => String(x[0]).startsWith('No coach yet')), ['No coach yet: Una Newcomer', null, null, 1, null, null, null, null, null]);
+  assert.deepEqual(out.display!.table.rows.find((x) => String(x[0]).startsWith('No coach yet')), ['No coach yet: Una Newcomer', null, null, 1, null, null, null, null, null, null, null, null]);
 
   const ben = r.coaches.find((c: any) => c.name === 'Ben Diaz');
   // The names come alphabetically (Vee, Wilhelmina); the sessions say who was seen on which day (Wilhelmina first).

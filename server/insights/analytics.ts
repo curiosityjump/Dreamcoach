@@ -914,7 +914,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const activePairs = pairs.filter((x) => !inactiveIds.has(x.p.dreamerId));
     const withoutNotActive = activePairs.length && activePairs.length < pairs.length ? (() => {
       const st = r2(exact(activePairs.map((x) => x.start.value))!); const en = r2(exact(activePairs.map((x) => x.end.value))!);
-      return { leftOut: pairs.filter((x) => inactiveIds.has(x.p.dreamerId)).map((x) => `${x.p.name} (${status.get(x.p.dreamerId)!.status})`), people: activePairs.length, meanAtStart: st, meanAtEnd: en, meanChange: r2(en - st) };
+      return { leftOut: pairs.filter((x) => inactiveIds.has(x.p.dreamerId)).map((x) => `${x.p.name} (${status.get(x.p.dreamerId)!.status})`), people: activePairs.length, meanAtStart: st, meanAtEnd: en, meanChange: r2(exact(activePairs.map((x) => x.end.value - x.start.value))!) };
     })() : null;
     return {
       ...base, n: nums.n, value: nums.meanChange, recent: [] as { name: string; joinedOn: string; daysInTheProgramme: number; value: number; on: string }[], withoutRecent: null as { people: number; mean: number | null } | null, withoutNotActive, stale: [] as string[], noValue: [] as { name: string; joinedOn: string | null; noCoachNow?: boolean }[], short, shortChanges, withoutShort, spanDays: sortedDays,
@@ -923,6 +923,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       model: {
         peopleWithBothValues: nums.n,
         ...(typical != null ? { typicalDaysFromFirstToLatest: typical } : {}), ...(short.length ? { shortSpans: short } : {}),
+        ...(spans.length >= 2 ? { spanRange: (() => { const o = [...spans].sort((a2, b2) => a2.days - b2.days); return { shortest: { name: o[0]!.name, days: o[0]!.days }, longest: { name: o[o.length - 1]!.name, days: o[o.length - 1]!.days } }; })() } : {}),
         ...(withoutNotActive ? { withoutThoseNotActiveNow: { ...withoutNotActive, words: 'The same row with the people who are not active now left out, to 2 decimals: quote it as given when asked for the figure without them.' } } : {}),
         ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { valuesFrom: src } : {}),
       } as Record<string, unknown>,
@@ -939,6 +940,17 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   }
   // Filled in once each row's change is rounded as shown, so the changes and the gap match the table.
   const tiesAtOneDecimal: { rows: string[]; changes: string[]; gap: number }[] = [];
+  // Rows whose start and end, each rounded to 2 decimals, do not subtract exactly to the change shown.
+  const roundedApart: string[] = [];
+  // Rows whose mean changes are exactly equal (+2/3 and +2/3): level, never "close but not the same".
+  const sameChange: { rows: string[]; change: number }[] = [];
+  for (let i = 0; i < withChange.length; i++) for (let j = i + 1; j < withChange.length; j++) {
+    const a1 = withChange[i]!.change!; const b1 = withChange[j]!.change!;
+    if (Math.abs(a1.changeX! - b1.changeX!) < 1e-9) {
+      const hit = sameChange.find((x) => Math.abs(x.change - a1.changeX!) < 1e-9);
+      if (hit) { for (const n of [withChange[i]!.name, withChange[j]!.name]) if (!hit.rows.includes(n)) hit.rows.push(n); } else sameChange.push({ rows: [withChange[i]!.name, withChange[j]!.name], change: a1.changeX! });
+    }
+  }
   // The CARE average is itself a mean of four ratings (quarter steps per person), so its group means are always given to
   // two decimals: then every compare_cohorts call about it in one answer (with or without someone left out) shows the
   // same precision, and the figures in the text match every table.
@@ -946,9 +958,11 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   if (mode !== 'latest') for (const r of rows) {
     const c = r.change!;
     const start = twoDp ? r2(c.startX) : c.nums.meanStart; const end = twoDp ? r2(c.endX) : c.nums.meanEnd;
-    // To 2 decimals, the change shown is end minus start as shown, so the row always subtracts (it differs from the
-    // unrounded mean change by at most 0.01).
-    const change = twoDp ? (start != null && end != null ? r2(end - start) : null) : c.nums.meanChange;
+    // To 2 decimals, the change shown is the exact mean change rounded once, so two rows whose changes are exactly equal
+    // always show the same figure (+4/3 is +1.33, never +1.34 from 7.67 − 6.33). When start and end, each rounded on its
+    // own, do not subtract to it, the row says so rather than show a change 0.01 off.
+    const change = twoDp ? (c.changeX != null ? r2(c.changeX) : null) : c.nums.meanChange;
+    if (twoDp && start != null && end != null && change != null && Math.abs(r2(end - start) - change) > 0.001) roundedApart.push(r.name);
     r.value = change;
     r.cells = [start == null ? null : start.toFixed(twoDp ? 2 : 1), end == null ? null : end.toFixed(twoDp ? 2 : 1), change == null ? null : `${change > 0 ? '+' : ''}${change.toFixed(twoDp ? 2 : 1)}${unit === '%' ? ' points' : ''}`];
     r.model = { peopleWithBothValues: r.model.peopleWithBothValues, meanAtStart: start, meanAtEnd: end, meanChange: change, ...(r.withoutShort ? { withoutTheShortSpans: r.withoutShort, shortSpanChanges: r.shortChanges } : {}), ...Object.fromEntries(Object.entries(r.model).filter(([k]) => k !== 'peopleWithBothValues')) };
@@ -1057,6 +1071,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(rows.some((r) => r.short.length) ? [`From first to latest value covers very different lengths of time: ${(() => { const d = rows.flatMap((r) => r.spanDays).sort((a2, b2) => a2 - b2); return `a median of ${stats(d).median} days between first and latest value across all ${d.length} people`; })()}, but under ${SHORT_SPAN_DAYS} days for ${rows.filter((r) => r.short.length).map((r) => `${r.name}: ${r.short.map((x) => { const ch = r.shortChanges.find((y) => y.name === x.name)?.change; return `${x.name} (${plural(x.values, 'value')}, ${fmtDay(x.from)} to ${fmtDay(x.to)}, ${x.days} days${ch != null ? `, ${signed2(ch)}` : ''})`; }).join(', ')}${r.withoutShort ? `; without ${r.short.length === 1 ? 'them' : 'those people'}, ${r.name} averages ${signed2(r.withoutShort.meanChange)} (${plural(r.withoutShort.people, 'person', 'people')})` : ''}`).join('; ')}. A shorter span has had less time to change; the data does not show whether that, or anything else, is why someone’s change is larger or smaller.`] : []),
       ...(highestSmall ? [extremeWords(highestSmall, 'highest')] : []),
       ...(lowestSmall ? [extremeWords(lowestSmall, 'lowest', !(highestSmall && 'onlyRowLargeEnoughToCompare' in highestSmall && highestSmall.onlyRowLargeEnoughToCompare))] : []),
+      ...(sameChange.length ? [`The same change: ${sameChange.map((x) => `${x.rows.join(' and ')} (${fv(r2(x.change))} each, exactly equal)`).join('; ')}. They are level, not one ahead of the other.`] : []),
+      ...(roundedApart.length ? [`For ${roundedApart.join(', ')}, the start and end are each rounded to 2 decimals, so they may not subtract exactly to the change shown, which is the exact mean change rounded once.`] : []),
       ...(tiesAtOneDecimal.length ? [`Close but not the same: ${tiesAtOneDecimal.map((t) => `${t.rows[0]} (${t.changes[0]}) and ${t.rows[1]} (${t.changes[1]}), a gap of ${t.gap.toFixed(2)}`).join('; ')}: they round to the same figure at one decimal, so every row is given to 2 decimals. The gap is small, so read it as about the same, not as one being larger in any meaningful way.`] : []),
       ...(args.by !== 'coach' ? (inSeveral ? [`${plural(inSeveral, 'person', 'people')} belong${inSeveral === 1 ? 's' : ''} to more than one ${args.by} and ${inSeveral === 1 ? 'is' : 'are'} counted in each.`] : [])
         : basis === 'sessions_run' ? ['By who ran the session: each coach’s row holds the dreamers they ran a completed one-on-one with (whoever coaches them now), and only values recorded in those one-on-ones. A dreamer seen by two coaches is in both rows; self check-ins belong to no coach and are left out.']
@@ -1074,6 +1090,9 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       valuesFromMeans: 'recordedByACoachInAOneOnOne: rated in a coaching session and recorded by the coach; selfCheckIns: the dreamer’s own check-in. Say who gave a value only from these counts.',
       ...(twoDp ? { precision: 'Every row is given to 2 decimals: quote start, end and change exactly as given. Two changes that differ in the second decimal are close, not the same; give both figures.' } : {}),
       ...(tiesAtOneDecimal.length ? { closeButNotTheSame: tiesAtOneDecimal } : {}),
+      ...(sameChange.length ? { sameChange: sameChange.map((x) => ({ rows: x.rows, change: fv(r2(x.change)), words: 'These rows’ mean changes are exactly equal: say they are level (the same change), never that one is higher or that they are close but not the same.' })) } : {}),
+      ...(roundedApart.length ? { startAndEndRoundedSeparately: { rows: roundedApart, words: 'For these rows the start and end are each rounded to 2 decimals, so they can differ from the change by 0.01. Quote the change as given (it is the exact mean change, rounded once); do not work it out from start and end.' } } : {}),
+      spansMean: 'How long people’s first-to-latest spans run: quote only typicalDaysFromFirstToLatest, spanRange (shortest and longest, with names) and shortSpans as given; never give a range of days of your own.',
       ...(highestSmall ? { highestIsASmallGroup: { ...highestSmall, words: 'everyRowIsSmall' in highestSmall ? EVERY_ROW_SMALL_WORDS : 'The highest figure belongs to a row too small to compare. If the question asks which is highest or most, say so plainly in your first paragraph (its figure, and that it is too few people to compare), then name the highest among the rows large enough to compare.' } } : {}),
       ...(lowestSmall ? { lowestIsASmallGroup: { ...lowestSmall, words: 'everyRowIsSmall' in lowestSmall ? EVERY_ROW_SMALL_WORDS : 'The lowest figure belongs to a row too small to compare. If the question asks which is lowest or least, say so plainly in your first paragraph, then name the lowest among the rows large enough to compare.' } } : {}),
       ...(unfiltered ? { withoutTheFilters: { rows: unfiltered, words: 'The same comparison with everyone in (no people left out, no active-only or joined-date filter), as the result gives it.' } } : {}),
@@ -1321,6 +1340,26 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
   };
 }
 
+/** Most values for which the range after each one is listed. */
+const MAX_RANGES_AFTER = 30;
+/**
+ * Highest and lowest with their dates, and the lowest and highest of the values after each value, so a "since then"
+ * range ("since 16 Sep it has been between 68 and 80") is read from the result, never worked out by the model.
+ */
+export function kpiRanges(values: { on: string; value: number }[]) {
+  const hi = Math.max(...values.map((v) => v.value)); const lo = Math.min(...values.map((v) => v.value));
+  const recent = values.slice(-MAX_RANGES_AFTER - 1);
+  return {
+    highest: { value: hi, on: values.filter((v) => v.value === hi).map((v) => v.on) },
+    lowest: { value: lo, on: values.filter((v) => v.value === lo).map((v) => v.on) },
+    afterEachValue: recent.slice(0, -1).map((v, i) => {
+      const rest = recent.slice(i + 1).map((x) => x.value);
+      return { after: v.on, valuesAfter: rest.length, lowest: Math.min(...rest), highest: Math.max(...rest) };
+    }),
+    words: 'To say what values were "since" or "after" a date, or "between X and Y", quote afterEachValue for that date (the values after it, not including it) or highest / lowest. Never work out a range yourself; otherwise list the values.',
+  };
+}
+
 export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null; to?: string | null }): ToolOutput {
   const k = ctx.db
     .prepare(`SELECT k.id, k.name, k.unit, k.direction, k.target, k.cadence, k.user_id, k.created_at, u.name AS owner, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${ACTIVE_KPI_SQL}`)
@@ -1357,6 +1396,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
       valuePeriods: `Each value counts toward the KPI’s calendar ${PERIOD_WORDS[k.cadence] ?? 'period'} that holds the day it was logged (countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting), as the KPI pages count it. What span the owner actually measured is not recorded: never describe what a value covers beyond this (not “a week counted from the day it was logged”). For “how many weeks on target”, say these are the values logged, one per ${PERIOD_NOUN[k.cadence] ?? 'period'} they were logged in.`,
       values: entries.map((e) => ({ on: e.at.slice(0, 10), [`countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting`]: kpiPeriodOf(k.cadence, e.at.slice(0, 10)), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
       count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, ...(onTarget ? { againstTarget: onTarget } : {}),
+      ...(entries.length >= 2 ? { ranges: kpiRanges(entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value }))) } : {}),
       currentPeriod: currentKpiPeriod(ctx, k, all), caveats,
     },
     display: {

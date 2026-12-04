@@ -103,7 +103,7 @@ test('coach_activity: team totals for the period, and coach changes checked for 
   // 3 Apr to 1 Jul: Ana ran Zed (5 May); Ben ran Yara (1 Jun) and Wilhelmina (2 Jun). 3 one-on-ones, 3 different dreamers.
   // Group sessions: Finish line (1 May, Ana, 3 let in). No actions were chosen in a session.
   assert.deepEqual(r.teamTotalsForThePeriod, { oneOnOnesRun: 3, differentDreamersSeen: 3, groupSessionsFacilitated: 1, groupAttendees: 3, actionsSetInSessions: 0, dreamersOnACaseload: 5, dreamersWithNoCoach: 0 });
-  assert.deepEqual(out.display!.table.rows.at(-1), ['All coaches', 3, 3, null, null, 1, 3, null, 0]);
+  assert.deepEqual(out.display!.table.rows.at(-1), ['All coaches', 3, 3, null, null, 1, 3, null, 0, null, null, null]); // round 9: three per-coach columns, blank on the totals row
   const check = r.oneOnOnesRunBySomeoneOtherThanTheCoachNow;
   const yara = [{ dreamer: 'Yara Betancourt', on: '2026-06-01', ranBy: 'Ben Diaz', coachNow: 'Ana Cruz' }];
   assert.deepEqual(check.inThisPeriod, { from: '2026-04-03', to: '2026-07-01', completedOneOnOnes: 3, runBySomeoneOtherThanTheDreamersCoachNow: 1, firstOn: '2026-05-05', lastOn: '2026-06-02', sessions: yara });

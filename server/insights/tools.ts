@@ -94,7 +94,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'person_overview',
-      description: 'ONE dreamer’s whole picture in one look-up: status, coach and orgs; one-on-ones (how many, first and last, with whom); every group they are in with each session attended (and the rating they gave at each) or missed; groups they have applied to and are not a member of yet (groupApplications, with the group as it stands now); every sent survey with whether they answered it and whether it is still open; the first and latest value of every measure (CARE average and each CARE area, commitment, satisfaction, dream progress) with dates, lowest and highest; each shared focus dream with its latest and first progress (focusDreams; dream progress among the measures is their mean); actions; their own last check-in or written entry and what they shared in writing in the last 30 days (recentSharedWriting); and when they were last in a session of either kind (lastTimeInASession). Use it first for any question about how one person is doing, when they were last seen, or with several parts about one person; then use person_measure_history or person_shared_notes only for more detail. Nothing marked private is included.',
+      description: 'ONE dreamer’s whole picture in one look-up: status, coach and orgs; one-on-ones (how many, first and last, with whom); every group they are in with each session attended (and the rating they gave at each) or missed; groups they have applied to and are not a member of yet (groupApplications, with the group as it stands now); every sent survey with whether they answered it and whether it is still open; the first and latest value of every measure (CARE average and each CARE area, commitment, satisfaction, dream progress) with dates, lowest and highest; each shared focus dream with its dreamId, latest and first progress (focusDreams; dream progress among the measures is their mean; person_dream_history gives one dream step by step); who ran their one-on-ones (oneOnOnesRunBy, counted in sessions); actions with the latest completed, completed in the last 90 days and follow-through as on the coach page; whether they have ever shared writing (sharedWritingEver); their own last check-in or written entry and what they shared in writing in the last 30 days (recentSharedWriting); and when they were last in a session of either kind (lastTimeInASession). Use it first for any question about how one person is doing, when they were last seen, or with several parts about one person; then use person_measure_history or person_shared_notes only for more detail. Nothing marked private is included.',
       input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' } } },
     },
     schema: z.object({ dreamer_id: id }),
@@ -109,6 +109,16 @@ const TOOLS = [
     },
     schema: z.object({ dreamer_id: id, measure: measureZ, from: day, to: day, source: sourceZ }),
     run: (ctx, x) => a.personMeasureHistory(ctx, { dreamerId: x.dreamer_id, measure: x.measure, from: x.from, to: x.to, source: x.source ?? 'any' }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'person_dream_history',
+      description: 'ONE dreamer’s progress on ONE dream (dream_id from person_overview’s focusDreams or person_shared_notes’ dreams), or on each of their shared dreams when dream_id is left out: every shared value with its date, the step from the value before, and who recorded it (their own self check-in, or a one-on-one with the coach named), plus how much of the change from first to latest was recorded in their own check-ins and how much in one-on-ones, and the biggest rises. Use it for how one dream moved, when, and where (person_measure_history’s dream progress is the mean of the focus dreams). Private values and Only-me dreams are never included.',
+      input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog’s people.' }, dream_id: { type: 'integer', description: 'One dream (its dreamId). Leave out for every shared dream.' } } },
+    },
+    schema: z.object({ dreamer_id: id, dream_id: id.nullish() }),
+    run: (ctx, x) => team.personDreamHistory(ctx, { dreamerId: x.dreamer_id, dreamId: x.dream_id }),
   }),
   tool({
     shows: true,

@@ -139,7 +139,11 @@ test('coach activity: one-on-ones credited to whoever ran them, the caseload as 
   assert.equal(anaRow.asOnTheirCoachPageToday.sessionsRunAllTime, 4, 'Ana ran four completed sessions in all (20 Mar, 21 Mar, 10 Apr, 5 May)');
   assert.equal(benRow.asOnTheirCoachPageToday.sessionsRunAllTime, 3);
   // The display: one row per coach, and the fairness and attribution caveats.
-  assert.deepEqual(out.display!.table.rows.find((r) => r[0] === 'Ana Cruz'), ['Ana Cruz', 2, 2, 2, '2: Yara Betancourt (last one-on-one 21 Mar 2026), Zed Alphason (last one-on-one 5 May 2026)', 2, 3, 8, 1]);
+  assert.deepEqual(out.display!.table.rows.find((r) => r[0] === 'Ana Cruz'), ['Ana Cruz', 2, 2, 2, '2: Yara Betancourt (last one-on-one 21 Mar 2026), Zed Alphason (last one-on-one 5 May 2026)', 2, 3, 8, 1,
+    // Round 9: of the 1 action set in her sessions, 0 done so far; coach-page follow-through: her caseload now (Zed, Yara)
+    // has 2 shared actions set more than 30 days ago (Zed's, both completed), so 100% of 2; no one-on-one in the coach
+    // page's last 30 days (it counts from the real clock, long after these sessions).
+    '0 of 1', '100% of 2', 0]);
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /context for a conversation with each coach, not a ranking/);
   assert.match(caveats, /Small numbers: Ana Cruz ran fewer than 3 one-on-ones/);
