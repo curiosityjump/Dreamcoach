@@ -163,10 +163,11 @@ test('compare_cohorts: the highest figure from a row too small to compare, and a
   const rows = Object.fromEntries(m(out).rows.map((r: any) => [r.name, r]));
   assert.deepEqual([rows['Ana Cruz'].peopleWithBothValues, rows['Ana Cruz'].meanAtStart, rows['Ana Cruz'].meanAtEnd, rows['Ana Cruz'].meanChange], [1, 6, 8, 2]);
   assert.deepEqual([rows['Ben Diaz'].peopleWithBothValues, rows['Ben Diaz'].meanAtStart, rows['Ben Diaz'].meanAtEnd, rows['Ben Diaz'].meanChange], [3, 5.83, 7.25, 1.42]);
-  // The highest change (+2.00) is one person's: flagged. Ben's is the only row large enough to compare, so it is said as
-  // the only one, not as "the highest among" a single row (round 6, r6q17).
-  assert.deepEqual({ ...m(out).highestIsASmallGroup, words: undefined }, { name: 'Ana Cruz', value: 2, people: 1, onlyRowLargeEnoughToCompare: { name: 'Ben Diaz', value: 1.42, people: 3 }, words: undefined });
-  assert.match(out.display!.caveats.join(' | '), /The highest figure \(\+2\.00\) is Ana Cruz’s, from 1 person: too few to compare\. Ben Diaz \(\+1\.42, 3 people\) is the only row large enough to compare/);
+  // The highest change (+2.00) is one person's: flagged. Ben's row (3 people) is the only one over the small-row line,
+  // but 3 is still 5 or fewer: round 8 (r8q17) says every row is small, never "the only row large enough to compare".
+  assert.deepEqual({ ...m(out).highestIsASmallGroup, words: undefined }, { name: 'Ana Cruz', value: 2, people: 1, everyRowIsSmall: { smallMeansUpTo: 5, rows: [{ name: 'Ben Diaz', people: 3 }] }, words: undefined });
+  assert.match(out.display!.caveats.join(' | '), /The highest figure \(\+2\.00\) is Ana Cruz’s, from 1 person: too few to compare\. Every row is small \(5 or fewer people with a value; the most is 3\), so none can be read as larger or more reliable than another, and there is no meaningful highest among them\./);
+  assert.ok(!out.display!.caveats.join(' ').includes('large enough to compare'));
   // Ben's row without Quin (paused): Pia 5.75 → 8, Rory 6 → 7: start 5.875 (5.88), end 7.50, change +1.62.
   assert.deepEqual({ ...rows['Ben Diaz'].withoutThoseNotActiveNow, words: undefined }, { leftOut: ['Quin Paused (paused)'], people: 2, meanAtStart: 5.88, meanAtEnd: 7.5, meanChange: 1.62, words: undefined });
   // Leaving Quin out by name gives the same people. Round 6 (r6q17): the CARE average is always given to two decimals in

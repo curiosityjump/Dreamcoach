@@ -155,8 +155,10 @@ export function groupInfo(ctx: Ctx, groupId: number): GroupInfo {
     start = sessions[0]!.started_at.slice(0, 10);
     const live = sessions.some((s) => s.status !== 'ended');
     finish = live ? today : (last.ended_at ?? last.started_at).slice(0, 10);
-    if (live) notes.push(`${g.name} has a session in progress, so its finish is today.`);
-    if (sessions.length === 1) notes.push(`${g.name} has one session recorded in Dream Coach (“${sessions[0]!.title || 'Session 1'}”, ${fmtDay(start)}), so its start and finish are the same day.`);
+    // One note, never two that disagree: a single session that is still live started on its day and finishes today.
+    if (sessions.length === 1 && live) notes.push(`${g.name} has one session recorded in Dream Coach (“${sessions[0]!.title || 'Session 1'}”, started ${fmtDay(start)}), still in progress, so its finish is today${start === finish ? ' (the same day it started)' : ''}.`);
+    else if (live) notes.push(`${g.name} has a session in progress, so its finish is today.`);
+    else if (sessions.length === 1) notes.push(`${g.name} has one session recorded in Dream Coach (“${sessions[0]!.title || 'Session 1'}”, ${fmtDay(start)})${start === finish ? ', so its start and finish are the same day' : `, which ended on ${fmtDay(finish)}`}.`);
     const hint = earlierMeetingsHint(g.name, sessions.map((x) => x.title));
     if (hint) notes.push(hint);
   }
@@ -815,6 +817,8 @@ export function measureOverTime(ctx: Ctx, args: SeriesArgs): ToolOutput {
 
 export interface CompareArgs { measure: string; by: 'org' | 'group' | 'coach'; mode?: 'latest' | 'change_first_to_last'; source?: Source; coachBasis?: CoachBasis | null; excludeDreamerIds?: number[] | null; activeOnly?: boolean | null; joinedOnOrAfter?: string | null; joinedBefore?: string | null }
 
+const EVERY_ROW_SMALL_WORDS = `Every row is small (${FEW_N} or fewer people with a value): none is large enough to compare or more reliable than another. Say that plainly; never call one row “the only one large enough to compare” or “bigger”, and do not name a highest or lowest as meaningful.`;
+
 export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   const m = measureOf(args.measure);
   const source = args.source ?? 'any';
@@ -871,10 +875,18 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       const days = used.map((x) => x.o.at).sort();
       const stale = used.filter((x) => x.o.at.slice(0, 10) < staleBeforeDay).map((x) => `${x.p.name} (${fmtDay(x.o.at)})`);
       const src = sourcesOf(used.map((x) => x.o));
-      const noValue = latest.filter((x) => !x.o).map((x) => { const j = status.get(x.p.dreamerId)?.joined_on ?? null; return { name: x.p.name, joinedOn: j }; });
+      const noValue = latest.filter((x) => !x.o).map((x) => { const j = status.get(x.p.dreamerId)?.joined_on ?? null; return { name: x.p.name, joinedOn: j, ...(x.p.coachUserId == null ? { noCoachNow: true } : {}) }; });
+      // People who joined recently and do have a value: it reflects a short time in the programme. Named, with the row's
+      // average without them, as context (never as the reason a row is lower or higher).
+      const joinedOf = (x: { p: Person }) => status.get(x.p.dreamerId)?.joined_on ?? null;
+      const isRecent = (x: { p: Person }) => { const j = joinedOf(x); return !!j && daysApart(j, today) < SHORT_SPAN_DAYS; };
+      const recent = used.filter(isRecent).map((x) => ({ name: x.p.name, joinedOn: joinedOf(x)!, daysInTheProgramme: daysApart(joinedOf(x)!, today), value: r2(x.o.value), on: x.o.at.slice(0, 10) }));
+      const rest = used.filter((x) => !isRecent(x)).map((x) => x.o.value);
+      const withoutRecent = recent.length && rest.length ? { people: rest.length, mean: stats(rest).mean } : null;
       return {
-        ...base, n: st.n, value: st.mean as number | null, withoutNotActive: null as { leftOut: string[]; people: number; meanAtStart: number; meanAtEnd: number; meanChange: number } | null, stale, noValue, short: [] as { name: string; from: string; to: string; days: number; values: number }[], shortChanges: [] as { name: string; change: number }[], withoutShort: null as { people: number; meanChange: number } | null, change: null as ChangeFigures | null, spanDays: [] as number[], cells: [withUnit(st.mean, m), withUnit(st.median, m), withUnit(st.min, m), withUnit(st.max, m), days.length ? `${fmtDay(days[0]!)} to ${fmtDay(days[days.length - 1]!)}` : null] as (string | null)[],
-        model: { peopleWithAValue: st.n, mean: st.mean, median: st.median, min: st.min, max: st.max, latestValuesDated: days.length ? { oldest: days[0]!.slice(0, 10), newest: days[days.length - 1]!.slice(0, 10) } : null, ...(stale.length ? { latestValueOlderThan30Days: stale } : {}), ...(noValue.length ? { noValueYet: noValue } : {}), ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { latestValuesFrom: src } : {}) } as Record<string, unknown>,
+        ...base, n: st.n, value: st.mean as number | null, recent, withoutRecent, withoutNotActive: null as { leftOut: string[]; people: number; meanAtStart: number; meanAtEnd: number; meanChange: number } | null, stale, noValue, short: [] as { name: string; from: string; to: string; days: number; values: number }[], shortChanges: [] as { name: string; change: number }[], withoutShort: null as { people: number; meanChange: number } | null, change: null as ChangeFigures | null, spanDays: [] as number[], cells: [withUnit(st.mean, m), withUnit(st.median, m), withUnit(st.min, m), withUnit(st.max, m), days.length ? `${fmtDay(days[0]!)} to ${fmtDay(days[days.length - 1]!)}` : null] as (string | null)[],
+        model: { peopleWithAValue: st.n, mean: st.mean, median: st.median, min: st.min, max: st.max, latestValuesDated: days.length ? { oldest: days[0]!.slice(0, 10), newest: days[days.length - 1]!.slice(0, 10) } : null, ...(stale.length ? { latestValueOlderThan30Days: stale } : {}), ...(noValue.length ? { noValueYet: noValue } : {}), ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { latestValuesFrom: src } : {}),
+          ...(recent.length ? { joinedRecentlyWithAValue: recent, ...(withoutRecent ? { withoutTheRecentJoiners: { ...withoutRecent, words: 'The same row without the people who joined in the last 90 days, at the table’s precision: quote it as context, never as the reason the row is lower or higher.' } } : {}) } : {}) } as Record<string, unknown>,
       };
     }
     const pairs = pairUp(cohort.people, obs, { kind: 'first_to_last' }, MEASURES[m].label.toLowerCase()).pairs;
@@ -905,7 +917,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       return { leftOut: pairs.filter((x) => inactiveIds.has(x.p.dreamerId)).map((x) => `${x.p.name} (${status.get(x.p.dreamerId)!.status})`), people: activePairs.length, meanAtStart: st, meanAtEnd: en, meanChange: r2(en - st) };
     })() : null;
     return {
-      ...base, n: nums.n, value: nums.meanChange, withoutNotActive, stale: [] as string[], noValue: [] as { name: string; joinedOn: string | null }[], short, shortChanges, withoutShort, spanDays: sortedDays,
+      ...base, n: nums.n, value: nums.meanChange, recent: [] as { name: string; joinedOn: string; daysInTheProgramme: number; value: number; on: string }[], withoutRecent: null as { people: number; mean: number | null } | null, withoutNotActive, stale: [] as string[], noValue: [] as { name: string; joinedOn: string | null; noCoachNow?: boolean }[], short, shortChanges, withoutShort, spanDays: sortedDays,
       change: { startX, endX, changeX, needs2, nums },
       cells: [] as (string | null)[],
       model: {
@@ -957,6 +969,11 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   // "Among the rows large enough to compare, the highest is X" needs at least two such rows; with only one it is
   // said as the only one (never "the highest" and "the lowest" of the same single row).
   const comparableRows = valued.filter((r) => !tooSmall(r));
+  // Rows of FEW_N or fewer people are all small: when the one row clear of the small-row line still has FEW_N or fewer,
+  // none is "large enough to compare", and no row is named as more reliable than the others.
+  // (With two or more such rows the answer names both and says they are close or small; with one, it would otherwise be
+  // called "the only row large enough to compare", which a row of FEW_N or fewer is not.)
+  const everyRowIsSmall = comparableRows.length === 1 && comparableRows[0]!.n <= FEW_N;
   const extreme = (dir: 1 | -1) => {
     if (valued.length < 2) return null;
     const sorted = [...valued].sort((x, y) => dir * (y.value! - x.value!));
@@ -966,6 +983,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     // When the top comparable row is within a rounding of the next one, it is not "the highest": both are named.
     const next = comparable ? sorted.filter((r) => !tooSmall(r) && r !== comparable)[0] : undefined;
     const tie = comparable && next ? tiesAtOneDecimal.find((t) => t.rows.includes(comparable.name) && t.rows.includes(next.name)) : undefined;
+    if (everyRowIsSmall) return { name: top.name, value: top.value, people: top.n, ...(directorRows.includes(top) ? { theDirectorsOwnDreamers: true } : {}), everyRowIsSmall: { smallMeansUpTo: FEW_N, rows: comparableRows.map((r) => ({ name: r.name, people: r.n })) } };
     return {
       name: top.name, value: top.value, people: top.n, ...(directorRows.includes(top) ? { theDirectorsOwnDreamers: true } : {}),
       ...(comparable && comparableRows.length >= 2 ? { amongRowsLargeEnoughToCompare: { name: comparable.name, value: comparable.value, people: comparable.n, ...(tie && next ? { aboutTheSameAs: { name: next.name, value: next.value, people: next.n, gap: tie.gap } } : {}) } } : {}),
@@ -976,18 +994,31 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   // Figures in these words as the table shows them: a change signed and to the table's precision (+2.00, +1.10).
   const fv = (v: number | null) => (v == null ? '' : mode === 'latest' ? `${v}` : `${v > 0 ? '+' : ''}${v.toFixed(twoDp ? 2 : 1)}`);
   const extremeWords = (e: NonNullable<typeof highestSmall>, word: string, sayOnly = true) => {
-    const c = e.amongRowsLargeEnoughToCompare;
+    if ('everyRowIsSmall' in e && e.everyRowIsSmall) return `The ${word} figure (${fv(e.value)}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare. Every row is small (${FEW_N} or fewer people with a value; the most is ${Math.max(...e.everyRowIsSmall.rows.map((r) => r.people))}), so none can be read as larger or more reliable than another, and there is no meaningful ${word} among them.`;
+    const c = 'amongRowsLargeEnoughToCompare' in e ? e.amongRowsLargeEnoughToCompare : undefined;
     const among = !c ? '' : c.aboutTheSameAs
       ? ` Among the rows large enough to compare, ${c.name} (${fv(c.value)}, ${plural(c.people, 'person', 'people')}) and ${c.aboutTheSameAs.name} (${fv(c.aboutTheSameAs.value)}, ${plural(c.aboutTheSameAs.people, 'person', 'people')}) are about the same (a gap of ${c.aboutTheSameAs.gap.toFixed(2)}), so neither is the ${word} in any meaningful way.`
       : ` Among the rows large enough to compare, the ${word} is ${c.name} (${fv(c.value)}, ${plural(c.people, 'person', 'people')}).`;
-    return `The ${word} figure (${fv(e.value)}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare.${among}${e.onlyRowLargeEnoughToCompare && sayOnly ? ` ${e.onlyRowLargeEnoughToCompare.name} (${fv(e.onlyRowLargeEnoughToCompare.value)}, ${plural(e.onlyRowLargeEnoughToCompare.people, 'person', 'people')}) is the only row large enough to compare, so there is no highest or lowest among comparable rows.` : ''}`;
+    const only = 'onlyRowLargeEnoughToCompare' in e ? e.onlyRowLargeEnoughToCompare : undefined;
+    return `The ${word} figure (${fv(e.value)}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare.${among}${only && sayOnly ? ` ${only.name} (${fv(only.value)}, ${plural(only.people, 'person', 'people')}) is the only row large enough to compare, so there is no highest or lowest among comparable rows.` : ''}`;
   };
   // With filters (people left out on request, active only, joined dates): who each row lost, by name, and the same
   // comparison without the filters, so an order that the filters change (one row above another with them, below without)
   // is the server's finding, not left for the reader to work out.
   const leftOutRows = rows.filter((r) => r.leftOutByFilters.length);
-  const leftOutWords = filtered ? (leftOutRows.length
-    ? `Left out by the filters: ${leftOutRows.map((r) => `from ${r.name}’s row, ${r.leftOutByFilters.map((x) => `${x.name} (${x.why})`).join(', ')}`).join('; ')}.`
+  // People the filters leave out who are in no row anyway (no coach now, in no org or group): named too, so "who does
+  // that drop" is answered in full.
+  const outsideEveryRow = filtered ? (() => {
+    const inRows = new Set(rows.flatMap((r) => [...r.dreamerIds]));
+    const namedInRows = new Set(rows.flatMap((r) => r.leftOutByFilters.map((x) => x.name)));
+    const everyone = resolveCohort(ctx, { excludeDreamerIds: args.excludeDreamerIds ?? null, activeOnly: args.activeOnly ?? null, joinedOnOrAfter: args.joinedOnOrAfter ?? null, joinedBefore: args.joinedBefore ?? null });
+    const byName = new Map(directory(ctx).map((p) => [p.name, p]));
+    const noRow = args.by === 'coach' ? 'no coach now' : args.by === 'org' ? 'in no org' : 'in no group';
+    return everyone.leftOutByFilters.filter((x) => !namedInRows.has(x.name) && !inRows.has(byName.get(x.name)?.dreamerId ?? -1))
+      .map((x) => ({ name: x.name, why: `${x.why}; ${args.by === 'coach' && byName.get(x.name)?.coachUserId == null ? noRow : `in no row of this comparison`}` }));
+  })() : [];
+  const leftOutWords = filtered ? (leftOutRows.length || outsideEveryRow.length
+    ? `Left out by the filters: ${[...leftOutRows.map((r) => `from ${r.name}’s row, ${r.leftOutByFilters.map((x) => `${x.name} (${x.why})`).join(', ')}`), ...(outsideEveryRow.length ? [`also outside the filters, and in no row anyway: ${outsideEveryRow.map((x) => `${x.name} (${x.why})`).join(', ')}`] : [])].join('; ')}.`
     : 'The filters left nobody out of any row.') : null;
   const orderChanged: { withTheFilters: string; withoutTheFilters: string }[] = [];
   if (unfiltered) {
@@ -1016,7 +1047,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(small.length ? [`Small groups (fewer than ${SMALL_N} people with a value): ${small.join(', ')}. A difference there may be one person.`] : []),
       ...(few.length ? [`Few people (${FEW_N} or fewer with a value): ${few.join(', ')}. One person can move an average this size a lot, so do not read those rows as larger or more reliable than the others.`] : []),
       ...(rows.some((r) => r.n < r.people) ? ['Some people have no shared value and are left out; the People column shows how many are counted.'] : []),
-      ...(joinedRecently.length ? [`No value yet because they joined recently: ${joinedRecently.map((x) => `${x.name} (joined ${fmtDay(x.joinedOn!)})`).join(', ')}.`] : []),
+      ...(joinedRecently.length ? [`No value yet because they joined recently: ${joinedRecently.map((x) => `${x.name} (joined ${fmtDay(x.joinedOn!)}${x.noCoachNow ? '; no coach yet' : ''})`).join(', ')}.`] : []),
+      ...(rows.some((r) => r.recent.length) ? [`Joined in the last ${SHORT_SPAN_DAYS} days, so their latest value reflects a short time in the programme: ${rows.filter((r) => r.recent.length).map((r) => `${r.recent.map((x) => `${x.name} (${r.name}; joined ${fmtDay(x.joinedOn)}, ${x.value}${unit} on ${fmtDay(x.on)})`).join(', ')}${r.withoutRecent ? `; ${r.name} without ${r.recent.length === 1 ? 'them' : 'those people'}: ${r.withoutRecent.mean}${unit} (${plural(r.withoutRecent.people, 'person', 'people')})` : ''}`).join('; ')}. When one value pulls a small row’s average, name the person and this context; the data does not show that it is the reason.`] : []),
       ...(stale.length ? [`“Latest” is each person’s most recent value, and some are more than ${STALE_DAYS} days old: ${stale.map((r) => `${r.name}: ${r.stale.join(', ')}`).join('; ')}.`] : []),
       ...(notActive.length ? [`Counted although not active now: ${notActive.map((r) => `${r.name}: ${r.notActive.join(', ')}`).join('; ')}.`] : []),
       ...directorRows.map((r) => `${r.name} is the Director, not a staff coach, and is in this comparison for the dreamers they coach.`),
@@ -1024,7 +1056,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(notMet.length ? [`Not met yet: ${notMet.map((r) => r.name).join(', ')}, so its members’ values come from before the group.`] : []),
       ...(rows.some((r) => r.short.length) ? [`From first to latest value covers very different lengths of time: ${(() => { const d = rows.flatMap((r) => r.spanDays).sort((a2, b2) => a2 - b2); return `a median of ${stats(d).median} days between first and latest value across all ${d.length} people`; })()}, but under ${SHORT_SPAN_DAYS} days for ${rows.filter((r) => r.short.length).map((r) => `${r.name}: ${r.short.map((x) => { const ch = r.shortChanges.find((y) => y.name === x.name)?.change; return `${x.name} (${plural(x.values, 'value')}, ${fmtDay(x.from)} to ${fmtDay(x.to)}, ${x.days} days${ch != null ? `, ${signed2(ch)}` : ''})`; }).join(', ')}${r.withoutShort ? `; without ${r.short.length === 1 ? 'them' : 'those people'}, ${r.name} averages ${signed2(r.withoutShort.meanChange)} (${plural(r.withoutShort.people, 'person', 'people')})` : ''}`).join('; ')}. A shorter span has had less time to change; the data does not show whether that, or anything else, is why someone’s change is larger or smaller.`] : []),
       ...(highestSmall ? [extremeWords(highestSmall, 'highest')] : []),
-      ...(lowestSmall ? [extremeWords(lowestSmall, 'lowest', !highestSmall?.onlyRowLargeEnoughToCompare)] : []),
+      ...(lowestSmall ? [extremeWords(lowestSmall, 'lowest', !(highestSmall && 'onlyRowLargeEnoughToCompare' in highestSmall && highestSmall.onlyRowLargeEnoughToCompare))] : []),
       ...(tiesAtOneDecimal.length ? [`Close but not the same: ${tiesAtOneDecimal.map((t) => `${t.rows[0]} (${t.changes[0]}) and ${t.rows[1]} (${t.changes[1]}), a gap of ${t.gap.toFixed(2)}`).join('; ')}: they round to the same figure at one decimal, so every row is given to 2 decimals. The gap is small, so read it as about the same, not as one being larger in any meaningful way.`] : []),
       ...(args.by !== 'coach' ? (inSeveral ? [`${plural(inSeveral, 'person', 'people')} belong${inSeveral === 1 ? 's' : ''} to more than one ${args.by} and ${inSeveral === 1 ? 'is' : 'are'} counted in each.`] : [])
         : basis === 'sessions_run' ? ['By who ran the session: each coach’s row holds the dreamers they ran a completed one-on-one with (whoever coaches them now), and only values recorded in those one-on-ones. A dreamer seen by two coaches is in both rows; self check-ins belong to no coach and are left out.']
@@ -1042,9 +1074,10 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       valuesFromMeans: 'recordedByACoachInAOneOnOne: rated in a coaching session and recorded by the coach; selfCheckIns: the dreamer’s own check-in. Say who gave a value only from these counts.',
       ...(twoDp ? { precision: 'Every row is given to 2 decimals: quote start, end and change exactly as given. Two changes that differ in the second decimal are close, not the same; give both figures.' } : {}),
       ...(tiesAtOneDecimal.length ? { closeButNotTheSame: tiesAtOneDecimal } : {}),
-      ...(highestSmall ? { highestIsASmallGroup: { ...highestSmall, words: 'The highest figure belongs to a row too small to compare. If the question asks which is highest or most, say so plainly in your first paragraph (its figure, and that it is too few people to compare), then name the highest among the rows large enough to compare.' } } : {}),
-      ...(lowestSmall ? { lowestIsASmallGroup: { ...lowestSmall, words: 'The lowest figure belongs to a row too small to compare. If the question asks which is lowest or least, say so plainly in your first paragraph, then name the lowest among the rows large enough to compare.' } } : {}),
+      ...(highestSmall ? { highestIsASmallGroup: { ...highestSmall, words: 'everyRowIsSmall' in highestSmall ? EVERY_ROW_SMALL_WORDS : 'The highest figure belongs to a row too small to compare. If the question asks which is highest or most, say so plainly in your first paragraph (its figure, and that it is too few people to compare), then name the highest among the rows large enough to compare.' } } : {}),
+      ...(lowestSmall ? { lowestIsASmallGroup: { ...lowestSmall, words: 'everyRowIsSmall' in lowestSmall ? EVERY_ROW_SMALL_WORDS : 'The lowest figure belongs to a row too small to compare. If the question asks which is lowest or least, say so plainly in your first paragraph, then name the lowest among the rows large enough to compare.' } } : {}),
       ...(unfiltered ? { withoutTheFilters: { rows: unfiltered, words: 'The same comparison with everyone in (no people left out, no active-only or joined-date filter), as the result gives it.' } } : {}),
+      ...(outsideEveryRow.length ? { leftOutByFiltersOutsideEveryRow: outsideEveryRow } : {}),
       ...(orderChanged.length ? { orderChangedByFilters: { pairs: orderChanged, words: 'The filters change which row is higher: say so, with both figures each way.' } } : {}),
       rows: rows.map((r) => ({ name: r.name, ...(directorRows.includes(r) ? { role: 'Director' } : {}), ...(r.leftOutByFilters.length ? { leftOutByFilters: r.leftOutByFilters } : {}), ...(r.meeting ? { groupMeetings: r.meeting } : {}), ...(r.description ? { groupDescription: { text: r.description.slice(0, 400) } } : {}), peopleInCohort: r.people, ...r.model })), caveats,
     },

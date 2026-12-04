@@ -181,12 +181,13 @@ test('group feedback: no "0 of 0" for a poll never opened, a live session is "no
   assert.deepEqual(rows.filter((x) => x[2] === 'Poll: Never' || x[2] === 'Poll: Later').map((x) => [x[0], x[3]]), [
     ['Ended R3 (1 Jun 2026)', 'Never opened in this session (no answers)'], ['Live R3 (1 Jul 2026)', 'Not opened yet (the session is still in progress)'],
   ]);
-  assert.deepEqual(rows.filter((x) => x[0] === 'Live R3 (1 Jul 2026)' && x[2] !== 'Poll: Later').map((x) => [x[1], x[2]]), [['Yara Betancourt', 'Not let in yet'], ['Zed Alphason', 'Not let in yet']]);
+  assert.deepEqual(rows.filter((x) => x[0] === 'Live R3 (1 Jul 2026)' && x[2] !== 'Poll: Later').map((x) => [x[1], x[2]]), [['Yara Betancourt', 'Has not joined yet'], ['Zed Alphason', 'Has not joined yet']]);
   assert.deepEqual(rows.find((x) => x[0] === 'Ended R3 (1 Jun 2026)' && x[1] === 'Yara Betancourt')!.slice(2), ['Not there', '(member, not at this session)']);
-  assert.deepEqual(r.sessionsInProgressNow, [{ session: 'Live R3', on: '2026-07-01', letInSoFar: 0, membersNotLetInYet: ['Yara Betancourt', 'Zed Alphason'] }]);
+  // Neither asked to join: they have not joined (round 8: never "not let in yet" or "waiting" for them).
+  assert.deepEqual(r.sessionsInProgressNow.map(({ words: _w, ...x }: any) => x), [{ session: 'Live R3', on: '2026-07-01', letInSoFar: 0, membersNotJoinedYet: ['Yara Betancourt', 'Zed Alphason'], waitingToBeLetIn: [] }]);
   assert.deepEqual(r.pollsAnonymousToTheRoom, ['Pick one']);
   const shown = out.display!.caveats.join(' | ');
-  assert.match(shown, /Live R3 \(1 Jul 2026\) is in progress now: nobody has been let in yet, so it has no ratings or poll answers yet/);
+  assert.match(shown, /Live R3 \(1 Jul 2026\) is in progress now: nobody has been let in yet; Yara Betancourt, Zed Alphason have not joined it \(not waiting to be let in\)\. It has no ratings or poll answers yet/);
   assert.match(shown, /The poll “Pick one” \(Ended R3\) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous\./);
   assert.match(shown, /The poll “Later” has not been opened yet in Live R3, which is still in progress/);
   // The Director's caveats are in plain words; the model's name the fields to read.
@@ -198,8 +199,8 @@ test('groups_overview: a live session is in progress with nobody let in, where a
   const one = run(ctx, 'groups_overview', { group_id: circle });
   const g = m(one);
   assert.deepEqual([g.group.now, g.group.description], ['a session is in progress now', { text: 'Six sessions, now finished.' }]);
-  assert.deepEqual(g.sessions.find((s: any) => s.title === 'Live R3').inProgressNow, { letInSoFar: 0, membersNotThereMeans: 'not let in yet: the session is still going, so they may still join' });
-  assert.deepEqual(one.display!.table.rows.find((x) => x[0] === 'Live R3')!.slice(0, 4), ['Live R3', '1 Jul 2026', 0, 'In progress; not let in yet: Yara Betancourt, Zed Alphason']);
+  assert.deepEqual(g.sessions.find((s: any) => s.title === 'Live R3').inProgressNow, { letInSoFar: 0, membersNotJoinedYet: ['Yara Betancourt', 'Zed Alphason'], waitingToBeLetIn: [], membersNotThereMeans: 'the session is still going, so they may still join: membersNotJoinedYet have not asked to join (not waiting); only waitingToBeLetIn are waiting to be let in' });
+  assert.deepEqual(one.display!.table.rows.find((x) => x[0] === 'Live R3')!.slice(0, 4), ['Live R3', '1 Jul 2026', 0, 'In progress; not joined yet: Yara Betancourt, Zed Alphason']);
   assert.match(one.display!.caveats.join(' '), /Live R3 \(started 1 Jul 2026\) is in progress, so its figures can still change: nobody has been let in yet, and members not there may still join\./);
   const all = m(run(ctx, 'groups_overview', {}));
   // The fixture Accelerator last met on 1 May: 61 days before 1 Jul. "Finished" is never claimed from dates alone.

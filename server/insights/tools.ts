@@ -190,8 +190,25 @@ const TOOLS = [
   tool({
     shows: true,
     def: {
+      name: 'dream_timelines',
+      description: 'Every shared dream of a group of dreamers (everyone by default) in one look-up: dreamer, title, whether it is a focus dream, status, the target month or rough timeframe the dreamer chose (timeline), when it was achieved, and its latest shared progress with the date. Use it for "whose dreams are due in January", "is anyone past their target date", "how close are people to their dream dates". from_month/to_month keep only dreams whose target month falls in those months (dreams with only a rough timeframe are named separately). A passed target month is "target month passed", never overdue. Only-me dreams are never included.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          cohort: cohortSchema,
+          from_month: { type: 'string', description: 'First target month to include, as YYYY-MM.' }, to_month: { type: 'string', description: 'Last target month to include, as YYYY-MM.' },
+          focus_only: { type: 'boolean', description: 'Only the dreams each person works on with their coach (focus dreams).' },
+        },
+      },
+    },
+    schema: z.object({ cohort: cohortZ, from_month: z.string().max(10).nullish(), to_month: z.string().max(10).nullish(), focus_only: z.boolean().nullish() }),
+    run: (ctx, x) => t.dreamTimelines(ctx, { cohort: toCohort(x.cohort), fromMonth: x.from_month, toMonth: x.to_month, focusOnly: x.focus_only }),
+  }),
+  tool({
+    shows: true,
+    def: {
       name: 'person_shared_notes',
-      description: 'Everything one dreamer’s page shows staff, in words: their profile, shared dreams, written entries, coaching session focus and notes, and action titles. Use a dreamerId from the catalog’s people. Nothing marked private is included.',
+      description: 'Everything one dreamer’s page shows staff, in words: their profile, shared dreams (each with status, progress and its timeline: the target month or rough timeframe the dreamer chose, and when it was achieved), written entries (each says which dream it was written on, or that it is general), coaching session focus and notes, and action titles. Use a dreamerId from the catalog’s people. Nothing marked private is included.',
       input_schema: { type: 'object', required: ['dreamer_id'], properties: { dreamer_id: { type: 'integer', description: 'A dreamerId from the catalog.' }, from: daySchema('First day for entries, sessions and actions'), to: daySchema('Last day') } },
     },
     schema: z.object({ dreamer_id: id, from: day, to: day }),
@@ -221,7 +238,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'group_session_feedback',
-      description: 'For a Dream Circle or Accelerator group: the comments people left with their session ratings, every rating, their written poll answers, and how choice and scale polls were answered, with names, as the session page shows a Director. Also, per session, who came but did not rate and which members were not there, and every poll in the plan with whether it was ever opened, which polls the room was told were anonymous, and any session still in progress (with how many have been let in). Latest 12 sessions, or one session by id.',
+      description: 'For a Dream Circle or Accelerator group: the comments people left with their session ratings, every rating, their written poll answers, and how choice and scale polls were answered, with names, as the session page shows a Director. Also, per session, who came but did not rate and which members were not there, and every poll in the plan with whether it was ever opened, which polls the room was told were anonymous, and any session still in progress (with how many have been let in, which members have not joined and who is waiting to be let in), and the saved plan each session was started from (sessionPlans). Latest 12 sessions, or one session by id.',
       input_schema: { type: 'object', required: ['group_id'], properties: { group_id: { type: 'integer', description: 'A group id from the catalog.' }, session_id: { type: 'integer', description: 'One session of that group.' } } },
     },
     schema: z.object({ group_id: id, session_id: id.nullish() }),
@@ -248,18 +265,19 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'kpi_overview',
-      description: 'Every Dream Team KPI the Director sees, in one look-up: owner, name, unit, target and whether higher or lower is better, latest value and date, on/off target, progress toward target, trend since the previous value, what the KPI counts (its description), when it was last on target, and for the period (from/to) the first and last value, change, trend, number of values and how many were on target. Also counts per person. Filter by owner_id or status. Use this for any question about how KPIs are tracking.',
+      description: 'Every Dream Team KPI the Director sees, in one look-up: owner, name, unit, target and whether higher or lower is better, latest value and date, on/off target, progress toward target, trend since the previous value, what the KPI counts (its description), when it was last on target, and for the period (from/to) the first and last value, change, trend, number of values and how many were on target. Also counts per person and in all (summary). Filter by owner_id, owner_ids or status. For a question about two or more people, pass owner_ids in ONE look-up: its summary is the server’s combined count; never call it once per person and add the counts up yourself. Use this for any question about how KPIs are tracking.',
       input_schema: {
         type: 'object',
         properties: {
           owner_id: { type: 'integer', description: 'Only this person’s KPIs (a team member id from the catalog).' },
+          owner_ids: { type: 'array', items: { type: 'integer' }, maxItems: 20, description: 'Only these people’s KPIs, in one look-up (team member ids from the catalog), with a combined count (summary) and counts per person (byPerson).' },
           status: { type: 'string', enum: ['on_target', 'off_target', 'no_target', 'no_data'], description: 'Only KPIs whose latest value is on target, off target, have no target, or have no value yet.' },
           from: daySchema('First day of the period for the first value, change and trend (default: every value)'), to: daySchema('Last day of the period (default today)'),
         },
       },
     },
-    schema: z.object({ owner_id: id.nullish(), status: z.enum(['on_target', 'off_target', 'no_target', 'no_data']).nullish(), from: day, to: day }),
-    run: (ctx, x) => team.kpiOverview(ctx, { ownerId: x.owner_id, status: x.status, from: x.from, to: x.to }),
+    schema: z.object({ owner_id: id.nullish(), owner_ids: z.array(id).max(20).nullish(), status: z.enum(['on_target', 'off_target', 'no_target', 'no_data']).nullish(), from: day, to: day }),
+    run: (ctx, x) => team.kpiOverview(ctx, { ownerId: x.owner_id, ownerIds: x.owner_ids, status: x.status, from: x.from, to: x.to }),
   }),
   tool({
     shows: true,
@@ -351,6 +369,12 @@ const TOOLS = [
     },
     schema: z.object({ project_id: id.nullish(), search: z.string().max(60).nullish() }),
     run: (ctx, x) => team.teamIdeas(ctx, { projectId: x.project_id, search: x.search }),
+  }),
+  tool({
+    shows: true,
+    def: { name: 'list_session_plans', description: 'Your own saved session plans (your plan library: name, description, parts and polls, when updated) and, for every group session, the saved plan it was started from: which of your plans have been used, for which sessions, which sessions came from a plan not in your library (another person’s, shown by name only) and which were not started from a saved plan. Other coaches’ plan libraries are not readable.', input_schema: { type: 'object', properties: {} } },
+    schema: z.object({}),
+    run: (ctx) => team.sessionPlans(ctx),
   }),
   tool({
     shows: true,
