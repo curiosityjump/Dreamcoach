@@ -10,7 +10,8 @@
  *    is shown on the KPI page (not private), so kpi_values and kpi_reviews pass it on as their own words; a note
  *    beside a value recorded in a KPI review is not shown on the review page and is not read;
  *  - team projects: the Projects pages' own rules (the realm's projects, done = a done column, the viewer's own day
- *    for "today", target vs deadline from shared/teamDates.ts). Task comments and descriptions are not read;
+ *    for "today", target vs deadline from shared/teamDates.ts). Task comments and descriptions are not read
+ *    (project_tasks gives only how many comments each task has, as the task card counts them);
  *  - groups: groups.listGroups / getGroup as a Director sees them (application notes are not read);
  *  - surveys: admin.listSurveys / getSurvey (who it was sent to and who answered, per org).
  * Nothing here writes to the database.
@@ -27,7 +28,7 @@ import { coachSummary } from '../metrics.ts';
 import { HttpError } from '../commands.ts';
 import { addDays, dueState, IMPORTANCE_WORDS, type DueState } from '../../shared/teamDates.ts';
 import type { Kpi, KpiReview, TaskPriority } from '../../shared/types.ts';
-import { AnalyticsError, FEW_N, currentKpiPeriod, kpiAppRecords, targetRun, earlierMeetingsHint, incompleteCareOccasions, incompleteCareWords, kpiPeriodLabel, loggedEarlyInPeriod, weekdayShort, kpiPeriodOf, MEASURES, MEASURE_KEYS, SMALL_N, dayEnd, dayStart, demo, directory, fmtDay, nowOf, observations, plural, round1, sessionsRunBy, toDay, type Ctx, type ToolOutput } from './analytics.ts';
+import { AnalyticsError, FEW_N, currentKpiPeriod, listWords, kpiAppRecords, targetRun, earlierMeetingsHint, incompleteCareOccasions, incompleteCareWords, kpiPeriodLabel, loggedEarlyInPeriod, weekdayShort, kpiPeriodOf, MEASURES, MEASURE_KEYS, SMALL_N, dayEnd, dayStart, demo, directory, fmtDay, nowOf, observations, plural, round1, sessionsRunBy, toDay, type Ctx, type ToolOutput } from './analytics.ts';
 import { ABOUT_TEXT, dreamTimeline, timelineCell } from './sharedText.ts';
 
 const realmLine = (ctx: Ctx) => (ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)');
@@ -182,7 +183,12 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
   const today = localToday(ctx);
   const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
   // not_seen_since: the line starts on that day (the question's own start, "since 1 Oct"), so its window matches the question.
-  const sinceDay = args.notSeenSince ? toDay(args.notSeenSince, 'not seen since') : null;
+  // A period given with from (ending today) and a not-seen count that is that same period give or take its first day
+  // ("the last six weeks": from 23 Oct and 42 days) is one window: the line starts on the period's first day, so the
+  // result names one first day, not two (23 Oct for the period and 24 Oct for "not seen").
+  const periodSpan = !r.defaulted && r.from && r.to === today ? daysBetween(r.from, today) + 1 : null;
+  const sameWindow = !args.notSeenSince && periodSpan != null && args.notSeenDays != null && Math.abs(Math.round(args.notSeenDays) - periodSpan) <= 1;
+  const sinceDay = args.notSeenSince ? toDay(args.notSeenSince, 'not seen since') : sameWindow ? r.from : null;
   if (sinceDay && sinceDay > today) throw new AnalyticsError(`not_seen_since (${sinceDay}) is after today (${today}).`);
   const days = sinceDay ? Math.max(1, Math.min(365, daysBetween(sinceDay, today) + 1)) : Math.max(1, Math.min(365, Math.round(args.notSeenDays ?? 30)));
   const firstSeenDay = addDays(today, -(days - 1));
@@ -394,7 +400,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
       kind: 'coach_activity', period: { from: r.from, to: r.to, days: periodDays, ...(endsToday ? { words: `the last ${periodDays} calendar days, today included` } : {}), ...(r.defaulted ? { note: 'No start date was given, so this is the 90 days up to the end date.' } : {}) },
       lastOneOnOneBeforePeriod: lastBefore ? { on: lastBefore.day, ...(endsToday ? { daysAgo: lastBefore.daysAgo } : {}), dreamer: lastBefore.dreamer, ranBy: lastBefore.ranBy, ...(lastBefore.justBeforeTheWindow ? { justBeforeTheWindow: true } : {}) } : 'none before this period',
       ...(fromTheDayBefore ? { countedFromTheDayBefore: { ...fromTheDayBefore, words: `The same one-on-one counts if the period started one day earlier, on ${fromTheDayBefore.from} (the day of lastOneOnOneBeforePeriod). When the question’s start was loose (“the last three months”), give both side by side, each with its own start date (“from ${fmtDay(r.from!)}: …; from ${fmtDay(fromTheDayBefore.from)}: …”). Never call a window that leaves out the day N days ago “the last N days”, and never describe the boundary as “N days ago” inside and outside at once.` } } : {}),
-      notSeenDays: days, ...(sinceDay ? { notSeenSince: sinceDay } : {}), notSeenMeans: `active dreamers on the caseload now with no completed one-on-one (with anyone) from ${firstSeenDay} to ${today}: the last ${days} calendar days, today included. lastSessionOn is the day of their last one-on-one, not the last time they were active: call it their "last one-on-one", never "last seen" (ownActivityInTheAppSince gives a later check-in or written entry of their own, answeredASurveySince a later survey answer). Group sessions are not counted here. On the line: a one-on-one exactly ${days} days ago (${addDays(firstSeenDay, -1)}) is outside these days, so it counts here as not seen (justOutsideTheWindow); for "more than ${days} days" it is on the line, not over it. People not active now are not in these counts, but the same line is checked for them (notActiveOnCaseload.noOneOnOneInThoseDays, notActiveAndOverTheLine). For "who has gone more than N days/weeks", name every person on each side with their date and day count (activeNotSeenInDays, activeWithAOneOnOneInThoseDays), and say plainly whether a paused person is over the line, with their day count, before saying they are paused; never just say they are "not counted". Give day counts exactly (daysSince) rather than loose words like "in the last month".`,
+      notSeenDays: days, ...(sinceDay ? { notSeenSince: sinceDay } : {}), notSeenMeans: `active dreamers on the caseload now with no completed one-on-one (with anyone) from ${firstSeenDay} to ${today}: ${sinceDay ? `${days} calendar days, both ends included, starting on the period’s own first day; give this window once, as ${fmtDay(firstSeenDay)} to ${fmtDay(today)}` : `the last ${days} calendar days, today included`}. lastSessionOn is the day of their last one-on-one, not the last time they were active: call it their "last one-on-one", never "last seen" (ownActivityInTheAppSince gives a later check-in or written entry of their own, answeredASurveySince a later survey answer). Group sessions are not counted here. On the line: a one-on-one exactly ${days} days ago (${addDays(firstSeenDay, -1)}) is outside these days, so it counts here as not seen (justOutsideTheWindow); for "more than ${days} days" it is on the line, not over it. People not active now are not in these counts, but the same line is checked for them (notActiveOnCaseload.noOneOnOneInThoseDays, notActiveAndOverTheLine). For "who has gone more than N days/weeks", name every person on each side with their date and day count (activeNotSeenInDays, activeWithAOneOnOneInThoseDays), and say plainly whether a paused person is over the line, with their day count, before saying they are paused; never just say they are "not counted". Give day counts exactly (daysSince) rather than loose words like "in the last month".`,
       ...(everyoneSorted.length ? {
         lastOneOnOneOfEveryoneOnACaseload: {
           people: everyoneSorted.slice(0, 60),
@@ -894,16 +900,18 @@ interface TaskInfo {
   id: number; title: string; projectId: number; project: string; archived: boolean; column: string; columnId: number; done: boolean;
   assigneeId: number | null; assignee: string | null; dueOn: string | null; dueKind: 'target' | 'deadline'; priority: TaskPriority;
   labels: string[]; steps: { done: number; total: number; open: string[]; ticked: string[] }; completedAt: string | null; state: DueState;
+  /** How many comments the task page shows (a count only: what they say is never read). */
+  comments: number;
 }
 const json = <T,>(s: string, fallback: T): T => { try { return JSON.parse(s) as T; } catch { return fallback; } };
 
 /** The realm's tasks as the boards show them. Read only (no checklist ids are written here). */
 function loadTasks(ctx: Ctx, today: string, includeArchived: boolean): TaskInfo[] {
   const rows = ctx.db.prepare(
-    `SELECT t.id, t.title, t.project_id, p.name AS project, p.archived_at, c.name AS col, t.column_id, c.is_done, t.assignee_id, a.name AS assignee, t.due_on, t.due_kind, t.priority, t.labels, t.checklist, t.completed_at
+    `SELECT t.id, t.title, t.project_id, p.name AS project, p.archived_at, c.name AS col, t.column_id, c.is_done, t.assignee_id, a.name AS assignee, t.due_on, t.due_kind, t.priority, t.labels, t.checklist, t.completed_at, (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id) AS comments
      FROM tasks t JOIN projects p ON p.id = t.project_id JOIN project_columns c ON c.id = t.column_id LEFT JOIN users a ON a.id = t.assignee_id
      WHERE p.is_demo = ? ${includeArchived ? '' : 'AND p.archived_at IS NULL'} ORDER BY p.name COLLATE NOCASE, p.id, c.position, t.position, t.id`,
-  ).all(demo(ctx)) as { id: number; title: string; project_id: number; project: string; archived_at: string | null; col: string; column_id: number; is_done: number; assignee_id: number | null; assignee: string | null; due_on: string | null; due_kind: string; priority: TaskPriority; labels: string; checklist: string; completed_at: string | null }[];
+  ).all(demo(ctx)) as { id: number; title: string; project_id: number; project: string; archived_at: string | null; col: string; column_id: number; is_done: number; assignee_id: number | null; assignee: string | null; due_on: string | null; due_kind: string; priority: TaskPriority; labels: string; checklist: string; completed_at: string | null; comments: number }[];
   return rows.map((t) => {
     // Checklist steps as the task card shows them to the Director: each step's text and whether it is ticked.
     const raw = json<{ done?: boolean; text?: string }[]>(t.checklist, []);
@@ -914,7 +922,7 @@ function loadTasks(ctx: Ctx, today: string, includeArchived: boolean): TaskInfo[
     return {
       id: t.id, title: t.title, projectId: t.project_id, project: t.project, archived: !!t.archived_at, column: t.col, columnId: t.column_id, done, assigneeId: t.assignee_id, assignee: t.assignee,
       dueOn: t.due_on, dueKind, priority: t.priority, labels: json<string[]>(t.labels, []), steps: { done: steps.filter((x) => x.done).length, total: steps.length, open: steps.filter((x) => !x.done).map(stepText), ticked: steps.filter((x) => x.done).map(stepText) },
-      completedAt: t.completed_at, state: dueState({ dueOn: t.due_on, dueKind, done }, today),
+      completedAt: t.completed_at, state: dueState({ dueOn: t.due_on, dueKind, done }, today), comments: Number(t.comments) || 0,
     };
   });
 }
@@ -931,6 +939,7 @@ const stepWords = (t: TaskInfo) => (t.steps.total ? `${t.steps.done} of ${t.step
 const BOARD_NOT_WORLD = 'The board shows the team’s tasks and checklist steps, not what has happened in the world: an open task means the task is not marked done, not that the thing itself has not happened. Answer “as far as the board shows” and say which steps are ticked and which are still open.';
 const projectsCaveat = 'Dates follow the Projects pages: a passed target is not overdue (“ready when you are”, it can slide); only a missed deadline is late. “Today” is the Director’s own day, from their browser’s time zone.';
 const projectsData = 'Team projects as the Projects pages show them: each task’s project, column, who it is with, its date and whether that date is a target or a deadline, importance, labels and checklist steps. Done means in a done column. Task descriptions and comments are not read.';
+const projectTasksData = 'Team projects as the Projects pages show them: each task’s project, column, who it is with, its date and whether that date is a target or a deadline, importance, labels, checklist steps, and how many comments it has (as the task card counts them). Done means in a done column. Task descriptions and the words of comments are not read.';
 
 export function projectsOverview(ctx: Ctx, args: { includeArchived?: boolean | null }): ToolOutput {
   const today = localToday(ctx);
@@ -1085,8 +1094,10 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
   const whereItFalls = (t: TaskInfo) => (!t.dueOn ? 'no date'
     : dueTo && t.dueOn > dueTo ? `${plural(dayGap(dueTo, t.dueOn), 'day')} after the window ends (${fmtDay(dueTo)})`
       : dueFrom && t.dueOn < dueFrom ? `${plural(dayGap(t.dueOn, dueFrom), 'day')} before the window starts (${fmtDay(dueFrom)})` : 'inside the dates');
+  const withComments = shown.filter((t) => t.comments > 0);
   const caveats = [
     ...(!hits.length ? ['No task matches this.'] : []),
+    ...(withComments.length ? [`Comments on the task pages (counted here; their words are not read): ${withComments.slice(0, 20).map((t) => `“${t.title}”, ${plural(t.comments, 'comment')}`).join('; ')}${withComments.length > 20 ? `; and ${withComments.length - 20} more tasks with comments` : ''}. Open the task on the Projects page to read them.`] : shown.length ? ['None of these tasks has a comment on its task page.'] : []),
     ...(outsideKinds ? [`Outside these dates, ${plural(outsideKinds.total, 'other open task')} at the same filters: ${outsideWords}.`] : []),
     ...(unassignedOutside.length ? [`Outside these dates, still open with no one assigned: ${unassignedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; ${t.dueOn ? `${t.dueKind === 'deadline' ? 'deadline' : 'target'} ${fmtDay(t.dueOn)}, ${whereItFalls(t)}` : 'no date'}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()})`).join('; ')}${unassignedOutside.length > 10 ? `; and ${unassignedOutside.length - 10} more` : ''}.`] : []),
     ...(missedOutside.length ? [`Outside these dates, still open with a missed deadline: ${missedOutside.slice(0, 10).map((t) => `“${t.title}” (${t.project}; deadline ${fmtDay(t.dueOn!)}; ${IMPORTANCE_WORDS[t.priority].toLowerCase()}; ${t.assignee ? `with ${withWords(t)}` : 'no one assigned'}${tops.get(t.id) ? `; in the top 3 of ${tops.get(t.id)!.join(', ')}` : '; in nobody’s top 3'})`).join('; ')}.`] : []),
@@ -1107,7 +1118,9 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
         dateState: STATE_WORDS[t.state], importance: IMPORTANCE_WORDS[t.priority], labels: t.labels, steps: t.steps.total ? `${t.steps.done} of ${t.steps.total} done` : null,
         ...(t.steps.total && !t.done ? { checklist: { stepsTicked: t.steps.ticked.slice(0, 20), stepsStillOpen: t.steps.open.slice(0, 20) } } : {}),
         inTopThreeOf: tops.get(t.id) ?? [], ...(t.completedAt ? { doneOn: localDay(ctx, t.completedAt) } : {}),
+        comments: t.comments,
       })),
+      commentsMeans: 'comments counts the comments on each task’s page, as the task card counts them. What a comment says, who wrote it and when, and the task’s description, are never read by Ask the data. For “has anyone posted an update”, say how many comments the task has and that Ask the data does not read them, so the Director can read them on the task’s page (Projects); never say or imply there are none when comments is above 0, and never guess what they say. When comments is 0, say there are no comments on the task’s page.',
       ...(assignedAlso ? {
         assignedAtTheseFilters: {
           words: 'The same filters without “no one assigned”: the tasks that ARE with someone. When you say these are covered, name the important ones, who has them and any missed deadline.',
@@ -1121,7 +1134,7 @@ export function projectTasks(ctx: Ctx, args: ProjectTasksArgs): ToolOutput {
       title: 'Project tasks',
       table: { columns: ['Task', 'Project', 'Column', 'With', 'Date', 'Importance', 'Steps', 'In a top 3'], rows: shown.map((t) => [t.title, t.project, t.column, t.assignee ?? 'No one', dateWords(t), IMPORTANCE_WORDS[t.priority], stepWords(t), t.done ? null : (tops.get(t.id)?.join(', ') ?? 'No one’s')]) },
       chart: null,
-      method: { data: projectsData, filters, people: `${plural(hits.length, 'task')} match.`, dates: `Today is ${fmtDay(today)} (the Director’s own day).`, notes: ['“Steps”: checklist steps ticked of all steps on the task, and for an open task the steps still open.', '“In a top 3”: checked against each person’s own top 3 on the Priorities page (a name with #1 means first in that person’s top 3).'] },
+      method: { data: projectTasksData, filters, people: `${plural(hits.length, 'task')} match.`, dates: `Today is ${fmtDay(today)} (the Director’s own day).`, notes: ['“Steps”: checklist steps ticked of all steps on the task, and for an open task the steps still open.', '“In a top 3”: checked against each person’s own top 3 on the Priorities page (a name with #1 means first in that person’s top 3).'] },
       caveats,
     },
   };
@@ -1544,6 +1557,31 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
     const closedRows = rows.filter((x) => x.s.status === 'closed');
     const everyoneOnly = someRows.length && everyoneRows.length ? (() => { const t = tally(everyoneRows); return { surveys: everyoneRows.map((x) => x.s.title), byOrg: t, orderChanges: orderDiffers(t) }; })() : null;
     const closedOnly = closedRows.length && closedRows.length < rows.length ? (() => { const t = tally(closedRows); return { surveys: closedRows.map((x) => x.s.title), leftOut: rows.filter((x) => x.s.status !== 'closed').map((x) => x.s.title), byOrg: t, orderChanges: orderDiffers(t) }; })() : null;
+    // Which org is lowest and highest on each basis, ties kept (8 of 10 and 8 of 10 are level, compared exactly), so
+    // "which org is worst" never names one org where two are level. With a survey still open, closed surveys only is
+    // the fair basis (an open invitation is not missed yet), so it leads.
+    type OrgRate = { org: string; sentTo: number; answered: number };
+    const extremes = (list: OrgRate[]) => {
+      const xs = list.filter((o) => o.sentTo > 0 && o.org !== 'in no org');
+      if (xs.length < 2) return null;
+      const cmp = (a: OrgRate, b: OrgRate) => a.answered * b.sentTo - b.answered * a.sentTo;
+      const lo = xs.reduce((m, o) => (cmp(o, m) < 0 ? o : m)); const hi = xs.reduce((m, o) => (cmp(o, m) > 0 ? o : m));
+      const at = (o: OrgRate) => `${o.answered} of ${o.sentTo}, ${pct(o.answered, o.sentTo)}%`;
+      const lowest = xs.filter((o) => cmp(o, lo) === 0); const highest = xs.filter((o) => cmp(o, hi) === 0);
+      return { lowest: lowest.map((o) => o.org), lowestAt: lowest.map(at), highest: highest.map((o) => o.org), highestAt: highest.map(at), allLevel: cmp(lo, hi) === 0 };
+    };
+    const bases = [
+      ...(closedOnly ? [{ basis: 'closed surveys only', ex: extremes(closedOnly.byOrg) }] : []),
+      { basis: 'all surveys', ex: extremes(allList) },
+      ...(everyoneOnly ? [{ basis: 'surveys sent to everyone only', ex: extremes(everyoneOnly.byOrg) }] : []),
+    ].filter((b): b is { basis: string; ex: NonNullable<ReturnType<typeof extremes>> } => !!b.ex);
+    const tiedWords = (orgs: string[], at: string[]) => (orgs.length === 1 ? `${orgs[0]} (${at[0]})` : `${listWords(orgs)}, tied (${at.map((a, i) => `${orgs[i]} ${a}`).join('; ')})`);
+    const onEvery = (pick: 'lowest' | 'highest') => (bases.length > 1 ? [...new Set(bases[0]!.ex[pick])].filter((o) => bases.every((b) => b.ex[pick].includes(o))) : []);
+    const lowestEverywhere = onEvery('lowest'); const highestEverywhere = onEvery('highest');
+    const extremesWords = bases.length && !bases.every((b) => b.ex.allLevel) ? [
+      `Lowest response rate by org: ${bases.map((b) => `on ${b.basis}, ${tiedWords(b.ex.lowest, b.ex.lowestAt)}`).join('; ')}.${bases.length > 1 && lowestEverywhere.length ? ` ${listWords(lowestEverywhere)} ${lowestEverywhere.length === 1 ? 'is' : 'are'} lowest or tied lowest on every basis.` : ''}`,
+      `Highest: ${bases.map((b) => `on ${b.basis}, ${tiedWords(b.ex.highest, b.ex.highestAt)}`).join('; ')}.${bases.length > 1 && highestEverywhere.length ? ` ${listWords(highestEverywhere)} ${highestEverywhere.length === 1 ? 'is' : 'are'} highest or tied highest on every basis.` : ''}`,
+    ] : [];
     const rateList = (t: { org: string; sentTo: number; answered: number; responseRatePercent: number | null }[]) => t.map((o) => `${o.org} ${o.answered} of ${o.sentTo} (${o.responseRatePercent}%)`).join(', ');
     const basisWords = [
       ...(everyoneOnly ? [`${plural(someRows.length, 'survey')} went only to some people (${someRows.map((x) => `${x.s.title}, sent to ${x.s.recipients}`).join('; ')}), so the per-org figures across all surveys mix different audiences. Counting only the ${plural(everyoneRows.length, 'survey')} sent to everyone in the programme: ${rateList(everyoneOnly.byOrg)}.${everyoneOnly.orderChanges ? ' The order of the orgs is different on that basis.' : ''}`] : []),
@@ -1553,7 +1591,13 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
       surveyAudiences: audiences,
       ...(everyoneOnly ? { byOrgSurveysSentToEveryoneOnly: everyoneOnly } : {}),
       ...(closedOnly ? { byOrgClosedSurveysOnly: closedOnly } : {}),
-      ...(basisWords.length ? { whichSurveysAreCounted: { words: `${basisWords.join(' ')} When you give per-org rates across surveys, say which surveys were counted, give these figures too, and say plainly when the order of the orgs changes.`, personWords: basisWords } } : {}),
+      ...(basisWords.length || extremesWords.length ? { whichSurveysAreCounted: { words: `${basisWords.join(' ')} When you give per-org rates across surveys, say which surveys were counted, give these figures too, and say plainly when the order of the orgs changes.`, personWords: [...basisWords, ...extremesWords] } } : {}),
+      ...(bases.length ? { lowestAndHighestOrg: {
+        byBasis: bases.map((b) => ({ basis: b.basis, lowest: b.ex.lowest, lowestAt: b.ex.lowestAt, highest: b.ex.highest, highestAt: b.ex.highestAt, ...(b.ex.lowest.length > 1 ? { tiedLowest: true } : {}), ...(b.ex.highest.length > 1 ? { tiedHighest: true } : {}), ...(b.ex.allLevel ? { allLevel: true } : {}) })),
+        ...(bases.length > 1 ? { lowestOnEveryBasis: lowestEverywhere, highestOnEveryBasis: highestEverywhere } : {}),
+        leadWith: bases[0]!.basis,
+        words: `For which org is lowest (or “worst at getting surveys back”) or highest, lead with ${bases[0]!.basis}${closedOnly ? ' (a survey still open has not been missed yet, so it is not a fair basis to lead with)' : ''}. When orgs are level on that basis (tiedLowest, tiedHighest), say they are tied and do not pick one. Then give the other bases. Say “lowest or tied lowest on every basis” only from lowestOnEveryBasis; never say “which org comes last changes” when an org is in lowestOnEveryBasis. An invitation to a survey still open that has not been answered yet is not a shortfall or a miss: give it apart, as “not answered yet”.`,
+      } } : {}),
       peopleWhoMissedAny: people, peopleWhoAnsweredEvery: answeredEvery,
       ...(notSent.length ? { orgsNotSentAnySurvey: notSent } : {}),
       ...(rows.length > named.length ? { anonymousSurveysLeftOutOfNames: rows.length - named.length } : {}),
@@ -1726,7 +1770,7 @@ export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | n
       kind: 'one_on_one_gaps', about: ABOUT_NAMES, today,
       people: ordered,
       furthestPastTheirMedian: pastIt.slice(0, 10).map((x) => ({ name: x.name, daysPast: x.daysPastTheirMedianGap, daysSince: x.daysSinceLastOneOnOne, medianEarlierGap: x.medianEarlierGap })),
-      words: `Every ${args.includeCompleted ? '' : 'active or paused '}dreamer${args.coachId != null ? ' on this coach’s caseload' : ''}, ${byName ? 'in order of name (a neutral order: never present it as a ranking)' : 'ordered by how far their current gap is past the median of their own earlier gaps'} (daysPastTheirMedianGap; negative means still inside it). tooLittleHistory: fewer than ${MIN_GAPS_FOR_USUAL} earlier gaps, so no usual gap: give their earlier gaps and days since, and never say they are past what is usual for them. everythingOfTheirOwnSince is everything of their own after their last one-on-one, complete: shared check-ins and written entries, named surveys answered, group sessions they were let in to and applications to a group (each with its count and dates). Give it beside the gap, for paused people too, and when you say what someone has done since, name each kind it lists (a group session too); say \"the only\" or \"nothing else\" only from these counts. ownActivityInTheAppSince and answeredASurveySince are only the latest of their kind, never the whole record. For “who might we lose”, this is current facts, not a prediction: give people in a neutral order (by name), never ranked by risk.`,
+      words: `Every ${args.includeCompleted ? '' : 'active or paused '}dreamer${args.coachId != null ? ' on this coach’s caseload' : ''}, ${byName ? 'in order of name (a neutral order: never present it as a ranking)' : 'ordered by how far their current gap is past the median of their own earlier gaps'} (daysPastTheirMedianGap; negative means still inside it). tooLittleHistory: fewer than ${MIN_GAPS_FOR_USUAL} earlier gaps, so no usual gap: give their earlier gaps and days since, and never say they are past what is usual for them. everythingOfTheirOwnSince is everything of their own after their last one-on-one, complete: shared check-ins and written entries, named surveys answered, group sessions they were let in to and applications to a group (each with its count and dates). Give it beside the gap, for paused people too, and when you say what someone has done since, name each kind it lists (a group session too); say \"the only\" or \"nothing else\" only from these counts. ownActivityInTheAppSince and answeredASurveySince are only the latest of their kind, never the whole record. For “who might we lose”, this is current facts, not a prediction: give people in a neutral order (by name), never ranked by risk, and never pick out the few furthest past their usual gap in a summary or closing paragraph (give daysPastTheirMedianGap for everyone in the list, or for nobody).`,
       caveats,
     },
     display: {
@@ -2245,10 +2289,13 @@ export function sessionPlans(ctx: Ctx): ToolOutput {
       // A session still in progress, as its page shows a Director: who has been let in, who is waiting, which members
       // have not joined, and its polls by state. So "is it running?" is answered from the session itself.
       const polls = live ? livePolls(ctx, r.id) : null;
+      // People who have applied to the group and are not members yet, as the group page lists them for a Director.
+      const applied = live ? (() => { try { return groups.getGroup(ctx.db, ctx.viewer, room.group.id).people.filter((p) => p.status === 'applied').map((p) => ({ name: p.name, appliedOn: localDay(ctx, p.appliedAt) })); } catch (e) { if (e instanceof HttpError) return []; throw e; } })() : [];
       const status = live ? {
         hoursSinceItStarted: hoursOpen(ctx, r.started_at), letInSoFar: room.attendees.filter((x) => x.status === 'approved').length,
         waitingToBeLetIn: room.attendees.filter((x) => x.status === 'requested').map((x) => x.name), membersNotJoinedYet: room.notHere.map((x) => x.name),
         ...(polls ? { polls } : {}),
+        ...(applied.length ? { appliedToTheGroupNotMembersYet: applied } : {}),
       } : null;
       return [{ sessionId: r.id, group: room.group.name, session: room.title || 'Session', on: localDay(ctx, r.started_at), live, plan: room.plan, flow: room.flow, status }];
     } catch (e) { if (e instanceof HttpError) return []; throw e; }
@@ -2273,7 +2320,7 @@ export function sessionPlans(ctx: Ctx): ToolOutput {
   const inProgress = sessions.filter((x) => x.status);
   const statusWords = (x: (typeof sessions)[number]) => {
     const st = x.status!;
-    return `${sessionWords(x)}: started ${plural(st.hoursSinceItStarted, 'hour')} ago and still marked in progress; ${st.letInSoFar ? `${plural(st.letInSoFar, 'person', 'people')} let in so far` : 'nobody let in yet'}${st.waitingToBeLetIn.length ? `; waiting to be let in: ${st.waitingToBeLetIn.join(', ')}` : ''}${st.membersNotJoinedYet.length ? `; members who have not joined it: ${st.membersNotJoinedYet.join(', ')}` : ''}.${st.polls ? pollWords(st.polls) : ''}`;
+    return `${sessionWords(x)}: started ${plural(st.hoursSinceItStarted, 'hour')} ago and still marked in progress; ${st.letInSoFar ? `${plural(st.letInSoFar, 'person', 'people')} let in so far` : 'nobody let in yet'}${st.waitingToBeLetIn.length ? `; waiting to be let in: ${st.waitingToBeLetIn.join(', ')}` : ''}${st.membersNotJoinedYet.length ? `; members who have not joined it: ${st.membersNotJoinedYet.join(', ')}` : ''}.${st.polls ? pollWords(st.polls) : ''}${st.appliedToTheGroupNotMembersYet?.length ? ` Applied to the group, not members yet: ${st.appliedToTheGroupNotMembersYet.map((a) => `${a.name} (applied ${fmtDay(a.appliedOn)})`).join(', ')}; letting them in is the facilitator’s decision.` : ''}`;
   };
   const noPlan = sessions.filter((x) => !x.plan);
   const unused = plans.filter((p) => !p.sessionsStartedFromIt.length);
@@ -2291,9 +2338,9 @@ export function sessionPlans(ctx: Ctx): ToolOutput {
     forModel: {
       kind: 'session_plans', about: ABOUT_NAMES, yourPlans: plans, unusedPlans: unused.map((p) => p.name.text),
       sessionsFromPlansNotInYourLibrary: others.map(([name, list]) => ({ planName: name, sessions: list.map((x) => ({ group: x.group, session: x.session, on: x.on })) })),
-      ...(others.length ? { notInYourLibraryMeans: 'Only the plan’s name is kept with the session: it may be another person’s saved plan or one deleted since (possibly the asker’s own), and which cannot be read. So for “was it started from one of my plans?” say “not from any plan in your library now”, never a flat no, and do not guess whose plan it is or why. The session’s parts cannot be compared with any of your plans either.' } : {}),
+      ...(others.length ? { notInYourLibraryMeans: 'Only the plan’s name is kept with the session: it may be another person’s saved plan or one deleted since (possibly the asker’s own), and which cannot be read. So for “was it started from one of my plans?” say “not from any plan in your library now”, never a flat no, and do not guess whose plan it is or why; say only that whose it was cannot be read here (the caveat’s words), without listing possibilities of your own. The session’s parts cannot be compared with any of your plans either.' } : {}),
       ...(fromStarter.length ? { sessionsFromReadyMadePlans: fromStarter.map((x) => ({ group: x.group, session: x.session, on: x.on, readyMadePlan: x.plan!.name })) } : {}),
-      ...(inProgress.length ? { sessionsInProgress: inProgress.map((x) => ({ group: x.group, session: x.session, on: x.on, ...x.status!, words: 'Give its status as the app records it (still marked in progress after this many hours, who is let in, who has not joined, polls not opened); do not guess why it is still open and do not describe it as a meeting happening now.' })) } : {}),
+      ...(inProgress.length ? { sessionsInProgress: inProgress.map((x) => ({ group: x.group, session: x.session, on: x.on, ...x.status!, words: 'Give its status only as the app records it: still marked in progress since its start day (on), how many are let in, who has not joined, its polls not opened yet, and anyone who has applied to the group (appliedToTheGroupNotMembersYet, with the day they applied, not members yet). Say how long from that day (“since 3 Dec”) or as “more than N hours” from hoursSinceItStarted (a whole number of hours, rounded down), never a rounded count of your own. Do not say whether the meeting happened or not (never “it has not actually happened”), do not guess why it is still open, and do not describe it as a meeting happening now.' })) } : {}),
       sessionsNotStartedFromASavedPlan: noPlan.map((x) => ({ group: x.group, session: x.session, on: x.on })),
       readyMadePlans: lib.starters.map((x) => x.name),
       caveats,

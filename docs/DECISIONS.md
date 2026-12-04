@@ -818,7 +818,10 @@ The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd
     "ready when you are", never "overdue"; only a missed deadline is called missed (#93). Importance
     is named as on the board (Nice to have, Normal, Important, Critical). Task titles, who has them,
     dates, labels, steps done, top 3s and ideas for later are sent; task descriptions and comments
-    are not read. Archived projects are left out unless asked for.
+    are not read. Archived projects are left out unless asked for. Round 20: `project_tasks` sends how many comments each task has (the count the
+    task card shows), never what they say, so "has anyone posted an update?" is answered with
+    "this task has 1 comment, which Ask the data does not read; open the task" rather than
+    implying there are none.
 111. **Groups and survey response rates.** `groups_overview` gives members, applications waiting
     (a count; their notes are not read), sessions held, attendance and wrap-up ratings per session
     and overall. `survey_response_rates` gives, per sent survey, how many it was sent to and how

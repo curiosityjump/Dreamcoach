@@ -212,7 +212,9 @@ test('r19q17: from joining the group, who rose, stayed level and fell; lead with
   const j = m(out).fromJoiningTheGroup.rows.find((x: any) => x.name === 'Dream Accelerator: Fixture cohort');
   // Let in 25 Apr: Zed 6 (15 Apr) to 9, Yara 5 (20 Apr; the private 10 on 25 Apr is not read) to 5, Xan 6 (10 Mar) to 4.
   assert.deepEqual([j.people, j.meanAtStart, j.meanAtEnd, j.meanChange], [3, 5.67, 6, 0.33]);
-  assert.deepEqual(j.eachPerson, { rose: ['Zed Alphason'], level: ['Yara Betancourt'], fell: [{ name: 'Xan Gammage', from: 6, to: 4, change: -2 }] });
+  // Round 20: each person's own start, end and change on this basis too (let in on 25 Apr: Zed 6 on 15 Apr to 9; Yara 5
+  // on 20 Apr to 5; Xan 6 on 10 Mar to 4).
+  assert.deepEqual(j.eachPerson, { rose: ['Zed Alphason'], level: ['Yara Betancourt'], fell: [{ name: 'Xan Gammage', from: 6, to: 4, change: -2 }], people: [{ name: 'Zed Alphason', joinedOn: '2026-04-25', from: 6, to: 9, change: 3 }, { name: 'Yara Betancourt', joinedOn: '2026-04-25', from: 5, to: 5, change: 0 }, { name: 'Xan Gammage', joinedOn: '2026-04-25', from: 6, to: 4, change: -2 }] });
   assert.match(m(out).fromJoiningTheGroup.words, /lead with these figures and give the first-value figures \(the table rows\) second/);
   const d = plainForPerson(out);
   assert.ok(d.method.notes.some((n: string) => n.includes('Dream Accelerator: Fixture cohort 5.67 to 6.00 (+0.33, 3 people), 1 rose, 1 level (Yara Betancourt), 1 fell (Xan Gammage 6.00 to 4.00)') && n.includes('The day someone joined is the day they were let into the group')), d.method.notes.join(' | '));

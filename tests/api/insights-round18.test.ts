@@ -118,10 +118,11 @@ test('r18q05: the app’s first one-on-one is set beside the logged values that 
   const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
   const o = m(out).firstOneOnOnesInTheApp;
   // Joined since 1 Sep: only R18 Newcomer (3 Oct), first one-on-one 15 Oct = 12 days, the only first one in October.
-  // Values that may cover October: 10 (2 Oct, logged in October) and 9 (1 Nov, in the first days of November).
-  assert.deepEqual(o.setBesideTheLoggedValues, [{ name: 'R18 Newcomer', period: 'Oct 2026', daysToFirstOneOnOne: 12, loggedValuesThatMayCoverIt: [{ on: '2026-10-02', value: 10 }, { on: '2026-11-01', value: 9 }], agrees: false }]);
+  // Values that may cover October: 9 (1 Nov, in the first days of November). The 10 logged on 2 Oct came before the
+  // first one-on-one (15 Oct) and before R18 Newcomer joined (3 Oct), so it cannot include it (round 20).
+  assert.deepEqual(o.setBesideTheLoggedValues, [{ name: 'R18 Newcomer', period: 'Oct 2026', daysToFirstOneOnOne: 12, loggedValuesThatMayCoverIt: [{ on: '2026-11-01', value: 9 }], agrees: false }]);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('R18 Newcomer’s first one-on-one, 12 days after joining, is the only one in Oct 2026; the logged values that may cover it (10 days on 2 Oct 2026, 9 days on 1 Nov 2026) are not that figure, so the app does not confirm them.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('R18 Newcomer’s first one-on-one, 12 days after joining, is the only one in the app in Oct 2026. The value logged after it that may cover that month (9 days on 1 Nov 2026) is a different figure. What a logged value counts is not recorded, and one person’s figure can neither confirm nor rule out a figure logged for the month.'), d.caveats.join(' | '));
   assert.ok(d.caveats.includes('The app’s figures cover only dreamers on Ben Diaz’s caseload now; the logged values are self-logged and are not checked by the app.'));
   assert.match(m(out).firstOneOnOnesInTheApp.words, /give no reason for a difference/);
 
