@@ -201,7 +201,7 @@ test('groups_overview: a live session is in progress with nobody let in, where a
   const one = run(ctx, 'groups_overview', { group_id: circle });
   const g = m(one);
   assert.deepEqual([g.group.now, g.group.description], ['a session is in progress now', { text: 'Six sessions, now finished.' }]);
-  assert.deepEqual(g.sessions.find((s: any) => s.title === 'Live R3').inProgressNow, { letInSoFar: 0, membersNotJoinedYet: ['Yara Betancourt', 'Zed Alphason'], waitingToBeLetIn: [], membersNotThereMeans: 'the session is still going, so they may still join: membersNotJoinedYet have not asked to join (not waiting); only waitingToBeLetIn are waiting to be let in' });
+  assert.deepEqual(g.sessions.find((s: any) => s.title === 'Live R3').inProgressNow, { hoursSinceItStarted: 1, letInSoFar: 0, membersNotJoinedYet: ['Yara Betancourt', 'Zed Alphason'], waitingToBeLetIn: [], membersNotThereMeans: 'the session is still going, so they may still join: membersNotJoinedYet have not asked to join (not waiting); only waitingToBeLetIn are waiting to be let in' });
   assert.deepEqual(one.display!.table.rows.find((x) => x[0] === 'Live R3')!.slice(0, 4), ['Live R3', '1 Jul 2026', 0, 'In progress; not joined yet: Yara Betancourt, Zed Alphason']);
   assert.match(one.display!.caveats.join(' '), /Live R3 \(started 1 Jul 2026\) is in progress, so its figures can still change: nobody has been let in yet, and members not there may still join\./);
   const all = m(run(ctx, 'groups_overview', {}));

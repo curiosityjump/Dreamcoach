@@ -132,7 +132,7 @@ test('KPIs: whether the app records what a KPI counts at all (r14q06)', () => {
   assert.equal(a.kpiAppRecords('Group sessions facilitated', 'Dream Circle and Accelerator sessions I ran this month.')!.recordedInTheApp, 'group sessions');
   assert.equal(a.kpiAppRecords('Dreamers checked in this month', 'Share of my dreamers who have checked in at least once this month.')!.recordedInTheApp, 'self check-ins and sessions');
   assert.equal(a.kpiAppRecords('Dream Team KPI reviews held', 'Reviews completed with coaches this quarter.')!.recordedInTheApp, 'KPI reviews');
-  assert.equal(a.kpiAppRecords('Days to first session', 'Average days from a dreamer joining to their first session with me.')!.recordedInTheApp, 'one-on-ones');
+  assert.equal(a.kpiAppRecords('Days to first session', 'Average days from a dreamer joining to their first session with me.')!.recordedInTheApp, 'first one-on-ones');
   assert.equal(a.kpiAppRecords('New orgs onboarded', 'Orgs that started their first dreamers this quarter.'), null);
   const out = run(ctx, 'kpi_values', { kpi_id: ids.shadowed });
   const r = m(out);

@@ -133,8 +133,8 @@ test('groups_overview: a session in progress is not counted as held; few ratings
   const g = m(out).groups[0];
   // Ended: Kick-off 2, Midpoint 0, Finish line 4 (with Wilhelmina) → 6 / 3 = 2. Counting the live one would give 1.5.
   assert.deepEqual([g.sessionsHeld, g.averageAttendance, g.wrapUpRatings, g.averageWrapUpRating], [3, 2, 5, 7.6]);
-  assert.deepEqual(g.sessionInProgressNow, [{ title: 'Live now', startedOn: '2026-07-01', letInSoFar: 0 }]);
-  assert.deepEqual(out.display!.table.rows[0], ['Dream Accelerator: Fixture cohort', 'Ana Cruz', 5, '3 (+1 in progress now)', 2, 7.6]);
+  assert.deepEqual(g.sessionInProgressNow, [{ title: 'Live now', startedOn: '2026-07-01', hoursSinceItStarted: 2, letInSoFar: 0 }]);
+  assert.deepEqual(out.display!.table.rows[0], ['Dream Accelerator: Fixture cohort', 'Ana Cruz', 5, 'No', '3 (+1 in progress now)', 2, 7.6]);
   assert.match(out.display!.caveats.join(' | '), /Dream Accelerator: Fixture cohort: Live now \(started 1 Jul 2026\) is in progress now, so it is not counted in Sessions or attendance yet \(nobody let in yet\)/);
   // One session read, with 2 ratings (Zed 6, Yara 8): small numbers, said with the counts.
   const kickOff = run(ctx, 'group_session_feedback', { group_id: f.group, session_id: f.sessions[0] });
@@ -213,11 +213,12 @@ test('measure_change: two decimals for every row when one would not add up; leav
 test('person_measure_history: where each value came from, and the time of two values on one day (r5q18)', () => {
   const zed = m(run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'care_average' }));
   // 5 Mar: self check-in 4, 6, 8, 6 = 6. 5 May: one-on-one, 8, 8, 8, 8 = 8, recorded by Ana Cruz.
-  assert.deepEqual(zed.history, [{ on: '2026-03-05', value: 6, from: 'self check-in' }, { on: '2026-05-05', value: 8, from: 'one-on-one, recorded by Ana Cruz' }]);
+  // The 5 Mar check-in carries Zed’s shared reflection (the private one never loads).
+  assert.deepEqual(zed.history, [{ on: '2026-03-05', value: 6, from: 'self check-in', wordsWrittenWithIt: [{ by: 'their own words', text: 'CHECKIN-REFLECTION-SHARED' }] }, { on: '2026-05-05', value: 8, from: 'one-on-one, recorded by Ana Cruz' }]);
   assert.deepEqual({ ...zed.valuesFrom, words: undefined }, { selfCheckIns: 1, recordedInOneOnOnes: 1, words: undefined });
   const w = run(ctx, 'person_measure_history', { dreamer_id: f.d[3], measure: 'satisfaction' });
   assert.deepEqual(m(w).history, [
-    { on: '2026-02-01', value: 8, from: 'one-on-one, recorded by Ana Cruz' },
+    { on: '2026-02-01', value: 8, from: 'one-on-one, recorded by Ana Cruz', wordsWrittenWithIt: [{ by: 'their own words', text: 'NOTE-ON-SHARED-RATING', area: 'Satisfaction' }] },
     { on: '2026-06-15', time: '09:00 UTC', value: 6, from: 'self check-in' },
     { on: '2026-06-15', time: '18:00 UTC', value: 8, from: 'self check-in' },
   ]);

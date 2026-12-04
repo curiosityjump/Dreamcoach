@@ -250,7 +250,7 @@ test('team_workload: the tasks behind “due in 7 days” and each person’s op
   assert.equal(p('Ben Diaz').openTasks, undefined);
   assert.match(r.comparingPeople, /do not confirm, dispute or size the question’s words/);
   assert.match(r.openTasksMeans, /name a deadline in it/);
-  assert.ok(out.display!.caveats.some((c) => c.startsWith('Dated in the next 7 days (4 Dec 2026 to 10 Dec 2026): ') && c.includes('“Book the room” (R9 project; Deadline 5 Dec 2026; important; steps 1 of 2 (open: Pay the deposit); with Ana Cruz)') && c.includes('“Draft program” (R9 project; Target 8 Dec 2026; normal; with Dana Fixture)')), out.display!.caveats.join(' | '));
+  assert.ok(out.display!.caveats.some((c) => c.startsWith('Dated in the next 7 days (4 Dec 2026 to 10 Dec 2026): ') && c.includes('“Book the room” (R9 project; Deadline 5 Dec 2026; important; checklist steps of this task: 1 of 2 (open: Pay the deposit); with Ana Cruz)') && c.includes('“Draft program” (R9 project; Target 8 Dec 2026; normal; with Dana Fixture)')), out.display!.caveats.join(' | '));
 });
 
 test('project_tasks: a dated window names the missed deadlines outside it (r9q11)', () => {

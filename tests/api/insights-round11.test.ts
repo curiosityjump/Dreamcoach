@@ -269,7 +269,7 @@ test('count_activity: someone who joined after the period is not among those wit
   assert.deepEqual(r.peopleWithNoneNotActiveNow, [{ name: 'Yara Betancourt', status: 'paused' }]);
   assert.deepEqual([r.joinedAfterThisPeriod, r.peopleInTheProgrammeDuringThePeriod, r.peopleInCohort], [[{ name: 'R11 Late', joinedOn: '2026-12-03' }], 4, 5]);
   assert.equal(out.display!.method.people, '1 person with at least one, of 4 in this group during this period (R11 Late joined 3 Dec 2026, after it).');
-  assert.deepEqual(out.display!.method.notes, ['By person: Zed Alphason 1 (10 Nov 2026).', 'None in this period: Wilhelmina Deltoro, Xan Gammage, Yara Betancourt (paused).', 'Not in the programme yet in this period: R11 Late (joined 3 Dec 2026).']);
+  assert.deepEqual(out.display!.method.notes, ['By person: Zed Alphason 1 (10 Nov 2026).', 'Without Yara Betancourt (paused): 1 of 3 (33.3%); counting one-on-ones and group sessions too, 1 of 3 (33.3%).', 'None in this period: Wilhelmina Deltoro, Xan Gammage, Yara Betancourt (paused).', 'Not in the programme yet in this period: R11 Late (joined 3 Dec 2026).']);
   // With no end date, nobody joined "after" it.
   const open = m(run(ctx, 'count_activity', { kind: 'self_check_ins', cohort: { org_id: f.org1 }, from: '2026-11-01' }));
   assert.equal(open.joinedAfterThisPeriod, undefined);

@@ -210,7 +210,7 @@ test('team_ideas filtered to a project with no ideas still names the project (r6
 test('groups_overview: all groups together with pooled ratings; exact session averages; earlier meetings not recorded (r6q12, r6q13)', () => {
   const out = run(ctx, 'groups_overview', {});
   assert.deepEqual({ ...m(out).acrossAllGroups, meaning: undefined }, { groups: 2, sessionsHeld: 5, attendances: 11, averageAttendancePerSession: 2.2, wrapUpRatings: 11, averageWrapUpRating: 7.45, meaning: undefined });
-  assert.deepEqual(out.display!.table.rows.at(-1), ['All groups', null, null, 5, 2.2, 7.45]);
+  assert.deepEqual(out.display!.table.rows.at(-1), ['All groups', null, null, null, 5, 2.2, 7.45]);
   assert.match(out.display!.method.notes.join(' '), /“All groups”: 5 sessions held, 11 attendances in all, and the mean of all 11 ratings given \(not the mean of the group averages\)\./);
   const hint = 'Thursday Circle’s earliest session recorded in Dream Coach is titled “Circle 5”, so it probably met before that without those meetings being recorded here. Say “2 sessions are recorded”, never that the group has met only 2 times.';
   assert.ok(out.display!.caveats.includes(hint));
