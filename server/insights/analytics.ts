@@ -328,6 +328,40 @@ type ObsMap = Map<number, Obs[]>;
 /** One occasion: one coaching session, one check-in, or (for an entry in neither) one moment. */
 const occasionKey = (r: { sessionId: number | null; checkInId: number | null; occurredAt: string }) => (r.sessionId != null ? `s${r.sessionId}` : r.checkInId != null ? `c${r.checkInId}` : `t${r.occurredAt}`);
 
+/** One person's CARE occasions (one session or one check-in each), with the areas rated (and shared) in each, oldest first. */
+function careOccasions(ctx: Ctx, p: Person, source: Source = 'any', sessionIds: Set<number> | null = null) {
+  const care = new Set<string>(CARE_CATEGORIES);
+  const occasions = new Map<string, { at: string; vals: Map<string, number>; source: 'session' | 'self'; by: string }>();
+  for (const r of q.listRatings(ctx.db, staffScope(ctx.viewer, p.dreamerId))) {
+    if (!care.has(r.category) || !(source === 'any' || r.source === source) || (sessionIds && (r.sessionId == null || !sessionIds.has(r.sessionId)))) continue;
+    const key = occasionKey(r);
+    const o = occasions.get(key) ?? { at: r.occurredAt, vals: new Map(), source: r.source, by: r.recordedBy.name };
+    o.vals.set(r.category, r.value);
+    if (r.occurredAt > o.at) o.at = r.occurredAt;
+    occasions.set(key, o);
+  }
+  return [...occasions.values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/**
+ * The occasions on which only some of the four CARE areas were rated (and shared): they have no CARE average, so the
+ * CARE average leaves them out, while each area's own rating still counts under that area.
+ */
+export function incompleteCareOccasions(ctx: Ctx, p: Person, source: Source = 'any'): { at: string; source: 'session' | 'self'; by: string; areasRated: string[]; areasNotRated: string[] }[] {
+  return careOccasions(ctx, p, source).filter((o) => o.vals.size < CARE_CATEGORIES.length).map((o) => ({
+    at: o.at, source: o.source, by: o.by,
+    areasRated: CARE_CATEGORIES.filter((c) => o.vals.has(c)).map((c) => MEASURES[c].label),
+    areasNotRated: CARE_CATEGORIES.filter((c) => !o.vals.has(c)).map((c) => MEASURES[c].label),
+  }));
+}
+
+/** "1 self check-in (3 Jun 2026) rated only 3 of the 4 CARE areas (...)": why some occasions have no CARE average. */
+export function incompleteCareWords(list: ReturnType<typeof incompleteCareOccasions>, day: (iso: string) => string = (iso) => iso.slice(0, 10)): string | null {
+  if (!list.length) return null;
+  const what = (o: (typeof list)[number]) => `${o.source === 'self' ? 'a self check-in' : `a one-on-one (recorded by ${o.by})`} on ${fmtDay(day(o.at))} rated only ${o.areasRated.length} of the 4 CARE areas (${o.areasRated.join(', ')}; not ${o.areasNotRated.join(', ')})`;
+  return `${list.length === 1 ? 'One occasion has' : `${list.length} occasions have`} no CARE average because not all four areas were rated: ${list.slice(0, 6).map(what).join('; ')}${list.length > 6 ? `; and ${list.length - 6} more` : ''}. Their area ratings still count under each area.`;
+}
+
 export function observations(ctx: Ctx, measure: MeasureKey, people: Person[], source: Source = 'any', group: GroupInfo | null = null, sessionIds: Set<number> | null = null): ObsMap {
   if (sessionIds && measure === 'group_session_rating') throw new AnalyticsError('Group session ratings are not given in one-on-ones, so they cannot be read "by who ran the session". Use coach_activity for the ratings of the group sessions each coach facilitated.');
   const out: ObsMap = new Map(people.map((p) => [p.dreamerId, []]));
@@ -341,20 +375,9 @@ export function observations(ctx: Ctx, measure: MeasureKey, people: Person[], so
       for (const r of q.listRatings(ctx.db, scopeOf(p), { category: measure as RatingCategory })) if (fromSource(r.source) && inSessions(r.sessionId)) out.get(p.dreamerId)!.push({ at: r.occurredAt, value: r.value, source: r.source, by: r.recordedBy.name });
     }
   } else if (measure === 'care_average') {
-    const care = new Set<string>(CARE_CATEGORIES);
     for (const p of people) {
-      // One occasion = one session or one check-in. It counts when all four areas were rated (and shared) in it.
-      const occasions = new Map<string, { at: string; vals: Map<string, number>; source: 'session' | 'self'; by: string }>();
-      for (const r of q.listRatings(ctx.db, scopeOf(p))) {
-        if (!care.has(r.category) || !fromSource(r.source) || !inSessions(r.sessionId)) continue;
-        const key = occasionKey(r);
-        const o = occasions.get(key) ?? { at: r.occurredAt, vals: new Map(), source: r.source, by: r.recordedBy.name };
-        o.vals.set(r.category, r.value);
-        if (r.occurredAt > o.at) o.at = r.occurredAt;
-        occasions.set(key, o);
-      }
       const list = out.get(p.dreamerId)!;
-      for (const o of occasions.values()) if (o.vals.size === CARE_CATEGORIES.length) list.push({ at: o.at, value: [...o.vals.values()].reduce((a, b) => a + b, 0) / CARE_CATEGORIES.length, source: o.source, by: o.by });
+      for (const o of careOccasions(ctx, p, source, sessionIds)) if (o.vals.size === CARE_CATEGORIES.length) list.push({ at: o.at, value: [...o.vals.values()].reduce((a, b) => a + b, 0) / CARE_CATEGORIES.length, source: o.source, by: o.by });
       list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     }
   } else if (measure === 'dream_progress') {
@@ -717,8 +740,12 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
     : rises === 0 && dips === 0 ? 'the same at every value'
     : `went up ${plural(rises, 'time')} and down ${plural(dips, 'time')} along the way`;
   const unit = MEASURES[m].unit;
+  // Occasions with only some CARE areas rated have no CARE average: said, so "none from their own check-ins" has its reason.
+  const incomplete = m === 'care_average' ? incompleteCareOccasions(ctx, p, source).filter((o) => (!from || o.at >= dayStart(from)) && (!to || o.at <= dayEnd(to))) : [];
+  const incompleteWords = incompleteCareWords(incomplete);
   const caveats = [
     ...(!values.length ? [`${p.name} has no shared ${MEASURES[m].label.toLowerCase()} value${from || to ? ' in this period' : ''}.`] : []),
+    ...(incompleteWords ? [incompleteWords] : []),
     ...(values.length === 1 ? ['Only one value, so no change can be described.'] : []),
     ...(all.length > list.length ? [`Only the latest ${MAX_HISTORY} values are listed.`] : []),
     'One person’s own values: read them as their story, not a pattern for a group.',
@@ -729,6 +756,7 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
       first, latest, change: first && latest && values.length >= 2 ? r2(latest.value - first.value) : null, lowest: values.length ? Math.min(...values.map((v) => v.value)) : null, highest: values.length ? Math.max(...values.map((v) => v.value)) : null,
       stepsUp: rises, stepsDown: dips, stepsSame: steps.length - rises - dips, path,
       ...(m !== 'group_session_rating' ? { valuesFrom: { ...bySource, words: 'Each value in history says where it came from (from): the dreamer’s own self check-in, or a one-on-one, where the coach named recorded it. When you describe their values, say which came from their own check-ins and which were recorded in one-on-ones.' } } : {}),
+      ...(incomplete.length ? { occasionsWithoutACareAverage: { count: incomplete.length, occasions: incomplete.map((o) => ({ on: o.at.slice(0, 10), from: o.source === 'self' ? 'self check-in' : `one-on-one, recorded by ${o.by}`, areasRated: o.areasRated, areasNotRated: o.areasNotRated })), words: 'These occasions rated only some of the four CARE areas, so they have no CARE average and are not among the values. When you say how many CARE averages came from check-ins or one-on-ones, say why any are missing (for example: their one self check-in rated only 3 of the 4 areas, so it has no CARE average; its area ratings count under each area).' } } : {}),
       history: values, caveats,
     },
     display: {
@@ -909,6 +937,10 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const rest = pairs.filter((x) => !shortNames.has(x.p.name));
     const withoutShort = short.length && rest.length ? { people: rest.length, meanChange: Math.round(exact(rest.map((x) => x.end.value - x.start.value))! * 100) / 100 } : null;
     const src = sourcesOf(pairs.flatMap((x) => [x.start, x.end]));
+    // valuesFrom counts only the first and latest values compared; the self check-ins among every value these people
+    // have are given beside it, so neither count is read as the other.
+    const allUsed = pairs.flatMap((x) => obs.get(x.p.dreamerId)!);
+    const srcAll = sourcesOf(allUsed);
     // The same row without anyone who is not active now (a paused dreamer), so "without Victor" has an exact figure.
     const inactiveIds = new Set(cohort.people.filter((p) => (status.get(p.dreamerId)?.status ?? 'active') !== 'active').map((p) => p.dreamerId));
     const activePairs = pairs.filter((x) => !inactiveIds.has(x.p.dreamerId));
@@ -925,7 +957,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
         ...(typical != null ? { typicalDaysFromFirstToLatest: typical } : {}), ...(short.length ? { shortSpans: short } : {}),
         ...(spans.length >= 2 ? { spanRange: (() => { const o = [...spans].sort((a2, b2) => a2.days - b2.days); return { shortest: { name: o[0]!.name, days: o[0]!.days }, longest: { name: o[o.length - 1]!.name, days: o[o.length - 1]!.days } }; })() } : {}),
         ...(withoutNotActive ? { withoutThoseNotActiveNow: { ...withoutNotActive, words: 'The same row with the people who are not active now left out, to 2 decimals: quote it as given when asked for the figure without them.' } } : {}),
-        ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { valuesFrom: src } : {}),
+        ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { valuesFrom: src, valuesFromCovers: `only the ${plural(pairs.length * 2, 'first and latest value')} compared (each person’s first and latest), not every value these people have` } : {}),
+        ...(srcAll ? { everyValueOfThesePeople: { values: allUsed.length, ...srcAll } } : {}),
       } as Record<string, unknown>,
     };
   });
@@ -1087,11 +1120,11 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     forModel: {
       measure: m, scale: scaleText(m), by: args.by, ...(basis ? { byCoach: basis === 'sessions_run' ? 'by who ran the session' : 'by current caseload' } : {}), mode,
       ...(args.by === 'group' ? { about: `${ABOUT_TEXT_SHORT} A group is never marked finished in the app: say it has finished only when its description says so; otherwise say when it last met.` } : {}),
-      valuesFromMeans: 'recordedByACoachInAOneOnOne: rated in a coaching session and recorded by the coach; selfCheckIns: the dreamer’s own check-in. Say who gave a value only from these counts.',
+      valuesFromMeans: `recordedByACoachInAOneOnOne: rated in a coaching session and recorded by the coach; selfCheckIns: the dreamer’s own check-in. Say who gave a value only from these counts.${mode !== 'latest' ? ' In this comparison valuesFrom counts only the first and latest values compared (valuesFromCovers), not every value: say so when you give it (“of the 22 first and latest values compared, 1 was a self check-in”), and use everyValueOfThesePeople for all their values. A count of where values came from must always name what it counts.' : ''}`,
       ...(twoDp ? { precision: 'Every row is given to 2 decimals: quote start, end and change exactly as given. Two changes that differ in the second decimal are close, not the same; give both figures.' } : {}),
       ...(tiesAtOneDecimal.length ? { closeButNotTheSame: tiesAtOneDecimal } : {}),
       ...(sameChange.length ? { sameChange: sameChange.map((x) => ({ rows: x.rows, change: fv(r2(x.change)), words: 'These rows’ mean changes are exactly equal: say they are level (the same change), never that one is higher or that they are close but not the same.' })) } : {}),
-      ...(roundedApart.length ? { startAndEndRoundedSeparately: { rows: roundedApart, words: 'For these rows the start and end are each rounded to 2 decimals, so they can differ from the change by 0.01. Quote the change as given (it is the exact mean change, rounded once); do not work it out from start and end.' } } : {}),
+      ...(roundedApart.length ? { startAndEndRoundedSeparately: { rows: roundedApart, words: 'For these rows the start and end are each rounded to 2 decimals, so they can differ from the change by 0.01. Quote the change as given (it is the exact mean change, rounded once); do not work it out from start and end. When you give a start and end for one of these rows in your answer, add a short note in the same sentence that they are rounded separately, so they can be 0.01 away from the change (“from 6.33 to 7.67, a change of +1.33; each is rounded on its own”).' } } : {}),
       spansMean: 'How long people’s first-to-latest spans run: quote only typicalDaysFromFirstToLatest, spanRange (shortest and longest, with names) and shortSpans as given; never give a range of days of your own.',
       ...(highestSmall ? { highestIsASmallGroup: { ...highestSmall, words: 'everyRowIsSmall' in highestSmall ? EVERY_ROW_SMALL_WORDS : 'The highest figure belongs to a row too small to compare. If the question asks which is highest or most, say so plainly in your first paragraph (its figure, and that it is too few people to compare), then name the highest among the rows large enough to compare.' } } : {}),
       ...(lowestSmall ? { lowestIsASmallGroup: { ...lowestSmall, words: 'everyRowIsSmall' in lowestSmall ? EVERY_ROW_SMALL_WORDS : 'The lowest figure belongs to a row too small to compare. If the question asks which is lowest or least, say so plainly in your first paragraph, then name the lowest among the rows large enough to compare.' } } : {}),
@@ -1110,7 +1143,9 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
         people: 'Counted per row: people with a value, of people in that row’s group.',
         dates: mode === 'latest' ? `Each person’s most recent value as of ${fmtDay(today)}, however old it is (see “Latest values dated”).` : 'Each person’s first value compared with their latest value, for people with at least two.',
         notes: [...notes, ...(mode === 'latest' ? [] : [twoDp
-          ? 'Every row is shown to two decimals (so start and end subtract to the change as shown, and close figures are not rounded together); the change is the average at end minus the average at start, which is the same as the mean of each person’s own change.'
+          ? (roundedApart.length
+            ? `Every row is shown to two decimals, so close figures are not rounded together. The change is the exact mean of each person’s own change, rounded once, so for ${roundedApart.join(', ')} the start and end shown can differ from it by 0.01; for the other rows they subtract to the change as shown.`
+            : 'Every row is shown to two decimals (so start and end subtract to the change as shown, and close figures are not rounded together); the change is the average at end minus the average at start, which is the same as the mean of each person’s own change.')
           : 'The average change is the mean of each person’s own change; the averages at start and end subtract to it as shown.'])],
       },
       caveats,
@@ -1174,6 +1209,10 @@ export function surveyResults(ctx: Ctx, args: { surveyId: number; orgId?: number
 export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: boolean; orgId?: number | null }): ToolOutput {
   const org = orgFilter(ctx, args.orgId);
   const wantMatched = args.matched !== false;
+  // An org none of these surveys was sent to has nothing to compare: said plainly ("not sent"), never shown as the
+  // whole surveys' totals or read as people who did not answer.
+  const sentToOrg = (id: number) => org.orgId == null || viaAdmin(() => admin.getSurvey(ctx.db, ctx.viewer, id), 'survey').audience.some((x) => x.org?.id === org.orgId);
+  if (org.orgId != null && args.surveyIds.length && !args.surveyIds.some(sentToOrg)) throw new AnalyticsError(`None of these surveys was sent to anyone at ${org.label}, so there is nothing to compare there. Each survey’s audience shows which orgs it was sent to.`);
   const c = viaAdmin(() => admin.compareSurveys(ctx.db, ctx.viewer, args.surveyIds, { orgId: org.orgId, matched: wantMatched }), 'survey');
   const title = (id: number) => c.surveys.find((s) => s.id === id)!.title;
   // Two decimals for a question whose averages, rounded to one, would not subtract to its change (5.1 → 6.6 shown with
@@ -1221,15 +1260,21 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
   // answered (as the Surveys pages count them, in the org when one is chosen) is said beside them.
   const totals = new Map(c.surveys.map((s) => {
     const d = admin.getSurvey(ctx.db, ctx.viewer, s.id);
-    const a = org.orgId == null ? null : d.audience.find((x) => x.org?.id === org.orgId);
+    if (org.orgId != null) {
+      // With an org chosen, only that org's recipients: an org the survey was not sent to has 0, never the whole survey's.
+      const a = d.audience.find((x) => x.org?.id === org.orgId);
+      return [s.id, a ? { sentTo: a.recipients, answered: a.responses } : { sentTo: 0, answered: 0, notSentToOrg: true }] as const;
+    }
     const all = admin.listSurveys(ctx.db, ctx.viewer).find((x) => x.id === s.id);
-    return [s.id, a ? { sentTo: a.recipients, answered: a.responses } : { sentTo: all?.recipients ?? s.recipients, answered: all?.responses ?? s.responses }] as const;
+    return [s.id, { sentTo: all?.recipients ?? s.recipients, answered: all?.responses ?? s.responses }] as const;
   }));
+  const notSent = c.surveys.filter((s) => (totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg);
+  if (notSent.length) caveats.push(`Not sent to anyone at ${org.label}: ${notSent.map((s) => `“${s.title}”`).join(', ')}.`);
   const ind = (x: (typeof c.questions)[number]) => (x.individual ? `${x.individual.wentUp} up · ${x.individual.stayedTheSame} same · ${x.individual.wentDown} down` : null);
   const anyInd = c.questions.some((x) => x.individual);
   return {
     forModel: {
-      surveys: c.surveys.map((s) => ({ id: s.id, title: s.title, sentOn: s.sentAt?.slice(0, 10) ?? null, ...(c.matched ? { matchedPeopleCounted: s.responses } : { responses: s.responses, recipients: s.recipients }), everyoneSentTo: totals.get(s.id)!.sentTo, everyoneWhoAnswered: totals.get(s.id)!.answered })),
+      surveys: c.surveys.map((s) => ({ id: s.id, title: s.title, sentOn: s.sentAt?.slice(0, 10) ?? null, ...(c.matched ? { matchedPeopleCounted: s.responses } : { responses: s.responses, recipients: s.recipients }), everyoneSentTo: totals.get(s.id)!.sentTo, everyoneWhoAnswered: totals.get(s.id)!.answered, ...((totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg ? { notSentToOrg: `This survey was not sent to anyone at ${org.label}: say “not sent”, never that people there did not answer.` } : {}) })),
       org: org.label, matched: c.matched, matchedPeople: c.matched ? c.matchedPeople : null,
       ...(c.matched ? { leftOutOfMatch: leftOutOfMatch.slice(0, 60) } : {}),
       questions: c.questions.map((x) => ({
@@ -1248,7 +1293,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
         data: 'Questions asked the same way (same wording, type and scale or choices) in each survey, compared with the same logic as the Surveys → Compare page. Counts and averages only; written answers are not read.',
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', org.label ? `Org: ${org.label}` : 'Everyone the surveys were sent to'],
         people: c.matched
-          ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people. In all: ${c.surveys.map((s) => `${totals.get(s.id)!.answered} of ${totals.get(s.id)!.sentTo} answered “${s.title}”`).join(', ')}.`
+          ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people. In all${org.label ? ` at ${org.label}` : ''}: ${c.surveys.map((s) => ((totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg ? `“${s.title}” was not sent there` : `${totals.get(s.id)!.answered} of ${totals.get(s.id)!.sentTo} answered “${s.title}”`)).join(', ')}.`
           : `Everyone who answered each survey: ${c.surveys.map((s) => `${s.responses} for “${s.title}”`).join(', ')}.`,
         dates: `Surveys in the order they were sent: ${c.surveys.map((s) => `${s.title}${s.sentAt ? ` (${fmtDay(s.sentAt)})` : ''}`).join(', ')}.`,
         notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s, worked out from the unrounded averages (for matched people, the same as the mean of each person’s own change).', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first.'] : [])],
@@ -1285,6 +1330,13 @@ export const kpiPeriodLabel = (cadence: string, starts: string) => {
   if (cadence === 'quarterly') return `the ${MONTHS[m]} to ${MONTHS[(m + 2) % 12]} ${starts.slice(0, 4)} quarter`;
   return `${MONTHS[m]} ${starts.slice(0, 4)}`;
 };
+/**
+ * Whether a local day falls in the first days of its KPI period (the first 2 days of a week, 5 of a month, 14 of a
+ * quarter). A self-logged value from then may well be the figure for the period before: what span a value measures is
+ * not recorded, so such a value is never called the final figure of the period it was logged in.
+ */
+export const loggedEarlyInPeriod = (cadence: string, day: string) => dayInPeriod(cadence, day) < (cadence === 'weekly' ? 2 : cadence === 'quarterly' ? 14 : 5);
+export const weekdayShort = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
 /** How many days into its own period a local day falls (0 = the period's first day: a Monday, the 1st). */
 const dayInPeriod = (cadence: string, day: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${kpiPeriodOf(cadence, day)}T00:00:00Z`)) / 86400000);
 /**
@@ -1428,6 +1480,9 @@ const ACTIVITY_DATA: Record<ActivityKind, string> = {
   group_sessions_attended: 'Dream Circle and Accelerator sessions a person was let in to, by the day the session started.',
 };
 
+/** count_activity names who had at least one (and who had none) for a group up to this size. */
+const MAX_NAMED_IN_COUNT = 60;
+const MAX_DAYS_PER_PERSON = 12;
 export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpec; from?: string | null; to?: string | null }): ToolOutput {
   if (!(ACTIVITY_KINDS as readonly string[]).includes(args.kind)) throw new AnalyticsError(`"${String(args.kind).slice(0, 40)}" is not something I can count. I can count: ${ACTIVITY_KINDS.join(', ')}.`);
   const kind = args.kind as ActivityKind;
@@ -1465,9 +1520,24 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   keys = keys.slice(-MAX_MONTHS);
   const people = new Set(events.map((e) => e.d)).size;
   const byMonth = keys.map((k) => ({ month: fmtMonth(k), count: months.get(k) ?? 0, at: `${k}-15T12:00:00.000Z` }));
+  // Who, and on which days: the Director sees each of these on the person's own page (a check-in is listed for staff
+  // only when it has a shared entry), so naming them shows nothing private.
+  const localDayOf = (iso: string) => new Date(Date.parse(iso) + (ctx.viewer.tzOffsetMin ?? 0) * 60000).toISOString().slice(0, 10);
+  const perPerson = cohort.people.map((p) => ({ name: p.name, days: events.filter((e) => e.d === p.dreamerId).map((e) => localDayOf(e.at)) }));
+  const withSome = perPerson.filter((x) => x.days.length).sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name));
+  const withNone = perPerson.filter((x) => !x.days.length).map((x) => x.name).sort((a, b) => a.localeCompare(b));
+  const listed = cohort.people.length <= MAX_NAMED_IN_COUNT;
+  const dayList = (days: string[]) => { const shown = days.slice(-MAX_DAYS_PER_PERSON); return `${days.length > shown.length ? `latest ${shown.length}: ` : ''}${shown.map((d) => fmtDay(d)).join(', ')}`; };
   const caveats = [...cohort.notes, ...(!cohort.people.length ? ['Nobody matches these filters.'] : []), ...smallNote(cohort.people.length)];
   return {
-    forModel: { counting: kind, cohort: cohort.label, ...coachBasisOf(cohort), peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })), caveats },
+    forModel: {
+      counting: kind, cohort: cohort.label, ...coachBasisOf(cohort), peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })),
+      ...(listed ? {
+        byPerson: withSome.map((x) => ({ name: x.name, count: x.days.length, days: x.days.slice(-MAX_DAYS_PER_PERSON) })), peopleWithNone: withNone,
+        byPersonMeans: 'Who had at least one, with how many and on which days (the Director sees each on the person’s page), and who had none. Name them from here when asked who; never take names from shared writing for this.',
+      } : { byPersonNotListed: `More than ${MAX_NAMED_IN_COUNT} people: names are listed only for a smaller group (filter by coach, org or group).` }),
+      caveats,
+    },
     display: {
       title: `${ACTIVITY_LABEL[kind]}: ${cohort.label}`,
       table: { columns: ['Month', 'Count'], rows: [...byMonth.map((b) => [b.month, b.count] as (string | number)[]), ['Total', events.length]] },
@@ -1477,7 +1547,10 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
         filters: cohort.filters,
         people: `${plural(people, 'person', 'people')} with at least one, of ${cohort.people.length} in this group.`,
         dates: from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}. Months are in UTC.` : 'All dates. Months are in UTC.',
-        notes: [],
+        notes: listed && cohort.people.length ? [
+          ...(withSome.length ? [`By person: ${withSome.map((x) => `${x.name} ${x.days.length} (${dayList(x.days)})`).join('; ')}.`] : []),
+          ...(withNone.length ? [`None in this period: ${withNone.join(', ')}.`] : []),
+        ] : [],
       },
       caveats,
     },

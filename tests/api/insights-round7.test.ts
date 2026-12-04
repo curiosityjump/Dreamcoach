@@ -117,11 +117,13 @@ test('kpi_overview: "not over yet" for every KPI logged this period, never for a
   // "off target while the month is still running".
   assert.equal(by.monthly.offTargetWhileThePeriodIsStillRunning, undefined);
   assert.equal(by.monthly.notOverYetFor, undefined);
-  assert.deepEqual(by.monthly.noValueYetThisPeriod.latestValuesAreFinalFiguresOfEarlierPeriods.map((x: any) => [x.kpi, x.value, x.on, x.period]).sort(), [
-    ['Ana Cruz’s “Fixture sessions held”', '7 sessions', '2026-05-01', 'May 2026'],
-    ['Ana Cruz’s “R7 checked in”', '66%', '2026-11-29', 'Nov 2026'],
+  // Round 10 (r10q04): 1 May is the first day of May (it may be April's figure); 29 Nov is late in November.
+  assert.deepEqual(by.monthly.noValueYetThisPeriod.latestValuesFromEarlierPeriods.map((x: any) => [x.kpi, x.value, x.on, x.period, !!x.loggedEarlyInThatPeriod]).sort(), [
+    ['Ana Cruz’s “Fixture sessions held”', '7 sessions', '2026-05-01', 'May 2026', true],
+    ['Ana Cruz’s “R7 checked in”', '66%', '2026-11-29', 'Nov 2026', false],
   ]);
-  assert.match(by.monthly.noValueYetThisPeriod.words, /^Their latest values are the final figures for earlier months \(.*Ana Cruz’s “R7 checked in”: Nov 2026.*\), logged before this month began, not figures for this month in progress: do not say “the month is not over” about them\.$/);
+  assert.match(by.monthly.noValueYetThisPeriod.words, /^Their latest values were logged before this month began \(.*Ana Cruz’s “R7 checked in”: 66% on Sun 29 Nov 2026, in Nov 2026.*\)\. What span each one measures is not recorded\. They are not figures for this month in progress: do not say “the month is not over” about them\.$/);
+  assert.ok(!/final figure/.test(by.monthly.noValueYetThisPeriod.words));
   // Quarterly: both logged this quarter, on and off target, so both get the same caveat.
   assert.deepEqual([...by.quarterly.notOverYetFor.kpis].sort(), ['Ben Diaz’s “R7 new orgs” (on target so far)', 'Ben Diaz’s “R7 reviews” (off target so far)']);
   assert.deepEqual(by.quarterly.offTargetWhileThePeriodIsStillRunning, ['Ben Diaz’s “R7 reviews”']);

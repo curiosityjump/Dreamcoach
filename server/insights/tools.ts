@@ -174,7 +174,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'count_activity',
-      description: 'Count things that happened for a group of dreamers, in total and per month: coaching_sessions (completed one-on-ones), self_check_ins, actions_completed, group_sessions_attended. For what each coach did (sessions they ran), use coach_activity.',
+      description: 'Count things that happened for a group of dreamers, in total and per month: coaching_sessions (completed one-on-ones), self_check_ins, actions_completed, group_sessions_attended. For a group of up to 60 people it also names who had at least one, how many and on which days (byPerson), and who had none (peopleWithNone): use it for "who checked in this week". For what each coach did (sessions they ran), use coach_activity.',
       input_schema: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: [...a.ACTIVITY_KINDS] }, cohort: cohortSchema, from: daySchema('First day'), to: daySchema('Last day') } },
     },
     schema: z.object({ kind: z.string().max(40), cohort: cohortZ, from: day, to: day }),

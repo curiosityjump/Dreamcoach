@@ -159,9 +159,10 @@ test('kpi_overview: every KPI already logged this period and every one not yet, 
   // Monthly: the one monthly KPI has nothing for July yet.
   assert.deepEqual([by.monthly.kpis, by.monthly.periodStarts, by.monthly.periodEnds, by.monthly.loggedThisPeriod, by.monthly.noValueYetThisPeriod], [1, '2026-07-01', '2026-07-31', [], {
     count: 1, of: 1, kpis: ['Ana Cruz’s “Fixture sessions held”'],
-    // Round 7 (r7q04): its latest value, 7 on 1 May, is May's final figure, said as such.
-    latestValuesAreFinalFiguresOfEarlierPeriods: [{ kpi: 'Ana Cruz’s “Fixture sessions held”', value: '7 sessions', on: '2026-05-01', period: 'May 2026' }],
-    words: 'Their latest values are the final figures for May 2026, logged before this month began, not figures for this month in progress: do not say “the month is not over” about them.',
+    // Round 7 (r7q04): its latest value, 7 on 1 May, is from an earlier month, never this month's figure so far.
+    // Round 10 (r10q04): logged on 1 May, the first day of May, it may be April's figure: never called May's final one.
+    latestValuesFromEarlierPeriods: [{ kpi: 'Ana Cruz’s “Fixture sessions held”', value: '7 sessions', on: '2026-05-01', period: 'May 2026', loggedEarlyInThatPeriod: true }],
+    words: 'Their latest values were logged before this month began (Ana Cruz’s “Fixture sessions held”: 7 sessions on Fri 1 May 2026, the start of May 2026, so it may be the figure for the month before). What span each one measures is not recorded. They are not figures for this month in progress: do not say “the month is not over” about them.',
   }]);
   // Quarterly: Ben's shadowing is off target while the quarter runs to 30 Sep.
   assert.deepEqual([by.quarterly.periodEnds, by.quarterly.offTargetWhileThePeriodIsStillRunning], ['2026-09-30', ['Ben Diaz’s “R6 shadowing”']]);
