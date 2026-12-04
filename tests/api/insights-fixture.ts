@@ -15,8 +15,10 @@ export const PRIVATE_TEXT = [
   'PRIVATE-DREAM-SECRET', 'PRIVATE-JOURNAL-SECRET', 'PRIVATE-ACTION-SECRET', 'NOTE-ON-PRIVATE-RATING-SECRET', 'PRIVATE-NOTE-ON-SHARED-RATING-SECRET',
   'ONLY-ME-DREAM-NOTE-SECRET', 'PRIVATE-PROGRESS-NOTE-SECRET', 'PRIVATE-CHECKIN-REFLECTION-SECRET',
 ];
-/** Text no tool reads (not asked for): KPI notes and group applications. */
-export const UNREAD_TEXT = ['KPI-NOTE-UNREAD', 'APPLICATION-NOTE-UNREAD'];
+/** Text no tool reads (not asked for): group application notes. */
+export const UNREAD_TEXT = ['APPLICATION-NOTE-UNREAD'];
+/** The note the KPI's owner wrote beside each of their own values: shown on the KPI page, so kpi_values passes it on. */
+export const KPI_OWN_NOTE = 'KPI-OWN-NOTE-SHARED';
 /** Text people shared, which the Director sees on their own screens: the assistant may be given it. */
 export const SHARED_TEXT = {
   reflection: 'SHARED-REFLECTION about the bakery', checkIn: 'CHECKIN-REFLECTION-SHARED', ratingNote: 'NOTE-ON-SHARED-RATING', action: 'SHARED-ACTION',
@@ -139,7 +141,7 @@ export function buildFixture(db: DB): Fixture {
 
   // A coach's KPI: 3, 5, 7.
   const kpi = Number(db.prepare(`INSERT INTO kpis (user_id, role, name, description, unit, direction, target, cadence, created_by, created_at, updated_at) VALUES (?, 'coach', 'Fixture sessions held', '', 'sessions', 'up', 6, 'monthly', ?, ?, ?)`).run(coach1, coach1, t('2026-02-01'), t('2026-02-01')).lastInsertRowid);
-  [['2026-03-01', 3], ['2026-04-01', 5], ['2026-05-01', 7]].forEach(([day, v]) => db.prepare(`INSERT INTO kpi_entries (kpi_id, value, note, occurred_at, source, created_by, created_at) VALUES (?, ?, 'KPI-NOTE-UNREAD', ?, 'self', ?, ?)`).run(kpi, v, t(day as string), coach1, t(day as string)));
+  [['2026-03-01', 3], ['2026-04-01', 5], ['2026-05-01', 7]].forEach(([day, v]) => db.prepare(`INSERT INTO kpi_entries (kpi_id, value, note, occurred_at, source, created_by, created_at) VALUES (?, ?, '${KPI_OWN_NOTE}', ?, 'self', ?, ?)`).run(kpi, v, t(day as string), coach1, t(day as string)));
 
   return { director, coach1, coach2, d, users, org1, org2, group, sessions, surveyA, surveyB, kpi, directorEmail: 'dana.fixture@fixture.test' };
 }

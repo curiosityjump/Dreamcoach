@@ -522,8 +522,10 @@ why, and what was traded off.
     still come without names.
     Never sent: rows marked private; a note on a private rating or progress update; a check-in whose
     every entry is private; Only-me dreams and everything under them; email addresses and passwords.
-    Notes beside KPI values, a KPI review's private notes and group application notes are not read;
-    a review's shared notes, comments and commitments are, as the review page shows them (#109).
+    A KPI review's private notes, notes written beside a value recorded in a KPI review, and group
+    application notes are not read; a review's shared notes, comments and commitments are, as the
+    review page shows them, and so is the note a KPI's owner writes beside their own value, as the
+    KPI page shows it (#109).
     No privacy rule is written for this feature: every read goes through the reader behind the
     Director's own screen (`server/queries.ts` with `staffScope`, `admin.surveyResults`,
     `groups.getSession`), so a private value is left out exactly as those screens leave it out, and a
@@ -801,8 +803,12 @@ The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd
 109. **KPI reviews: what the review page shows, never the private notes.** `kpi_reviews` gives who,
     the Director, status, dates, each KPI with the value before, the value recorded in the review,
     its status then and the comment, the shared notes and the commitments (done or open). The
-    review's private notes are marked private, so under #73 they are never read; nor are notes
-    beside KPI values. Filters: person, review, dates and "latest only" (the newest per person). Up
+    review's private notes are marked private, so under #73 they are never read. The note a KPI's
+    owner writes beside their own value is not private and the KPI page shows it to a Director, so
+    (round 19) `kpi_values` passes it on as the owner's own words and `kpi_reviews` lists those
+    written after a completed review: "has the commitment happened?" can then quote what the person
+    wrote (dated, attributed) before saying the app cannot confirm it. A note beside a value recorded
+    in a review is not shown on the review page and is still not read. Filters: person, review, dates and "latest only" (the newest per person). Up
     to five reviews come in full; more are listed briefly. `kpi_overview` gives every active KPI in
     one look-up: latest value, target, on or off target with "lower is better" respected, progress
     toward target, trend since the previous value and, for a period, first to last value.

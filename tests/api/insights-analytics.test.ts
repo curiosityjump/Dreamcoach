@@ -17,7 +17,7 @@ import * as q from '../../server/queries.ts';
 import { staffScope } from '../../server/privacy.ts';
 import { askData, dataJson, MAX_RESULT_CHARS, SYSTEM_PROMPT } from '../../server/insights/ask.ts';
 import { callTool, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
-import { buildFixture, viewerFor, PRIVATE_TEXT, UNREAD_TEXT, SHARED_TEXT, DREAMER_NAMES, type Fixture } from './insights-fixture.ts';
+import { buildFixture, viewerFor, PRIVATE_TEXT, UNREAD_TEXT, SHARED_TEXT, DREAMER_NAMES, KPI_OWN_NOTE, type Fixture } from './insights-fixture.ts';
 
 let db: DB; let f: Fixture; let real: Viewer; let demo: Viewer; let ctx: a.Ctx; let demoCtx: a.Ctx;
 const NOW = new Date('2026-07-01T12:00:00.000Z');
@@ -216,7 +216,9 @@ test('survey results and the matched before/after comparison reuse the app’s o
 test('KPI values and activity counts', () => {
   const kpi = a.kpiValues(ctx, { kpiId: f.kpi });
   assert.deepEqual([model(kpi).count, model(kpi).mean, model(kpi).min, model(kpi).max, model(kpi).first, model(kpi).latest, model(kpi).kpi.owner], [3, 5, 3, 7, 3, 7, 'Ana Cruz']);
-  assert.ok(!JSON.stringify(kpi).includes('KPI-NOTE-UNREAD'));
+  // The owner's own note beside each value is read (the KPI page shows it to a Director), as their own words.
+  assert.deepEqual(model(kpi).values.map((v: any) => v.ownersOwnWordsWrittenWithIt), [1, 2, 3].map(() => ({ text: KPI_OWN_NOTE, by: 'Ana Cruz' })));
+  assert.equal(model(kpi).ownersNotesBesideTheValues.valuesWithANote, 3);
   const sessions = model(a.countActivity(ctx, { kind: 'coaching_sessions' }));
   assert.deepEqual([sessions.total, sessions.peopleWithAtLeastOne, sessions.byMonth], [3, 2, [{ month: 'Mar 2026', count: 2 }, { month: 'Apr 2026', count: 0 }, { month: 'May 2026', count: 1 }]], 'the session still in progress is not counted');
   assert.equal(model(a.countActivity(ctx, { kind: 'actions_completed' })).total, 2, 'the private action is not counted');

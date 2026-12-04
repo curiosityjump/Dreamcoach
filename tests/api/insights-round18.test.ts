@@ -246,12 +246,14 @@ test('r18q22: everything of a person’s own since their last one-on-one, comple
     checkInsAndWrittenEntries: { count: 0, list: [] },
     surveysAnswered: { count: 1, list: [{ on: '2026-05-11', survey: 'Fixture: after' }] },
     groupSessionsAttended: { count: 1, list: [{ on: '2026-06-20', group: 'R18 circle', session: 'R18 Circle 1' }] },
+    // (Round 19) his application to R18 circle, 9 Jun, is his own too: he was let in on 10 Jun.
+    groupApplications: { count: 1, list: [{ on: '2026-06-09', group: 'R18 circle', status: 'let in' }] },
   });
   // The latest-only fields stay as they were.
   assert.deepEqual(zed.answeredASurveySince, { on: '2026-05-11', survey: 'Fixture: after' });
   const d = plainForPerson(out);
   const row = (d.table!.rows as unknown[][]).find((r) => r[0] === 'Zed Alphason')!;
-  assert.equal(row[8], 'survey answered: “Fixture: after” 11 May 2026; group session: R18 circle, R18 Circle 1 20 Jun 2026');
+  assert.equal(row[8], 'survey answered: “Fixture: after” 11 May 2026; group session: R18 circle, R18 Circle 1 20 Jun 2026; applied to R18 circle 9 Jun 2026 (let in)');
   assert.match(m(out).words, /say "the only" or "nothing else" only from these counts/);
   for (const p of PRIVATE_TEXT) assert.ok(!JSON.stringify(out).includes(p), p);
   assert.match(SYSTEM_PROMPT, /Never say "the only thing", "nothing else" or "nothing since" about what someone did unless a result gives that list as complete/);

@@ -164,7 +164,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'kpi_values',
-      description: 'Every logged value of ONE Dream Team KPI with dates, target, mean, lowest and highest, whether each value met the target, how many did (againstTarget, with the misses), and which values were recorded in a KPI review rather than by the owner, when the KPI was set up and first logged, and what the KPI counts (its description, whatItCounts). For how the team’s KPIs are doing (several KPIs, or on/off target), use kpi_overview instead: it returns them all in one look-up.',
+      description: 'Every logged value of ONE Dream Team KPI with dates, target, mean, lowest and highest, whether each value met the target, how many did (againstTarget, with the misses), and which values were recorded in a KPI review rather than by the owner, when the KPI was set up and first logged, and what the KPI counts (its description, whatItCounts), and the note the owner wrote beside each of their own values (ownersOwnWordsWrittenWithIt). For how the team’s KPIs are doing (several KPIs, or on/off target), use kpi_overview instead: it returns them all in one look-up.',
       input_schema: { type: 'object', required: ['kpi_id'], properties: { kpi_id: { type: 'integer', description: 'A KPI id from the catalog.' }, from: daySchema('First day'), to: daySchema('Last day'), since_review_id: { type: 'integer', description: 'A completed KPI review id from the catalog (anyone’s review, e.g. one whose commitment names this KPI): adds sinceTheReview, the last value before the review was completed and every value after it, split at the time it was completed, not its day.' } } },
     },
     schema: z.object({ kpi_id: id, from: day, to: day, since_review_id: id.nullish() }),
@@ -311,7 +311,7 @@ const TOOLS = [
     shows: true,
     def: {
       name: 'kpi_reviews',
-      description: 'Dream Team KPI reviews as the review page shows a Director: who was reviewed, by whom, when, status, each KPI’s value before the review and the value recorded in it, its value now and whether it is better, worse or the same since the review (with counts), the comment on each KPI, the shared notes and the commitments (done or not). Private notes are never included (the Director can read them on the review page). Newest first, at most 5 in full. Use latest_only for "the most recent review with Maya".',
+      description: 'Dream Team KPI reviews as the review page shows a Director: who was reviewed, by whom, when, status, each KPI’s value before the review and the value recorded in it, its value now and whether it is better, worse or the same since the review (with counts), the comment on each KPI, the shared notes and the commitments (done or not), and, for a completed review, the notes the person wrote beside their own KPI values since it (ownNotesBesideValuesSinceTheReview). Private notes are never included (the Director can read them on the review page). Newest first, at most 5 in full. Use latest_only for "the most recent review with Maya".',
       input_schema: {
         type: 'object',
         properties: {
