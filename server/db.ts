@@ -553,6 +553,7 @@ CREATE TABLE IF NOT EXISTS saved_views (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   is_demo INTEGER NOT NULL,
+  visitor TEXT NOT NULL DEFAULT '', -- sample data only: which sign-in saved it (a hash of the session), '' for real data
   name TEXT NOT NULL,
   tool TEXT NOT NULL,
   input TEXT NOT NULL,          -- JSON: the analysis settings, exactly as the analysis takes them
@@ -609,6 +610,7 @@ export function openDatabase(file: string): DB {
   if (!cols('group_sessions').includes('plan_id')) db.exec(`ALTER TABLE group_sessions ADD COLUMN plan_id INTEGER REFERENCES session_plans(id) ON DELETE SET NULL; ALTER TABLE group_sessions ADD COLUMN plan_name TEXT NOT NULL DEFAULT '';`);
   if (!cols('group_session_attendees').includes('at_block')) db.exec(`ALTER TABLE group_session_attendees ADD COLUMN at_block TEXT; ALTER TABLE group_session_attendees ADD COLUMN brought_seq INTEGER NOT NULL DEFAULT 0;`);
   if (!cols('group_sessions').includes('facilitator_user_id')) db.exec('ALTER TABLE group_sessions ADD COLUMN facilitator_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  if (!cols('saved_views').includes('visitor')) db.exec(`ALTER TABLE saved_views ADD COLUMN visitor TEXT NOT NULL DEFAULT ''`);
   if (!cols('group_session_attendees').includes('was_in')) db.exec('ALTER TABLE group_session_attendees ADD COLUMN was_in INTEGER NOT NULL DEFAULT 0');
   // Dream Journal: dreams lose the fixed four slots (the CHECK and UNIQUE on slot need a table rebuild). Every
   // existing dream keeps its id, title, description, dates and achieved badge; its slot becomes its place in the

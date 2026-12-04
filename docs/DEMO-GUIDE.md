@@ -166,7 +166,10 @@ Works with or without an AI key. On the Director's overview press **Explore**.
 2. Open **How this was worked out**: the same notes Ask the data shows. **Download CSV** saves the table.
 3. **Save view**, name it, then pick another analysis and open the view again from **Your saved views**.
 4. In Ask the data, ask *Who improved the most in commitment?* and press **Open in Explore** under the table:
-   the same look-up, with the same figures, opens with its settings in the form.
+   the same look-up, with the same figures, opens with its settings in the form, in a new tab so the conversation
+   stays where it was.
+5. Saved views in the sample data belong to your sign-in: another visitor trying the demo does not see them, and
+   views left untouched for 14 days are cleared.
 
 ## Tour 6 — Add account and the Admin assistant (sign in as Jordan, Admin view)
 

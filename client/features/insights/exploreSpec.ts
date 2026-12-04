@@ -14,8 +14,10 @@ interface Base {
   label: string;
   hint?: string;
   required?: boolean;
-  /** Shown only when this is true. */
+  /** Shown only when this is true. A hidden field's value is dropped when the form changes (changeSetting). */
   when?: (input: ExploreInput) => boolean;
+  /** Settings that no longer make sense once this one changes (another group's session, say): cleared with it. */
+  resets?: string[];
 }
 export type FieldSpec =
   | (Base & { kind: 'measure' })
@@ -188,7 +190,7 @@ export const ANALYSES: AnalysisSpec[] = [
     about: 'Ratings, comments and poll answers for a group’s sessions, as the session page shows them.',
     defaults: {},
     fields: [
-      { kind: 'select', key: 'group_id', label: 'Group', options: groups, numeric: true, required: true },
+      { kind: 'select', key: 'group_id', label: 'Group', options: groups, numeric: true, required: true, resets: ['session_id'] },
       { kind: 'select', key: 'session_id', label: 'Session', options: sessionsOf, numeric: true, any: 'The latest 12 sessions', when: (i) => i.group_id != null },
     ],
   },
@@ -206,7 +208,7 @@ export const ANALYSES: AnalysisSpec[] = [
     about: 'Two to six surveys on the questions they ask the same way.',
     defaults: {},
     fields: [
-      { kind: 'multi', key: 'survey_ids', label: 'Surveys, in order', options: surveys, min: 2, max: 6, required: true },
+      { kind: 'multi', key: 'survey_ids', label: 'Surveys to compare', hint: 'Compared in the order they were sent, whatever order you add them in.', options: surveys, min: 2, max: 6, required: true },
       { kind: 'check', key: 'matched', label: 'Only people who answered all of them', defaultValue: true },
       { kind: 'select', key: 'org_id', label: 'Org', options: orgs, numeric: true, any: 'Every org' },
     ],
@@ -252,8 +254,12 @@ export const ANALYSES: AnalysisSpec[] = [
       { kind: 'check', key: 'unassigned', label: 'Only tasks with no one assigned' },
       { kind: 'select', key: 'state', label: 'State', any: 'Open', options: [{ value: 'done', label: 'Done' }, { value: 'all', label: 'Open and done' }] },
       { kind: 'select', key: 'due', label: 'Date', any: 'Any', options: [{ value: 'missed_deadline', label: 'Missed deadline' }, { value: 'passed_target', label: 'Target passed (ready when you are)' }, { value: 'ahead', label: 'Today or later' }, { value: 'no_date', label: 'No date' }] },
+      { kind: 'select', key: 'date_kind', label: 'Kind of date', any: 'Targets and deadlines', options: [{ value: 'target', label: 'Targets only' }, { value: 'deadline', label: 'Deadlines only' }] },
       { kind: 'number', key: 'within_days', label: 'Dated in the next (days)', min: 1, max: 366 },
+      { kind: 'dates', key: 'due_from', to: 'due_to', label: 'Dated between' },
+      { kind: 'dates', key: 'done_from', to: 'done_to', label: 'Done between', presets: true, hint: 'Done tasks only.' },
       { kind: 'select', key: 'importance_at_least', label: 'Importance', any: 'Any', options: [{ value: 'normal', label: 'Normal or higher' }, { value: 'important', label: 'Important or critical' }, { value: 'critical', label: 'Critical' }] },
+      { kind: 'text', key: 'column', label: 'Column', placeholder: 'For example, In progress' },
       { kind: 'text', key: 'label', label: 'Label' },
       { kind: 'check', key: 'include_archived', label: 'Include archived projects' },
     ],
@@ -288,14 +294,64 @@ export function setAt(input: ExploreInput, key: string, value: unknown): Explore
 
 export const COHORT_KEYS = ['org_id', 'group_id', 'coach_id', 'coach_basis', 'dreamer_id', 'exclude_dreamer_ids', 'active_only', 'joined_on_or_after', 'joined_before'];
 
-/** Settings no field on the form covers (an AI look-up can set them): listed under the form so nothing is hidden. */
-export function otherSettings(spec: AnalysisSpec, input: ExploreInput): [string, unknown][] {
-  const known = new Set<string>();
-  for (const f of spec.fields) {
-    known.add(f.key);
-    if (f.kind === 'dates' || f.kind === 'months') known.add(f.to);
-    if (f.kind === 'cohort') for (const k of COHORT_KEYS) known.add(`${f.key}.${k}`);
+/** The fields the form shows for these settings. */
+export const visibleFields = (spec: AnalysisSpec, input: ExploreInput) => spec.fields.filter((f) => !f.when || f.when(input));
+
+/** Every setting a field writes. */
+function keysOf(f: FieldSpec): string[] {
+  if (f.kind === 'dates' || f.kind === 'months') return [f.key, f.to];
+  if (f.kind === 'cohort') return COHORT_KEYS.map((k) => `${f.key}.${k}`);
+  return [f.key];
+}
+
+/**
+ * One change on the form. Settings it makes meaningless go with it: those the field names in `resets`, and the
+ * values of fields the change hides (a hidden "With" person behind "Only tasks with no one assigned" would otherwise
+ * still filter the results with nothing on screen to say so).
+ */
+export function changeSetting(spec: AnalysisSpec, input: ExploreInput, key: string, value: unknown): ExploreInput {
+  const field = spec.fields.find((f) => f.key === key);
+  let out = setAt(input, key, value);
+  if (field?.resets && JSON.stringify(getAt(input, key)) !== JSON.stringify(value)) for (const k of field.resets) out = setAt(out, k, undefined);
+  const shown = new Set(visibleFields(spec, out).flatMap(keysOf));
+  const wasShown = new Set(visibleFields(spec, input).flatMap(keysOf));
+  for (const f of spec.fields) for (const k of keysOf(f)) if (wasShown.has(k) && !shown.has(k)) out = setAt(out, k, undefined);
+  return out;
+}
+
+/** Plain names for settings an AI look-up can set that have no field of their own on the form. */
+const SETTING_LABELS: Record<string, string> = {
+  importance: 'Importance (exactly)', limit: 'At most', column: 'Column', label: 'Label', as_of: 'As it was on', from: 'From', to: 'To',
+  owner_id: 'Whose KPIs', coach_basis: 'A coach’s dreamers are', matched: 'Only people who answered all', include_people: 'List each person',
+};
+/** A setting's name for a person: its own label, or its name in plain words ("due_from" → "Due from"). */
+export function settingLabel(path: string): string {
+  const last = path.split('.').at(-1) ?? path;
+  const known = SETTING_LABELS[last];
+  if (known) return known;
+  const words = last.replace(/_ids?$/, '').replace(/_/g, ' ').trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : path;
+}
+
+const plainValue = (v: unknown): string => (Array.isArray(v) ? v.map(plainValue).join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'string' ? v.replace(/_/g, ' ') : typeof v === 'number' ? String(v) : JSON.stringify(v));
+
+/** A setting the form does not show, in words: its field's label and choice when it has one, else plain words. */
+export function describeSetting(spec: AnalysisSpec, cat: ExploreCatalog, input: ExploreInput, path: string, value: unknown): { label: string; value: string } {
+  const f = spec.fields.find((x) => x.key === path);
+  if (f && (f.kind === 'select' || f.kind === 'multi' || f.kind === 'choice')) {
+    const opts = typeof f.options === 'function' ? f.options(cat, input) : f.options;
+    const name = (v: unknown) => opts.find((o) => String(o.value) === String(v))?.label ?? plainValue(v);
+    return { label: f.label, value: Array.isArray(value) ? value.map(name).join(', ') : name(value) };
   }
+  return { label: f?.label ?? settingLabel(path), value: plainValue(value) };
+}
+
+/**
+ * Settings the form does not show (an AI look-up can set them, or a field is hidden by another choice): listed under
+ * the form so nothing that changes the results is out of sight.
+ */
+export function otherSettings(spec: AnalysisSpec, input: ExploreInput): [string, unknown][] {
+  const known = new Set(visibleFields(spec, input).flatMap(keysOf));
   const out: [string, unknown][] = [];
   const walk = (obj: ExploreInput, prefix: string) => {
     for (const [k, v] of Object.entries(obj)) {

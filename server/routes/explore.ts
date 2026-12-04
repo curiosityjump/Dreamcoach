@@ -9,7 +9,7 @@
  *   DELETE /views/:id
  * The same guards as /ask: the Director view only (every other view 403, signed out 401), the browser's time-zone
  * offset for "today", and the realm from the session. No AI service is called, so no AI cap applies; runs have a
- * per-person limit a minute (in memory, like the AI caps).
+ * per-person limit a minute (in memory, like the AI caps; per sign-in in the sample data).
  */
 import { Router, type Request } from 'express';
 import { requireRole } from '../auth.ts';
@@ -29,14 +29,20 @@ export function createExploreRouter(opts: ExploreOptions = {}): Router {
   router.use(['/catalog', '/run', '/views'], requireRole('director'), tzOffset);
 
   const perMinute = opts.runsPerMinute ?? EXPLORE_RUNS_PER_MINUTE;
-  const runs = new Map<number, number[]>();
+  /**
+   * Recent runs per person. In the sample data everyone signs in as the same Director (the password is public), so
+   * there the count is per sign-in: one visitor cannot use up the minute for the others.
+   */
+  const runs = new Map<string, number[]>();
+  const runKey = (req: Request) => (req.viewer!.isDemo ? `demo:${req.viewer!.token}` : `user:${req.viewer!.user.id}`);
   const ctxOf = (req: Request): Ctx => ({ db: req.db, viewer: req.viewer! });
   const idOf = (req: Request) => Number(req.params.id);
 
   router.get('/catalog', (req, res) => { res.json(exploreCatalog(ctxOf(req))); });
 
   router.post('/run', (req, res) => {
-    const me = req.viewer!.user.id;
+    const me = runKey(req);
+    if (runs.size > 5000) for (const [k, times] of runs) if (!times.some((t) => t > Date.now() - MINUTE)) runs.delete(k);
     const recent = (runs.get(me) ?? []).filter((t) => t > Date.now() - MINUTE);
     if (recent.length >= perMinute) {
       runs.set(me, recent);

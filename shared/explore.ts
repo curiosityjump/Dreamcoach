@@ -28,6 +28,13 @@ export const EXPLORE_RUNS_PER_MINUTE = 120;
 export const SAVED_VIEW_MAX_NAME = 80;
 export const SAVED_VIEW_MAX_INPUT = 4000;
 export const SAVED_VIEWS_MAX = 100;
+/**
+ * The sample data's Director account is shared by everyone trying the demo (its password is public), so there each
+ * sign-in keeps its own views, views not touched for this many days are cleared, and the whole sample realm holds at
+ * most this many (DECISIONS #116).
+ */
+export const SAMPLE_VIEW_DAYS = 14;
+export const SAMPLE_VIEWS_TOTAL = 2000;
 
 export type ExploreInput = Record<string, unknown>;
 

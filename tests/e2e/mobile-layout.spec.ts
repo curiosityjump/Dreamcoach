@@ -372,6 +372,8 @@ test('Director on a phone: team pages, Orgs with invite links, People, surveys a
       await expect(p.getByTestId('explore-table')).toBeVisible();
       await p.getByTestId('explore-analysis-select').selectOption('measure_change');
       await expect(p.getByTestId('explore-result')).toBeVisible();
+      // Picking an analysis runs it; on a phone the result is brought into view rather than left below the form.
+      await expect(p.locator('#explore-result-title')).toBeInViewport();
       await p.getByTestId('explore-cohort').locator('summary').click();
       for (const el of [p.getByTestId('explore-run'), p.getByTestId('explore-csv'), p.getByTestId('explore-cohort').locator('summary')]) expect((await el.boundingBox())!.height, 'Explore: full-size touch targets').toBeGreaterThanOrEqual(44);
     } },

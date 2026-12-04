@@ -43,9 +43,9 @@ function Multi({ id, value, options, max, onChange, testId }: { id: string; valu
     <div className="explore-multi" data-testid={testId}>
       {chosen.length > 0 && (
         <ul className="explore-multi-chosen">
-          {chosen.map((v, i) => (
+          {chosen.map((v) => (
             <li key={String(v)} className="explore-multi-item">
-              <span>{chosen.length > 1 && <span className="muted">{i + 1}. </span>}{label(v)}</span>
+              <span>{label(v)}</span>
               <button type="button" className="explore-multi-remove" aria-label={`Remove ${label(v)}`} onClick={() => onChange(chosen.filter((c) => c !== v))}><IconX /></button>
             </li>
           ))}

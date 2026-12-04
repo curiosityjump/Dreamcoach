@@ -68,8 +68,10 @@
 .explore-multi-remove svg { width: 14px; height: 14px; }
 
 .explore-others { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
-.explore-other { white-space: normal; overflow-wrap: anywhere; }
-.explore-other button { border: 0; background: transparent; padding: 0 2px; color: var(--ink-2); font-size: 1rem; line-height: 1; }
+.explore-other { white-space: normal; overflow-wrap: anywhere; gap: 4px; padding-right: 3px; }
+.explore-other button { border: 0; background: transparent; padding: 0; color: var(--ink-2); width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.explore-other button:hover { background: var(--accent-soft-2); }
+.explore-other button svg { width: 14px; height: 14px; }
 .explore-needs { margin-top: 14px; }
 .explore-form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px 14px; flex-wrap: wrap; margin-top: 18px; }
 .explore-form-foot .btn { min-height: 44px; min-width: 140px; }
@@ -106,7 +108,7 @@
 }
 @media (pointer: coarse), (max-width: 760px) {
   .explore-preset, .explore-sort, .ask-explore-link, .explore-check { min-height: 44px; }
-  .explore-multi-remove { width: 36px; height: 36px; }
+  .explore-multi-remove, .explore-other button { width: 36px; height: 36px; }
   .explore-result-actions { width: 100%; }
   .explore-result-actions .btn { flex: 1; min-height: 44px; }
   .explore-form-foot .btn { width: 100%; }

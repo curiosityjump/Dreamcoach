@@ -165,8 +165,11 @@ function ResultCard({ result }: { result: InsightResult }) {
         <p className="muted small">Worked out by this app from its own records. The AI service chose what to look up and wrote the sentence above; it did not do the sums.</p>
       </details>
       {result.source && (
-        // The same look-up, by hand: its exact settings open in Explore, to check the working or take it further.
-        <Link to={exploreHref(result.source.tool, result.source.input)} className="ask-explore-link" data-testid="ask-open-explore">Open in Explore</Link>
+        // The same look-up, by hand: its exact settings open in Explore, to check the working or take it further. In a
+        // new tab, because this conversation lives only on this page: leaving it would lose every answer above.
+        <Link to={exploreHref(result.source.tool, result.source.input)} target="_blank" rel="noopener noreferrer" className="ask-explore-link" data-testid="ask-open-explore">
+          Open in Explore<span className="sr-only"> (opens in a new tab)</span>
+        </Link>
       )}
     </section>
   );
@@ -254,7 +257,10 @@ export function AskDataPage() {
         eyebrow={auth?.isDemo ? 'Director · sample data' : 'Director'}
         title="Ask the data"
         lead="Ask about the programme in plain words. This app works out the numbers; an AI service chooses what to look up and puts the result into a sentence."
-        actions={<Link to="/director/explore" className="btn btn-secondary" data-testid="ask-explore-page">Explore by hand</Link>}
+        actions={turns.length
+          // Once there are answers on the page, Explore opens beside them rather than in their place.
+          ? <Link to="/director/explore" target="_blank" rel="noopener noreferrer" className="btn btn-secondary" data-testid="ask-explore-page">Explore by hand<span className="sr-only"> (opens in a new tab)</span></Link>
+          : <Link to="/director/explore" className="btn btn-secondary" data-testid="ask-explore-page">Explore by hand</Link>}
       />
       {/* One polite live region for the whole page: "working", the answer, or what went wrong. */}
       <div className="sr-only" role="status" aria-live="polite" data-testid="ask-live">{announce}</div>

@@ -13,6 +13,7 @@ import { Client, allStrings } from './helpers.ts';
 import { buildFixture, viewerFor, FIXTURE_PASSWORD, PRIVATE_TEXT, UNREAD_TEXT, SHARED_TEXT, DREAMER_NAMES, type Fixture } from './insights-fixture.ts';
 import { callTool, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
 import { runTool, TOOL_NAMES } from '../../server/insights/tools.ts';
+import { displayForPerson, FOR_THE_AI } from '../../server/insights/forPerson.ts';
 import * as a from '../../server/insights/analytics.ts';
 import { EXPLORE_TOOLS, type ExploreCatalog, type ExploreRunResult, type SavedView } from '../../shared/explore.ts';
 import type { ExploreOptions } from '../../server/routes/explore.ts';
@@ -85,6 +86,25 @@ test('the allow-list and the input checks: a tool it does not offer or bad setti
     assert.equal(r.body.code, 'not_possible');
     assert.ok(typeof r.body.error === 'string' && r.body.error.length > 5);
   }
+  // Errors read as words for a person: no internal names, ids or instructions to the AI (a stale link or saved view
+  // can reach every one of these).
+  const plain: [string, Record<string, unknown>, RegExp][] = [
+    ['summarize_measure', { measure: 'bogus' }, /^That measure is not one this app records/],
+    ['kpi_values', { kpi_id: 99999 }, /^That KPI could not be found/],
+    ['measure_over_time', { measure: 'satisfaction', by: 'group_session' }, /needs a group: choose one under Who\.$/],
+    ['measure_change', { measure: 'satisfaction', period: { kind: 'group_start_to_finish' } }, /needs a group: choose one under Who\.$/],
+    ['group_session_feedback', { group_id: f.group, session_id: 999999 }, /has no such session\. Choose a session from the list\.$/],
+    ['person_overview', { dreamer_id: 999999 }, /^That dreamer could not be found/],
+    ['count_activity', { kind: 'hugs' }, /^That is not something this app counts/],
+    ['summarize_measure', { measure: 'satisfaction', as_of: '4th of July' }, /^One of the dates could not be read/],
+    ['summarize_measure', { measure: 7 }, /^These settings are not ones this analysis can use/],
+  ];
+  for (const [tool, input, words] of plain) {
+    const r = await d.post('/insights/run', { tool, input });
+    assert.equal(r.status, 400, `${tool} ${JSON.stringify(input)}`);
+    assert.match(r.body.error, words, `${tool}: ${r.body.error}`);
+    assert.ok(!FOR_THE_AI.test(r.body.error), `${tool}: ${r.body.error}`);
+  }
   // Every allow-listed name is a real tool.
   for (const t of EXPLORE_TOOLS) assert.ok(TOOL_NAMES.includes(t), t);
 });
@@ -105,7 +125,9 @@ test('the figures are the AI’s figures: the same runTool, and the same table a
   for (const [i, [tool, input]] of calls.entries()) {
     const run = await d.post<ExploreRunResult>('/insights/run', { tool, input });
     assert.equal(run.status, 200, tool);
-    assert.deepEqual(run.body.display, runTool(realCtx(), tool, input).display, `${tool}: same as runTool`);
+    const raw = runTool(realCtx(), tool, input).display!;
+    assert.deepEqual(run.body.display, displayForPerson(raw), `${tool}: same as runTool, with its notes in words for a person`);
+    assert.deepEqual([run.body.display!.table, run.body.display!.chart, run.body.display!.title], [raw.table, raw.chart, raw.title], `${tool}: every figure exactly as runTool gives it`);
     const { id: _id, source, ...shown } = answer.body.results[i];
     assert.deepEqual(source, { tool, input }, `${tool}: the answer says which look-up made it`);
     assert.deepEqual(run.body.display, shown, `${tool}: same table, chart, method and caveats as the answer`);
@@ -239,6 +261,12 @@ function everyExploreCall(): [string, Record<string, unknown>][] {
   return calls;
 }
 
+/** Caveats and method notes are for a person: never an instruction to the AI ("say…", "pass survey_id") or an internal name. */
+function assertForAPerson(tool: string, input: unknown, body: ExploreRunResult) {
+  const notes = [...body.caveats, ...(body.display?.caveats ?? []), ...(body.display?.method.notes ?? [])];
+  for (const n of notes) assert.ok(!FOR_THE_AI.test(n), `${tool} ${JSON.stringify(input)}: “${n.slice(0, 300)}”`);
+}
+
 test('privacy sweep: nothing marked private, no Only-me dream, no private note and no email in anything Explore returns', async () => {
   const base = await serve({ explore: { runsPerMinute: 100_000 } });
   const d = await realDirector(base);
@@ -258,6 +286,7 @@ test('privacy sweep: nothing marked private, no Only-me dream, no private note a
     for (const s of secrets) assert.ok(!text.includes(s), `${s} in ${tool} ${JSON.stringify(input)}`);
     assert.ok(!text.includes('@fixture.test'), `an email in ${tool}`);
     assert.deepEqual(Object.keys(r.body).sort(), ['caveats', 'display'], `${tool}: only what the page shows, never what the AI is sent`);
+    assertForAPerson(tool, input, r.body);
   }
   // The catalog too.
   const cat = JSON.stringify((await d.get('/insights/catalog')).body);
@@ -283,11 +312,62 @@ test('privacy sweep: nothing marked private, no Only-me dream, no private note a
     ['dream_timelines', {}], ['measure_change', { measure: 'dream_progress', period: { kind: 'first_to_last' }, include_people: true }],
     ...sampleCat.people.map((p): [string, Record<string, unknown>] => ['person_overview', { dreamer_id: p.dreamerId }]),
     ...sampleCat.groups.map((g): [string, Record<string, unknown>] => ['group_session_feedback', { group_id: g.id }]),
+    // The rest of the analyses on the sample data, as a demo visitor would first open them.
+    ['summarize_measure', { measure: 'care_average' }], ['measure_over_time', { measure: 'care_average', by: 'month' }],
+    ...(['org', 'group', 'coach'] as const).map((by): [string, Record<string, unknown>] => ['compare_cohorts', { measure: 'care_average', by, mode: 'latest' }]),
+    ['compare_cohorts', { measure: 'care_average', by: 'coach', mode: 'change_first_to_last' }],
+    ...sampleCat.people.slice(0, 4).map((p): [string, Record<string, unknown>] => ['person_measure_history', { dreamer_id: p.dreamerId, measure: 'care_average' }]),
+    ...sampleCat.activityKinds.map((kind): [string, Record<string, unknown>] => ['count_activity', { kind }]),
+    ['coach_activity', {}], ['kpi_overview', {}], ...sampleCat.kpis.map((k): [string, Record<string, unknown>] => ['kpi_values', { kpi_id: k.id }]),
+    ['groups_overview', {}], ...sampleCat.groups.map((g): [string, Record<string, unknown>] => ['groups_overview', { group_id: g.id }]),
+    ...sampleCat.surveys.filter((x) => x.sentOn).map((x): [string, Record<string, unknown>] => ['survey_results', { survey_id: x.id }]),
+    ['survey_response_rates', {}], ['team_workload', {}], ['projects_overview', {}], ['project_tasks', {}], ['project_tasks', { unassigned: true }],
   ];
   for (const [tool, input] of sampleCalls) {
     const r = await sample.post<ExploreRunResult>('/insights/run', { tool, input });
     assert.equal(r.status, 200, `${tool} ${JSON.stringify(input)}`);
     const text = allStrings(r.body).join('\n');
     for (const s of demoSecrets) assert.ok(!text.includes(s), `sample private text in ${tool} ${JSON.stringify(input)}: ${s.slice(0, 40)}`);
+    assertForAPerson(tool, input, r.body);
   }
+});
+
+test('dream timelines show a dream’s status as the app words it, never the stored code', async () => {
+  const base = await serve();
+  const sample = await demoDirector(base);
+  const r = await sample.post<ExploreRunResult>('/insights/run', { tool: 'dream_timelines', input: {} });
+  assert.equal(r.status, 200);
+  const statuses = new Set(r.body.display!.table.rows.map((row) => row[3]));
+  for (const code of ['active', 'achieved', 'on_hold', 'let_go']) assert.ok(!statuses.has(code), `${code} in ${[...statuses].join(', ')}`);
+  assert.ok([...statuses].every((s) => ['Active', 'Living it', 'On hold', 'Let go'].includes(String(s))), [...statuses].join(', '));
+});
+
+test('the sample data is shared by every demo visitor: each sign-in has its own saved views and its own minute of runs', async () => {
+  const base = await serve({ explore: { runsPerMinute: 2 } });
+  const one = await demoDirector(base);
+  const two = await demoDirector(base);
+  const mine = await one.post<SavedView>('/insights/views', { name: 'Visitor one’s view', tool: 'projects_overview', input: {} });
+  assert.equal(mine.status, 201);
+  // Another visitor signed in as the same demo Director sees none of it, and cannot open, rename or remove it.
+  assert.deepEqual((await two.get('/insights/views')).body, []);
+  assert.equal((await two.get(`/insights/views/${mine.body.id}`)).status, 404);
+  assert.equal((await two.patch(`/insights/views/${mine.body.id}`, { name: 'Taken' })).status, 404);
+  assert.equal((await two.del(`/insights/views/${mine.body.id}`)).status, 404);
+  assert.deepEqual((await one.get<SavedView[]>('/insights/views')).body.map((v) => v.name), ['Visitor one’s view']);
+  // The session token is never stored with the view.
+  const row = db.prepare('SELECT * FROM saved_views WHERE id = ?').get(mine.body.id) as Record<string, unknown>;
+  assert.ok(typeof row.visitor === 'string' && (row.visitor as string).length === 32);
+  const tokens = (db.prepare('SELECT token FROM auth_sessions').all() as { token: string }[]).map((t) => t.token);
+  assert.ok(!tokens.some((t) => JSON.stringify(row).includes(t)), 'no session token in the row');
+  // Views nobody has touched for a while go when the next sample view is saved; real-data views never do.
+  db.prepare(`UPDATE saved_views SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?`).run(mine.body.id);
+  const realOld = Number(db.prepare(`INSERT INTO saved_views (user_id, is_demo, name, tool, input, created_at, updated_at) VALUES (?, 0, 'Old real view', 'projects_overview', '{}', '2020-01-01', '2020-01-01')`).run(f.director).lastInsertRowid);
+  assert.equal((await two.post('/insights/views', { name: 'Visitor two', tool: 'projects_overview', input: {} })).status, 201);
+  assert.equal((await one.get(`/insights/views/${mine.body.id}`)).status, 404, 'the stale sample view is gone');
+  assert.ok(db.prepare('SELECT 1 FROM saved_views WHERE id = ?').get(realOld), 'a real view is kept however old');
+  // One visitor using up their runs for the minute does not hold up the next.
+  for (let i = 0; i < 2; i++) assert.equal((await one.post('/insights/run', { tool: 'projects_overview', input: {} })).status, 200);
+  assert.equal((await one.post('/insights/run', { tool: 'projects_overview', input: {} })).status, 429);
+  assert.equal((await two.post('/insights/run', { tool: 'projects_overview', input: {} })).status, 200);
+  db.prepare('DELETE FROM saved_views').run();
 });

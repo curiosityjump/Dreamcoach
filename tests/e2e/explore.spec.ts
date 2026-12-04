@@ -89,16 +89,53 @@ test('from an Ask the data answer, "Open in Explore" shows the same look-up with
   await expect(answer).toBeVisible();
   const title = (await answer.locator('.ask-result-title').textContent())!.trim();
   const askRows = (await answer.getByTestId('ask-table').locator('tbody tr').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
-  await answer.getByTestId('ask-open-explore').click();
+  // Explore opens in a new tab: the conversation lives only on this page, and must still be there afterwards.
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), answer.getByTestId('ask-open-explore').click()]);
+  await expect(page).toHaveURL(/\/director\/insights$/);
+  await expect(page.getByTestId('ask-result')).toHaveCount(1);
+  await expect(page.getByTestId('ask-result').first()).toContainText(title);
 
-  await expect(page).toHaveURL(/\/director\/explore\?a=measure_change&in=/);
-  const result = page.getByTestId('explore-result');
+  await expect(tab).toHaveURL(/\/director\/explore\?a=measure_change&in=/);
+  const result = tab.getByTestId('explore-result');
   await expect(result.getByRole('heading', { name: title })).toBeVisible();
   const exploreRows = (await result.getByTestId('explore-table').locator('tbody tr').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
   expect(exploreRows).toEqual(askRows);
-  // The form shows the settings the AI used.
-  await expect(page.getByTestId('explore-field-measure')).toHaveValue('commitment');
-  await expect(page.getByTestId('explore-field-include_people').locator('input')).toBeChecked();
+  // The form shows the settings the AI used, and the notes read as words for a person.
+  await expect(tab.getByTestId('explore-field-measure')).toHaveValue('commitment');
+  await expect(tab.getByTestId('explore-field-include_people').locator('input')).toBeChecked();
+  const notes = (await result.locator('.ask-caveats, .ask-how').allTextContents()).join(' ');
+  expect(notes).not.toMatch(/\b(catalog|pass|yourself|quote|repeat|[Ss]ay)\b|\b[a-z]+_[a-z_]+\b/);
+  await page.context().close();
+});
+
+test('choosing an analysis that needs a choice never shows the previous analysis’s result', async ({ browser }) => {
+  const page = await signedIn(browser, 'director');
+  await page.goto('/director/explore');
+  await page.getByTestId('explore-pick-compare_cohorts').click();
+  await expect(page.getByTestId('explore-result')).toContainText('CARE average');
+  await page.getByTestId('explore-pick-person_overview').click();
+  await expect(page.getByTestId('explore-form')).toContainText('One dreamer at a glance');
+  await expect(page.getByTestId('explore-result')).toHaveCount(0);
+  await expect(page.getByTestId('explore-save')).toHaveCount(0);
+  // "Show results" without a dreamer says what is missing; with one, that dreamer's result appears.
+  await page.getByTestId('explore-run').click();
+  await expect(page.getByTestId('explore-needs')).toContainText('Dreamer');
+  await page.getByTestId('explore-field-dreamer_id').selectOption({ index: 1 });
+  await page.getByTestId('explore-run').click();
+  await expect(page.getByTestId('explore-result')).toBeVisible();
+  await expect(page.getByTestId('explore-result')).not.toContainText('CARE average by');
+
+  // A group's ratings: choosing another group clears the first group's session.
+  await page.getByTestId('explore-pick-group_session_feedback').click();
+  await expect(page.getByTestId('explore-result')).toHaveCount(0);
+  const group = page.getByTestId('explore-field-group_id');
+  await group.selectOption({ label: 'Dream Accelerator: Winter cohort' });
+  await page.getByTestId('explore-field-session_id').selectOption({ index: 1 });
+  await group.selectOption({ label: 'Thursday Dream Circle' });
+  await expect(page.getByTestId('explore-field-session_id')).toHaveValue('');
+  await page.getByTestId('explore-run').click();
+  await expect(page.getByTestId('explore-result')).toBeVisible();
+  await expect(page.getByTestId('explore-error')).toHaveCount(0);
   await page.context().close();
 });
 

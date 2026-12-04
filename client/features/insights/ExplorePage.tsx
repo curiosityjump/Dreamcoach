@@ -15,14 +15,14 @@ import { useDeleteView, useExploreCatalog, useExploreRun, useSaveView, useSavedV
 import { useInsightsStatus } from '@/api/insightsHooks';
 import { Button, Card, ConfirmDialog, LoadingPage, Modal, PageHeader } from '@/components/ui';
 import { SortableTable } from '@/components/SortableTable';
-import { IconArrowLeft, IconInfo, IconSparkle, IconTrash } from '@/components/icons';
+import { IconArrowLeft, IconInfo, IconSparkle, IconTrash, IconX } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { announce } from '@/lib/page';
 import { csvFileName, downloadCsv, toCsv } from '@/lib/csv';
 import { NotFoundPage } from '@/features/shared/NotFoundPage';
 import { ResultChart } from './AskDataPage';
 import { ExploreField } from './ExploreFields';
-import { ANALYSES, TOPICS, analysisFor, exploreHref, missing, otherSettings, parseInput, setAt, stableJson, type AnalysisSpec } from './exploreSpec';
+import { ANALYSES, TOPICS, analysisFor, changeSetting, describeSetting, exploreHref, missing, otherSettings, parseInput, setAt, stableJson, visibleFields, type AnalysisSpec } from './exploreSpec';
 
 /** The Director overview's link here. Explore needs no AI service, so it is always there. */
 export function ExploreLink() {
@@ -113,12 +113,12 @@ function AnalysisList({ current }: { current: string | null }) {
 /** Choosing an analysis runs it at once when it needs nothing more; otherwise its form waits for a choice. */
 const startHref = (a: AnalysisSpec) => exploreHref(a.tool, missing(a, a.defaults).length ? null : a.defaults);
 
-function AnalysisSelect({ current }: { current: string | null }) {
+function AnalysisSelect({ current, onPick }: { current: string | null; onPick: () => void }) {
   const nav = useNavigate();
   return (
     <div className="field explore-phone-pick">
       <label htmlFor="explore-analysis">Analysis</label>
-      <select id="explore-analysis" value={current ?? ''} onChange={(e) => { const a = analysisFor(e.target.value); if (a) nav(startHref(a)); }} data-testid="explore-analysis-select">
+      <select id="explore-analysis" value={current ?? ''} onChange={(e) => { const a = analysisFor(e.target.value); if (a) { onPick(); nav(startHref(a)); } }} data-testid="explore-analysis-select">
         {!current && <option value="">Choose an analysis…</option>}
         {TOPICS.map((t) => <optgroup key={t} label={t}>{ANALYSES.filter((a) => a.topic === t).map((a) => <option key={a.tool} value={a.tool}>{a.name}</option>)}</optgroup>)}
       </select>
@@ -187,7 +187,6 @@ function SaveDialog({ open, onClose, suggested, onSave, pending, error }: { open
 
 /* ---------- The page ---------- */
 
-const describeValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
 
 function AnalysisForm({ spec, cat, draft, setDraft, ranKey, onRun }: { spec: AnalysisSpec; cat: ExploreCatalog; draft: ExploreInput; setDraft: (f: (d: ExploreInput) => ExploreInput) => void; ranKey: string | null; onRun: () => void }) {
   const [tried, setTried] = useState(false);
@@ -202,18 +201,21 @@ function AnalysisForm({ spec, cat, draft, setDraft, ranKey, onRun }: { spec: Ana
         <h2 className="explore-form-title">{spec.name}</h2>
         <p className="muted explore-form-about">{spec.about}</p>
         <div className="explore-grid">
-          {spec.fields.filter((f) => !f.when || f.when(draft)).map((f, i) => (
-            <ExploreField key={`${f.kind}-${f.key}-${i}`} field={f} input={draft} cat={cat} onChange={(key, value) => setDraft((d) => setAt(d, key, value))} />
+          {visibleFields(spec, draft).map((f, i) => (
+            <ExploreField key={`${f.kind}-${f.key}-${i}`} field={f} input={draft} cat={cat} onChange={(key, value) => setDraft((d) => changeSetting(spec, d, key, value))} />
           ))}
         </div>
         {others.length > 0 && (
           <div className="explore-others" data-testid="explore-others">
             <span className="small muted">Also set:</span>
-            {others.map(([k, v]) => (
-              <span key={k} className="chip explore-other">{k}: {describeValue(v)}
-                <button type="button" aria-label={`Clear ${k}`} onClick={() => setDraft((d) => setAt(d, k, undefined))}>×</button>
-              </span>
-            ))}
+            {others.map(([k, v]) => {
+              const d = describeSetting(spec, cat, draft, k, v);
+              return (
+                <span key={k} className="chip explore-other" data-testid="explore-other">{d.label}: {d.value}
+                  <button type="button" aria-label={`Clear ${d.label}`} onClick={() => setDraft((x) => setAt(x, k, undefined))}><IconX /></button>
+                </span>
+              );
+            })}
           </div>
         )}
         {tried && needs.length > 0 && <div className="callout callout-muted explore-needs" role="alert" data-testid="explore-needs"><IconInfo /><span>{needs.join(' ')}</span></div>}
@@ -251,18 +253,32 @@ function Explore() {
   const [draft, setDraft] = useState<ExploreInput>(() => ran ?? spec?.defaults ?? {});
   const [saving, setSaving] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
+  /** Bring the next result into view: after "Show results" always; after picking an analysis, on a narrow screen. */
+  const scrollNext = useRef<'always' | 'narrow' | null>(null);
 
   // A new address (another analysis, other settings, the back button): the form shows what that address holds.
   useEffect(() => { setDraft(ran ?? spec?.defaults ?? {}); }, [tool, rawIn]);
 
   const ranKey = ran ? stableJson(ran) : null;
   const run = useExploreRun(spec && ran ? { tool: spec.tool, input: ran, key: ranKey! } : null);
-  const display = run.data?.display ?? null;
+  // Only a result of this analysis with these settings (or, while they are worked out, its previous settings) shows:
+  // never another analysis's result under this form, and nothing at all before the form has run.
+  const current = !!(spec && ran);
+  const display = current ? run.data?.display ?? null : null;
 
   useEffect(() => {
-    if (run.isFetching || !run.data) return;
+    if (run.isFetching || (!run.data && !run.isError)) return;
+    const want = scrollNext.current;
+    scrollNext.current = null;
+    const narrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches;
+    if (want === 'always' || (want === 'narrow' && narrow)) {
+      const box = resultRef.current;
+      if (box && box.getBoundingClientRect().top > window.innerHeight * 0.6) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      document.getElementById('explore-result-title')?.focus({ preventScroll: true });
+    }
+    if (!run.data) return;
     announce(run.data.display ? `Results: ${run.data.display.title}. ${run.data.display.table.rows.length === 1 ? 'One row' : `${run.data.display.table.rows.length} rows`}.` : 'There is nothing to show for these settings.');
-  }, [run.data, run.isFetching]);
+  }, [run.data, run.isFetching, run.isError]);
 
   if (cat.isLoading) return <LoadingPage />;
   if (!cat.data) return <div className="page"><p role="alert">{errorMessage(cat.error)}</p></div>;
@@ -272,9 +288,9 @@ function Explore() {
   const showRun = () => {
     if (!spec) return;
     const href = exploreHref(spec.tool, draft, openView && openView.tool === spec.tool ? openView.id : null);
+    scrollNext.current = 'always';
     if (stableJson(draft) === ranKey) { void run.refetch(); return; }
     nav(href);
-    setTimeout(() => resultRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
   };
   const doSave = (name: string) => {
     if (!spec || !ran) return;
@@ -301,7 +317,7 @@ function Explore() {
           <AnalysisList current={spec?.tool ?? null} />
         </div>
         <div className="explore-main">
-          {spec && <AnalysisSelect current={spec.tool} />}
+          {spec && <AnalysisSelect current={spec.tool} onPick={() => { scrollNext.current = 'narrow'; }} />}
           {!spec ? (
             <Card className="explore-intro" data-testid="explore-intro">
               <h2>{tool ? 'That analysis is not one Explore offers' : 'Choose an analysis'}</h2>
@@ -318,16 +334,16 @@ function Explore() {
                 </div>
               )}
               <div ref={resultRef} className="explore-result-wrap" aria-busy={run.isFetching || undefined}>
-                {run.isFetching && !display && <Card className="ask-working"><span className="spinner" aria-hidden /> <span>Working it out…</span></Card>}
-                {run.isError && !run.isFetching && (
+                {current && run.isFetching && !display && <Card className="ask-working"><span className="spinner" aria-hidden /> <span>Working it out…</span></Card>}
+                {current && run.isError && !run.isFetching && (
                   <div className="callout callout-muted" role="alert" data-testid="explore-error"><IconInfo /><span>{errorMessage(run.error)}</span></div>
                 )}
-                {!run.isError && display && (
+                {current && !run.isError && display && (
                   <Card className={`explore-result-card${run.isFetching ? ' explore-stale' : ''}`}>
                     <ResultView result={display} onSave={() => { save.reset(); setSaving(true); }} saveLabel="Save view" />
                   </Card>
                 )}
-                {!run.isError && run.data && !display && <p className="muted" data-testid="explore-nothing">{run.data.caveats.join(' ')}</p>}
+                {current && !run.isError && run.data && !display && <p className="muted" data-testid="explore-nothing">{run.data.caveats.join(' ')}</p>}
               </div>
             </>
           )}

@@ -18,6 +18,7 @@ import { catalog, fmtDay, type Coverage, type Ctx } from './analytics.ts';
 import { ModelError, toolResult, type ModelClient, type ModelMessage } from './model.ts';
 import { TOOL_DEFS, runTool } from './tools.ts';
 import { isExploreTool } from '../../shared/explore.ts';
+import { displayForPerson } from './forPerson.ts';
 
 export const MAX_TOOL_CALLS = 8;
 /** Model turns per question: the look-ups, plus room to write the answer. */
@@ -326,7 +327,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
   return {
     answer: text,
     modelText: `${text}${lookedUp.length ? `\n[Looked up: ${lookedUp.join('; ')}]` : ''}`.slice(0, MAX_HISTORY_ANSWER),
-    results: results.map((d, i) => ({ id: `R${i + 1}`, ...d, ...(sources[i] ? { source: sources[i] } : {}) })),
+    results: results.map((d, i) => ({ id: `R${i + 1}`, ...displayForPerson(d), ...(sources[i] ? { source: sources[i] } : {}) })),
     notes,
   };
 }

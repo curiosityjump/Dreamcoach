@@ -6,16 +6,19 @@
  * shared/explore.ts narrows which analyses may be run. So the figures on Explore are the figures in an AI answer,
  * and the privacy rules are the ones the Director's own screens follow (DECISIONS #73, #113).
  *
- * Saved views keep an analysis name and its settings for one person in one realm; never any figures.
+ * Saved views keep an analysis name and its settings for one person in one realm; never any figures. In the sample
+ * data, where everyone signs in as the same Director, they are one sign-in's own (DECISIONS #116).
  */
+import { createHash } from 'node:crypto';
 import { HttpError } from '../commands.ts';
 import { nowIso } from '../db.ts';
 import {
-  isExploreTool, SAVED_VIEW_MAX_INPUT, SAVED_VIEW_MAX_NAME, SAVED_VIEWS_MAX,
+  isExploreTool, SAMPLE_VIEW_DAYS, SAMPLE_VIEWS_TOTAL, SAVED_VIEW_MAX_INPUT, SAVED_VIEW_MAX_NAME, SAVED_VIEWS_MAX,
   type ExploreCatalog, type ExploreInput, type ExploreRunResult, type ExploreTool, type SavedView,
 } from '../../shared/explore.ts';
 import { catalog, type Ctx } from './analytics.ts';
 import { checkToolInput, runTool } from './tools.ts';
+import { displayForPerson, errorForPerson } from './forPerson.ts';
 
 /** The pickers' lists: the AI's own catalog (realm from the session), without survey questions and descriptions. */
 export function exploreCatalog(ctx: Ctx): ExploreCatalog {
@@ -43,8 +46,8 @@ function checkRequest(tool: unknown, input: unknown): { tool: ExploreTool; input
   if (!isExploreTool(tool)) throw new HttpError(400, 'That analysis is not one Explore offers. Ask the data can still look it up.', 'not_allowed');
   const settings = input ?? {};
   if (!plainObject(settings)) throw new HttpError(400, 'The settings for this analysis are not valid.', 'invalid');
-  const problem = checkToolInput(tool, settings);
-  if (problem) throw new HttpError(400, problem, 'invalid');
+  // The schema's own message names settings by their internal names; a person reads a plain one.
+  if (checkToolInput(tool, settings)) throw new HttpError(400, 'These settings are not ones this analysis can use. Choose them again on the form.', 'invalid');
   return { tool, input: settings };
 }
 
@@ -53,19 +56,19 @@ export function runExplore(ctx: Ctx, tool: unknown, input: unknown): ExploreRunR
   const req = checkRequest(tool, input);
   const run = runTool(ctx, req.tool, req.input);
   if (!run.ok) {
-    // An id that does not exist in this realm, a period that makes no sense: the analysis says why, in plain words.
-    const message = (run.forModel as { error?: string } | null)?.error ?? 'This analysis could not be worked out with these settings.';
-    throw new HttpError(400, message, 'not_possible');
+    // An id that does not exist in this realm, a period that makes no sense: the analysis says why, in words for a person.
+    throw new HttpError(400, errorForPerson((run.forModel as { error?: string } | null)?.error), 'not_possible');
   }
   return {
-    display: run.display,
+    // The same figures as an AI answer; caveats and notes put for a person, as Ask the data's result cards show them.
+    display: run.display ? displayForPerson(run.display) : null,
     caveats: run.display ? [] : ['There is nothing to show for these settings.'],
   };
 }
 
 /* ---------- Saved views ---------- */
 
-interface ViewRow { id: number; user_id: number; is_demo: number; name: string; tool: string; input: string; created_at: string; updated_at: string }
+interface ViewRow { id: number; user_id: number; is_demo: number; visitor: string; name: string; tool: string; input: string; created_at: string; updated_at: string }
 
 const toView = (r: ViewRow): SavedView => {
   let input: ExploreInput = {};
@@ -86,15 +89,24 @@ const inputJson = (input: ExploreInput): string => {
   return json;
 };
 
+/**
+ * Whose views these are: one person in one realm. The sample data's Director account is shared by every demo visitor,
+ * so there a view also belongs to the sign-in that saved it (a hash of the session token; the token itself is never
+ * stored here). One visitor never sees another's view names, and cannot fill the list for the others.
+ */
+export const visitorKey = (ctx: Ctx): string => (ctx.viewer.isDemo ? createHash('sha256').update(`saved-view:${ctx.viewer.token}`).digest('hex').slice(0, 32) : '');
+const OWNER = 'user_id = ? AND is_demo = ? AND visitor = ?';
+const owner = (ctx: Ctx) => [ctx.viewer.user.id, ctx.viewer.isDemo ? 1 : 0, visitorKey(ctx)] as const;
+
 /** The viewer's own views in their own realm, newest change first. */
 export function listViews(ctx: Ctx): SavedView[] {
-  return (ctx.db.prepare('SELECT * FROM saved_views WHERE user_id = ? AND is_demo = ? ORDER BY updated_at DESC, id DESC').all(ctx.viewer.user.id, ctx.viewer.isDemo ? 1 : 0) as ViewRow[]).map(toView);
+  return (ctx.db.prepare(`SELECT * FROM saved_views WHERE ${OWNER} ORDER BY updated_at DESC, id DESC`).all(...owner(ctx)) as ViewRow[]).map(toView);
 }
 
 /** Someone else's view, or one from the other realm, is "not found", exactly like one that does not exist. */
 function ownRow(ctx: Ctx, id: number): ViewRow {
   const row = Number.isInteger(id) && id > 0
-    ? ctx.db.prepare('SELECT * FROM saved_views WHERE id = ? AND user_id = ? AND is_demo = ?').get(id, ctx.viewer.user.id, ctx.viewer.isDemo ? 1 : 0) as ViewRow | undefined
+    ? ctx.db.prepare(`SELECT * FROM saved_views WHERE id = ? AND ${OWNER}`).get(id, ...owner(ctx)) as ViewRow | undefined
     : undefined;
   if (!row) throw new HttpError(404, 'Not found.', 'not_found');
   return row;
@@ -106,11 +118,17 @@ export function createView(ctx: Ctx, body: { name?: unknown; tool?: unknown; inp
   const name = cleanName(body.name);
   const req = checkRequest(body.tool, body.input);
   const json = inputJson(req.input);
-  const count = (ctx.db.prepare('SELECT COUNT(*) AS n FROM saved_views WHERE user_id = ? AND is_demo = ?').get(ctx.viewer.user.id, ctx.viewer.isDemo ? 1 : 0) as { n: number }).n;
+  if (ctx.viewer.isDemo) {
+    // The sample realm tidies itself: views nobody has touched for a while go, and the realm as a whole has a ceiling.
+    ctx.db.prepare('DELETE FROM saved_views WHERE is_demo = 1 AND updated_at < ?').run(new Date(Date.now() - SAMPLE_VIEW_DAYS * 86_400_000).toISOString());
+    const total = (ctx.db.prepare('SELECT COUNT(*) AS n FROM saved_views WHERE is_demo = 1').get() as { n: number }).n;
+    if (total >= SAMPLE_VIEWS_TOTAL) throw new HttpError(409, 'The sample data holds as many saved views as it can for now, shared by everyone trying the demo. Please try again in a few days.', 'too_many');
+  }
+  const count = (ctx.db.prepare(`SELECT COUNT(*) AS n FROM saved_views WHERE ${OWNER}`).get(...owner(ctx)) as { n: number }).n;
   if (count >= SAVED_VIEWS_MAX) throw new HttpError(409, `You have ${SAVED_VIEWS_MAX} saved views, which is the most there can be. Remove one you no longer use first.`, 'too_many');
   const now = nowIso();
-  const id = Number(ctx.db.prepare('INSERT INTO saved_views (user_id, is_demo, name, tool, input, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(ctx.viewer.user.id, ctx.viewer.isDemo ? 1 : 0, name, req.tool, json, now, now).lastInsertRowid);
+  const id = Number(ctx.db.prepare('INSERT INTO saved_views (user_id, is_demo, visitor, name, tool, input, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(...owner(ctx), name, req.tool, json, now, now).lastInsertRowid);
   return getView(ctx, id);
 }
 

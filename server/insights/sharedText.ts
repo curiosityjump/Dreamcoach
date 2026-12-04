@@ -18,7 +18,7 @@ import * as groups from '../groups.ts';
 import { HttpError } from '../commands.ts';
 import { CATEGORY_META } from '../../shared/care.ts';
 import type { Dream, JournalEntry } from '../../shared/types.ts';
-import { TIMEFRAME_META } from '../../shared/dreams.ts';
+import { STATUS_META, TIMEFRAME_META, type DreamStatus } from '../../shared/dreams.ts';
 import {
   AnalyticsError, FEW_N, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
   type CohortSpec, type Ctx, type Person, type ToolOutput,
@@ -616,7 +616,7 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
     },
     display: {
       title: `Dream timelines: ${cohort.label}`,
-      table: { columns: ['Dreamer', 'Dream', 'Focus', 'Status', 'Target', 'Latest progress'], rows: shown.map((x) => [x.p.name, clean(x.d.title), x.d.isFocus ? 'Focus' : '', x.d.status, timelineCell(x.t), x.d.progress != null ? `${x.d.progress}%${x.d.progressAt ? ` (${fmtDay(x.d.progressAt.slice(0, 10))})` : ''}` : 'None shared']) },
+      table: { columns: ['Dreamer', 'Dream', 'Focus', 'Status', 'Target', 'Latest progress'], rows: shown.map((x) => [x.p.name, clean(x.d.title), x.d.isFocus ? 'Focus' : '', STATUS_META[x.d.status as DreamStatus]?.label ?? x.d.status, timelineCell(x.t), x.d.progress != null ? `${x.d.progress}%${x.d.progressAt ? ` (${fmtDay(x.d.progressAt.slice(0, 10))})` : ''}` : 'None shared']) },
       chart: null,
       method: {
         data: `Each shared dream as its dream page shows it to staff: title, status, whether it is a focus dream, the target month or rough timeframe the dreamer chose, and its latest shared progress. ${PRIVATE_LINE}`,

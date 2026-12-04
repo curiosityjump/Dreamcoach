@@ -248,8 +248,10 @@ GET|POST /api/insights/views, GET|PATCH|DELETE /api/insights/views/:id   saved v
   data result (`InsightResult.source`, set in `ask.ts` for allow-listed tools) opens the exact look-up. The address
   holds the analysis and its settings (`?a=&in=&v=`). Tables use `components/SortableTable.tsx`; CSV comes from
   `lib/csv.ts`. No new dependency.
-- Schema (additive, on start): `saved_views` (per person and realm; cleared with the sample data). Details and the
-  reasons: DECISIONS #113 to #118.
+- Caveats, method notes and errors are shown through `server/insights/forPerson.ts`, which drops or rewrites the
+  sentences written as instructions to the AI; Ask the data's result cards use it too, so both show the same notes.
+- Schema (additive, on start): `saved_views` (per person and realm, and in the sample realm per sign-in via
+  `visitor`; cleared with the sample data). Details and the reasons: DECISIONS #113 to #118.
 
 ## Add account and the Admin assistant (Admin view)
 

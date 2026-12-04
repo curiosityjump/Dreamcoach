@@ -875,6 +875,28 @@ want to be reliant on third party tools."
     one that does not exist. Views are checked against the allow-list and the tool's schema before they are saved;
     80 characters a name, 4,000 characters of settings, 100 views a person. Sample-data views are cleared with the
     sample data; a person's views go with their account (`ON DELETE CASCADE`).
+    *The sample data is shared.* Every demo visitor signs in as the same Director, whose password is public, so
+    "per person" would let one visitor read the view names every other visitor typed, fill the 100 views for
+    everyone, and use up the 120 runs a minute for all. In the sample realm a view therefore also belongs to the
+    sign-in that saved it (column `visitor`: a SHA-256 of the session token, never the token itself; `''` for real
+    data, where a view is the account's): another visitor gets 404, as for anyone else's view. Signing out leaves a
+    visitor's views behind, so sample views nobody has touched for 14 days are cleared when the next one is saved,
+    and the sample realm holds at most 2,000 in all (409 after that, like the AI's daily demo cap,
+    `DC_AI_DEMO_DAILY_CAP`). The run limit is likewise per sign-in in the sample realm and per account for real
+    data. Writes elsewhere in the demo stay shared, as they always were; this only keeps Explore's own state from
+    becoming a shared notice board.
+    *Notes for a person, not for the AI.* The analyses write one set of caveats for both the AI and the person
+    reading a result, and some of them are instructions to the model ("say when each group last met", "quote these
+    counts rather than counting yourself", "pass survey_id"). On Explore they are the main text a Director reads, so
+    `server/insights/forPerson.ts` rewrites or drops those sentences (and puts error messages such as "pass
+    cohort.group_id from the catalog" into plain words: "choose one under Who") for display only. Ask the data's
+    result cards use the same function, so the two pages still show identical notes; the AI's own copy and every
+    figure are untouched. The list is matched against known sentences, kept beside the analyses rather than inside
+    them so their code (which another stream of work edits) barely changes; a test sweeps every analysis Explore
+    offers, on the fixture and on the sample data, and fails on anything that still reads like an instruction or an
+    internal name. Dream statuses in results use the app's own words (On hold, Let go, Living it).
+    *"Open in Explore" opens a new tab.* An Ask the data conversation lives only on its page (by design: answers
+    are kept by the browser, not stored), so leaving it would lose every answer; the check happens beside it.
 117. **Why not a BI tool (Metabase, Superset, Redash and the like).** They query the database directly, so they
     would bypass the app's privacy layer (private rows, Only-me dreams, private notes on a shared rating, the
     "a check-in whose every entry is private does not exist" rule) and the realm split; each of those would have to
