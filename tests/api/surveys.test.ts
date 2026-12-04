@@ -54,7 +54,7 @@ test('builder: sections, new types, other, ranges, show-if rules, settings', asy
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const sv = made.body;
   assert.equal(sv.questionCount, 8, 'sections are not counted as questions');
-  assert.deepEqual(sv.settings, { allowEdit: true, onePerPage: true, thankYou: 'Thanks a lot!', closesAt: null, autoEnroll: true });
+  assert.deepEqual(sv.settings, { allowEdit: true, onePerPage: true, thankYou: 'Thanks a lot!', closesAt: null, autoEnroll: true, countsForCredits: false });
   const [sec, met, stars, why, conf, , , , bad] = sv.questions;
   assert.equal(sec.required, false);
   assert.deepEqual([stars.min, stars.max], [1, 5]);

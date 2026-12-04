@@ -13,10 +13,11 @@ import { errorMessage } from '@/api/client';
 import { staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
 import { Avatar, Button, Card, CareKey, EmptyState, Field, LoadingPage, Modal, PageHeader, TextInput } from '@/components/ui';
-import { IconArrowRight, IconChevronDown, IconInfo, IconPlay, IconRefresh, IconSearch, IconUsers } from '@/components/icons';
+import { IconArrowRight, IconChevronDown, IconCoin, IconInfo, IconLogout, IconPlay, IconRefresh, IconRotate, IconSearch, IconUsers } from '@/components/icons';
 import { firstName, num, pct, plural, relativeTime } from '@/lib/format';
 import { CareCell, CareChangeValue, ComparisonCaveat, DreamsCell, HowCalculated, KeyFigures, LastSelfCell, LastSessionCell, MoreFacts, PersonCell, TableScroll, Th, achievedCount, type Definition } from './DirectorMetrics';
-import { DirectorRowMenu } from './DirectorRowMenu';
+import { DirectorRowMenu, type RowMenuItem } from './DirectorRowMenu';
+import { EnrollmentActionForUser } from '@/features/credits/EnrollmentDialogs';
 
 /** `lastActivity` is the dreamer's last self activity (check-in or reflection), the column it sorts. */
 type SortKey = 'name' | 'lastActivity' | 'lastSession' | 'careAvg' | 'careChange' | 'dreamAvg';
@@ -41,9 +42,9 @@ const SORT_OPTIONS: { key: SortKey; dir: SortDir; label: string }[] = [
 ];
 const sortValue = (s: { key: SortKey; dir: SortDir }) => `${s.key}:${s.dir}`;
 const DEFAULT_SORT = SORT_OPTIONS[0]!;
-const STATUS_FILTER_LABEL: Record<StatusFilter, string> = { all: 'All statuses', active: 'Active', paused: 'Paused', completed: 'Completed program' };
+const STATUS_FILTER_LABEL: Record<StatusFilter, string> = { all: 'All statuses', active: 'Active', paused: 'Paused', completed: 'Completed program', dropped: 'Dropped' };
 const STATUS_FILTERS = Object.keys(STATUS_FILTER_LABEL) as StatusFilter[];
-const STATUS_WORD: Record<DreamerStatus, string> = { active: 'active', paused: 'paused', completed: 'completed' };
+const STATUS_WORD: Record<DreamerStatus, string> = { active: 'active', paused: 'paused', completed: 'completed', dropped: 'dropped' };
 
 /* ---------- The list's view, kept in the URL ---------- */
 
@@ -145,22 +146,24 @@ interface RowActions {
   openState: DreamerListState;
   onReassign: (row: DirectorDreamerRow) => void;
   onToggleStatus: (row: DirectorDreamerRow) => void;
+  onEnrollment: (row: DirectorDreamerRow, action: 'drop' | 'rejoin') => void;
+  onCredits: (row: DirectorDreamerRow) => void;
   busyId: number | null;
 }
 
 function RowMenu({ row, actions }: { row: DirectorDreamerRow; actions: RowActions }) {
   const paused = row.dreamer.status !== 'active';
-  return (
-    <DirectorRowMenu
-      label={`More for ${row.dreamer.name}`}
-      testId={`director-dreamer-menu-${row.dreamer.id}`}
-      items={[
-        { key: 'open', label: 'Open dreamer page', icon: <IconArrowRight />, onSelect: () => actions.onOpen(row), testId: 'director-dreamer-open' },
-        { key: 'reassign', label: 'Reassign coach…', icon: <IconRefresh />, onSelect: () => actions.onReassign(row), testId: 'director-dreamer-reassign' },
-        { key: 'status', label: paused ? 'Mark active' : 'Mark paused', icon: paused ? <IconPlay /> : <IconPause />, onSelect: () => actions.onToggleStatus(row), disabled: actions.busyId === row.dreamer.id, testId: 'director-dreamer-toggle-status' },
-      ]}
-    />
-  );
+  // Dropped and finished people come back through Rejoin (a new stretch in a program), never a bare status change.
+  const outOfProgram = row.dreamer.status === 'dropped' || row.dreamer.status === 'completed' || !row.dreamer.inProgram;
+  const items: RowMenuItem[] = [
+    { key: 'open', label: 'Open dreamer page', icon: <IconArrowRight />, onSelect: () => actions.onOpen(row), testId: 'director-dreamer-open' },
+    { key: 'reassign', label: 'Reassign coach…', icon: <IconRefresh />, onSelect: () => actions.onReassign(row), testId: 'director-dreamer-reassign' },
+  ];
+  if (!outOfProgram) items.push({ key: 'status', label: paused ? 'Mark active' : 'Mark paused', icon: paused ? <IconPlay /> : <IconPause />, onSelect: () => actions.onToggleStatus(row), disabled: actions.busyId === row.dreamer.id, testId: 'director-dreamer-toggle-status' });
+  if (!outOfProgram) items.push({ key: 'drop', label: 'Drop from program…', icon: <IconLogout />, onSelect: () => actions.onEnrollment(row, 'drop'), testId: 'director-dreamer-drop' });
+  else items.push({ key: 'rejoin', label: 'Rejoin program…', icon: <IconRotate />, onSelect: () => actions.onEnrollment(row, 'rejoin'), testId: 'director-dreamer-rejoin' });
+  items.push({ key: 'credits', label: 'Dream Credits', icon: <IconCoin />, onSelect: () => actions.onCredits(row), testId: 'director-dreamer-credits' });
+  return <DirectorRowMenu label={`More for ${row.dreamer.name}`} testId={`director-dreamer-menu-${row.dreamer.id}`} items={items} />;
 }
 
 function ReassignDialog({ row, staff, onClose }: { row: DirectorDreamerRow | null; staff: User[]; onClose: () => void }) {
@@ -355,6 +358,7 @@ export function DirectorDreamersPage() {
 
   const [reassigning, setReassigning] = useState<DirectorDreamerRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [enrollment, setEnrollment] = useState<{ userId: number; action: 'drop' | 'rejoin' } | null>(null);
   // Phones: the filters and the sort fold away behind one button, so the list starts on the first screen.
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -419,7 +423,7 @@ export function DirectorDreamersPage() {
 
   const listSearch = writeView({ ...view, coach: coachFilter }).toString();
   const openState: DreamerListState = { backTo: `${LIST_PATH}${listSearch ? `?${listSearch}` : ''}` };
-  const actions: RowActions = { onOpen: (row) => nav(staffDreamerPath(row.dreamer.id), { state: openState }), openState, onReassign: setReassigning, onToggleStatus: toggleStatus, busyId };
+  const actions: RowActions = { onOpen: (row) => nav(staffDreamerPath(row.dreamer.id), { state: openState }), openState, onReassign: setReassigning, onToggleStatus: toggleStatus, onEnrollment: (row, action) => setEnrollment({ userId: row.dreamer.userId, action }), onCredits: (row) => nav(`/director/credits/${row.dreamer.userId}`), busyId };
 
   const filtersActive = search.trim() !== '' || status !== 'all' || coachFilter !== 'all' || orgFilter !== 'all';
   const clearFilters = () => update({ q: '', status: 'all', coach: 'all', org: 'all' });
@@ -528,6 +532,7 @@ export function DirectorDreamersPage() {
       )}
 
       <ReassignDialog row={reassigning} staff={staff} onClose={() => setReassigning(null)} />
+      {enrollment && <EnrollmentActionForUser key={`${enrollment.userId}-${enrollment.action}`} userId={enrollment.userId} action={enrollment.action} onClose={() => setEnrollment(null)} />}
     </div>
   );
 }

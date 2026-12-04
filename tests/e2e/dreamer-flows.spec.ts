@@ -4,6 +4,7 @@
  * page, journal editing/deleting, phone layouts, and empty-session cleanup.
  */
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const PASSWORD = 'dream2026';
 const PROGRESS_NOTE = `PROGRESS-NOTE-${Date.now()}`;
@@ -11,6 +12,7 @@ const JOURNAL_BODY = `JOURNAL-${Date.now()}`;
 const NEW_TITLE = `Run the Riverfront Half Marathon in under 2:15 ${Date.now() % 1000}`;
 
 async function login(page: Page, email: string) {
+  await laterOnCreditDialog(page);
   await page.goto('/login');
   await page.fill('#email', email);
   await page.fill('#password', PASSWORD);

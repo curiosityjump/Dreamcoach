@@ -1,10 +1,11 @@
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar, Dropdown, LoadingPage, Modal } from '@/components/ui';
-import { IconBoard, IconBrand, IconBuilding, IconChart, IconChevronDown, IconChevronRight, IconCircleGroup, IconClipboard, IconCompass, IconDatabase, IconEye, IconHome, IconList, IconLogout, IconMessage, IconMore, IconPen, IconRotate, IconSparkle, IconStar, IconTarget, IconUser, IconUsers, IconWheel } from '@/components/icons';
+import { IconBoard, IconBrand, IconBuilding, IconChart, IconChevronDown, IconChevronRight, IconCircleGroup, IconClipboard, IconCoin, IconCompass, IconDatabase, IconEye, IconHome, IconList, IconLogout, IconMessage, IconMore, IconPen, IconRotate, IconSparkle, IconStar, IconTarget, IconUser, IconUsers, IconWheel } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { PrivacyControl } from '@/features/shared/PrivacyControl';
-import type { Role } from '@shared/types';
+import type { AuthCredits, Role } from '@shared/types';
+import { CreditSignals } from '@/features/credits/dreamerCredits';
 import { WHO_CAN_SEE_PATH, homeFor } from '@/app/routes';
 import { SkipLink } from '@/app/RouteEffects';
 import { useScrollCue } from '@/lib/page';
@@ -17,27 +18,29 @@ import { useRef, useState, type ReactNode } from 'react';
  * `phone`: where it lives on a phone: in the bottom bar ('bar', the default) or in the More sheet ('more').
  * `desktop: false` keeps it out of the top nav (it is reached from the account menu there).
  */
-interface NavItem { to: string; label: string; /** A shorter name for the phone's bar. */ short?: string; icon: ReactNode; end?: boolean; also?: string[]; phone?: 'bar' | 'more'; desktop?: boolean; note?: string; badge?: number }
+interface NavItem { to: string; label: string; /** A shorter name for the phone's bar. */ short?: string; icon: ReactNode; end?: boolean; also?: string[]; phone?: 'bar' | 'more'; desktop?: boolean; note?: string; badge?: number; /** Also show the badge in the top nav (wider screens). */ topBadge?: boolean; /** Use `short` in the top nav too (a crowded top bar). */ topShort?: boolean }
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 const isHere = (n: NavItem, path: string) => (n.end ? path === n.to : under(path, n.to)) || !!n.also?.some((p) => under(path, p));
 /** The one item the current page belongs to (the first that claims it), or null: never two at once. */
 const currentItem = (items: NavItem[], path: string) => items.find((n) => isHere(n, path)) ?? null;
 
-function dreamerNav(pendingSurveys: number): NavItem[] {
+function dreamerNav(pendingSurveys: number, credits: AuthCredits | null): NavItem[] {
   return [
     { to: '/home', label: 'Home', icon: <IconHome /> },
     { to: '/dreams', label: 'Dream Journal', short: 'Dreams', icon: <IconStar /> },
     { to: '/actions', label: 'Actions', icon: <IconList /> },
     { to: '/care', label: 'CARE', icon: <IconWheel /> },
     { to: '/journal', label: 'Reflections', short: 'Reflect', icon: <IconPen /> },
+    // Before Sessions and Groups so the top bar never scrolls it out of sight at laptop widths. Only while Dream Credits are on for them (the server sets auth.credits for nobody else).
+    ...(credits ? [{ to: '/credits', label: 'Dream Credits', short: 'Credits', topShort: true, icon: <IconCoin />, phone: 'more' as const, note: `${credits.availableNow.toLocaleString('en-US')} available now · requests and how credits work` }] : []),
     { to: '/sessions', label: 'Sessions', icon: <IconMessage />, phone: 'more', note: 'What you and your coach covered' },
     { to: '/groups', label: 'Groups', icon: <IconCircleGroup />, phone: 'more', note: 'Group circles you belong to or can join' },
     { to: '/surveys', label: 'Surveys', icon: <IconClipboard />, phone: 'more', desktop: false, note: pendingSurveys ? `${pendingSurveys} waiting for you` : 'Nothing waiting right now', badge: pendingSurveys },
   ];
 }
 
-function staffNav(isDirector: boolean, coachesDreamers: boolean, pendingSurveys: number): NavItem[] {
+function staffNav(isDirector: boolean, coachesDreamers: boolean, pendingSurveys: number, pendingCredits = 0): NavItem[] {
   const surveyNote = pendingSurveys ? `${pendingSurveys} waiting for you` : 'Nothing waiting right now';
   if (!isDirector) {
     return [
@@ -54,6 +57,7 @@ function staffNav(isDirector: boolean, coachesDreamers: boolean, pendingSurveys:
     { to: '/director/orgs', label: 'Orgs', icon: <IconBuilding />, phone: 'more', note: 'Organisations and their invite links' },
     { to: '/director/people', label: 'People', icon: <IconUser />, phone: 'more', note: 'Everyone with an account' },
     { to: '/director/surveys', label: 'Surveys', icon: <IconClipboard /> },
+    { to: '/director/credits', label: 'Dream Credits', short: 'Credits', icon: <IconCoin />, also: ['/director/programs'], phone: 'more', note: pendingCredits ? `${pendingCredits === 1 ? '1 request' : `${pendingCredits} requests`} waiting for you` : 'Balances, requests and programs', badge: pendingCredits, topBadge: true },
     { to: '/groups', label: 'Groups', icon: <IconCircleGroup />, phone: 'more', note: 'Group circles and their sessions' },
     { to: '/projects', label: 'Projects', icon: <IconBoard />, phone: 'more', note: 'Team task boards' },
     { to: '/kpis/team', label: 'KPIs', icon: <IconTarget />, also: ['/kpis'] },
@@ -124,7 +128,9 @@ function TopNav({ items, path, navRef }: { items: NavItem[]; path: string; navRe
   return (
     <nav className="nav" aria-label="Main" ref={navRef}>
       {items.filter((n) => n.desktop !== false).map((n) => (
-        <Link key={n.to} to={n.to} className={n === here ? 'active' : ''} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined}>{n.label}</Link>
+        <Link key={n.to} to={n.to} className={n === here ? 'active' : ''} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined} data-testid={n.topBadge ? `nav-${n.to.split('/').pop()}` : undefined}>
+          {n.topShort && n.short ? <><span aria-hidden>{n.short}</span><span className="sr-only">{n.label}</span></> : n.label}{n.topBadge && n.badge ? <span className="nav-badge" data-testid="nav-badge"><span aria-hidden>{n.badge}</span><span className="sr-only">, {n.badge} waiting</span></span> : null}
+        </Link>
       ))}
     </nav>
   );
@@ -151,7 +157,7 @@ function MobileNav({ items, path }: { items: NavItem[]; path: string }) {
           <span className="mobile-nav-icon"><IconMore />{waiting > 0 && <i className="nav-dot" aria-hidden />}</span>
           <span>More</span>
           {inMore && here && <span className="sr-only">, current page: {here.label}</span>}
-          {waiting > 0 && <span className="sr-only">, {waiting === 1 ? '1 survey waiting' : `${waiting} surveys waiting`}</span>}
+          {waiting > 0 && <span className="sr-only">, {more.filter((n) => n.badge).map((n) => `${n.badge} waiting in ${n.label}`).join(', ')}</span>}
         </button>
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="More">
@@ -178,7 +184,7 @@ function MobileNav({ items, path }: { items: NavItem[]; path: string }) {
 export function DreamerShell() {
   const { pathname } = useLocation();
   const { auth } = useAuth();
-  const nav = dreamerNav(auth?.pendingSurveys ?? 0);
+  const nav = dreamerNav(auth?.pendingSurveys ?? 0, auth?.credits ?? null);
   const topNav = useRef<HTMLElement>(null);
   useScrollCue(topNav, pathname, 'a.active');
   return (
@@ -196,7 +202,11 @@ export function DreamerShell() {
             </div>
           </div>
         </header>
-        <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
+        <main className="grow" id="main" tabIndex={-1}>
+          {/* Dream Credits signals (a counted survey outstanding, credits about to expire): on every dreamer page. */}
+          <CreditSignals />
+          <Outlet />
+        </main>
         <MobileNav items={nav} path={pathname} />
       </div>
     </RequireAuth>
@@ -207,7 +217,7 @@ export function StaffShell() {
   const { auth } = useAuth();
   const { pathname } = useLocation();
   const isDirector = auth?.user.role === 'director';
-  const nav = staffNav(isDirector, !!auth?.coachesDreamers, auth?.pendingSurveys ?? 0);
+  const nav = staffNav(isDirector, !!auth?.coachesDreamers, auth?.pendingSurveys ?? 0, isDirector ? auth?.pendingCreditRequests ?? 0 : 0);
   // A Director has more nav items than a small laptop is wide: the top nav scrolls sideways when it must,
   // keeping the current page in view and fading the edge that hides more.
   const crowded = nav.length > 7;

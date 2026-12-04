@@ -3,9 +3,11 @@
  * playwright.config.ts; the server ignores that switch in production). No AI service is called.
  */
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 async function signedIn(browser: Browser, who: string, viewport = { width: 1280, height: 900 }): Promise<Page> {
   const page = await (await browser.newContext({ viewport })).newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

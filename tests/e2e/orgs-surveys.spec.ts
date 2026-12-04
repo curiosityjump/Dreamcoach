@@ -4,6 +4,7 @@
  * the Director pauses the link, enables another view for the resident, and runs a survey.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const ADMIN = { email: 'admin@example.org', password: 'admin-pass-2026' };
 const ORG = `Union at 16th ${Date.now() % 10000}`;
@@ -11,6 +12,7 @@ const RESIDENT = { name: 'Rosa Diaz', email: `rosa${Date.now()}@example.org`, pa
 let inviteUrl = '';
 
 async function login(page: Page, email: string, password: string) {
+  await laterOnCreditDialog(page);
   await page.goto('/login');
   await page.fill('#email', email);
   await page.fill('#password', password);

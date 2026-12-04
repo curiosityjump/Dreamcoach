@@ -82,7 +82,7 @@ const question = z.object({
   lowLabel: z.string().max(60).optional(), highLabel: z.string().max(60).optional(), required: z.boolean().optional(),
   showIf: z.object({ key: z.string().max(40), anyOf: z.array(z.string().max(200)).max(30) }).nullable().optional(),
 });
-const settings = z.object({ allowEdit: z.boolean(), onePerPage: z.boolean(), thankYou: z.string().max(1000), closesAt: z.string().datetime().nullable(), autoEnroll: z.boolean() }).partial();
+const settings = z.object({ allowEdit: z.boolean(), onePerPage: z.boolean(), thankYou: z.string().max(1000), closesAt: z.string().datetime().nullable(), autoEnroll: z.boolean(), countsForCredits: z.boolean() }).partial();
 const surveyBody = z.object({
   title: z.string().max(200).optional(), description: z.string().max(2000).optional(), anonymous: z.boolean().optional(),
   questions: z.array(question).max(80).optional(), status: z.enum(['open', 'closed']).optional(), settings: settings.optional(),

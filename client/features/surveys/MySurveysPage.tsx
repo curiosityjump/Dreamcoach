@@ -10,7 +10,7 @@ import { homeFor, WHO_CAN_SEE_PATH } from '@/app/routes';
 import { QuestionField, askedQuestions, isAnswered, type Answers } from './SurveyFields';
 import type { MySurvey, SurveyQuestion } from '@shared/types';
 
-const closing = (s: MySurvey) => (s.closesAt ? ` · open until ${fmtDate(s.closesAt)}` : '');
+const closing = (s: MySurvey) => (s.answerableAfterClose ? ' · still open to you' : s.closesAt ? ` · open until ${fmtDate(s.closesAt)}` : '');
 
 /** /surveys — surveys sent to me (any role). */
 export function MySurveysPage() {
@@ -26,7 +26,7 @@ export function MySurveysPage() {
         <div className="stack">
           {waiting.map((s) => (
             <Link key={s.id} to={`/surveys/${s.id}`} className="card card-pad card-link" data-testid="my-survey">
-              <div className="split"><div className="split-text"><h2 className="sva-h">{s.title}</h2><div className="muted small">{plural(s.questionCount, 'question')} · about {Math.max(1, Math.round(s.questionCount / 3))} min{s.anonymous ? ' · anonymous' : ''}{closing(s)}</div></div><span className="split-actions"><span className="btn btn-primary btn-sm">{s.inProgress ? 'Continue' : 'Start'}</span></span></div>
+              <div className="split"><div className="split-text"><h2 className="sva-h">{s.title}</h2><div className="muted small">{plural(s.questionCount, 'question')} · about {Math.max(1, Math.round(s.questionCount / 3))} min{s.anonymous ? ' · anonymous' : ''}{closing(s)}</div>{s.countsForCredits && <Chip className="chip-gold sv-credit-chip" data-testid="my-survey-credits">Keeps your Dream Credits earning</Chip>}</div><span className="split-actions"><span className="btn btn-primary btn-sm">{s.inProgress ? 'Continue' : 'Start'}</span></span></div>
             </Link>
           ))}
           {done.map((s) => (
@@ -76,7 +76,8 @@ export function SurveyAnswerPage() {
 
   useEffect(() => { if (s && answers === null) setAnswers(s.answers); }, [s, answers]);
 
-  const readOnly = !!s && (s.status !== 'open' || (!!s.submittedAt && !editing));
+  // A closed survey that counts for their Dream Credits stays answerable until they send it (answerableAfterClose).
+  const readOnly = !!s && ((s.status !== 'open' && !s.answerableAfterClose) || (!!s.submittedAt && !editing));
   // Save progress shortly after each change, so a closed tab or a dead battery loses nothing.
   useEffect(() => {
     if (!s || !answers || !dirty.current || s.submittedAt) return;
@@ -97,6 +98,7 @@ export function SurveyAnswerPage() {
         <Card><EmptyState icon={<IconCheck />} title="Thank you — your answers are in"
           action={<div className="row-wrap" style={{ justifyContent: 'center' }}><Link to={auth ? homeFor(auth) : '/'} className="btn btn-primary">Back to home</Link><Link to="/surveys" className="btn btn-secondary">Your surveys</Link></div>}>
           {s.thankYou || (s.allowEdit ? 'You can come back and change your answers while the survey is open.' : 'We appreciate you taking the time.')}
+          {s.countsForCredits ? <span className="sv-credit-thanks" data-testid="survey-credits-thanks"> Your Dream Credits keep earning.</span> : null}
         </EmptyState></Card>
       </div>
     );
@@ -146,11 +148,18 @@ export function SurveyAnswerPage() {
     <div className="page page-narrow" data-testid="survey-answer">
       <Link to="/surveys" className="row small hit" style={{ marginBottom: 12 }}><IconArrowLeft /> Surveys</Link>
       <PageHeader title={s.title} lead={s.description || undefined} />
+      {s.countsForCredits && !s.submittedAt && (
+        <div className="callout callout-gold" style={{ marginBottom: 12 }} data-testid="survey-credits-note">
+          <IconInfo />
+          <span><b>This survey keeps your Dream Credits earning.</b> Months don't earn credits while it's open. Your answers are saved as you go.</span>
+        </div>
+      )}
       <div className="callout callout-muted" style={{ marginBottom: 16 }}>
         <IconInfo />
         <span>
           {s.submittedAt && !editing ? `You answered this on ${fmtDate(s.submittedAt)}.` : s.anonymous ? 'This survey is anonymous: the Director sees the answers, never who gave them.' : `Your answers go to the Dream Team Director, who runs the program, with your name.${auth?.user.role === 'dreamer' ? ' They are separate from your journal and your private entries.' : ''}`}
-          {s.closesAt && !s.submittedAt ? ` Open until ${fmtDate(s.closesAt)}.` : ''}
+          {s.closesAt && !s.submittedAt && !s.answerableAfterClose ? ` Open until ${fmtDate(s.closesAt)}.` : ''}
+          {s.answerableAfterClose ? ' It has closed for others, and stays open to you.' : ''}
           {!s.submittedAt && <> <Link to={WHO_CAN_SEE_PATH} className="hit">Who can see this?</Link></>}
           {s.submittedAt && !editing && s.status === 'open' && !s.allowEdit && ' Answers to this survey can’t be changed once sent.'}
           {s.submittedAt && !editing && s.status !== 'open' && ' This survey is now closed.'}

@@ -7,7 +7,7 @@ import { useToast } from '@/components/toast';
 import { errorMessage } from '@/api/client';
 import { filterQuery, useAdminSurveys, useSharedQuestions, useDeleteSurvey, useDuplicateSurvey, useSurveyResponses, useSurveyResults, useUpdateSurvey, type ResultFilters } from '@/api/adminHooks';
 import { fmtDate, fmtDateTime, plural, toLocalInputValue } from '@/lib/format';
-import { SendDialog, TYPE_LABEL } from './SurveyBuilderPage';
+import { CountsForCreditsCheck, SendDialog, TYPE_LABEL } from './SurveyBuilderPage';
 import { formatAnswer } from './SurveyFields';
 import type { Role, SurveyDetail, SurveyQuestionResult, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
 
@@ -70,7 +70,7 @@ export function AdminSurveysPage() {
                 <div className="sva-card">
                   {comparing && <span className="svc-pick" aria-hidden><IconCheck /></span>}
                   <div className="grow">
-                    <div className="row-wrap"><h2 className="sva-h">{s.title}</h2><Chip className={STATUS[s.status].cls}>{STATUS[s.status].label}</Chip>{s.anonymous && <Chip>Anonymous</Chip>}</div>
+                    <div className="row-wrap"><h2 className="sva-h">{s.title}</h2><Chip className={STATUS[s.status].cls}>{STATUS[s.status].label}</Chip>{s.anonymous && <Chip>Anonymous</Chip>}{s.settings.countsForCredits && <Chip className="chip-gold" data-testid="survey-counts-chip">Counts for Dream Credits</Chip>}</div>
                     <div className="muted small" style={{ marginTop: 4 }}>
                       {plural(s.questionCount, 'question')} · {s.status === 'draft' ? `Created ${fmtDate(s.createdAt)} · not sent yet` : `Sent ${fmtDate(s.sentAt)}`}
                       {s.status === 'open' && s.settings.closesAt ? ` · closes ${fmtDate(s.settings.closesAt)}` : ''}
@@ -261,6 +261,7 @@ function SettingsDialog({ survey, onClose }: { survey: SurveyDetail; onClose: ()
           <label className="adm-check"><input type="checkbox" checked={st.allowEdit} onChange={(e) => setSt({ ...st, allowEdit: e.target.checked })} /> People can change their answers</label>
           <label className="adm-check"><input type="checkbox" checked={st.autoEnroll} onChange={(e) => setSt({ ...st, autoEnroll: e.target.checked })} /> Also send to people who join later</label>
         </div>
+        <CountsForCreditsCheck sent value={st.countsForCredits} onChange={(v) => setSt({ ...st, countsForCredits: v })} />
         <Field label="Closes automatically" htmlFor="set-close" hint="Leave empty to close it yourself.">
           <TextInput id="set-close" type="datetime-local" value={st.closesAt ? toLocalInputValue(st.closesAt) : ''} onChange={(e) => setSt({ ...st, closesAt: e.target.value ? new Date(e.target.value).toISOString() : null })} />
         </Field>

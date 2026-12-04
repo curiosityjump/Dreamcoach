@@ -11,6 +11,7 @@
  *  9. The Director sees updated team metrics without private information leaking.
  */
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const PASSWORD = 'dream2026';
 const PRIVATE_NOTE = `PRIVATE-NOTE-${Date.now()}`;
@@ -20,6 +21,7 @@ const COACH_ACTION = 'Walk with Jada on Saturday morning';
 const DREAMER_ACTION = 'Buy new running shoes';
 
 async function login(page: Page, email: string) {
+  await laterOnCreditDialog(page);
   await page.goto('/login');
   await page.fill('#email', email);
   await page.fill('#password', PASSWORD);

@@ -53,3 +53,5 @@ export const IconCircleGroup = (p: P) => (<svg {...base(p)}><circle cx="12" cy="
 export const IconBoard = (p: P) => (<svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M15 4v16M5.5 8h1.5M11 8h2M17 8h1.5M11 12h2" /></svg>);
 export const IconDatabase = (p: P) => (<svg {...base(p)}><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" /><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></svg>);
 export const IconMinus = (p: P) => (<svg {...base(p)}><path d="M5 12h14" /></svg>);
+/** Dream Credits: a coin with a small star-like spark. */
+export const IconCoin = (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M12 7.5v9M14.8 9.4c-.6-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.9-2.8 2s1.1 1.7 2.8 2c1.7.3 2.8.9 2.8 2s-1.2 2-2.8 2c-1.2 0-2.3-.5-2.9-1.4" /></svg>);

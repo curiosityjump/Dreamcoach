@@ -339,11 +339,14 @@ test('realms never mix and scope never comes from the arguments: ids from the ot
     project: (db.prepare('SELECT id FROM projects WHERE is_demo = 1').get() as { id: number }).id,
     group: (db.prepare('SELECT id FROM groups WHERE is_demo = 1').get() as { id: number }).id,
     survey: (db.prepare(`SELECT id FROM surveys WHERE is_demo = 1 AND status <> 'draft'`).get() as { id: number }).id,
+    dreamer: (db.prepare(`SELECT d.id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.email = 'marcus@dreamcoach.demo'`).get() as { id: number }).id,
+    program: (db.prepare('SELECT id FROM programs WHERE is_demo = 1').get() as { id: number }).id,
   };
   for (const [name, input] of [
     ['coach_activity', { coach_id: demoIds.maya }], ['kpi_overview', { owner_id: demoIds.maya }], ['kpi_reviews', { person_id: demoIds.maya }], ['kpi_reviews', { review_id: demoIds.review }],
     ['project_tasks', { project_id: demoIds.project }], ['project_tasks', { assignee_id: demoIds.maya }], ['team_workload', { project_id: demoIds.project }],
     ['groups_overview', { group_id: demoIds.group }], ['survey_response_rates', { survey_id: demoIds.survey }],
+    ['dream_credits', { dreamer_id: demoIds.dreamer }], ['dream_credits', { program_id: demoIds.program }],
   ] as [string, unknown][]) {
     const r = runTool(ctx, name, input);
     assert.equal(r.ok, false, `${name} ${JSON.stringify(input)} reached the sample data`);
@@ -353,7 +356,7 @@ test('realms never mix and scope never comes from the arguments: ids from the ot
   const own = JSON.stringify(run(ctx, 'kpi_overview', { realm: 'demo', is_demo: 1, viewer: demoIds.maya }));
   assert.ok(own.includes('Ben Diaz') && !own.includes('Maya Thompson'));
   // Each Director gets only their own realm from every new tool.
-  for (const name of ['coach_activity', 'kpi_overview', 'kpi_reviews', 'projects_overview', 'project_tasks', 'team_workload', 'team_top3', 'team_ideas', 'groups_overview', 'survey_response_rates']) {
+  for (const name of ['coach_activity', 'kpi_overview', 'kpi_reviews', 'projects_overview', 'project_tasks', 'team_workload', 'team_top3', 'team_ideas', 'groups_overview', 'survey_response_rates', 'dream_credits']) {
     const mine = JSON.stringify(run(ctx, name, {}));
     const theirs = JSON.stringify(run(demoCtx, name, {}));
     assert.ok(!/Maya Thompson|Daniel Okafor|Winter cohort|Dream Series/.test(mine), `${name}: sample data in the real realm`);

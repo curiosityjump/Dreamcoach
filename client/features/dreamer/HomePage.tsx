@@ -8,13 +8,14 @@ import { Link } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { SurveyPrompt } from '@/features/surveys/MySurveysPage';
 import { GroupSessionPrompt, MyGroupsCard } from '@/features/groups/GroupsPages';
+import { HomeCreditsCard } from '@/features/credits/dreamerCredits';
 import { useActions, useOverview, useSessions } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { Avatar, Bar, Button, Card, CardHead, CareKey, Chip, Delta, EmptyState, LoadingPage, PageHeader, PrivateChip, Skeleton, Stat } from '@/components/ui';
 import { WHO_CAN_SEE_PATH } from '@/app/routes';
 import { HiddenPrivateLine } from './CareShared';
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
-import { IconArrowRight, IconCalendar, IconCheck, IconChevronRight, IconCircleGroup, IconClipboard, IconEye, IconInfo, IconList, IconLock, IconMessage, IconPen, IconPlus, IconSparkle, IconStar } from '@/components/icons';
+import { IconArrowRight, IconCalendar, IconCheck, IconChevronRight, IconCircleGroup, IconClipboard, IconCoin, IconEye, IconInfo, IconList, IconLock, IconMessage, IconPen, IconPlus, IconSparkle, IconStar } from '@/components/icons';
 import { ActionComposer, ActionList, type ActionComposerHandle } from '@/features/shared/ActionItems';
 import { TimelineFeed } from '@/features/shared/Timeline';
 import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
@@ -137,7 +138,8 @@ export function HomePage() {
   return (
     <div className="page dh-page" data-testid="home-page">
       <PageHeader
-        eyebrow={dreamer.program.name}
+        // Out of every program (dropped or finished), the account is personal: no program name, no schedule.
+        eyebrow={dreamer.inProgram ? <Link to="/program" className="dh-eyebrow-link" data-testid="home-program">{dreamer.program.name}</Link> : 'Home'}
         title={<span data-testid="home-greeting">{greeting()}, {name}</span>}
         lead={
           <>
@@ -164,6 +166,7 @@ export function HomePage() {
             <ActionsCard dreams={snapshot.dreams} />
           </div>
           <div className="dh-col">
+            <HomeCreditsCard />
             {fresh ? <CareCard snapshot={fresh.snapshot} /> : <CardSkeleton />}
             <CoachingCard snapshot={snapshot} coachName={coachName} />
           </div>
@@ -177,6 +180,8 @@ export function HomePage() {
       {/* The parts of the app that are not on the phone's bottom bar, one tap from Home. */}
       <nav className="dh-also" aria-label="More of your space" data-testid="home-also">
         <Link to="/sessions" className="dh-also-link"><IconCalendar /><span>Sessions</span><IconChevronRight /></Link>
+        {dreamer.inProgram && <Link to="/program" className="dh-also-link" data-testid="home-program-link"><IconCalendar /><span>Program schedule</span><IconChevronRight /></Link>}
+        {auth?.credits && <Link to="/credits" className="dh-also-link" data-testid="home-credits-link"><IconCoin /><span>Dream Credits</span><IconChevronRight /></Link>}
         <Link to="/groups" className="dh-also-link" data-testid="home-groups"><IconCircleGroup /><span>Groups</span><IconChevronRight /></Link>
         <Link to="/surveys" className="dh-also-link" data-testid="home-surveys"><IconClipboard /><span>Surveys</span><IconChevronRight /></Link>
         <Link to={WHO_CAN_SEE_PATH} className="dh-also-link" data-testid="home-who-can-see"><IconLock /><span>Who can see what</span><IconChevronRight /></Link>

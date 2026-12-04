@@ -4,6 +4,7 @@
  * then reads the review, never sees the private notes, and ticks her commitment. Two browsers, one each.
  */
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const KPI = `Dream check-ins sent ${Date.now() % 100000}`;
 const PRIVATE = 'Keep an eye on workload before adding more.';
@@ -11,6 +12,7 @@ const PRIVATE = 'Keep an eye on workload before adding more.';
 async function signedIn(browser: Browser, who: string, viewport = { width: 1280, height: 900 }, timezoneId?: string): Promise<Page> {
   const ctx = await browser.newContext({ viewport, ...(timezoneId ? { timezoneId } : {}) });
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

@@ -45,9 +45,35 @@ one `npm start`, no external services.
   director`; Admin is reached from the account menu). The view a session is using is
   `viewer.user.role`, and every permission check reads that.
 - **dreamers** — the dreamer profile: assigned coach (`coach_user_id`, may be the
-  Director), program, status, joined date, short "about".
-- **programs** — name and dates. (`slot_labels` / `slot_guidance` remain in the table from
-  before the Dream Journal and are no longer read.)
+  Director), program, status (`active | paused | completed | dropped`), joined date, short
+  "about". `status` and `program_id` follow the person's program enrollments (below).
+- **programs** — name and dates. A program period is every US Eastern month the dates touch
+  (programs made in the app are month-aligned, 10 months by default). (`slot_labels` /
+  `slot_guidance` remain in the table from before the Dream Journal and are no longer read.)
+- **Dream Credits and program history** (`CREDITS_SCHEMA` in `server/db.ts`; rules in DECISIONS #120 to #155):
+  - **program_enrollments** — one row per stretch a person spends in a program: `status`
+    (`enrolled | dropped | completed`), `started_on`, `ended_on`, `drop_reason` (`chose_to_leave | left_company |
+    other`) and `drop_note`, and Dream Credits for that stretch: `credits_on`, `credits_from_month`,
+    `credits_on_at`, `credits_off_at`, `credits_off_note`, `credits_gaps` (JSON off periods). A partial unique index
+    allows one open (`enrolled`) row per person and program; rejoining adds a row.
+  - **program_events** (title, kind `inspiration | workshop | dream_manager | other`, `starts_at`/`ends_at`, location,
+    description; cascade with the program) and **program_event_attendance** (event, person, who recorded it).
+  - **credit_adjustments** — changes by hand: `kind` (`add | remove | count_month | forfeit`), `month` for a counted
+    month, `amount`, `reason`, `reason_visible` (whether the dreamer sees the reason), soft undo (`undone_at`,
+    `undone_by`). An active `forfeit` closes that program's bucket as of its time (`amount` is the record of what was
+    unused then; the ledger works out the live figure).
+  - **credit_requests** — withdrawal requests: the dream in the person's words (`dream_text`, optional `dream_id`),
+    `amount`, Dream Board answer (`board`), `status` (`requested | approved | returned | cancelled`),
+    `director_note`, `decided_by`/`decided_at`, and `month` (the Eastern month it was made). The 400 limit counts an
+    approval against the month of `decided_at` and a waiting request against the current month (DECISIONS #168).
+  - **surveys.settings.countsForCredits** marks a survey that counts; once a survey is sent, switching it records
+    server-kept `settings.countsForCreditsPeriods` (`[from, to)`), so a switch only changes months from then on.
+    **survey_recipients.first_submitted_at** is the first submission, set once, which the credit rules use.
+  - Nothing per month is stored: `computeCreditLedger` (`shared/credits.ts`, pure, unit-tested) works out every
+    month, balance, expiry signal and blocking survey from these rows plus completed one-on-ones, ended group
+    sessions attended and program events attended. Month logic is US Eastern (`shared/zone.ts`).
+    `server/credits.ts` loads one person's rows (their realm follows from them) and runs it; every screen, the
+    sign-in state and Ask the data call that one function.
 - **dreams** — the Dream Journal: any number per dreamer. Title, why it matters
   (`description`), a timeline (`target_month` 'YYYY-MM' or a rough `horizon`; neither means
   "Someday"; the timeframe shown is derived, see `shared/dreams.ts`), optional `life_area`,
@@ -139,6 +165,17 @@ includePrivate = isOwner && viewer.session.private_unlocked_until > now
   viewer, so for staff an Only-me dream id behaves exactly like an unknown one. Triggers
   (`GUARD_TRIGGERS` in `db.ts`) make a shared row under an Only-me dream impossible.
 
+- **Dream Credits** follow their own visibility rule (DECISIONS #120). A dreamer sees their own credits only in
+  the dreamer view and only while some enrollment has credits on (`creditsVisibleTo`); otherwise every
+  `/api/credits` dreamer endpoint is 404 and `AuthState.credits` is null, so a resident, someone whose credits were
+  turned off, or the same person in another view sees nothing at all. A change by hand always shows to the dreamer;
+  its reason only when the Director ticked "Show the reason to them" (otherwise it is sent as null, and a counted
+  month's reason is blanked in the ledger). The approver's name is never sent to the dreamer. Coaches get nothing:
+  no coach or StaffDreamer payload reads `server/credits.ts`, and every Director endpoint is
+  `requireRole('director')` (403 for a coach). Everything is realm-scoped; an id from the other realm is 404, and
+  a bulk list containing one is refused whole. Only the Director sees people whose credits are off, dropped people
+  and their history. `tests/api/credits.test.ts` pins all of this.
+
 The client never filters privacy itself; it renders what the server returns. The
 `tests/api/privacy.test.ts` suite asserts all of the above end-to-end, including
 that director aggregates are byte-identical before and after private-only writes.
@@ -169,6 +206,34 @@ app. `ensureAdminViews` runs at startup (after seeding and `ensureAdmin`) and gi
 to the earliest-created Director of any realm that has no Admin; it is idempotent. Other realms are
 404 for Admins exactly as for everyone else.
 
+## Dream Credits and programs
+
+`server/routes/credits.ts` (logic in `server/credits.ts`, every function taking `now` so tests can fix the clock):
+
+```
+/api/credits            (dreamer view, credits visible; else 404)
+  GET  /me                              summary, ledger, sessions attended, requests, visible changes, quick reference, own dreams
+  POST /requests                        { dreamText, dreamId?, amount, board }  -> Requested (credits held)
+  POST /requests/:id/cancel             while Requested
+/api/credits/director   (Director view; 403 otherwise; realm-checked, other realm 404)
+  GET  overview | candidates | people/:userId | requests?status=
+  POST people/:userId/credits           on/off for one person (note, count-from month)
+  POST people/:userId/adjustments       add | remove | count_month | forfeit, reason, reasonVisible
+  POST adjustments/:id/undo | turn-on (bulk user ids) | requests/:id/approve | requests/:id/return (note required)
+  GET|POST programs, GET|PATCH programs/:id, POST programs/:id/events, PATCH|DELETE events/:id,
+  PUT events/:id/attendance, POST programs/:id/enrollments, POST enrollments/:id/drop|complete|rejoin
+/api/program/me         the dreamer's program schedule (anyone with an open enrollment; credit states only if visible)
+```
+
+- `AuthState.credits` (`{ blockingSurveys, expiry, availableNow }` or null) drives the dreamer's nav item, Home card,
+  and the banner and on-open dialog rendered in `DreamerShell` (`client/features/credits/dreamerCredits.tsx`).
+  `AuthState.pendingCreditRequests` drives the Director's nav badge.
+- Client: dreamer `/credits` (`MyCreditsPage.tsx`) and `/program` (`MyProgramPage.tsx`); Director
+  `/director/credits` (Requests, People, Turn on), `/director/credits/:userId`, `/director/programs[/:id]`
+  (`client/features/credits/`). Hooks in `client/api/creditHooks.ts`; payload types in `shared/creditTypes.ts`.
+- Surveys marked "Counts for Dream Credits" stay answerable after they close for recipients with credits on who
+  have not submitted (`admin.ts` `answerable`).
+
 ## Connected updates
 
 Mutations invalidate the TanStack Query caches for the affected dreamer plus the
@@ -196,7 +261,8 @@ realm's own names; `POST /ask` takes one question plus the browser's copy of the
 question ──> ask.ts ──────────────────────────────> model (claude.ts)
                 │                                         │ tool calls (max 8)
                 │        tools.ts: validate (zod) ──> analytics.ts (numbers), sharedText.ts (words),
-                │                                     teamData.ts (coaches, KPIs, reviews, projects, groups):
+                │                                     teamData.ts (coaches, KPIs, reviews, projects, groups),
+                │                                     creditsData.ts (Dream Credits, via server/credits.ts):
                 │                                     the Director's own readers, realm from the session
                 │  forModel (figures, names, shared text) ┘
                 └─ display (tables, chart, method, caveats) ──> browser
@@ -209,7 +275,13 @@ question ──> ask.ts ──────────────────�
   `team_top3`, `team_ideas` (through `team.ts`, with "today" from the `x-dc-tz-offset` header),
   `groups_overview` and `survey_response_rates`. Measures and counts "by coach" take `coach_basis`
   (`caseload` or `sessions_run`) and say which (DECISIONS #107 to #111).
-- `analytics.ts`, `sharedText.ts` and `teamData.ts` are the only code that reads data for this feature, and they
+- `creditsData.ts` answers `dream_credits` (read only): balances, each program month with its state and why,
+  requests, changes by hand, expiry and blocking surveys, for everyone with a program or credit record, people whose
+  credits are off and dropped people included and labelled, with totals worked out on the server. It calls
+  `creditOverview` / `creditPersonDetail` from `server/credits.ts`, so its figures equal the Dream Credits pages. A
+  request's linked dream title is never read (only the words typed in the request), so an Only-me dream stays
+  private (DECISIONS #148). Explore offers it too.
+- `analytics.ts`, `sharedText.ts`, `teamData.ts` and `creditsData.ts` are the only code that reads data for this feature, and they
   write no privacy rule of their own: ratings, progress, dreams, journal entries, sessions, actions
   and check-ins come from `server/queries.ts` with `staffScope` (what a Director's dreamer pages
   use), surveys from `admin.surveyResults` / `admin.compareSurveys` (the Surveys pages), group
@@ -304,6 +376,15 @@ are new tables (`CREATE TABLE IF NOT EXISTS`). The only rows it writes are check
 (`ensureChecklistIds`), with texts, ticks and order untouched and `rev` / `updated_at` left
 alone. `tests/api/team-migration.test.ts` runs it twice on a database built from the previous
 schema.
+
+The Dream Credits update is additive apart from one rebuild: `dreamers` is rebuilt once to allow
+`status = 'dropped'` (detected from its stored `CREATE` statement; a file backup
+`<db>.before-dropped-status-<time>.bak` first, unless `DC_SKIP_MIGRATION_BACKUP=1`; foreign keys off; one
+transaction; row count and `foreign_key_check` compared; every id kept). The new tables are created in one
+transaction with a one-time backfill of an enrollment per existing dreamer (credits off), run only when
+`program_enrollments` did not exist before. `survey_recipients.first_submitted_at` is added and backfilled from
+`submitted_at`; `program_enrollments.credits_gaps` is added when missing. `tests/api/credits-migration.test.ts`
+runs it twice on a database built from the previous schema (`tests/api/fixtures/schema-before-dream-credits.sql`).
 
 ## Team projects
 

@@ -14,7 +14,7 @@ to fill the form.
 |---|---|---|
 | Jordan Ellis — Director | director@dreamcoach.demo | Oversees 3 coaches and 11 dreamers; personally coaches Sam Whitaker |
 | Maya Thompson — Coach | maya@dreamcoach.demo | Largest caseload (5): Alicia, Marcus, Tamsin, Owen, Lena |
-| Daniel Okafor — Coach | daniel@dreamcoach.demo | 3 dreamers incl. Victor (paused) and Darnell |
+| Daniel Okafor — Coach | daniel@dreamcoach.demo | 3 dreamers incl. Victor (dropped: left the company) and Darnell |
 | Priya Raman — Coach | priya@dreamcoach.demo | 2 dreamers: Grace, Theo |
 | Alicia Moreno — Dreamer | alicia@dreamcoach.demo | Highly engaged: weekly self check-ins, journal, private entries |
 | Darnell Price — Dreamer | darnell@dreamcoach.demo | The Energy 4 → 8 journal story from the brief (August) |
@@ -24,6 +24,10 @@ to fill the form.
 | Lena Hoffmann — Dreamer | lena@dreamcoach.demo | Joined two months ago |
 
 ## Tour 1 — the dreamer (sign in as Alicia)
+
+> Alicia, Marcus and Hana have Dream Credits that need a look, so a dialog opens when they sign in
+> ("Plan your Dream Credit requests" or "Keep your Dream Credits earning"). Press **Later** to carry on
+> with this tour; Tour 7 walks through it.
 
 1. **Home** — greeting, the focus dreams with progress and how far each has moved
    since a coaching session (labelled, e.g. "▲ 6 pts vs S8"; after a newer self update it reads "since S9"), the CARE wheel
@@ -191,6 +195,64 @@ Switch view from the account menu to **Admin**.
 5. After Run: each step's result and the message to Sally, with the real password and link, in a
    box with **Copy**. It is shown once and cannot be recovered later.
 6. **Recent assistant actions** lists who ran what, never the password.
+
+## Tour 7 — Dream Credits
+
+The sample program is this year's "Employee Dream Series"; last year's ended about eleven months ago, so its
+credits expire at the end of next month. All months follow US Eastern time. Credits are on for Alicia, Marcus,
+Hana, Tamsin, Theo, Lena, Grace and Sam; Darnell and Owen are in the program without credits; Victor dropped.
+
+**As a dreamer**
+
+1. **Marcus** (`marcus@dreamcoach.demo`): the dialog says "Keep your Dream Credits earning" with **Take the survey
+   now**. Press **Later**: the gold banner stays at the top of every page ("Finish the Mid-program survey to keep
+   earning Dream Credits…"). Open **Dream Credits** (top bar: *Credits*): the balance, this month's checklist
+   (one-on-one, group session or event, surveys), and four months marked *Not earned*. Hover one (or tap it on a
+   phone) for why. Below: **Request credits** (the form mirrors the owner's withdrawal form; pick a dream to fill
+   the text, watch the live limits), **Your requests** (one Approved, one Returned with the Director's note),
+   **Sessions you attended** and **How Dream Credits work**. Then follow the banner to the survey and submit it:
+   the banner is gone. (Hana has the same survey outstanding.)
+2. **Alicia**: the dialog says "Plan your Dream Credit requests". Last year's credits are close to expiring
+   (urgent: the date and how many months of 400-credit requests it takes are shown). **Plan my requests** lands on
+   the form. Her Home card shows the balance, this month's progress and the expiry date.
+3. **Grace**: one month shows a green *Earned* whose tooltip says "Counted once your Start of program survey was
+   done": she answered that survey late (the late-survey grant, never announced in advance). She has a request
+   waiting.
+4. **Tamsin**: two months not earned because there was no one-on-one; 100 credits added by the Director with the
+   reason shown to her. **Lena** joined late: her first months say she wasn't in the program yet. **Sam** has a
+   month counted by the Director with the reason hidden (the change shows, the reason does not) and a request
+   waiting.
+5. **Program schedule**: from Home's eyebrow (the program name) or **Program schedule**, `/program` lists every
+   month's events (Inspiration Sessions, a workshop, a Dream Manager Session, the closing celebration) and the
+   program surveys.
+6. **Owen** or **Darnell**: nothing about credits anywhere (no nav item, no card, `/credits` is Not found), but the
+   program schedule is there. **Victor**: dropped, credits off: no credits, no program eyebrow, no schedule; his
+   account still works as a personal account. A coach (**Maya**) sees nothing about credits either.
+
+**As the Director** (Jordan, Director view)
+
+7. **Dream Credits** in the nav (gold badge: 2 requests waiting). **Requests**: Sam's and Grace's, each with their
+   balance and the hold; **Approve** one, **Return with note** the other (a note is required).
+8. **People**: filters (Credits on, Off, Dropped, All), each person's available, held, paid out, expiry and this
+   month; Victor with a *Dropped* chip; **Download CSV**. Open **Marcus** (survey callout), **Grace** (*Counted
+   after a late survey*, named plainly), **Alicia** (two programs; last year's months counted by hand from the
+   old records; the expiry callout), **Victor** (dropped, left the company, credits off, unused credits forfeited
+   with the reason hidden from him, history kept). On a person: **Change by hand** (add, remove, count a month,
+   forfeit, each with "Show the reason to them"), **Undo**, **Turn credits off/on**, **Drop…**, **Rejoin…**,
+   **Mark completed…**.
+9. **Turn on**: pick a program, then an org or group: it becomes a checklist with everyone eligible ticked (untick
+   residents; people with a coach or Director view are marked), then the month to count from. Try **Darnell** by
+   name.
+10. **Programs** (from the Dream Credits header): create a program (start month, 10 months), add an event, record
+    attendance, enroll people, drop someone ("Left the company" pre-ticks credits off and forfeit).
+11. **All dreamers**: the *Dropped* status filter; the row menu's **Drop from program…**, **Rejoin program…** and
+    **Dream Credits**. A dreamer's staff page has a **Dream Credits** button in the Director view only.
+12. **Surveys**: the two counted surveys carry a *Counts for Dream Credits* chip; the builder and Survey settings
+    have the switch.
+13. **Ask the data** (Tour 5): *Who has Dream Credits close to expiring, and whose credits are held up by a
+    survey?* or *Why did Tamsin miss months?* uses the `dream_credits` look-up, with the same figures as the Dream
+    Credits pages (Victor labelled dropped with credits off; Darnell and Owen never on). In **Explore** it is under
+    *Dream Credits*.
 
 ## The complete journey (as in the brief)
 

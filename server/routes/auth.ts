@@ -19,6 +19,7 @@ import type { Viewer } from '../auth.ts';
 import type { DB } from '../db.ts';
 import * as admin from '../admin.ts';
 import { needsSetup } from '../access.ts';
+import { authCreditsFor, pendingCreditRequestCount } from '../credits.ts';
 
 export const authRouter = Router();
 
@@ -35,7 +36,9 @@ function authState(db: DB, v: Viewer): AuthState {
     views: v.views,
     isDemo: v.isDemo,
     orgs: admin.orgsOf(db, v.user.id),
-    pendingSurveys: admin.pendingSurveyCount(db, v.user.id),
+    pendingSurveys: admin.pendingSurveyCount(db, v),
+    credits: authCreditsFor(db, v),
+    pendingCreditRequests: pendingCreditRequestCount(db, v),
   };
 }
 

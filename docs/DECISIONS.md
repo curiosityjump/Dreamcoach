@@ -856,7 +856,8 @@ want to be reliant on third party tools."
     `/ask` (Director view only; 403 for every other view; 401 signed out). No AI service is called, so the AI caps do
     not apply and the page works without `ANTHROPIC_API_KEY`; a run limit of 120 a minute per person (in memory)
     only keeps a stuck page or a script in check.
-114. **The allow-list.** Explore offers the twenty look-ups that return figures or a structured table:
+114. **The allow-list.** Explore offers the twenty look-ups that return figures or a structured table (twenty-one
+    since `dream_credits`, #148):
     `summarize_measure`, `measure_change`, `measure_over_time`, `compare_cohorts`, `person_overview`,
     `person_measure_history`, `count_activity`, `coach_activity`, `kpi_overview`, `kpi_values`, `kpi_reviews`,
     `groups_overview`, `group_session_feedback`, `survey_results`, `compare_surveys`, `survey_response_rates`,
@@ -928,3 +929,362 @@ want to be reliant on third party tools."
     `public/fonts/` with their SIL Open Font License texts, declared in `client/styles/fonts.css` and preloaded from
     `index.html`. The owner wants the app to run without services that could become unavailable; besides hosting,
     the only outside service left is the AI, and every AI feature already fails gracefully without it.
+
+## Dream Credits
+
+The owner runs the Annex Group **Dream Funding Program**: an Active participant earns 200 Dream Credits ($1 each) a
+month, usable the month after, up to 2,000 over the 10-month program, at most 400 withdrawn a month, paid by HR through
+payroll (taxed), forfeited on separation. Until now this lived in a spreadsheet and a Microsoft Form. The owner asked for
+it in the app, answered fourteen design questions, and said: "Proceed and use your judgment, and document your
+reasoning whenever questions arise. Don't let an uncertainty prevent you from building." Entries 120 to 134 record
+the owner's answers and how they were built; 135 onwards are judgment calls made while building. The rules live in
+one pure function (`computeCreditLedger`, `shared/credits.ts`) that the dreamer's page, the Director's pages, the
+sign-in state and Ask the data all call, so the numbers cannot disagree.
+
+### What the owner decided
+
+120. **Who sees credits.** Only the Director sees and edits everyone's credits; each dreamer sees their own;
+    residents (who will not have credits) and coaches (for now) see nothing about them, not even the word. "Credits
+    visible to a dreamer" is one rule: in the dreamer view, with at least one enrollment that has credits on
+    (`creditsVisibleTo`). Otherwise `/api/credits/*` answers 404 (never 403, which would say something exists),
+    `AuthState.credits` is null, and no nav item, card, banner or survey chip renders. Coach and StaffDreamer payloads
+    carry no credit field (tested by sweeping every coach payload for credit keys and request text).
+121. **The Director turns credits on by hand**, for orgs, for Dream Circles or Accelerators, and for individuals.
+    Anyone not turned on sees nothing (#120).
+122. **What enrolled dreamers see**: their balance, a quick reference on how credits accrue, the request form built
+    into the app, and their requests with whether each was approved. Plus, from the owner's list: exactly which
+    sessions they attended and when ("Sessions you attended", Eastern date and time), and a tooltip on every month
+    that did not earn, saying why in plain words.
+123. **A month earns 200 when** it had a completed one-on-one with a coach, at least one group session or program
+    event attended, and no counted survey outstanding at the month's end. Credits update by themselves: nothing is
+    stored per month; the ledger is worked out from the records each time it is read.
+124. **Which surveys count: a per-survey switch**, "Counts for Dream Credits" (`settings.countsForCredits`, default
+    off), in the survey builder and in Survey settings after sending. Anonymous surveys may count: only the
+    completion time is read, never the answers.
+125. **A counted survey blocks until it is done.** Someone who has not done the midpoint survey earns nothing for
+    the rest of the program, even if they did everything else. Credit rules use the FIRST submission time
+    (`survey_recipients.first_submitted_at`, set once), so editing answers later never moves it.
+126. **The late-survey grant (the owner's "secret feature").** When months were missed ONLY because a counted survey
+    was outstanding, and the person then completes it, they get the credits for the most recent of those months.
+    If the survey cost three months, completing it gives the third. It is never advertised: not in the quick
+    reference, and the dreamer's ledger shows that month as a plain green "Earned" whose tooltip says "Counted once
+    your {survey} was done". The Director's screens and Ask the data label it plainly, "Counted after a late
+    survey". See #139 for how months are grouped.
+127. **An unmissable warning while credits are at risk from a survey.** The owner: they must not be able to use the
+    app without seeing that completing the survey keeps their credits accruing, and the app must guide them to it,
+    every time they open the app. Built as a full-width gold banner on every dreamer page (DreamerShell) with a
+    button straight to the survey, plus a dialog on opening the app ("Take the survey now" / "Later"). Wording is
+    calm, specific and forward-looking only: "Finish the Midpoint survey to keep earning Dream Credits. Months don't
+    earn credits while it's open." (The spec's "Months stay unearned until it's done" read as a promise that the
+    months come back once it is done, which both hints at the late-survey grant and promises more than it gives; see
+    #158.) Gold, never red (red is for true emergencies).
+128. **Any program session or event other than the one-on-one counts as the group requirement**: any ended group
+    session in any group (Dream Circle or Accelerator) where they were let in or shown as in, and any program event
+    (Inspiration Session, workshop, Dream Manager Session, other) the Director marked them as attending.
+129. **Program periods.** A program is 10 months by default; the Director defines it (start month and number of
+    months) on `/director/programs` and sees its event schedule, and each enrolled person sees their program's
+    schedule on `/program`. Existing programs with dates that are not month-aligned still work: every month the
+    period touches counts.
+130. **US Eastern time.** Every month boundary, "this month", expiry instant and the 400-a-month window is an Eastern
+    calendar month (`shared/zone.ts`, DST-aware, the same code the sample data already used). A session at 11:30pm
+    ET on the 31st counts for that month.
+131. **Expiry.** Credits expire at the end of the last day (Eastern) of the month 12 months after the end of the
+    program they were earned in: a program ending October 2026 expires at the end of October 31, 2027. The date is
+    always shown on the dreamer's credits page and Home card, and signalled early enough to withdraw everything at
+    400 a month (#140).
+132. **Request states: Requested, then Approved or Returned with a note.** There is no "Paid" state: HR pays through
+    payroll outside the app. A dreamer may cancel their own request while it is Requested (a fourth state,
+    Cancelled, so the history stays honest). Returning requires a note; approving takes an optional one.
+133. **The request form mirrors the owner's Microsoft Form**: "Dream Credit Withdrawal Request", "Be generous to
+    yourself and fund your dreams!", the dream (with an optional picker of their own dreams), the amount (with the
+    live limits "Available now: N · You can request up to M more this month (400 a month)"), the Dream Board
+    question with the owner's help text and four options including "Please add it to the Dream Board for me! (A
+    member of the Dream Team will do this)", and the name taken read-only from the account. Very personal dreams
+    are covered by "I'm not willing to add this dream to the board". The app never names a person as approver: it
+    says "the Director".
+134. **Turning credits off, dropping people, personal accounts, manual edits and Ask the data.**
+    - Turning credits off for a person removes everything about credits from their views; the Director still sees
+      all of it.
+    - The Director can remove people from orgs without removing them from the app. Former employees keep their
+      account and the dreamer view as a personal account, even with no program and no coach; the program name and
+      schedule disappear for them, and everything they did while in programs stays in the Director's data.
+    - People can be marked Dropped with a reason (chose to leave the program, left the company, other) and a note,
+      usable as a filter; people can drop and rejoin the same program, or join another later (#137).
+    - Manual edits exist (add, remove, count a month, forfeit, each undoable), and for each one the Director
+      chooses whether the dreamer sees the reason ("Show the reason to them", unticked by default; the change itself
+      is always shown).
+    - Ask the data is Director-only, so it may read anything the Director can see, credits included (#148).
+
+### Judgment calls
+
+135. **The data model is additive.** New tables: `program_events`, `program_event_attendance`, `program_enrollments`
+    (a person's history in programs, and where credits are switched on), `credit_adjustments` and `credit_requests`;
+    plus `survey_recipients.first_submitted_at` and `dreamers.status` gaining `'dropped'` (a table rebuild following
+    the Dream Journal pattern: backup, foreign keys off, one transaction, row count and `foreign_key_check`
+    comparison). `programs` is unchanged. Database CHECKs only where integrity or money depends on them (statuses,
+    0/1 flags, amounts); kinds, reasons, board answers and event kinds are validated in code, so adding one never
+    needs a rebuild. The migration backfills one enrollment per existing dreamer (credits off), once, in the same
+    transaction that creates the table; people added later are enrolled by the app, never by a restart. The
+    `first_submitted_at` backfill uses `submitted_at`, the only value there is; before this release an edit
+    overwrote it, so a re-edited answer may look later than it was, which can only favour the dreamer.
+136. **When a month counts for someone who joins, drops, completes or has credits turned off.** A month counts only if
+    the person was enrolled at the month's end AND credits were on at the month's end. So the month of a drop is not
+    counted, even a drop on the last day, and turning credits off mid-month means that month does not count.
+    Completing is not leaving: a completed enrollment counts through the month it was completed in. A month before
+    the person's "count from" month or start date is "not counted". *Why month end:* it is the one moment every rule
+    already uses (the survey check is at month end), and it avoids pro-rating 200 credits by days.
+137. **'Dropped' is a status with a history, not a flag.** `program_enrollments` keeps one row per stretch in a
+    program (enrolled, dropped or completed, with dates, reason and note); rejoining adds a new row, and at most one
+    open row per person and program is enforced by a partial unique index. `dreamers.status` and
+    `dreamers.program_id` follow the rows (an open row means active, unless paused; otherwise the latest outcome).
+    Dropping only happens through the drop dialog, so there is always a reason and a row; the Dreamers row menu hides
+    "Mark paused/active" for people out of a program and offers "Rejoin program…" instead. Active-only metrics leave
+    dropped people out automatically, because they already filter on 'active'.
+138. **The drop dialog's side effects are checkboxes.** Unassign the coach, remove from all orgs (keeps the account and
+    the dreamer view), turn Dream Credits off, and forfeit unused credits. "Left the company" pre-ticks credits off
+    and forfeit, following the policy (forfeited on separation; employment required on the payment date); other
+    reasons tick nothing, so someone still employed who chose to leave the program keeps access to what they earned.
+    Unassigning and removing from orgs are never pre-ticked (bigger social changes), and a box the Director has
+    touched is never changed for them. Forfeit records each program's unused credits at that moment and closes the
+    bucket (#156), so credits held by a waiting request are covered too: the Director can still approve or return
+    the request, and a returned one frees nothing.
+139. **Grouping for the late-survey grant: episodes.** Closed months missed only because of surveys form episodes:
+    two such months are in the same episode when they share an outstanding survey (and so on, transitively). Once
+    every survey of an episode has been first submitted, its latest month is granted, usable from the later of the
+    next month and the month the last of them was done. Example: Midpoint outstanding at the end of January, February
+    and March, done on April 10: March is granted, usable from April; January and February stay missed. Two surveys
+    whose months never overlap make two episodes (two grants); overlapping surveys make one. *Why episodes and not
+    cure times* (the first version grouped months by when their surveys were done): the same facts gave 200 credits
+    more or less depending on which of two surveys was finished first (review, fix-1). The owner's words ("the survey
+    cost them 3 months, completing it gives them the 3rd") read as one month per episode, and episodes never depend
+    on completion order. A month split from the rest by a month missed for another reason still belongs to its
+    survey's episode, so one survey never grants twice. While any survey of an episode is unanswered, nothing in it
+    is granted. The current month is never a
+    late grant (finishing before the month ends simply lets it earn), and a submission stamped after "now" cures
+    nothing yet. A month the Director counted by hand is no longer a candidate.
+140. **The expiry buffer.** For each program's unused credits expiring at month E: monthsLeft = months from this month
+    through E; monthsNeeded = ceil(all unused credits expiring by E ÷ 400). "Urgent" when monthsLeft ≤ monthsNeeded +
+    1 (the unmissable banner and the on-open dialog, "Plan my requests"); "soon" when ≤ monthsNeeded + 3 (a clear card
+    on Home and the credits page). *Why:* a request is approved by hand and paid by payroll, which takes time, so one
+    spare month is the least that still lets every credit be withdrawn at 400 a month; three months is a calm early
+    heads-up. Counting is cumulative across programs, so credits expiring later never hide the ones expiring sooner.
+141. **Enabling credits for an org or group is a checklist snapshot, not a live rule.** Choosing an org or group on the
+    Turn on tab expands it into a checklist with everyone eligible ticked, and only the ticked people are turned on.
+    *Why:* residents share orgs with staff, and the app has no resident/staff flag, so a live "everyone in this org"
+    rule would give residents credits now and whenever someone joins later. People with a coach or Director view are
+    marked "Coach or Director view" as a hint, and the copy names residents as an example of who to untick. Turn on is
+    an inline three-step tab rather than a dialog, because a long checklist reads better on a page than in a modal on
+    a phone. It enrolls people not yet in the program, skips people who dropped ("Rejoin them first") or finished, and
+    the month to count from defaults to this month (or the program's first month if later), so months are never paid
+    backwards by accident.
+142. **Counted surveys stay answerable after they close**, for recipients with credits on who have not submitted.
+    Otherwise closing a counted survey would lock someone out of their credits for the rest of the program. For
+    everyone else, closing works exactly as before. The builder's hint says so: "Dreamers with Dream Credits stop
+    earning while it's unanswered. They can still answer it after it closes."
+143. **The tooltip works on touch.** The ledger's "why" is a small accessible Tooltip (`client/components/Tooltip.tsx`):
+    hover and keyboard focus on a computer, tap to toggle on a phone (taps are told apart by pointer type, so the
+    hover and focus events touch browsers fake do not open it twice), linked with `aria-describedby`, and clamped
+    inside the viewport. A line above the months says "Hover over a month, or tap it…". Every month except a plain
+    earned one has one. The Director's ledger uses a table with a visible "Why" column instead: the Director needs to
+    scan every month, and a table works on touch too.
+144. **"Once every time they open the app" is once per tab for each signal.** The on-open dialog's record is kept in
+    sessionStorage per user, per survey and per expiry date. A new signal later in the same tab gets its own dialog;
+    a reload does not repeat one already shown; a new tab or a fresh app launch shows it again. The banner is on every
+    dreamer page regardless. When both signals are new, the dialog leads with the survey and includes the expiry
+    text. On the page a signal points to, its banner line and dialog are left out (that page carries its own note).
+145. **Balances.** Each program is a bucket: earned = months + counted months + added − removed; forfeits and expiry
+    take away what was unused. Credits from a month are usable from the next month; changes by hand at once. Requests
+    draw from buckets in expiry order (oldest-expiring first): approved is used, requested is held, returned and
+    cancelled draw nothing; a waiting request keeps its hold even after a bucket expires, because the Director may
+    still approve it. The 2,000 cap is per person and program across all their stretches in it (so a rejoin does not
+    reset it); it applies to earned months only. Counting a month by hand, adding and removing are deliberate
+    Director changes and are not capped (#159).
+    A calendar month earns in only one program, so overlapping programs never pay twice. "Coming later" is always 0
+    with today's rules (a month is judged only once it has ended, and its credits are then already usable); the field
+    stays for a future rule.
+146. **Who may request.** The amount must be a whole number from 1 up to what is available now and what is left of
+    this month's 400 (approved this Eastern month plus every request still waiting; see #168). The spec said both "credits on" and "being off or
+    dropped does not stop withdrawal"; the owner's words win: turning credits off hides everything, so requesting
+    needs credits on. A dropped person whose credits are still on can request what they have. Employment on the
+    payment date is the Director's call (for example, forfeiting at separation). The same check
+    (`checkRequestAmount`) runs live in the form and on the server, inside a transaction.
+147. **Credits off, then back on, keeps what was earned.** Each enrollment keeps its off periods (`credits_gaps`):
+    months that ended while credits were off stay "not counted"; earlier months are untouched; turning back on keeps
+    the original count-from month unless the Director picks another. Turning credits on for one person needs an open
+    enrollment.
+148. **Ask the data reads Dream Credits through the Director's own readers.** The read-only `dream_credits` look-up
+    (`server/insights/creditsData.ts`) calls `creditOverview`, `creditPersonDetail` and `listPrograms` from
+    `server/credits.ts`, so its figures always match `/director/credits`. It lists everyone with a program or credit
+    record (the People table's people), labelling people whose credits are off ("they see nothing about Dream
+    Credits"), people never turned on, and dropped people with their reason; it gives totals across everyone listed
+    so the AI never adds balances up itself; one person gets every month with the Director's "why"; more than 15
+    people get month counts instead. The Director's notes and reasons are passed as quoted data; a request's own
+    words are passed, but never the title of the dream it is linked to, so an Only-me dream stays private. The
+    prompt gets one rule: copy balances and dates, never add credits up, say when credits are off or someone
+    dropped, never suggest telling a dreamer about the late-survey rule, and there is no paid state. Explore offers
+    it too ("Dream Credits", filter by who or one dreamer). What a person reads under a result follows #116: plain
+    words, no internal names.
+149. **The catalog no longer says nobody is recorded as leaving.** It now says status is active, paused, completed or
+    dropped, that a drop is recorded with a reason and a date in the person's program history, and that someone who
+    stopped taking part without being dropped is still listed as active. When an earlier program has people in its
+    history (the sample data's previous year), the catalog names it with how many completed and dropped, and warns
+    that it is too thin to compare retention with unless it has several people.
+150. **Program events and attendance.** An event counts once its start time has passed; attendance from any program
+    counts (#128); the Director records attendance with a checklist of everyone who has been in the program, though
+    the server accepts anyone in the realm. Event times are entered and shown in US Eastern ("12:00 PM ET") whatever
+    the browser's zone, because months are judged in Eastern time. A date outside the program's months is allowed
+    with a note. Programs run 1 to 36 months, month-aligned, names unique per realm, and cannot be deleted
+    (enrollments and adjustments point at them).
+151. **New dreamer profiles are enrolled (credits off) in the realm's program**, on invite, account creation, a view
+    added or import, matching the migration backfill: being in a program is what shows its name and schedule. The
+    program schedule is at `/api/program/me` (outside `/api/credits`), because everyone enrolled sees it; its credit
+    states appear only when credits are visible.
+152. **The Director's screens.** Dream Credits (`/director/credits`: Requests, People, Turn on; a gold pending badge on
+    the nav item, never red), a person page (`/director/credits/:userId`: the full ledger, changes by hand with undo,
+    turn off/on, forfeit, drop/rejoin/complete, requests and sessions), and Programs (`/director/programs`). Programs
+    hang off the Dream Credits header rather than a new top-level item: the Director's nav already has ten. The
+    Dream Credits link on a dreamer's staff page is shown only in the Director view, never to coaches.
+153. **The dreamer's screens.** Nav "Dream Credits" (top bar says "Credits", because the full name was clipped at
+    1280px; screen readers and the phone menu say the full name); a Home card at the top of the right column (the
+    banner covers urgent cases at the very top on phones); `/credits` with the summary and always the usable-until
+    dates, this month's checklist, the months, the form, "Your requests", "Changes by the Director" (the reason only
+    when shown to them), sessions attended grouped by Eastern month, and the quick reference. Approved requests are
+    called "Approved" (never "paid": the app can't know when HR pays), with one general line, "HR pays approved
+    requests through payroll". The form becomes a calm note when nothing can be
+    requested rather than a dead Submit. `/program` is reached from Home and the credits page, not the nav, to keep
+    the dreamer nav short.
+154. **The sample data shows every feature.** An earlier "Employee Dream Series" program that ended 11 months ago, so
+    Alicia's unused credits from it are urgent (her months there are counted by hand from "last year's program
+    records", because the sample coaching history begins with this year and adding old sessions would change every
+    metric); monthly Inspiration Sessions plus a workshop, a Dream Manager Session and a closing celebration; Marcus
+    (and Hana) held up by the Mid-program survey; Grace with a late Start survey granting one month; Tamsin missing
+    one-on-ones; Lena joining late; Victor dropped (left the company, credits off, forfeited, history kept; his coach
+    and orgs are kept because existing facts rely on them, which the dialog allows); Darnell and Owen never on;
+    requests in every state, and changes by hand with shown, hidden and undone reasons. Everything is fixed values in
+    Eastern months relative to today, with no random draws, so existing sample facts do not move. There is no "soon"
+    expiry example: with one earlier program ending 11 months ago, any unused balance is urgent.
+155. **Smaller rules, for the record.**
+    - Changes by hand: a reason is always required (for the record) and "Show the reason to them" decides whether the
+      dreamer sees it; "remove" is limited to the unused credits in that program; "count a month" applies only to a
+      closed month of the program, records 200, is refused if the month already counts, and may override eligibility
+      (not enrolled, credits off) because it is the Director's deliberate choice; "forfeit" works out its own amount;
+      undo is a soft delete and cannot be done twice. "Count it…" is offered on every closed month that did not count.
+    - Approving re-checks that the request is still covered (#157).
+    - The request form's dream picker offers Only-me dreams only while the dreamer's private entries are showing,
+      marked "(Only me)"; a dream linked to a request must be the dreamer's own (#161).
+    - `DreamerProfile.inProgram` (an open enrollment) is visible to coaches: it is program membership, not credit
+      data. The staff dreamer page still shows the program name for a dropped person; only the dreamer's own pages
+      hide it.
+    - The People table on `/director/credits` is hand-built rather than `SortableTable`, because its cells carry
+      links and chips; it defaults to "Credits on", and its CSV covers the filtered rows including drop reasons.
+    - The desktop top-nav count badge is opt-in per item (`topBadge`), so coaches' and dreamers' navs are unchanged;
+      the phone More button's screen-reader summary is now generic ("N waiting in Dream Credits, …").
+    - A wall time in the spring-forward gap reads an hour earlier and the fall-back repeat takes the first
+      occurrence (`shared/zone.ts`), as the sample data always did.
+    - The sample program's own dates keep the existing (UTC-month) code so existing facts do not move; in the few
+      evening hours each month when the UTC and Eastern months differ, the program is a month "ahead". Every sample
+      check was run with faked clocks across those hours. The Inspiration Session is on the second Tuesday at noon
+      ET, so early in a month this month's is still upcoming and the live checklist shows.
+    - Ask the data's result cards say "program", as the Dream Credits pages do; the AI's own data keeps the
+      "programme" spelling the rest of its prompt uses.
+
+### Fixes after review (fix-1)
+
+156. **A forfeit closes the bucket; it is not a fixed amount.** The first version subtracted the amount recorded at
+     the moment (unused credits, not held ones), so returning a waiting request after someone left, or a late-survey
+     month granted afterwards, made "forfeited" credits usable again. Now the latest active forfeit closes the
+     program's bucket as of its time: credits from months up to and including the forfeit's month, and changes by
+     hand made before it, are forfeited, including anything that comes back later (a returned or cancelled request, a
+     late-survey month). Requests made before it keep their draw (the Director may still approve them); requests made
+     after it draw only on what came after. Credits from later months (a rejoin) and additions made later stay usable,
+     so a rehired person can earn again. Undoing the forfeit reopens the bucket. The recorded amount stays as the
+     record of what was unused at that moment; the ledger's `forfeited` is the live figure. A forfeit is allowed when
+     only held credits are left.
+157. **Changes of history may not overdraw.** Deleting or moving an event, changing its attendance, changing a
+     program's months and undoing a change by hand all run inside a check: if afterwards anyone would have more
+     credits approved or waiting than their credits cover (`ledger.uncovered` grows), nothing is changed and the
+     Director gets a calm 409 naming them ("…return a waiting request or add credits by hand first"). Months
+     themselves may still change, because these are corrections of fact (attendance recorded by mistake) and the
+     Director sees the ledger move; the event delete dialog already says months may stop counting. Approval
+     re-checks: a waiting request its credits no longer cover can be returned but not approved. A full freeze of
+     closed months (snapshots) was considered and left out: it would stop the Director correcting real mistakes.
+158. **"Counts for Dream Credits" after sending changes only the future.** Switching it after a survey is sent used to
+     re-judge every closed month with the new setting (turning it on could claw back credits already approved;
+     turning it off granted months that were missed). The server now records when a sent survey counted
+     (`settings.countsForCreditsPeriods`, `[from, to)` instants, server-kept, never read from the client and never
+     sent to it). A recipient holds up only month ends inside those periods, and the banner only while it counts
+     now. Turned off later, it keeps holding up the months it held up then, and stays answerable after closing so
+     the late-survey grant can still happen. A survey ticked before sending counts from when it was sent. The
+     Survey settings dialog says so.
+159. **A month counted by hand is never capped.** The spec says Director adjustments are not capped, but the first
+     version treated "count a month" as an earned month under the 2,000 cap: on a 12-month program that had already
+     reached the cap, counting a missed month changed nothing (another month flipped to "over cap"). It is now a
+     deliberate +200, like "add", and earned months alone fill the cap.
+160. **The survey banner shows only while this month can earn.** `blockingSurveys` is empty unless this month is in
+     progress in some program (enrolled, credits on, counting from this month or earlier) and that program has not
+     reached its cap, so the banner never says "keep earning" before a program or its credits start, or after the
+     cap. A survey outstanding before the program starts shows from the first program month, which still leaves the
+     whole month to finish it.
+161. **Only-me dreams on the request form.** The picker marks them "(Only me)"; picking one shows that what is written
+     goes to the Director with the request (the words can be changed), and "Please add it to the Dream Board for me"
+     is disabled for it and refused by the server, because the Dream Team would see it. "Yes!" stays allowed (the
+     person may have shared it some other way); "I'm not willing to add this dream to the board" is the answer for
+     very personal dreams (owner answer 9).
+162. **The late-answer exception and the schedule's survey list follow the view and credits.** A closed counted survey
+     stays answerable only in the dreamer view (a dreamer+coach account in the coach view sees closing work as
+     before, and its pending-survey count follows). The program schedule lists counted surveys only to people whose
+     credits are visible, because which surveys count is credit information, and only surveys they can open.
+163. **Expiry text once this month's 400 is requested.** The urgent banner and dialog stop saying "Plan your requests
+     now" when nothing more can be requested this month; the line says when the rest can be requested ("You can
+     request the remaining 200 credits from January 1, 2027."), the banner has no button, and the on-open dialog
+     waits until requests are possible again. `AuthState.credits` carries `monthlyRoom` and `currentMonth` for this.
+164. **Smaller fixes.** Dates must be real calendar days between 2000 and 2100 (2026-02-30 is refused; it used to roll
+     over and change the ledger) and program and count-from months must be in that range. zod's own wording never
+     reaches people: every Dream Credits field has a calm message, and anything else gets "Something in that form
+     isn't quite right." The request form's errors use the warning ink, not red (the rest of the app keeps its form
+     style). The Home card shows a calm "didn't load" line with Try again instead of a skeleton forever. The
+     dreamer's "Dream Credits" nav item sits before Sessions and Groups, so the top bar never scrolls it out of
+     sight at laptop widths.
+
+### Fixes after review (fix-2)
+
+165. **Enrollment changes are guarded too, and a count-from month never moves later.** Dropping or completing someone
+     (both can be backdated) and turning credits on or off now run inside the same overdraw check as other changes
+     of history (#157): a change that would leave approved or waiting requests uncovered is refused with the same calm
+     409. Turning credits back on keeps the earlier count-from month when a later one is chosen (the single-person
+     dialog only offers earlier months, and the bulk turn-on clamps silently, since people in the checklist may have
+     different histories): months that counted before stay counted, and the off period itself is the recorded gap
+     (#147). Moving it earlier stays allowed, as when credits are first turned on.
+166. **A request draws only on credits usable when it was made.** FIFO used to be replayed against today's balances,
+     so credits added later to an older program (a change by hand, a late-survey month, a month counted by hand)
+     silently moved an earlier request's draw and ended up in a later-expiring program. Each credit now has a release
+     time (month credits from the start of their usable month, a late month no earlier than the survey's completion,
+     a counted month or a change by hand from when it was made), and each request draws, oldest-expiring first, only
+     on what had been released when it was made. Whatever that leaves short is then drawn from anything usable now
+     before it counts as uncovered, so a Director who adds credits to cover a shortfall (as the 409 suggests) does
+     cover it. Past allocations are not stored: the rule is recomputed, but it no longer depends on later additions.
+167. **One survey across two programs is one episode.** Late-survey episodes (#139) are built across every
+     program in calendar order, so a survey outstanding from the end of one program into the next grants one month
+     (the latest calendar month missed only because of it) instead of one per program. When the same calendar month
+     appears in two overlapping programs, the grant goes to the program that would earn that month (#145).
+168. **The 400 a month counts approvals by the month approved.** The owner wrote "at most 400 credits can be withdrawn
+     a month"; counting by the month a request was made let a request made late on the 31st and approved on the 1st
+     share the new month with a second 400. Now a request counts against the Eastern month it was approved in, and a
+     request still waiting counts against the current month (the earliest it can be approved), whenever it was made.
+     So no month ever has more than 400 approved. Approval also re-checks this as a safety net for requests made under
+     the earlier rule ("Approve this one next month, or return it with a note"). The cost: a request left waiting
+     into the next month uses that month's room until it is decided, which the form's "You can request up to M more
+     this month" line already shows.
+169. **"Please finish" after the program ends.** The survey banner and on-open dialog (#160) also show when nothing
+     earns now but closed months are waiting only on a survey that is still open, and finishing it could still count
+     one (the bucket has not expired, has not reached its cap, is not closed by a forfeit, and credits are on there).
+     The typical case is the Final survey after the program's last month. Its wording promises nothing ("Please
+     finish the Final survey."; the dialog is titled "A survey is waiting for you"), so the late-survey rule stays
+     unadvertised (owner answer 2). `BlockingSurvey.keepsEarning` tells the two kinds apart; the Director's person page
+     says plainly that finishing it counts the latest waiting month.
+170. **Counting a month that already earned in another program is refused** (409 "That month already counts in …"):
+     a calendar month earns in one program only (#145), so the adjustment would have been recorded and done nothing.
+171. **"Turn Dream Credits off" in the drop dialog turns them off in every program.** Visibility is "any enrollment
+     with credits on" (#134), so turning off only the dropped program left a person who left the company still seeing
+     Dream Credits through an earlier, completed program. The dialog's hint now says "in every program they are in".
+

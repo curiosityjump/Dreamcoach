@@ -9,12 +9,14 @@
  *  - a new page opens at its top.
  */
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
 async function signedIn(browser: Browser, who: string): Promise<Page> {
   const ctx = await browser.newContext(PHONE);
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

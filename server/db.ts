@@ -25,6 +25,20 @@ const DREAMS_COLUMNS = `
   CHECK (NOT (is_private = 1 AND is_focus = 1))`;
 
 /**
+ * Column list of the dreamers table, shared by SCHEMA and the Dream Credits rebuild that adds 'dropped'.
+ * program_id is the person's current or most recent program; their history is in program_enrollments.
+ */
+const DREAMERS_COLUMNS = `
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+  coach_user_id INTEGER REFERENCES users(id),
+  program_id INTEGER NOT NULL REFERENCES programs(id),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','completed','dropped')),
+  joined_on TEXT NOT NULL,
+  about TEXT`;
+const DREAMERS_COLUMN_NAMES = 'id, user_id, coach_user_id, program_id, status, joined_on, about';
+
+/**
  * When a dream counts as achieved ("Living it"): its earliest 100% update. For a shared dream only shared
  * updates count (DECISIONS #10); for an Only-me dream, which staff never load, any update counts.
  * Correlated on the outer table "dreams".
@@ -84,14 +98,9 @@ CREATE TABLE IF NOT EXISTS users (
   is_demo INTEGER NOT NULL DEFAULT 0    -- sample-data accounts live in their own realm, apart from real people
 );
 
+-- Nothing else in SCHEMA may mention 'dropped' on dreamers: databases from before Dream Credits rebuild it in openDatabase.
 CREATE TABLE IF NOT EXISTS dreamers (
-  id INTEGER PRIMARY KEY,
-  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
-  coach_user_id INTEGER REFERENCES users(id),
-  program_id INTEGER NOT NULL REFERENCES programs(id),
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','completed')),
-  joined_on TEXT NOT NULL,
-  about TEXT
+${DREAMERS_COLUMNS}
 );
 
 -- The Dream Journal: any number of dreams per dreamer. Nothing else in SCHEMA may mention the columns below:
@@ -502,6 +511,7 @@ CREATE TABLE IF NOT EXISTS survey_recipients (
   org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL,
   sent_at TEXT NOT NULL,
   submitted_at TEXT,
+  first_submitted_at TEXT,        -- the first submission, set once; Dream Credits use it (a later edit never moves it)
   PRIMARY KEY (survey_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_survey_recipients_user ON survey_recipients(user_id);
@@ -513,6 +523,100 @@ CREATE TABLE IF NOT EXISTS survey_answers (
   value TEXT NOT NULL,            -- JSON: string, number, boolean or string[]
   PRIMARY KEY (question_id, user_id)
 );
+`;
+
+/**
+ * Dream Credits tables (additive; created when missing). Kinds, reasons and board answers are validated by the API
+ * (shared/credits.ts) rather than by CHECKs, so a new value never needs a table rebuild; statuses that indexes
+ * and money depend on are checked here too. Realm comes from users.is_demo / programs.is_demo.
+ * Nothing here may be created before the dreamers rebuild in openDatabase.
+ */
+const CREDITS_SCHEMA = `
+-- Scheduled Dream Series events (Inspiration Sessions, workshops, Dream Manager Sessions...).
+CREATE TABLE IF NOT EXISTS program_events (
+  id INTEGER PRIMARY KEY,
+  program_id INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'other',      -- inspiration | workshop | dream_manager | other
+  starts_at TEXT NOT NULL,                 -- UTC ISO
+  ends_at TEXT,
+  location TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_program_events_program ON program_events(program_id, starts_at);
+
+-- Who came to a program event (recorded by the Director).
+CREATE TABLE IF NOT EXISTS program_event_attendance (
+  event_id INTEGER NOT NULL REFERENCES program_events(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  recorded_by INTEGER REFERENCES users(id),
+  recorded_at TEXT NOT NULL,
+  PRIMARY KEY (event_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_program_event_attendance_user ON program_event_attendance(user_id);
+
+-- A person's history in programs (join, drop, rejoin, complete), and where Dream Credits are turned on.
+-- Rejoining adds a new row; the 2,000 cap is per (user, program) across all of that person's rows.
+CREATE TABLE IF NOT EXISTS program_enrollments (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  program_id INTEGER NOT NULL REFERENCES programs(id),
+  status TEXT NOT NULL DEFAULT 'enrolled' CHECK (status IN ('enrolled','dropped','completed')),
+  started_on TEXT NOT NULL,                -- YYYY-MM-DD
+  ended_on TEXT,                           -- the date dropped or completed
+  drop_reason TEXT,                        -- chose_to_leave | left_company | other
+  drop_note TEXT NOT NULL DEFAULT '',
+  credits_on INTEGER NOT NULL DEFAULT 0 CHECK (credits_on IN (0,1)),
+  credits_from_month TEXT,                 -- YYYY-MM: the first month that can earn
+  credits_on_at TEXT,
+  credits_off_at TEXT,
+  credits_off_note TEXT NOT NULL DEFAULT '',
+  credits_gaps TEXT NOT NULL DEFAULT '[]', -- JSON [{offAt, onAt}]: earlier periods credits were off (turned back on since)
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_program_enrollments_user ON program_enrollments(user_id, program_id);
+CREATE INDEX IF NOT EXISTS idx_program_enrollments_program ON program_enrollments(program_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_program_enrollments_one_open ON program_enrollments(user_id, program_id) WHERE status = 'enrolled';
+
+-- Director changes to a person's credits. Undo is a soft delete (undone_at).
+CREATE TABLE IF NOT EXISTS credit_adjustments (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  program_id INTEGER NOT NULL REFERENCES programs(id),
+  kind TEXT NOT NULL,                      -- add | remove | count_month | forfeit
+  month TEXT,                              -- YYYY-MM, for count_month
+  amount INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+  reason TEXT NOT NULL DEFAULT '',
+  reason_visible INTEGER NOT NULL DEFAULT 0 CHECK (reason_visible IN (0,1)),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  undone_at TEXT,
+  undone_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_credit_adjustments_user ON credit_adjustments(user_id, program_id);
+
+-- Withdrawal requests. Requested -> Approved or Returned (with a note); the dreamer may cancel while Requested.
+CREATE TABLE IF NOT EXISTS credit_requests (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  dream_text TEXT NOT NULL,
+  dream_id INTEGER REFERENCES dreams(id) ON DELETE SET NULL,
+  amount INTEGER NOT NULL CHECK (amount >= 1),
+  board TEXT NOT NULL,                     -- yes | not_yet | not_willing | please_add
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','approved','returned','cancelled')),
+  director_note TEXT NOT NULL DEFAULT '',
+  decided_by INTEGER REFERENCES users(id), -- the Director, or the dreamer for a cancel
+  decided_at TEXT,
+  created_at TEXT NOT NULL,
+  month TEXT NOT NULL                      -- YYYY-MM, the Eastern month of created_at (the 400-a-month limit)
+);
+CREATE INDEX IF NOT EXISTS idx_credit_requests_user ON credit_requests(user_id, month);
+CREATE INDEX IF NOT EXISTS idx_credit_requests_status ON credit_requests(status, created_at);
 `;
 
 /** Admin assistant tables (additive; created when missing). No password, secret or transcript is ever stored here. */
@@ -651,6 +755,57 @@ export function openDatabase(file: string): DB {
     }
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_dreams_dreamer ON dreams(dreamer_id, sort_order)');
+  // Dream Credits: dreamers.status gains 'dropped' (the CHECK needs a table rebuild, same steps as the Dream Journal:
+  // a backup copy first, foreign keys off, create new / copy / drop old / rename in one transaction, then the row
+  // count and the links into and out of dreamers are compared with how they stood before). Ids never change.
+  const dreamersSql = (db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'dreamers'`).get() as { sql: string } | undefined)?.sql ?? '';
+  if (!dreamersSql.includes("'dropped'")) {
+    backupBefore(db, file, 'dropped-status', 'Dream Credits migration');
+    db.pragma('foreign_keys = OFF');
+    try {
+      const brokenLinks = () => (db.prepare('PRAGMA foreign_key_check').all() as { table: string; parent: string }[])
+        .filter((v) => v.parent === 'dreamers' || v.table === 'dreamers').length;
+      db.transaction(() => {
+        const before = (db.prepare('SELECT COUNT(*) AS n FROM dreamers').get() as { n: number }).n;
+        const brokenBefore = brokenLinks();
+        db.exec(`
+          DROP TABLE IF EXISTS dreamers_new;
+          CREATE TABLE dreamers_new (${DREAMERS_COLUMNS});
+          INSERT INTO dreamers_new (${DREAMERS_COLUMN_NAMES}) SELECT ${DREAMERS_COLUMN_NAMES} FROM dreamers;
+          DROP TABLE dreamers;
+          ALTER TABLE dreamers_new RENAME TO dreamers;
+        `);
+        const after = (db.prepare('SELECT COUNT(*) AS n FROM dreamers').get() as { n: number }).n;
+        if (after !== before) throw new Error('Dream Credits migration: dreamer count changed');
+        if (brokenLinks() > brokenBefore) throw new Error('Dream Credits migration: foreign key check failed');
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  // Dream Credits tables. When program_enrollments is new, every existing dreamer gets one row for the program they
+  // are in (completed stays completed, anything else is enrolled), with credits off; created in the same
+  // transaction, so a later start never backfills again (people added since then are enrolled by the app).
+  const hadEnrollments = !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'program_enrollments'`).get();
+  db.transaction(() => {
+    db.exec(CREDITS_SCHEMA);
+    if (!hadEnrollments) {
+      const now = nowIso();
+      db.prepare(`INSERT INTO program_enrollments (user_id, program_id, status, started_on, created_at, updated_at)
+        SELECT d.user_id, d.program_id, CASE d.status WHEN 'completed' THEN 'completed' WHEN 'dropped' THEN 'dropped' ELSE 'enrolled' END,
+               d.joined_on, ?, ?
+        FROM dreamers d
+        WHERE NOT EXISTS (SELECT 1 FROM program_enrollments e WHERE e.user_id = d.user_id)
+        ORDER BY d.id`).run(now, now);
+    }
+  })();
+  if (!cols('program_enrollments').includes('credits_gaps')) db.exec(`ALTER TABLE program_enrollments ADD COLUMN credits_gaps TEXT NOT NULL DEFAULT '[]'`);
+  // The first submission of each survey answer, used by Dream Credits; before this release only the latest was kept,
+  // so the latest is the best value there is.
+  if (!cols('survey_recipients').includes('first_submitted_at')) {
+    db.exec('ALTER TABLE survey_recipients ADD COLUMN first_submitted_at TEXT; UPDATE survey_recipients SET first_submitted_at = submitted_at WHERE submitted_at IS NOT NULL;');
+  }
+
   if (!cols('journal_entries').includes('kind')) db.exec(`ALTER TABLE journal_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note','milestone'))`);
   for (const t of ['journal_entries', 'dream_progress', 'actions']) {
     if (!cols(t).includes('hidden_with_dream')) db.exec(`ALTER TABLE ${t} ADD COLUMN hidden_with_dream INTEGER NOT NULL DEFAULT 0`);
@@ -671,14 +826,22 @@ export function openDatabase(file: string): DB {
 
 /** Writes `<database>.before-dream-journal-<time>.bak` (a complete, consistent SQLite file) and returns its path. */
 function backupBeforeDreamJournal(db: DB, file: string): string | null {
+  return backupBefore(db, file, 'dream-journal', 'Dream Journal migration');
+}
+
+/**
+ * Writes `<database>.before-<slug>-<time>.bak` (a complete, consistent SQLite file) before a one-way step and returns
+ * its path. No copy, no migration: the server refuses to start instead (override: DC_SKIP_MIGRATION_BACKUP=1).
+ */
+function backupBefore(db: DB, file: string, slug: string, label: string): string | null {
   if (file === ':memory:' || process.env.DC_SKIP_MIGRATION_BACKUP === '1') return null;
-  const target = `${file}.before-dream-journal-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`;
+  const target = `${file}.before-${slug}-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`;
   try {
     db.prepare('VACUUM INTO ?').run(target);
   } catch (e) {
-    throw new Error(`Dream Journal migration: could not write a backup to ${target} (${(e as Error).message}). Nothing was changed. Free some space, or set DC_SKIP_MIGRATION_BACKUP=1 if you have your own backup.`);
+    throw new Error(`${label}: could not write a backup to ${target} (${(e as Error).message}). Nothing was changed. Free some space, or set DC_SKIP_MIGRATION_BACKUP=1 if you have your own backup.`);
   }
-  console.log(`Dream Journal migration: the database as it was is kept at ${target}`);
+  console.log(`${label}: the database as it was is kept at ${target}`);
   return target;
 }
 

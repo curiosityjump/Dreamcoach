@@ -3,10 +3,12 @@
  * the Sharing filter, the More button at 320px, and removing a dream that has history.
  */
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 async function signedIn(browser: Browser, who: string, width: number, height: number): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

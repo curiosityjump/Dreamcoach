@@ -16,7 +16,7 @@ export const EXPLORE_TOOLS = [
   'kpi_overview', 'kpi_values', 'kpi_reviews',
   'groups_overview', 'group_session_feedback',
   'survey_results', 'compare_surveys', 'survey_response_rates',
-  'dream_timelines',
+  'dream_timelines', 'dream_credits',
   'team_workload', 'projects_overview', 'project_tasks',
 ] as const;
 export type ExploreTool = (typeof EXPLORE_TOOLS)[number];

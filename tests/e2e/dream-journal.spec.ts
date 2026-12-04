@@ -4,6 +4,7 @@
  * Every test works on dreams it adds itself, so the seeded dreams other specs rely on stay as they are.
  */
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const PASSWORD = 'dream2026';
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
@@ -11,6 +12,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 async function signedIn(browser: Browser, who: string, phone = false): Promise<Page> {
   const ctx = await browser.newContext(phone ? PHONE : { viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/login');
   await page.fill('#email', `${who}@dreamcoach.demo`);
   await page.fill('#password', PASSWORD);

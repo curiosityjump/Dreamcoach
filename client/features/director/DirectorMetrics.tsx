@@ -198,12 +198,12 @@ export function Th({ children, sub, className = '' }: { children: ReactNode; sub
   );
 }
 
-const STATUS_LABEL: Record<DreamerStatus, string> = { active: 'Active', paused: 'Paused', completed: 'Completed program' };
+const STATUS_LABEL: Record<DreamerStatus, string> = { active: 'Active', paused: 'Paused', completed: 'Completed program', dropped: 'Dropped' };
 
 /** Shown only when a dreamer is not active, so paused and completed dreamers stand out. */
 export function DreamerStatusChip({ status }: { status: DreamerStatus }) {
   if (status === 'active') return null;
-  const cls = status === 'completed' ? 'chip-success' : status === 'paused' ? 'chip-muted' : 'chip-session';
+  const cls = status === 'completed' ? 'chip-success' : status === 'paused' || status === 'dropped' ? 'chip-muted' : 'chip-session';
   return <Chip className={cls} data-testid="dreamer-status">{STATUS_LABEL[status]}</Chip>;
 }
 

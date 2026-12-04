@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDatabase } from '../../server/db.ts';
 import { resetAndSeed } from '../../server/seed.ts';
+import { ledgerFor } from '../../server/credits.ts';
+import { MONTHLY_WITHDRAWAL_LIMIT, programMonths, type CreditLedger } from '../../shared/credits.ts';
+import { addMonths, lastDayOfMonth, monthOfInstant } from '../../shared/zone.ts';
 
 interface Word { body: string; created_at: string; dream_id: number; progress_id: number | null; point_at: string | null; value: number | null; occurred_at: string | null }
 interface Step { title: string; created_at: string; completed_at: string | null; archived_at: string | null }
@@ -91,6 +94,131 @@ test('reseeding the sample data leaves real people’s plans, sessions and poll 
     resetAndSeed(db);
     assert.deepEqual(real(), before);
     assert.ok((db.prepare('SELECT COUNT(*) AS n FROM session_plans WHERE is_demo = 1').get() as { n: number }).n > 0, 'the sample plans are back too');
+  } finally {
+    db.close();
+  }
+});
+
+test('the sample Dream Credits are consistent and show every feature', () => {
+  const db = openDatabase(':memory:');
+  try {
+    resetAndSeed(db);
+    const now = Date.now();
+    const current = monthOfInstant(now);
+    const all = <T,>(sql: string, ...p: unknown[]) => db.prepare(sql).all(...p) as T[];
+    const one = <T,>(sql: string, ...p: unknown[]) => db.prepare(sql).get(...p) as T;
+    const uid = (key: string) => one<{ id: number }>('SELECT id FROM users WHERE email = ?', `${key}@dreamcoach.demo`).id;
+    const ledger = (key: string): CreditLedger => ledgerFor(db, uid(key), now);
+    const programs = all<{ id: number; name: string; starts_on: string; ends_on: string }>('SELECT id, name, starts_on, ends_on FROM programs WHERE is_demo = 1 ORDER BY id');
+    assert.equal(programs.length, 2, "this year's program and last year's");
+    const [program, earlier] = programs as [typeof programs[0], typeof programs[0]];
+    assert.ok(earlier.ends_on < program.starts_on, 'last year’s program ended before this one began');
+    assert.equal(earlier.ends_on.slice(0, 7), addMonths(current, -11), 'last year’s program ended eleven months ago');
+
+    // Enrollments: every demo dreamer in this year's program once; the dreamers row follows it.
+    const enrollments = all<{ key: string; user_id: number; program_id: number; status: string; started_on: string; ended_on: string | null; drop_reason: string | null; drop_note: string; credits_on: number; credits_on_at: string | null; credits_off_at: string | null; d_status: string; d_program: number; joined_on: string }>(
+      `SELECT substr(u.email, 1, instr(u.email, '@') - 1) AS key, e.*, d.status AS d_status, d.program_id AS d_program, d.joined_on
+         FROM program_enrollments e JOIN users u ON u.id = e.user_id JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`);
+    const dreamerCount = one<{ n: number }>('SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = 1').n;
+    const thisYear = enrollments.filter((e) => e.program_id === program.id);
+    assert.equal(thisYear.length, dreamerCount, 'one enrollment each in this year’s program');
+    for (const e of thisYear) {
+      assert.equal(e.d_program, program.id);
+      assert.equal(e.started_on, e.joined_on, `${e.key} started when they joined`);
+      assert.equal(e.d_status, e.status === 'dropped' ? 'dropped' : 'active', `${e.key}: dreamers.status follows the enrollment`);
+    }
+    const byKey = new Map(thisYear.map((e) => [e.key, e]));
+    assert.deepEqual(thisYear.filter((e) => e.credits_on).map((e) => e.key).sort(), ['alicia', 'grace', 'hana', 'lena', 'marcus', 'sam', 'tamsin', 'theo']);
+    const victor = byKey.get('victor')!;
+    assert.deepEqual([victor.status, victor.d_status, victor.drop_reason, victor.credits_on], ['dropped', 'dropped', 'left_company', 0]);
+    assert.ok(victor.drop_note.length > 0 && victor.ended_on && victor.credits_on_at && victor.credits_off_at, 'a drop note, a date, and credits turned off after being on');
+    for (const key of ['darnell', 'owen']) assert.deepEqual([byKey.get(key)!.status, byKey.get(key)!.credits_on, byKey.get(key)!.credits_on_at], ['enrolled', 0, null], `${key} is not in Dream Credits`);
+    assert.deepEqual(enrollments.filter((e) => e.program_id === earlier.id).map((e) => [e.key, e.status]), [['alicia', 'completed']]);
+
+    // Counted surveys and first submissions.
+    const counted = all<{ title: string }>(`SELECT title FROM surveys WHERE is_demo = 1 AND json_extract(settings, '$.countsForCredits') = 1 ORDER BY sent_at`).map((s) => s.title);
+    assert.deepEqual(counted, ['Start of program survey', 'Mid-program survey']);
+    assert.equal(one<{ n: number }>(`SELECT COUNT(*) AS n FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id WHERE s.is_demo = 1 AND r.first_submitted_at IS NOT r.submitted_at`).n, 0, 'first submission = submission');
+    assert.equal(one<{ n: number }>(`SELECT COUNT(*) AS n FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id WHERE s.is_demo = 1 AND r.submitted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.survey_id = r.survey_id AND a.user_id = r.user_id)`).n, 0, 'every submission has answers');
+
+    // Program events: one Inspiration Session a month in each program; attendance only once an event has happened.
+    for (const p of programs) {
+      const months = all<{ starts_at: string }>(`SELECT starts_at FROM program_events WHERE program_id = ? AND kind = 'inspiration' ORDER BY starts_at`, p.id).map((e) => monthOfInstant(e.starts_at));
+      assert.deepEqual(months, programMonths(p.starts_on, p.ends_on), `${p.name}: one Inspiration Session a month`);
+    }
+    assert.equal(one<{ n: number }>(`SELECT COUNT(*) AS n FROM program_event_attendance a JOIN program_events e ON e.id = a.event_id WHERE e.starts_at > ? OR a.recorded_at < e.starts_at OR a.recorded_at > ?`, new Date(now).toISOString(), new Date(now).toISOString()).n, 0);
+    assert.ok(one<{ n: number }>(`SELECT COUNT(DISTINCT kind) AS n FROM program_events`).n >= 3, 'several kinds of event');
+
+    // Requests: every state; within the 400 a month; months in Eastern time; decisions after the request, before now.
+    const requests = all<{ user_id: number; amount: number; status: string; month: string; created_at: string; decided_at: string | null; decided_by: number | null; director_note: string; dream_id: number | null }>('SELECT * FROM credit_requests');
+    assert.deepEqual([...new Set(requests.map((r) => r.status))].sort(), ['approved', 'cancelled', 'requested', 'returned']);
+    const perMonth = new Map<string, number>();
+    for (const r of requests) {
+      assert.equal(r.month, monthOfInstant(r.created_at));
+      assert.ok(Date.parse(r.created_at) <= now && r.dream_id != null);
+      if (r.status === 'requested') assert.equal(r.decided_at, null);
+      else assert.ok(r.decided_at && r.decided_at >= r.created_at && Date.parse(r.decided_at) <= now && r.decided_by);
+      if (r.status === 'returned') assert.ok(r.director_note.length > 0, 'a returned request has a note');
+      if (r.status === 'requested' || r.status === 'approved') perMonth.set(`${r.user_id} ${r.month}`, (perMonth.get(`${r.user_id} ${r.month}`) ?? 0) + r.amount);
+    }
+    for (const [k, n] of perMonth) assert.ok(n <= MONTHLY_WITHDRAWAL_LIMIT, `${k}: ${n} in one month`);
+
+    // Adjustments: a visible and a hidden reason, an undo, a forfeit; always in a program the person was in.
+    const adjustments = all<{ user_id: number; program_id: number; kind: string; reason_visible: number; undone_at: string | null; created_at: string }>('SELECT * FROM credit_adjustments');
+    assert.ok(adjustments.some((a) => a.reason_visible && !a.undone_at) && adjustments.some((a) => !a.reason_visible && !a.undone_at && a.kind !== 'forfeit'));
+    assert.ok(adjustments.some((a) => a.undone_at) && adjustments.some((a) => a.kind === 'forfeit'));
+    for (const a of adjustments) {
+      assert.ok(enrollments.some((e) => e.user_id === a.user_id && e.program_id === a.program_id) && Date.parse(a.created_at) <= now);
+    }
+
+    // Every ledger: nothing overdrawn, and each sample story shows.
+    for (const e of thisYear) {
+      const l = ledger(e.key);
+      for (const b of l.buckets) {
+        assert.ok(b.used + b.held + b.forfeited <= b.earned, `${e.key}: ${b.programName} is not overdrawn`);
+        for (const m of b.months) if (m.month < e.started_on.slice(0, 7) && b.programId === program.id) assert.equal(m.state, 'not_counted');
+      }
+      if (e.credits_on) assert.ok(l.creditsOn && l.totals.earned > 0, `${e.key} has credits`);
+    }
+    const months = (key: string, programId = program.id) => ledger(key).buckets.find((b) => b.programId === programId)!.months;
+
+    const alicia = ledger('alicia');
+    assert.deepEqual([alicia.expiry?.level, alicia.expiry?.programId, alicia.expiry?.expiresOn], ['urgent', earlier.id, lastDayOfMonth(addMonths(current, 1))], 'Alicia: last year’s credits expire at the end of next month');
+    assert.ok(alicia.expiry!.amount > 0 && alicia.blockingSurveys.length === 0);
+    assert.ok(months('alicia', earlier.id).some((m) => m.state === 'counted' && m.counted!.reasonVisible), 'counted from last year’s records, reason shown');
+
+    const marcus = ledger('marcus');
+    assert.deepEqual(marcus.blockingSurveys.map((s) => s.title), ['Mid-program survey'], 'Marcus sees the survey banner');
+    const blocked = months('marcus').filter((m) => m.state === 'missed');
+    assert.ok(blocked.length >= 3 && blocked.every((m) => !m.reasons!.noOneOnOne && !m.reasons!.noEvent && m.reasons!.outstandingSurveys.includes('Mid-program survey')), 'Marcus misses months only for the survey');
+
+    const grace = months('grace');
+    const late = grace.filter((m) => m.state === 'earned_late');
+    assert.equal(late.length, 1, 'Grace has one month counted late');
+    assert.ok(late[0]!.availableFrom! > late[0]!.month && grace.some((m) => m.month < late[0]!.month && m.state === 'missed' && m.reasons!.outstandingSurveys.includes('Start of program survey')));
+    assert.equal(ledger('grace').blockingSurveys.length, 0);
+
+    assert.ok(months('tamsin').some((m) => m.state === 'missed' && m.reasons!.noOneOnOne), 'Tamsin missed one-on-ones');
+    const lena = months('lena');
+    assert.ok(lena.some((m) => m.state === 'not_counted' && m.notCountedWhy === 'not_enrolled') && lena.some((m) => m.state === 'earned'), 'Lena joined late');
+    assert.ok(months('sam').some((m) => m.state === 'counted' && !m.counted!.reasonVisible), 'Sam: a month counted, reason hidden');
+
+    const victorLedger = ledger('victor');
+    const vb = victorLedger.buckets[0]!;
+    assert.equal(victorLedger.creditsOn, false, 'Victor sees nothing');
+    assert.ok(vb.accrued > 0 && vb.used > 0 && vb.forfeited > 0 && vb.unused === 0, 'his history stays: earned, used, the rest forfeited');
+    assert.ok(vb.months.some((m) => m.state === 'not_counted' && m.notCountedWhy === 'not_enrolled'));
+    for (const key of ['darnell', 'owen']) assert.deepEqual(ledger(key).buckets, [], `${key} has no credits`);
+
+    // Pending requests for the Director's queue; the dreamer's held credits.
+    assert.ok(requests.filter((r) => r.status === 'requested').every((r) => ledgerFor(db, r.user_id, now).totals.held >= r.amount));
+
+    // Reseeding replaces the sample credits rather than adding to them.
+    const count = () => ['program_events', 'program_event_attendance', 'program_enrollments', 'credit_adjustments', 'credit_requests'].map((t) => one<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`).n);
+    const before = count();
+    resetAndSeed(db);
+    assert.deepEqual(count(), before);
+    assert.equal(one<{ n: number }>('SELECT COUNT(*) AS n FROM programs WHERE is_demo = 1').n, 2);
   } finally {
     db.close();
   }

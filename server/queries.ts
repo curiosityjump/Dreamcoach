@@ -293,6 +293,7 @@ export function getDreamerProfile(db: DB, dreamerId: number): DreamerProfile | n
     coach: r.coach_user_id ? { id: r.coach_user_id, userId: r.coach_user_id, name: r.coach_name!, initials: initials(r.coach_name!) } : null,
     orgs: db.prepare('SELECT o.id, o.name FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name').all(r.user_id) as { id: number; name: string }[],
     program: getProgram(db, r.program_id),
+    inProgram: !!db.prepare(`SELECT 1 FROM program_enrollments WHERE user_id = ? AND status = 'enrolled' LIMIT 1`).get(r.user_id),
   };
 }
 

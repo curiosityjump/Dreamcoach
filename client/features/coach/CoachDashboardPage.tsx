@@ -33,7 +33,7 @@ const SORT_OPTIONS: { key: SortKey; dir: SortDir; label: string }[] = [
   { key: 'lastActivity', dir: 'desc', label: 'Last self activity · newest first' },
   { key: 'lastActivity', dir: 'asc', label: 'Last self activity · oldest first' },
 ];
-const STATUS_LABEL: Record<DreamerStatus, string | null> = { active: null, paused: 'Paused', completed: 'Completed program' };
+const STATUS_LABEL: Record<DreamerStatus, string | null> = { active: null, paused: 'Paused', completed: 'Completed program', dropped: 'Dropped' };
 
 const time = (iso: string | null | undefined) => (iso ? Date.parse(iso) : 0);
 

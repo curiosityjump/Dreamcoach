@@ -9,6 +9,19 @@ import { plural, toLocalInputValue } from '@/lib/format';
 import { QuestionField, askedQuestions, type Answers } from './SurveyFields';
 import type { Role, SurveyDetail, SurveyQuestion, SurveyQuestionType, SurveySettings } from '@shared/types';
 
+/** The Dream Credits switch (Director): a counted survey holds back earning until it is answered, and stays answerable after it closes. */
+export function CountsForCreditsCheck({ value, onChange, sent }: { value: boolean; onChange: (v: boolean) => void; sent?: boolean }) {
+  return (
+    <div className="cr-survey-check">
+      <label className="adm-check"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} aria-describedby="cr-survey-check-hint" data-testid="survey-counts-for-credits" /> Counts for Dream Credits</label>
+      <p id="cr-survey-check-hint" className="hint">
+        Dreamers with Dream Credits stop earning while it's unanswered. They can still answer it after it closes.
+        {sent && ' It has been sent, so changing this only affects months from now on: months that have ended keep what they earned.'}
+      </p>
+    </div>
+  );
+}
+
 export const TYPE_LABEL: Record<SurveyQuestionType, string> = {
   scale: 'Number scale', stars: 'Star rating', single_choice: 'Choose one', multi_choice: 'Choose any', yes_no: 'Yes / No',
   short_text: 'Short answer', long_text: 'Long answer', number: 'Number', date: 'Date', section: 'Section heading',
@@ -28,7 +41,7 @@ const blank = (type: SurveyQuestionType, prompt = ''): Draft => ({
   min: type === 'stars' ? 1 : 0, max: type === 'stars' ? 5 : 10, lowLabel: '', highLabel: '', required: type !== 'section' && type !== 'long_text', showIf: null,
 });
 const q = (type: SurveyQuestionType, prompt: string, extra: Partial<Draft> = {}): Draft => ({ ...blank(type, prompt), ...extra });
-const DEFAULT_SETTINGS: SurveySettings = { allowEdit: false, onePerPage: false, thankYou: '', closesAt: null, autoEnroll: false };
+const DEFAULT_SETTINGS: SurveySettings = { allowEdit: false, onePerPage: false, thankYou: '', closesAt: null, autoEnroll: false, countsForCredits: false };
 
 const TEMPLATES: { name: string; blurb: string; title: string; description: string; questions: () => Draft[] }[] = [
   { name: 'Program pulse', blurb: 'How coaching is going, in five questions.', title: 'Program pulse', description: 'A quick check on how the program is going for you. It takes about two minutes.',
@@ -243,6 +256,7 @@ export function SurveyBuilderPage() {
                 <label className="adm-check"><input type="checkbox" checked={settings.allowEdit} onChange={(e) => setSettings({ ...settings, allowEdit: e.target.checked })} /> People can change their answers</label>
                 <label className="adm-check"><input type="checkbox" checked={settings.autoEnroll} onChange={(e) => setSettings({ ...settings, autoEnroll: e.target.checked })} /> Also send to people who join later</label>
               </div>
+              <CountsForCreditsCheck value={settings.countsForCredits} onChange={(v) => setSettings({ ...settings, countsForCredits: v })} />
               <div className="field-row svb-pair">
                 <Field label="Closes automatically" htmlFor="sv-close" hint="Leave empty to close it yourself.">
                   <TextInput id="sv-close" type="datetime-local" value={settings.closesAt ? toLocalInputValue(settings.closesAt) : ''} onChange={(e) => setSettings({ ...settings, closesAt: e.target.value ? new Date(e.target.value).toISOString() : null })} />

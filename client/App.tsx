@@ -44,6 +44,11 @@ import { SurveyComparePage } from '@/features/surveys/SurveyComparePage';
 import { MySurveysPage, SurveyAnswerPage } from '@/features/surveys/MySurveysPage';
 import { AskDataPage } from '@/features/insights/AskDataPage';
 import { ExplorePage } from '@/features/insights/ExplorePage';
+import { DirectorCreditsPage } from '@/features/credits/DirectorCreditsPage';
+import { DirectorCreditPersonPage } from '@/features/credits/DirectorCreditPersonPage';
+import { ProgramsPage } from '@/features/credits/ProgramsPage';
+import { MyCreditsPage } from '@/features/credits/MyCreditsPage';
+import { MyProgramPage } from '@/features/credits/MyProgramPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -91,6 +96,8 @@ const router = createBrowserRouter([
           { path: '/check-in', element: <CheckInPage /> },
           { path: '/sessions', element: <MySessionsPage /> },
           { path: '/sessions/:sessionId', element: <MySessionsPage /> },
+          { path: '/credits', element: <MyCreditsPage /> },
+          { path: '/program', element: <MyProgramPage /> },
         ]),
       },
       {
@@ -103,6 +110,10 @@ const router = createBrowserRouter([
           { path: '/director', element: <DirectorOverviewPage /> },
           { path: '/director/dreamers', element: <DirectorDreamersPage /> },
           { path: '/director/coaches/:coachId', element: <DirectorCoachPage /> },
+          { path: '/director/credits', element: <DirectorCreditsPage /> },
+          { path: '/director/credits/:userId', element: <DirectorCreditPersonPage /> },
+          { path: '/director/programs', element: <ProgramsPage /> },
+          { path: '/director/programs/:programId', element: <ProgramsPage /> },
           { path: '/projects', element: <ProjectsPage /> },
           { path: '/projects/think', element: <ThinkOutLoudPage /> },
           { path: '/projects/ideas', element: <IdeasPage /> },

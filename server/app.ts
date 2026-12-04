@@ -13,6 +13,7 @@ import { teamRouter } from './routes/team.ts';
 import { groupsRouter } from './routes/groups.ts';
 import { kpisRouter } from './routes/kpis.ts';
 import { dataRouter } from './routes/data.ts';
+import { creditsRouter, programRouter } from './routes/credits.ts';
 import { createInsightsRouter, type InsightsOptions } from './routes/insights.ts';
 import { createExploreRouter, type ExploreOptions } from './routes/explore.ts';
 
@@ -42,6 +43,8 @@ export function createApp(db: DB, opts: { staticDir?: string; insights?: Insight
   app.use('/api/groups', groupsRouter);
   app.use('/api/kpis', kpisRouter);
   app.use('/api/admin/data', dataRouter);
+  app.use('/api/credits', creditsRouter);
+  app.use('/api/program', programRouter);
   app.use('/api/insights', createExploreRouter(opts.explore));
   app.use('/api/insights', createInsightsRouter(opts.insights));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.', code: 'not_found' }));

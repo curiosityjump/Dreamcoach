@@ -4,6 +4,7 @@
  * group is on, look around the unlocked parts, come back on their own or are brought back, and answer polls.
  */
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const STAMP = Date.now() % 100000;
 const PLAN = `Pulse ${STAMP}`;
@@ -13,6 +14,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 async function signedIn(browser: Browser, who: string, options: Parameters<Browser['newContext']>[0] = { viewport: { width: 1280, height: 900 } }): Promise<Page> {
   const ctx = await browser.newContext(options);
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

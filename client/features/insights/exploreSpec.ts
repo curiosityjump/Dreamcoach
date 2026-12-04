@@ -54,7 +54,7 @@ const period = (input: ExploreInput) => (input.period as { kind?: string } | und
 
 /* ---------- The analyses ---------- */
 
-export const TOPICS = ['People & measures', 'Coaching', 'KPIs', 'Groups', 'Surveys', 'Dreams', 'Team projects'] as const;
+export const TOPICS = ['People & measures', 'Coaching', 'KPIs', 'Groups', 'Surveys', 'Dreams', 'Dream Credits', 'Team projects'] as const;
 
 export const ANALYSES: AnalysisSpec[] = [
   {
@@ -227,6 +227,15 @@ export const ANALYSES: AnalysisSpec[] = [
       { kind: 'cohort', key: 'cohort', label: 'Whose dreams' },
       { kind: 'months', key: 'from_month', to: 'to_month', label: 'Target month between' },
       { kind: 'check', key: 'focus_only', label: 'Only focus dreams' },
+    ],
+  },
+  {
+    tool: 'dream_credits', topic: 'Dream Credits', name: 'Dream Credits',
+    about: 'Balances, months earned or missed and why, requests and when credits stop being usable. People whose credits are off and people who dropped are included and labelled.',
+    defaults: {},
+    fields: [
+      { kind: 'select', key: 'who', label: 'Who', any: 'Everyone with a program record', options: [{ value: 'credits_on', label: 'Credits on' }, { value: 'credits_off', label: 'Credits turned off' }, { value: 'never_on', label: 'Never in Dream Credits' }, { value: 'dropped', label: 'Dropped' }] },
+      { kind: 'select', key: 'dreamer_id', label: 'One dreamer', options: people, numeric: true, any: 'Everyone', hint: 'One person shows every month with why it did or did not earn.' },
     ],
   },
   {

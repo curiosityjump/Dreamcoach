@@ -14,6 +14,9 @@ import { starterPlan, toPlanBlock } from './groupPlans.ts';
 import type { PlanBlock } from '../shared/types.ts';
 import { CARE_CATEGORIES, PROGRAM_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '../shared/care.ts';
 import type { DreamArea, DreamHorizon } from '../shared/dreams.ts';
+import { addMonths, lastDayOfMonth, monthOfInstant, monthStartMs, unwall, wall, zoneAt, zoneDate } from '../shared/zone.ts';
+import { computeCreditLedger, programMonths, type AdjustmentKind, type BoardAnswer, type CreditRequestStatus } from '../shared/credits.ts';
+import { ledgerInputFor } from './credits.ts';
 
 export const DEMO_PASSWORD = 'dream2026';
 
@@ -71,7 +74,6 @@ function pickFresh<T>(used: Set<T>, ...banks: readonly (readonly T[])[]): T {
 // check-ins and reflections in its waking hours, and a text that says "tonight" in its evening. Times are stored
 // as UTC instants, so viewers elsewhere see the same moments in their own local time. Months stay UTC months,
 // like the trend charts that bucket by them.
-const DEMO_TZ = 'America/New_York';
 const NOW = new Date();
 const MINUTE = 60000;
 const HOUR = 3600000;
@@ -79,30 +81,8 @@ const DAY = 86400000;
 function monthStartUTC(monthsAgo: number): Date {
   return new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth() - monthsAgo, 1));
 }
-const zoneClock = new Intl.DateTimeFormat('en-US', { timeZone: DEMO_TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
-const zoneOffsets = new Map<number, number>(); // by UTC hour: the zone's offsets change only on the hour
-/** The demo zone's wall clock at instant `t`, as a timestamp whose UTC fields read that wall time. */
-function wall(t: number): number {
-  const h = Math.floor(t / HOUR);
-  let offset = zoneOffsets.get(h);
-  if (offset == null) {
-    const p = Object.fromEntries(zoneClock.formatToParts(h * HOUR).map((x) => [x.type, Number(x.value)]));
-    offset = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!) - h * HOUR;
-    zoneOffsets.set(h, offset);
-  }
-  return t + offset;
-}
-/** The instant at which the demo zone's wall clock reads `w` (a wall() value). */
-function unwall(w: number): number {
-  const guess = w - (wall(w) - w);
-  return w - (wall(guess) - guess);
-}
-/** `hour:minute` in the demo zone on the calendar date of `d` (its UTC date, as isoDate() writes it). */
-function at(d: Date, hour = 15, minute = 0): string {
-  return new Date(unwall(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour, minute))).toISOString();
-}
-/** The demo-zone calendar date of instant `t`, for at(). */
-const zoneDate = (t: number) => new Date(Math.floor(wall(t) / DAY) * DAY);
+// wall/unwall (Eastern wall clock <-> instant), at() and zoneDate() live in shared/zone.ts, shared with Dream Credits.
+const at = zoneAt;
 /** When something may be written: demo-zone weekdays (0 = Sunday) and hours [from, to). Waking hours by default. */
 interface Hours { days?: number[]; hours?: [number, number] }
 /** The stretches of [from, to] that fall on an allowed day and hour. */
@@ -1612,6 +1592,11 @@ export function clearDemoData(db: DB): void {
     DELETE FROM invite_links WHERE org_id IN (SELECT id FROM orgs WHERE is_demo = 1);
     DELETE FROM org_members WHERE org_id IN (SELECT id FROM orgs WHERE is_demo = 1) OR user_id IN ${demoUsers};
     DELETE FROM orgs WHERE is_demo = 1;
+    DELETE FROM program_event_attendance WHERE user_id IN ${demoUsers} OR event_id IN (SELECT e.id FROM program_events e JOIN programs p ON p.id = e.program_id WHERE p.is_demo = 1);
+    DELETE FROM program_events WHERE program_id IN (SELECT id FROM programs WHERE is_demo = 1);
+    DELETE FROM credit_requests WHERE user_id IN ${demoUsers};
+    DELETE FROM credit_adjustments WHERE user_id IN ${demoUsers} OR program_id IN (SELECT id FROM programs WHERE is_demo = 1);
+    DELETE FROM program_enrollments WHERE user_id IN ${demoUsers} OR program_id IN (SELECT id FROM programs WHERE is_demo = 1);
     DELETE FROM journal_entries WHERE dreamer_id IN ${demoDreamers};
     DELETE FROM actions WHERE dreamer_id IN ${demoDreamers};
     DELETE FROM ratings WHERE dreamer_id IN ${demoDreamers};
@@ -1734,6 +1719,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     insA.run(surveyId, qs[3], u.id, JSON.stringify(r() < 0.9));
     if (r() < 0.75) insA.run(surveyId, qs[4], u.id, JSON.stringify(wishes[i % wishes.length]));
   });
+  seedCredits(db, directorId);
 }
 
 export function seedIfEmpty(db: DB): SeedSummary | null {
@@ -1749,7 +1735,7 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
  * whose sample data was written by an older version is reseeded (sample data only; real accounts, orgs
  * and everything real people entered are never touched).
  */
-export const DEMO_DATA_VERSION = 4;
+export const DEMO_DATA_VERSION = 5;
 
 /** Seeds an empty database, or refreshes sample data written by an older version of the seed. */
 export function seedOrRefreshDemo(db: DB, force = false): SeedSummary | null {
@@ -1962,4 +1948,190 @@ function seedKpis(db: DB): void {
     { name: 'New orgs onboarded', description: 'Orgs that started their first dreamers this quarter.', unit: 'orgs', direction: 'up', target: 2, cadence: 'quarterly', values: [1, 1, 2], days: [185, 96, 10], notes: { 2: 'Second org signed this month.' } },
     { name: 'Dream Team KPI reviews held', description: 'Reviews completed with coaches this quarter.', unit: 'reviews', direction: 'up', target: 3, cadence: 'quarterly', values: [0, 1], days: [80, 20] },
   ]);
+}
+
+/**
+ * Dream Credits sample data (DECISIONS "Dream Credits"): every demo dreamer enrolled in the program, credits on for
+ * eight of them, monthly Inspiration Sessions with who came, an earlier program whose credits expire soon, requests
+ * in every state and a few Director adjustments. Fixed values and Eastern months relative to now; no random draws,
+ * so nothing else in the sample data shifts. The stories, by person:
+ * - Alicia: everything done every month; unused credits from last year's program that expire at the end of next
+ *   month (the urgent expiry signal);
+ * - Marcus: the Mid-program survey (counted) still unanswered, so he has stopped earning (the survey banner);
+ * - Hana: the same survey unanswered, and one month with no session or event;
+ * - Grace: answered the Start of program survey late, so one month is counted late;
+ * - Tamsin: months without a one-on-one, and a Director "add" with a reason she can see;
+ * - Theo: a month without a one-on-one and one without an event, and an undone removal;
+ * - Lena: joined in month 7, so earlier months are not counted;
+ * - Sam: a month counted by the Director, with a reason he cannot see;
+ * - Victor: dropped (left the company), credits off and his unused credits forfeited; his history stays;
+ * - Darnell and Owen: enrolled in the program, credits never turned on.
+ */
+function seedCredits(db: DB, directorId: number): void {
+  const now = Date.now();
+  const iso = (t: number) => new Date(t).toISOString();
+  const current = monthOfInstant(now);
+  const user = (key: string) => db.prepare(`SELECT u.id, d.joined_on FROM users u LEFT JOIN dreamers d ON d.user_id = u.id WHERE u.email = ?`).get(`${key}@dreamcoach.demo`) as { id: number; joined_on: string | null };
+  /** `hour:minute` Eastern on `day` of `month`, as epoch ms. */
+  const etAt = (month: string, day: number, hour: number, minute = 0) => {
+    const [y, m] = month.split('-').map(Number) as [number, number];
+    return unwall(Date.UTC(y, m - 1, day, hour, minute));
+  };
+  /** The n-th given weekday (0 = Sunday) of a month, as a day of the month. */
+  const nthWeekday = (month: string, weekday: number, n: number) => {
+    const [y, m] = month.split('-').map(Number) as [number, number];
+    return 1 + ((weekday - new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 7) % 7) + 7 * (n - 1);
+  };
+  /** A moment `monthsAgo` Eastern months back, on `day` at `hour`, never later than a minute ago. */
+  const ago = (monthsAgo: number, day: number, hour = 10) => Math.min(now - 60000, etAt(addMonths(current, -monthsAgo), day, hour));
+
+  const program = db.prepare('SELECT id, starts_on, ends_on FROM programs WHERE is_demo = 1 ORDER BY id LIMIT 1').get() as { id: number; starts_on: string; ends_on: string };
+  const months = programMonths(program.starts_on, program.ends_on); // the ten months of this year's program
+  const startMonth = months[0]!;
+
+  // Last year's program: ten months that ended eleven months ago, so its credits can be used until the end of next
+  // month (12 months after it ended). Inserted after this year's, so "the realm's program" stays this year's.
+  const earlyEnd = addMonths(current, -11);
+  const earlyStart = addMonths(earlyEnd, -9);
+  const earlyMonths = programMonths(`${earlyStart}-01`, lastDayOfMonth(earlyEnd));
+  const earlierId = Number(db.prepare('INSERT INTO programs (name, description, slot_labels, slot_guidance, starts_on, ends_on, is_demo) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
+    `Employee Dream Series ${earlyStart.slice(0, 4)}`,
+    'Last year’s ten-month Dream Coaching program for employees.',
+    JSON.stringify(['6–12 month dream', 'Program dream', '3–5 year dream', 'Lifetime dream']),
+    JSON.stringify(['A dream you hope to accomplish in roughly 6–12 months.', 'A dream you intend to live out during the 10-month program.', 'A larger dream on a 3–5 year horizon.', 'A significant lifetime dream.']),
+    `${earlyStart}-01`,
+    lastDayOfMonth(earlyEnd),
+  ).lastInsertRowid);
+
+  // The counted surveys: the Start of program and Mid-program surveys count for Dream Credits; first submissions are
+  // the submissions (nobody has edited an answer in the sample data).
+  db.prepare(`UPDATE surveys SET settings = json_set(settings, '$.countsForCredits', json('true')) WHERE is_demo = 1 AND title IN ('Start of program survey', 'Mid-program survey')`).run();
+  db.prepare(`UPDATE survey_recipients SET first_submitted_at = submitted_at WHERE survey_id IN (SELECT id FROM surveys WHERE is_demo = 1)`).run();
+  // Grace answered the Start of program survey three months after it was sent (after it closed: counted surveys stay
+  // answerable). Fixed answers, written here rather than in the survey loop so its random draws do not shift.
+  const start = db.prepare(`SELECT id, sent_at FROM surveys WHERE is_demo = 1 AND title = 'Start of program survey'`).get() as { id: number; sent_at: string };
+  const grace = user('grace').id;
+  const graceDone = iso(Math.min(now - 60000, etAt(addMonths(monthOfInstant(start.sent_at), 3), 9, 19, 30)));
+  db.prepare('UPDATE survey_recipients SET submitted_at = ?, first_submitted_at = ? WHERE survey_id = ? AND user_id = ?').run(graceDone, graceDone, start.id, grace);
+  const q = (key: string) => (db.prepare('SELECT id FROM survey_questions WHERE survey_id = ? AND qkey = ?').get(start.id, key) as { id: number }).id;
+  const insAnswer = db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
+  insAnswer.run(start.id, q('confidence'), grace, '6');
+  insAnswer.run(start.id, q('supported'), grace, JSON.stringify('Agree'));
+  insAnswer.run(start.id, q('nextstep'), grace, 'true');
+
+  // ---- program events: a monthly Inspiration Session (second Tuesday, noon to one) plus a few others ----
+  const THEMES = [
+    'Naming your dreams', 'Small steps, big dreams', 'Money and your dreams', 'Dreams at work', 'Halfway stories',
+    'Health and energy', 'Learning something new', 'Family dreams', 'Looking back on the year', 'Celebrating the year',
+  ];
+  const insEvent = db.prepare(`INSERT INTO program_events (program_id, title, kind, starts_at, ends_at, location, description, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insAttend = db.prepare('INSERT INTO program_event_attendance (event_id, user_id, recorded_by, recorded_at) VALUES (?, ?, ?, ?)');
+  const event = (programId: number, title: string, kind: string, startMs: number, minutes: number, location: string, description: string, created: number, attendees: string[]) => {
+    const createdAt = iso(Math.min(created, now));
+    const eventId = Number(insEvent.run(programId, title, kind, iso(startMs), iso(startMs + minutes * 60000), location, description, directorId, createdAt, createdAt).lastInsertRowid);
+    if (startMs > now) return; // attendance is recorded once it has happened
+    for (const key of attendees) insAttend.run(eventId, user(key).id, directorId, iso(Math.min(now, startMs + (minutes + 60) * 60000)));
+  };
+  // Who came to each month's Inspiration Session (index = program month - 1).
+  const CAME: Record<string, number[]> = {
+    alicia: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    marcus: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    hana: [0, 1, 3, 4, 5, 6, 7],
+    tamsin: [0, 1, 2, 3, 4, 5, 6, 7],
+    theo: [0, 1, 2, 3, 4, 5, 7],
+    lena: [6, 7, 8],
+    grace: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    sam: [0, 2, 3, 4, 5, 6, 7, 8],
+    victor: [0, 1, 2, 3, 4, 5, 6],
+    darnell: [0, 2, 4, 6],
+    owen: [1, 3, 5, 7],
+  };
+  const room = 'Community room, Oakwood Commons (and online)';
+  months.forEach((month, i) => {
+    const who = Object.keys(CAME).filter((k) => CAME[k]!.includes(i));
+    event(program.id, `Inspiration Session: ${THEMES[i]}`, 'inspiration', etAt(month, nthWeekday(month, 2, 2), 12), 60, room,
+      'A lunchtime hour of stories and ideas from people living out their dreams. Bring a friend.', monthStartMs(startMonth) - 14 * 86400000, who);
+  });
+  event(program.id, 'Dream Manager Session: halfway check', 'dream_manager', etAt(months[4]!, nthWeekday(months[4]!, 4, 3), 17, 30), 45, 'Online',
+    'A group session with the Dream Managers: what is working halfway through, and what to try next.', monthStartMs(months[3]!), ['alicia', 'grace', 'theo', 'sam', 'darnell']);
+  event(program.id, 'Workshop: Budgeting for a dream', 'workshop', etAt(months[5]!, nthWeekday(months[5]!, 4, 3), 17, 30), 90, room,
+    'Put a number on one dream and a plan to fund it.', monthStartMs(months[4]!), ['alicia', 'marcus', 'hana', 'tamsin', 'owen']);
+  event(program.id, 'Closing celebration', 'other', etAt(months[9]!, nthWeekday(months[9]!, 4, 4), 17, 30), 120, room,
+    'Ten months of dreams: stories, food and a toast to everyone who took part.', monthStartMs(months[7]!), []);
+  earlyMonths.forEach((month, i) => {
+    event(earlierId, `Inspiration Session: ${THEMES[i]}`, 'inspiration', etAt(month, nthWeekday(month, 2, 2), 12), 60, room,
+      'A lunchtime hour of stories and ideas from people living out their dreams.', monthStartMs(earlyStart) - 14 * 86400000, i === 6 ? ['sam', 'darnell'] : ['alicia', 'sam', 'darnell']);
+  });
+
+  // ---- enrollments: every demo dreamer in this year's program; credits on for eight from the first month ----
+  const insEnroll = db.prepare(`INSERT INTO program_enrollments (user_id, program_id, status, started_on, ended_on, drop_reason, drop_note, credits_on, credits_from_month, credits_on_at, credits_off_at, credits_off_note, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const creditsOnAt = iso(Math.min(now, etAt(startMonth, 2, 9)));
+  const dropMonth = addMonths(current, -1);
+  const dropAt = Math.min(now - 60000, etAt(dropMonth, 12, 10));
+  const dropDay = lastDayOfMonth(dropMonth).slice(0, 8) + '12';
+  const ON = new Set(['alicia', 'marcus', 'hana', 'tamsin', 'theo', 'lena', 'grace', 'sam']);
+  for (const key of ['alicia', 'marcus', 'tamsin', 'owen', 'lena', 'darnell', 'hana', 'victor', 'grace', 'theo', 'sam']) {
+    const u = user(key);
+    const startedOn = u.joined_on!;
+    const created = iso(Math.min(now, Date.parse(`${startedOn}T14:00:00Z`)));
+    if (key === 'victor') {
+      // Left the company last month: dropped with a reason and a note, credits turned off; nothing else removed.
+      insEnroll.run(u.id, program.id, 'dropped', startedOn, dropDay, 'left_company', 'Took a job closer to family. Left on good terms and is welcome back any time.',
+        0, startMonth, creditsOnAt, iso(dropAt), 'Left Annex.', directorId, created, iso(dropAt));
+      db.prepare(`UPDATE dreamers SET status = 'dropped' WHERE user_id = ?`).run(u.id);
+      continue;
+    }
+    const on = ON.has(key);
+    const from = startedOn.slice(0, 7) > startMonth ? startedOn.slice(0, 7) : startMonth;
+    insEnroll.run(u.id, program.id, 'enrolled', startedOn, null, null, '', on ? 1 : 0, on ? from : null, on ? (key === 'lena' ? created : creditsOnAt) : null, null, '', directorId, created, created);
+  }
+  // Alicia also took part in last year's program, which she completed.
+  const alicia = user('alicia').id;
+  insEnroll.run(alicia, earlierId, 'completed', `${earlyStart}-01`, lastDayOfMonth(earlyEnd), null, '', 1, earlyStart, iso(etAt(earlyStart, 2, 9)), null, '', directorId, iso(etAt(earlyStart, 1, 9)), iso(etAt(earlyEnd, 28, 9)));
+
+  // ---- Director adjustments ----
+  const insAdj = db.prepare(`INSERT INTO credit_adjustments (user_id, program_id, kind, month, amount, reason, reason_visible, created_by, created_at, undone_at, undone_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const adj = (key: string, programId: number, kind: AdjustmentKind, month: string | null, amount: number, reason: string, visible: boolean, at: number, undoneAt: number | null = null) =>
+    insAdj.run(user(key).id, programId, kind, month, amount, reason, visible ? 1 : 0, directorId, iso(at), undoneAt == null ? null : iso(undoneAt), undoneAt == null ? null : directorId);
+  // Last year's one-on-ones were kept outside the app, so the Director counted those months from the program's records
+  // (all but one, when Alicia had no one-on-one). Visible reason.
+  const setUp = ago(8, 3, 11);
+  earlyMonths.forEach((month, i) => {
+    if (i !== 6) adj('alicia', earlierId, 'count_month', month, 200, 'Counted from last year’s program records, kept before the app.', true, setUp);
+  });
+  adj('tamsin', program.id, 'add', null, 100, 'Thank you for hosting the August Inspiration Session.', true, ago(4, 20));
+  adj('sam', program.id, 'count_month', months[1]!, 200, 'Covered an emergency call-out at the time of the May Inspiration Session.', false, ago(6, 4));
+  adj('theo', program.id, 'remove', null, 200, 'Entered against the wrong person.', false, ago(2, 3), ago(2, 3) + 10 * 60000);
+
+  // ---- withdrawal requests, in every state ----
+  const dreamsOf = (userId: number) => db.prepare('SELECT dr.id, dr.title FROM dreams dr JOIN dreamers d ON d.id = dr.dreamer_id WHERE d.user_id = ? AND dr.is_focus = 1 AND dr.is_private = 0 ORDER BY dr.sort_order').all(userId) as { id: number; title: string }[];
+  const insReq = db.prepare(`INSERT INTO credit_requests (user_id, dream_text, dream_id, amount, board, status, director_note, decided_by, decided_at, created_at, month) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const thisMonth = Math.min(now - 60000, Math.max(monthStartMs(current) + 3600000, now - 3 * 3600000)); // earlier today, within this month
+  const REQUESTS: [string, number | 'now', number, number, CreditRequestStatus, BoardAnswer, number, string][] = [
+    // who, months ago (or now), day, amount, status, Dream Board answer, which focus dream, the Director's note
+    ['alicia', 7, 14, 400, 'approved', 'yes', 0, ''],
+    ['alicia', 5, 10, 400, 'approved', 'not_yet', 1, 'Enjoy every minute.'],
+    ['alicia', 2, 6, 400, 'approved', 'yes', 0, ''],
+    ['marcus', 4, 18, 400, 'approved', 'yes', 0, ''],
+    ['marcus', 1, 20, 200, 'returned', 'please_add', 1, 'Thanks, Marcus. November’s payroll had already closed when this came in. Please send it again this month and I’ll approve it then.'],
+    ['tamsin', 3, 11, 200, 'returned', 'not_yet', 0, 'Happy to fund this. Could you add a sentence about what the credits will pay for, then send it again?'],
+    ['victor', 4, 22, 400, 'approved', 'yes', 0, ''],
+    ['hana', 2, 15, 200, 'cancelled', 'yes', 0, ''],
+    ['theo', 1, 8, 200, 'approved', 'not_willing', 2, ''],
+    ['sam', 'now', 0, 300, 'requested', 'yes', 0, ''],
+    ['grace', 'now', 0, 200, 'requested', 'please_add', 1, ''],
+  ];
+  for (const [key, monthsAgo, day, amount, status, board, dreamIx, note] of REQUESTS) {
+    const u = user(key).id;
+    const dream = dreamsOf(u)[dreamIx]!;
+    const created = monthsAgo === 'now' ? thisMonth : ago(monthsAgo, day, 9);
+    const decided = status === 'requested' ? null : Math.min(now - 30000, created + (status === 'cancelled' ? 1 : 2) * 86400000 + 3600000);
+    insReq.run(u, dream.title, dream.id, amount, board, status, note, decided == null ? null : status === 'cancelled' ? u : directorId, decided == null ? null : iso(decided), iso(created), monthOfInstant(created));
+  }
+
+  // Victor's unused credits were forfeited when he left (the policy), recorded as they stood that day.
+  const victor = user('victor').id;
+  const atDrop = computeCreditLedger(ledgerInputFor(db, victor, dropAt)).buckets.find((b) => b.programId === program.id);
+  if (atDrop && atDrop.unused > 0) adj('victor', program.id, 'forfeit', null, atDrop.unused, 'Left Annex; unused credits are forfeited on separation.', false, dropAt);
 }

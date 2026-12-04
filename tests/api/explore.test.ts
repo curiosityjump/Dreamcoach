@@ -257,6 +257,7 @@ function everyExploreCall(): [string, Record<string, unknown>][] {
   calls.push(['groups_overview', {}], ['groups_overview', { group_id: f.group }], ['group_session_feedback', { group_id: f.group }], ...f.sessions.map((sid): [string, Record<string, unknown>] => ['group_session_feedback', { group_id: f.group, session_id: sid }]));
   calls.push(['survey_results', { survey_id: f.surveyA }], ['survey_results', { survey_id: f.surveyB, org_id: f.org1 }], ['compare_surveys', { survey_ids: [f.surveyA, f.surveyB] }], ['compare_surveys', { survey_ids: [f.surveyA, f.surveyB], matched: false }], ['survey_response_rates', {}], ['survey_response_rates', { survey_id: f.surveyB }]);
   calls.push(['dream_timelines', {}], ['dream_timelines', { focus_only: true }], ['dream_timelines', { from_month: '2026-01', to_month: '2027-12', cohort: { org_id: f.org1 } }], ...f.d.map((id): [string, Record<string, unknown>] => ['dream_timelines', { cohort: { dreamer_id: id } }]));
+  calls.push(['dream_credits', {}], ['dream_credits', { who: 'dropped' }], ['dream_credits', { who: 'credits_off' }], ...f.d.map((id): [string, Record<string, unknown>] => ['dream_credits', { dreamer_id: id }]));
   calls.push(['team_workload', {}], ['projects_overview', { include_archived: true }], ['project_tasks', { state: 'all' }], ['project_tasks', { unassigned: true }]);
   return calls;
 }

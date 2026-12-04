@@ -7,6 +7,7 @@
  * and that spec counts who a survey reaches, so the people made here must not exist yet when it runs.
  */
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const OWNER = { email: 'admin@example.org', password: 'admin-pass-2026' };
 const STAMP = Date.now();
@@ -24,6 +25,7 @@ async function api<T = any>(ctx: BrowserContext, method: 'get' | 'post' | 'patch
 }
 async function signIn(browser: Browser, email: string, password = PASSWORD): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/login');
   await page.fill('#email', email);
   await page.fill('#password', password);

@@ -24,6 +24,8 @@ export const SHARED_TEXT = {
   reflection: 'SHARED-REFLECTION about the bakery', checkIn: 'CHECKIN-REFLECTION-SHARED', ratingNote: 'NOTE-ON-SHARED-RATING', action: 'SHARED-ACTION',
   sessionNote: 'COACH-SESSION-NOTE', ratingComment: 'RATING-COMMENT-SHARED', survey: 'SURVEY-TEXT-SHARED', other: 'OTHER-OPTION-SHARED', poll: 'POLL-TEXT-SHARED', about: 'ABOUT-SHARED',
 };
+/** Dream Credits text the Director sees on /director/credits (a request's own words, a drop note, a reason hidden from the dreamer). */
+export const CREDIT_TEXT = { request: 'CREDIT-REQUEST-TEXT', dropNote: 'CREDIT-DROP-NOTE', reason: 'CREDIT-REASON-HIDDEN-FROM-THEM' };
 export const DREAMER_NAMES = ['Zed Alphason', 'Yara Betancourt', 'Xan Gammage', 'Wilhelmina Deltoro', 'Vee Epsilonas'];
 
 export interface Fixture {
@@ -142,6 +144,20 @@ export function buildFixture(db: DB): Fixture {
   // A coach's KPI: 3, 5, 7.
   const kpi = Number(db.prepare(`INSERT INTO kpis (user_id, role, name, description, unit, direction, target, cadence, created_by, created_at, updated_at) VALUES (?, 'coach', 'Fixture sessions held', '', 'sessions', 'up', 6, 'monthly', ?, ?, ?)`).run(coach1, coach1, t('2026-02-01'), t('2026-02-01')).lastInsertRowid);
   [['2026-03-01', 3], ['2026-04-01', 5], ['2026-05-01', 7]].forEach(([day, v]) => db.prepare(`INSERT INTO kpi_entries (kpi_id, value, note, occurred_at, source, created_by, created_at) VALUES (?, ?, '${KPI_OWN_NOTE}', ?, 'self', ?, ?)`).run(kpi, v, t(day as string), coach1, t(day as string)));
+
+  // Dream Credits (the Director sees all of it on /director/credits, so dream_credits may read it): Zed has credits on
+  // from February, a request waiting (its own words, linked to his Only-me dream, whose title must never come out) and
+  // 50 added by hand with the reason hidden from him; Yara is in the programme with credits never on; Vee had credits
+  // on, dropped in March (chose to leave) with credits turned off, and rejoined in May.
+  const enrol = (u: number, o: { status?: string; started?: string; ended?: string | null; reason?: string | null; note?: string; on?: number; from?: string | null; onAt?: string | null; offAt?: string | null }) =>
+    db.prepare(`INSERT INTO program_enrollments (user_id, program_id, status, started_on, ended_on, drop_reason, drop_note, credits_on, credits_from_month, credits_on_at, credits_off_at, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(u, program, o.status ?? 'enrolled', o.started ?? '2026-01-05', o.ended ?? null, o.reason ?? null, o.note ?? '', o.on ?? 0, o.from ?? null, o.onAt ?? null, o.offAt ?? null, director, t('2026-01-05'), t('2026-01-05'));
+  enrol(users[0]!, { on: 1, from: '2026-02', onAt: t('2026-02-01') });
+  enrol(users[1]!, {});
+  enrol(users[4]!, { status: 'dropped', ended: '2026-03-15', reason: 'chose_to_leave', note: CREDIT_TEXT.dropNote, from: '2026-02', onAt: t('2026-02-01'), offAt: t('2026-03-15') });
+  enrol(users[4]!, { started: '2026-05-01' });
+  db.prepare(`INSERT INTO credit_adjustments (user_id, program_id, kind, amount, reason, reason_visible, created_by, created_at) VALUES (?, ?, 'add', 50, ?, 0, ?, ?)`).run(users[0], program, CREDIT_TEXT.reason, director, t('2026-06-02'));
+  db.prepare(`INSERT INTO credit_requests (user_id, dream_text, dream_id, amount, board, status, created_at, month) VALUES (?, ?, ?, 100, 'not_willing', 'requested', ?, '2026-06')`).run(users[0], CREDIT_TEXT.request, C, t('2026-06-20'));
 
   return { director, coach1, coach2, d, users, org1, org2, group, sessions, surveyA, surveyB, kpi, directorEmail: 'dana.fixture@fixture.test' };
 }

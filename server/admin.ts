@@ -11,6 +11,8 @@ import { nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, initials, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { assertNotLastAdmin } from './access.ts';
+import { dayOfInstant } from '../shared/zone.ts';
+import { nextCountPeriods, type CountPeriod } from '../shared/credits.ts';
 import type {
   InviteLink, InvitePreview, MySurvey, MySurveyDetail, OrgRef, OrgSummary, Person, Role, SurveyAnswerValue, SurveyDetail,
   SurveyComparePoint, SurveyComparison, SurveyQuestion, SurveyQuestionInput, SurveyQuestionResult, SurveyResponse, SurveyResults, SurveySettings, SurveySummary,
@@ -21,6 +23,15 @@ const ROLES: Role[] = ['dreamer', 'coach', 'director', 'admin'];
 const cleanViews = (views: Role[]) => ROLES.filter((r) => views.includes(r));
 
 /* ---------- Bootstrap ---------- */
+
+/** The (legacy) dream slot labels every program row carries. */
+export const PROGRAM_SLOT_LABELS = ['6–12 month dream', 'Program dream', '3–5 year dream', 'Lifetime dream'];
+export const PROGRAM_SLOT_GUIDANCE = [
+  'A dream you hope to accomplish in roughly 6–12 months.',
+  'A dream you intend to live out during the program.',
+  'A larger dream on a 3–5 year horizon.',
+  'A significant lifetime dream.',
+];
 
 /** The program real dreamers join. Created on first need. */
 export function ensureProgram(db: DB, isDemo: boolean): number {
@@ -34,13 +45,8 @@ export function ensureProgram(db: DB, isDemo: boolean): number {
       .run(
         'Dream Program',
         'Dream Coaching: regular one-on-ones, your Dream Journal, and the CARE framework.',
-        JSON.stringify(['6–12 month dream', 'Program dream', '3–5 year dream', 'Lifetime dream']),
-        JSON.stringify([
-          'A dream you hope to accomplish in roughly 6–12 months.',
-          'A dream you intend to live out during the program.',
-          'A larger dream on a 3–5 year horizon.',
-          'A significant lifetime dream.',
-        ]),
+        JSON.stringify(PROGRAM_SLOT_LABELS),
+        JSON.stringify(PROGRAM_SLOT_GUIDANCE),
         start.toISOString().slice(0, 10),
         end.toISOString().slice(0, 10),
         isDemo ? 1 : 0,
@@ -65,15 +71,23 @@ export function ensureAdmin(db: DB): string | null {
   return email;
 }
 
-/** A dreamer profile. The Dream Journal starts empty: the dreamer (or their coach) adds dreams as they come. */
-export function ensureDreamerProfile(db: DB, userId: number, isDemo: boolean, coachUserId: number | null = null): number {
+/**
+ * A dreamer profile. The Dream Journal starts empty: the dreamer (or their coach) adds dreams as they come.
+ * A new profile is also enrolled in its program (credits off), like every dreamer the Dream Credits migration found:
+ * being in a program is what shows the program's name and schedule. `programId` defaults to the realm's first program.
+ */
+export function ensureDreamerProfile(db: DB, userId: number, isDemo: boolean, coachUserId: number | null = null, programId?: number): number {
   const existing = db.prepare('SELECT id FROM dreamers WHERE user_id = ?').get(userId) as { id: number } | undefined;
   if (existing) return existing.id;
-  const programId = ensureProgram(db, isDemo);
+  const program = programId ?? ensureProgram(db, isDemo);
   const now = nowIso();
+  const today = dayOfInstant(now);
   const id = Number(
-    db.prepare(`INSERT INTO dreamers (user_id, coach_user_id, program_id, status, joined_on, about) VALUES (?, ?, ?, 'active', ?, NULL)`).run(userId, coachUserId, programId, now.slice(0, 10)).lastInsertRowid,
+    db.prepare(`INSERT INTO dreamers (user_id, coach_user_id, program_id, status, joined_on, about) VALUES (?, ?, ?, 'active', ?, NULL)`).run(userId, coachUserId, program, now.slice(0, 10)).lastInsertRowid,
   );
+  if (!db.prepare(`SELECT 1 FROM program_enrollments WHERE user_id = ? AND program_id = ? AND status = 'enrolled'`).get(userId, program)) {
+    db.prepare(`INSERT INTO program_enrollments (user_id, program_id, status, started_on, created_at, updated_at) VALUES (?, ?, 'enrolled', ?, ?, ?)`).run(userId, program, today, now, now);
+  }
   return id;
 }
 
@@ -419,7 +433,21 @@ const isChoice = (t: string) => t === 'single_choice' || t === 'multi_choice';
 function parseSettings(json: string | null): SurveySettings {
   let o: Partial<SurveySettings> = {};
   try { o = JSON.parse(json || '{}'); } catch { /* defaults */ }
-  return { allowEdit: !!o.allowEdit, onePerPage: !!o.onePerPage, thankYou: typeof o.thankYou === 'string' ? o.thankYou : '', closesAt: typeof o.closesAt === 'string' ? o.closesAt : null, autoEnroll: !!o.autoEnroll };
+  return { allowEdit: !!o.allowEdit, onePerPage: !!o.onePerPage, thankYou: typeof o.thankYou === 'string' ? o.thankYou : '', closesAt: typeof o.closesAt === 'string' ? o.closesAt : null, autoEnroll: !!o.autoEnroll, countsForCredits: !!o.countsForCredits };
+}
+
+/** Server-kept key in surveys.settings: when a sent survey counted for Dream Credits (see nextCountPeriods). */
+export const CREDIT_PERIODS_KEY = 'countsForCreditsPeriods';
+
+/** The recorded periods a survey counted for credits, or undefined when none were recorded (it counts since sending). */
+export function creditCountPeriodsOf(json: string | null): CountPeriod[] | undefined {
+  try {
+    const v = JSON.parse(json || '{}')[CREDIT_PERIODS_KEY];
+    if (!Array.isArray(v)) return undefined;
+    return v.filter((p) => p && (p.from === null || typeof p.from === 'string') && (p.to === null || typeof p.to === 'string'));
+  } catch {
+    return undefined;
+  }
 }
 
 function toQuestion(q: QuestionRow): SurveyQuestion {
@@ -563,13 +591,18 @@ export function updateSurvey(db: DB, viewer: Viewer, id: number, input: SurveyIn
   }
   if (input.status && s.status === 'draft') throw new HttpError(400, 'Send the survey first.', 'invalid');
   const questions = input.questions ? cleanQuestions(input.questions) : null;
-  const settings = mergeSettings(parseSettings(s.settings), input.settings);
+  const before = parseSettings(s.settings);
+  const settings = mergeSettings(before, input.settings);
   // Reopening a survey whose closing time has passed clears that time, or it would close again at once.
   if (input.status === 'open' && settings.closesAt && Date.parse(settings.closesAt) <= Date.now()) settings.closesAt = null;
   const now = nowIso();
+  // "Counts for Dream Credits" switched after sending changes only months from now on: the server keeps when the
+  // survey counted (never taken from the client), and the ledger reads it, so closed months are never rewritten.
+  const periods = s.status === 'draft' ? undefined : nextCountPeriods(creditCountPeriodsOf(s.settings), before.countsForCredits, settings.countsForCredits, now);
+  const stored = periods ? { ...settings, [CREDIT_PERIODS_KEY]: periods } : settings;
   db.transaction(() => {
     db.prepare('UPDATE surveys SET title = COALESCE(?, title), description = COALESCE(?, description), anonymous = COALESCE(?, anonymous), status = COALESCE(?, status), closed_at = ?, settings = ?, updated_at = ? WHERE id = ?')
-      .run(title ?? null, input.description?.trim() ?? null, input.anonymous === undefined ? null : input.anonymous ? 1 : 0, input.status ?? null, input.status === 'closed' ? now : input.status === 'open' ? null : s.closed_at, JSON.stringify(settings), now, id);
+      .run(title ?? null, input.description?.trim() ?? null, input.anonymous === undefined ? null : input.anonymous ? 1 : 0, input.status ?? null, input.status === 'closed' ? now : input.status === 'open' ? null : s.closed_at, JSON.stringify(stored), now, id);
     if (questions) writeQuestions(db, id, questions);
   })();
   return getSurvey(db, viewer, id);
@@ -934,11 +967,23 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
 
 /* ---------- Surveys: answering (everyone) ---------- */
 
-export function pendingSurveyCount(db: DB, userId: number): number {
-  return mySurveysFor(db, userId).filter((s) => !s.submittedAt).length;
+export function pendingSurveyCount(db: DB, viewer: Viewer): number {
+  return mySurveysFor(db, viewer.user.id, viewer).filter((s) => !s.submittedAt).length;
 }
 
-function mySurveysFor(db: DB, userId: number): (MySurvey & { settings: SurveySettings })[] {
+/** Dream Credits are on for this person (some enrollment has credits on): the one rule for showing them anything. */
+export function creditsOnFor(db: DB, userId: number): boolean {
+  return !!db.prepare('SELECT 1 FROM program_enrollments WHERE user_id = ? AND credits_on = 1 LIMIT 1').get(userId);
+}
+
+/**
+ * The surveys sent to someone. A closed survey drops out of their list unless they answered it, or it counts for Dream
+ * Credits, credits are on for them and they haven't answered it: then they can still see, draft and submit it (late
+ * completion can still release a month; see DECISIONS "Dream Credits"). Both the credit flag and that exception apply
+ * only in the dreamer view: in a coach or Director view the same account sees closing work as it always did.
+ */
+function mySurveysFor(db: DB, userId: number, viewer: Viewer): (MySurvey & { settings: SurveySettings; lateOk: boolean })[] {
+  const showFlag = viewer.user.role === 'dreamer' && creditsOnFor(db, userId);
   const rows = db
     .prepare(
       `SELECT s.*, r.sent_at AS r_sent, r.submitted_at, r.started_at, (SELECT COUNT(*) FROM survey_questions q WHERE q.survey_id = s.id AND q.type <> 'section') AS n
@@ -948,21 +993,31 @@ function mySurveysFor(db: DB, userId: number): (MySurvey & { settings: SurveySet
     .all(userId) as (SurveyRow & { r_sent: string; submitted_at: string | null; started_at: string | null; n: number })[];
   return rows
     .map((row) => ({ row, s: autoClose(db, row) }))
-    .filter(({ row, s }) => s.status === 'open' || row.submitted_at)
-    .map(({ row, s }) => {
-      const settings = parseSettings(s.settings);
-      return { id: s.id, title: s.title, description: s.description, anonymous: !!s.anonymous, status: s.status, questionCount: row.n, sentAt: row.r_sent, submittedAt: row.submitted_at, inProgress: !row.submitted_at && !!row.started_at, closesAt: settings.closesAt, allowEdit: settings.allowEdit && s.status === 'open', settings };
+    .map(({ row, s }) => ({ row, s, settings: parseSettings(s.settings) }))
+    .map((x) => ({ ...x, lateOk: x.s.status === 'closed' && !x.row.submitted_at && showFlag && (x.settings.countsForCredits || !!creditCountPeriodsOf(x.s.settings)?.length) }))
+    .filter(({ row, s, lateOk }) => s.status === 'open' || row.submitted_at || lateOk)
+    .map(({ row, s, settings, lateOk }) => {
+      const base: MySurvey = { id: s.id, title: s.title, description: s.description, anonymous: !!s.anonymous, status: s.status, questionCount: row.n, sentAt: row.r_sent, submittedAt: row.submitted_at, inProgress: !row.submitted_at && !!row.started_at, closesAt: settings.closesAt, allowEdit: settings.allowEdit && s.status === 'open' };
+      if (showFlag && settings.countsForCredits) base.countsForCredits = true;
+      if (lateOk) base.answerableAfterClose = true;
+      return { ...base, settings, lateOk };
     });
 }
 
 export function mySurveys(db: DB, viewer: Viewer): MySurvey[] {
-  return mySurveysFor(db, viewer.user.id).map(({ settings: _s, ...rest }) => rest);
+  return mySurveysFor(db, viewer.user.id, viewer).map(({ settings: _s, lateOk: _l, ...rest }) => rest);
+}
+
+/** Can this person still answer (or save a draft of) the survey: open, or closed but kept open to them for credits. */
+function answerable(db: DB, viewer: Viewer, id: number): boolean {
+  const found = mySurveysFor(db, viewer.user.id, viewer).find((s) => s.id === id);
+  return !!found && (found.status === 'open' || found.lateOk);
 }
 
 export function mySurvey(db: DB, viewer: Viewer, id: number): MySurveyDetail {
-  const found = mySurveysFor(db, viewer.user.id).find((s) => s.id === id);
+  const found = mySurveysFor(db, viewer.user.id, viewer).find((s) => s.id === id);
   if (!found) throw new HttpError(404, 'Survey not found.', 'not_found');
-  const { settings, ...base } = found;
+  const { settings, lateOk: _l, ...base } = found;
   let answers: Record<number, SurveyAnswerValue> = {};
   if (base.submittedAt) {
     for (const a of db.prepare('SELECT question_id, value FROM survey_answers WHERE survey_id = ? AND user_id = ?').all(id, viewer.user.id) as { question_id: number; value: string }[]) answers[a.question_id] = JSON.parse(a.value);
@@ -1018,7 +1073,7 @@ function collect(s: MySurveyDetail, answers: Record<string, unknown>, strict: bo
 /** Keep what someone has answered so far, so they can come back and finish. */
 export function saveSurveyDraft(db: DB, viewer: Viewer, id: number, answers: Record<string, unknown>): { ok: true } {
   const s = mySurvey(db, viewer, id);
-  if (s.status !== 'open' || s.submittedAt) return { ok: true };
+  if (s.submittedAt || !answerable(db, viewer, id)) return { ok: true };
   const clean = collect(s, answers, false);
   db.prepare('UPDATE survey_recipients SET draft = ?, started_at = COALESCE(started_at, ?) WHERE survey_id = ? AND user_id = ?')
     .run(clean.length ? JSON.stringify(Object.fromEntries(clean.map((a) => [a.questionId, a.value]))) : null, clean.length ? nowIso() : null, id, viewer.user.id);
@@ -1027,14 +1082,16 @@ export function saveSurveyDraft(db: DB, viewer: Viewer, id: number, answers: Rec
 
 export function submitSurvey(db: DB, viewer: Viewer, id: number, answers: Record<string, unknown>): MySurveyDetail {
   const s = mySurvey(db, viewer, id);
-  if (s.status !== 'open') throw new HttpError(400, 'This survey is closed.', 'invalid');
+  if (!answerable(db, viewer, id)) throw new HttpError(400, 'This survey is closed.', 'invalid');
   if (s.submittedAt && !s.allowEdit) throw new HttpError(400, 'You have already answered this survey.', 'invalid');
   const clean = collect(s, answers, true);
   db.transaction(() => {
     db.prepare('DELETE FROM survey_answers WHERE survey_id = ? AND user_id = ?').run(id, viewer.user.id);
     const ins = db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
     for (const a of clean) ins.run(id, a.questionId, viewer.user.id, JSON.stringify(a.value));
-    db.prepare('UPDATE survey_recipients SET submitted_at = ?, draft = NULL WHERE survey_id = ? AND user_id = ?').run(nowIso(), id, viewer.user.id);
+    // first_submitted_at is set once: Dream Credits count the first submission, so an edit never moves it.
+    const at = nowIso();
+    db.prepare('UPDATE survey_recipients SET submitted_at = ?, first_submitted_at = COALESCE(first_submitted_at, ?), draft = NULL WHERE survey_id = ? AND user_id = ?').run(at, at, id, viewer.user.id);
   })();
   return mySurvey(db, viewer, id);
 }

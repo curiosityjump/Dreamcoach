@@ -11,6 +11,7 @@ import * as a from './analytics.ts';
 import type { Ctx, ToolOutput } from './analytics.ts';
 import * as t from './sharedText.ts';
 import * as team from './teamData.ts';
+import { CREDIT_WHO, dreamCredits } from './creditsData.ts';
 
 export interface ToolDef { name: string; description: string; input_schema: Record<string, unknown> }
 
@@ -423,6 +424,23 @@ const TOOLS = [
     },
     schema: z.object({ survey_id: id.nullish() }),
     run: (ctx, x) => team.surveyResponseRates(ctx, { surveyId: x.survey_id }),
+  }),
+  tool({
+    shows: true,
+    def: {
+      name: 'dream_credits',
+      description: 'Dream Credits, exactly as the Director’s Dream Credits pages show them (read only): each person’s balance (available now, held by requests waiting, approved, expired, forfeited, room left this month), each programme’s credits with the day they stop being usable and any expiry signal, every programme month with its state and why (earned, missed with which requirement was missing, counted after a late survey, counted by hand, not counted while credits were off or they were not in the programme), this month’s progress, surveys holding up credits, every withdrawal request (amount, status, dream, Dream Board answer, the Director’s note) and changes made by hand (with whether the reason is shown to them). Includes people whose credits are turned off and people who dropped from a programme (with the reason), labelled as such, and gives figures across everyone listed (across). Also lists the programmes with their ids and dates. Without dreamer_id, more than 15 people get month counts instead of every month.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          dreamer_id: { type: 'integer', description: 'One dreamer (a dreamerId from the catalog’s people): their full month-by-month record.' },
+          program_id: { type: 'integer', description: 'Only this programme (an id from the programmes this look-up lists).' },
+          who: { type: 'string', enum: [...CREDIT_WHO], description: 'all (default): everyone with a programme or credit record; credits_on; credits_off (credits were on and have been turned off); never_on (in a programme, never in Dream Credits); dropped (dropped from their programme, whatever their credits).' },
+        },
+      },
+    },
+    schema: z.object({ dreamer_id: id.nullish(), program_id: id.nullish(), who: z.enum(CREDIT_WHO).nullish() }),
+    run: (ctx, x) => dreamCredits(ctx, { dreamerId: x.dreamer_id, programId: x.program_id, who: x.who }),
   }),
 ];
 

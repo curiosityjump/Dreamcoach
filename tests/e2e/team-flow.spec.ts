@@ -6,6 +6,7 @@
  * browser's request to /api/team/think/plan is answered by the test, built from real ids.
  */
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const ADMIN = { email: 'admin@example.org', password: 'admin-pass-2026' };
 const TAG = Date.now() % 100000;
@@ -13,6 +14,7 @@ const TAG = Date.now() % 100000;
 async function signedIn(browser: Browser, who: string): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

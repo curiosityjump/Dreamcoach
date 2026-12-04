@@ -4,12 +4,14 @@
  * ordinary check-in, follows the coach through the itinerary and rates the session at the wrap-up. Two browsers, one for each of them.
  */
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
 
 const NAME = `Friday Circle ${Date.now() % 100000}`;
 
 async function signedIn(browser: Browser, who: string, viewport = { width: 1280, height: 900 }): Promise<Page> {
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
+  await laterOnCreditDialog(page);
   await page.goto('/demo');
   await page.getByTestId(`demo-${who}@dreamcoach.demo`).click();
   await page.click('button[type=submit]');

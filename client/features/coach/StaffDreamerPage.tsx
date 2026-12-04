@@ -27,7 +27,7 @@ import { JournalEntryCard, TimelineFeed } from '@/features/shared/Timeline';
 import { SessionGridView } from '@/features/coach/SessionGridView';
 import { StatusChip } from '@/features/coach/CoachDashboardPage';
 import { activityAt } from '@/features/coach/journalActivity';
-import { IconArrowLeft, IconCheck, IconCompass, IconEdit, IconInfo, IconMessage, IconPen, IconPlay, IconStar, IconUsers, IconWheel } from '@/components/icons';
+import { IconArrowLeft, IconCheck, IconCoin, IconCompass, IconEdit, IconInfo, IconMessage, IconPen, IconPlay, IconStar, IconUsers, IconWheel } from '@/components/icons';
 import { dayHeading, dayKey, fmtDate, fmtDateTime, plural, relativeTime } from '@/lib/format';
 import { sessionBaseline } from '@/lib/sessionDelta';
 import type { DreamerListState } from '@/features/director/DirectorDreamersPage';
@@ -720,6 +720,8 @@ export function StaffDreamerPage() {
           </div>
         </div>
         <div className="cv-head-actions">
+          {/* Dream Credits are the Director's alone: coaches never see this link or any credit data. */}
+          {isDirector && <Link to={`/director/credits/${dreamer.userId}`} className="btn btn-secondary" data-testid="staff-dreamer-credits"><IconCoin /> Dream Credits</Link>}
           <SessionButton id={id} snapshot={snapshot} />
         </div>
       </header>

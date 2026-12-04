@@ -49,7 +49,7 @@ export function MySessionsPage() {
   const list = sessions.data;
   const dreamRefs: DreamRef[] = dreams.data ?? overview.data?.snapshot.dreams ?? [];
   const coachName = overview.data?.dreamer.coach?.name ?? list[list.length - 1]?.coach.name ?? null;
-  const programName = overview.data?.dreamer.program.name ?? 'Your program';
+  const programName = overview.data?.dreamer.inProgram ? overview.data.dreamer.program.name : 'Your sessions';
 
   if (sid !== null) {
     return <SessionDetail sid={sid} sessions={list} dreams={dreamRefs} programName={programName} />;

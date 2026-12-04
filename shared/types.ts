@@ -16,7 +16,7 @@ import type { DreamArea, DreamHorizon, DreamStatus, DreamTimeframe } from './dre
 export type Role = 'dreamer' | 'coach' | 'director' | 'admin';
 export type EntrySource = 'session' | 'self';
 export type ActionStatus = 'active' | 'completed' | 'archived';
-export type DreamerStatus = 'active' | 'paused' | 'completed';
+export type DreamerStatus = 'active' | 'paused' | 'completed' | 'dropped';
 export type CoachingSessionStatus = 'in_progress' | 'completed';
 
 export interface User {
@@ -52,6 +52,27 @@ export interface AuthState {
   orgs: OrgRef[];
   /** Surveys sent to this person that they have not answered yet. */
   pendingSurveys: number;
+  /**
+   * Dream Credits signals for the dreamer view: null unless the view in use is dreamer AND credits are on for them
+   * (some enrollment has credits on). Drives the every-page banner and the on-open notice.
+   */
+  credits: AuthCredits | null;
+  /** Director view: withdrawal requests waiting for a decision (0 in any other view). */
+  pendingCreditRequests: number;
+}
+
+export interface AuthCredits {
+  /**
+   * Counted surveys outstanding now. keepsEarning: months don't earn credits while it is open; false: nothing earns now
+   * but they are still asked to finish it (e.g. after the program's last month).
+   */
+  blockingSurveys: { id: number; title: string; keepsEarning: boolean }[];
+  expiry: { level: 'soon' | 'urgent'; amount: number; expiresOn: string; monthsNeeded: number } | null;
+  availableNow: number;
+  /** How much more may be requested this Eastern month (0 once this month's 400 is requested). */
+  monthlyRoom: number;
+  /** The current Eastern month, 'YYYY-MM'. */
+  currentMonth: string;
 }
 
 export interface OrgRef { id: number; name: string }
@@ -76,7 +97,10 @@ export interface DreamerProfile {
   about: string | null;
   coach: { id: number; userId: number; name: string; initials: string } | null;
   orgs: OrgRef[];
+  /** Their current (or most recent) program. */
   program: Program;
+  /** False once they are in no program (dropped or finished): the program name and schedule are then not shown. */
+  inProgram: boolean;
 }
 
 export interface Dream {
@@ -567,6 +591,12 @@ export interface SurveySettings {
   closesAt: string | null;
   /** People who later join the audience (same orgs and views) receive it too, while it is open. */
   autoEnroll: boolean;
+  /**
+   * Dream Credits: while a recipient with credits on hasn't answered it, their months don't earn credits. They can
+   * still answer it after it closes. Switching it after sending only changes months from then on (the server keeps
+   * when it counted; see DECISIONS "Dream Credits").
+   */
+  countsForCredits: boolean;
 }
 
 export interface SurveySummary {
@@ -670,6 +700,10 @@ export interface MySurvey {
   inProgress: boolean;
   closesAt: string | null;
   allowEdit: boolean;
+  /** Dreamer view with Dream Credits on only: this survey keeps their credits earning (absent otherwise). */
+  countsForCredits?: true;
+  /** Closed, but still open to them because it counts for their Dream Credits. */
+  answerableAfterClose?: true;
 }
 export interface MySurveyDetail extends MySurvey {
   questions: SurveyQuestion[];

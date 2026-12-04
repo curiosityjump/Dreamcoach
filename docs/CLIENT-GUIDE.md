@@ -65,6 +65,9 @@ Path aliases: `@/…` → `client/…`, `@shared/…` → `shared/…`.
 - `Stat({label, value, sub, delta})`, `Delta({value})`, `Bar({value, color, large})`
 - `Check({checked, onChange, label})` — round completion checkbox
 - `Modal({open, onClose, title, footer, size?})`, `ConfirmDialog(...)`, `Dropdown({trigger, children})`
+- `Tooltip({tip, children, label?, testId?})` (`components/Tooltip.tsx`) — a button that explains itself: hover, keyboard
+  focus, tap to toggle on touch; linked with `aria-describedby`; portaled and kept inside the viewport. For a short "why",
+  never the only copy of something important.
 
 CSS utility classes: `.page`, `.page-narrow`, `.page-wide`, `.grid .grid-2/3/4`,
 `.stack`, `.row`, `.row-wrap`, `.spread`, `.grow`, `.muted`, `.small`, `.tiny`,
@@ -263,3 +266,38 @@ results reuse Ask the data's `ask-` parts). DECISIONS #113–118.
 - A result shows only for the analysis and settings in the address; choosing another analysis never leaves the
   previous one's result on screen. CSV via `lib/csv.ts`. No new dependencies (DECISIONS #118).
 - Tests: `tests/e2e/explore.spec.ts`; the phone walk in `tests/e2e/mobile-layout.spec.ts` includes the page.
+
+## Dream Credits (dreamer and Director)
+
+`client/features/credits/` (styles in `client/styles/features/credits.css`, `cr-` prefix; hooks in
+`client/api/creditHooks.ts`). DECISIONS #120–155.
+
+- **Show nothing unless the server says so.** Every dreamer-side credit element renders only when `auth.credits` is
+  set (dreamer view, credits on). No nav item, card, chip or word "credit" otherwise: residents, people whose
+  credits are off and coaches must not learn that credits exist. `/credits` without it is the ordinary Not found
+  page. Coach pages never read credit data; Director-only links check `auth.user.role === 'director'`.
+- **Never work a credit figure out on the page.** Balances, month states and reasons come from the server's ledger
+  (`shared/credits.ts`); for wording use its helpers (`monthReasonForDreamer` / `monthReasonForDirector`,
+  `blockingSurveyText`, `expirySignalText`, `fmtCredits`, `fmtExpiry`) and validate a request amount with the
+  shared `checkRequestAmount`, so the form and the server say the same thing. Dates and times are US Eastern
+  (`shared/zone.ts`; `etDay`, `etDayTime` in `creditUi.tsx`), whatever the browser's zone.
+- **The unmissable-signal pattern** (for something the person must act on every time they open the app; use it
+  only for that). `CreditSignals` is rendered once, as the first thing in `DreamerShell`'s `<main>`, so it is on
+  every dreamer page:
+  - a full-width gold banner (`.cr-signals`, gold-soft background, never red), one line per signal with a specific,
+    calm sentence and ONE button that goes straight to where the person acts (`/surveys/:id`, or the request form);
+  - an on-open `Modal` with a single primary action ("Take the survey now" / "Plan my requests") and "Later". Each
+    signal is shown once per tab: its key (survey id, expiry date) is recorded in sessionStorage per user, with an
+    in-memory fallback, so a new signal gets its own dialog and a reload does not repeat one;
+  - on the page a signal points to, leave its banner line and dialog out (that page carries its own note), and
+    never block the page: "Later" always closes it.
+  Driven by `AuthState.credits`, so it updates with `refresh()` after a survey is submitted or a request made.
+- **Tooltip** (`components/Tooltip.tsx`) for the ledger's "why": hover, keyboard focus, tap to toggle on touch,
+  `aria-describedby`, kept inside the viewport. Add a visible hint ("Hover over a month, or tap it…") where it is
+  the main way to learn something; the Director's ledger uses a visible "Why" column instead.
+- **The late-survey grant is never advertised to dreamers**: the dreamer chip for it is the plain green "Earned"
+  (`DreamerStateChip`), and only its tooltip says "Counted once your … was done". Director screens say "Counted
+  after a late survey".
+- Gold for "act on this", amber for a missed month, teal for counted, muted for not counted. No red, no "need".
+- Tests ids use the `cr-` / `credit-` prefixes (`credit-dialog-later` closes the on-open dialog; e2e specs that sign
+  in as Alicia, Marcus or Hana must press it).
