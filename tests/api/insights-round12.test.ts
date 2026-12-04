@@ -187,7 +187,8 @@ test('coach_activity and the catalog: survey answers as own activity; the progra
   // The programme: 1 Jan 2026 to 31 Jan 2027, 58 days after 4 Dec; 8 dreamers (5 + R12 One, Two, Solo), all active.
   const cat = a.catalog(ctx);
   assert.deepEqual(cat.programmes, [{ name: 'Dream Program', startsOn: '2026-01-01', endsOn: '2027-01-31', daysUntilEnd: 58, dreamers: 8, byStatus: { active: 8 }, joinedFrom: '2026-01-05', joinedTo: '2026-02-01' }]);
-  assert.match(cat.programmesMean, /No earlier programme or cohort is recorded, so drop-out or retention cannot be compared with a past cohort/);
+  // Round 15 (r15q23): group cohorts are groups within the programme, not earlier intakes.
+  assert.match(cat.programmesMean, /No earlier intake of a programme is recorded, so drop-out or retention cannot be compared with a past intake/);
   assert.match(SYSTEM_PROMPT, /Never say the data "has no record" of something.*check the catalog first/);
   assert.match(SYSTEM_PROMPT, /Drop-out, "at risk".*do not order people by risk.*survey answers/);
 });
@@ -223,10 +224,15 @@ test('compare_cohorts: two comparable rows exactly level are neither the highest
   const r = m(out);
   const low = r.lowestIsASmallGroup;
   assert.equal(low.name, 'Dana Fixture');
-  assert.deepEqual([low.amongRowsLargeEnoughToCompare.exactlyLevelWith.length, low.amongRowsLargeEnoughToCompare.aboutTheSameAs], [1, undefined]);
-  assert.deepEqual([low.amongRowsLargeEnoughToCompare.name, low.amongRowsLargeEnoughToCompare.exactlyLevelWith[0].name].sort(), ['Ana Cruz', 'Ben Diaz']);
+  // Round 15 (r15q16): rows of 3 people are still small, so they are "the rows of 3 or more people", never "large enough".
+  const among = low.amongTheRowsOfThreeOrMorePeopleAllStillSmall;
+  assert.deepEqual([among.exactlyLevelWith.length, among.aboutTheSameAs], [1, undefined]);
+  assert.deepEqual([among.name, among.exactlyLevelWith[0].name].sort(), ['Ana Cruz', 'Ben Diaz']);
+  assert.deepEqual(low.everyComparedRowIsStillSmall, { smallMeansUpTo: 5, rows: [{ name: 'Ana Cruz', people: 3 }, { name: 'Ben Diaz', people: 3 }] });
+  assert.match(r.lowestIsASmallGroup.words, /Never call them “big enough to compare”/);
   const words = out.display!.caveats.join(' ');
-  assert.match(words, /Among the rows large enough to compare, (Ana Cruz|Ben Diaz) \(3 people\) and (Ana Cruz|Ben Diaz) \(3 people\) are exactly level \(\+1\.0+ each\), so none of them is the lowest\./);
+  assert.match(words, /Among the rows with 3 or more people \(all still small: 5 or fewer people each, Ana Cruz 3 people, Ben Diaz 3 people\), (Ana Cruz|Ben Diaz) \(3 people\) and (Ana Cruz|Ben Diaz) \(3 people\) are exactly level \(\+1\.0+ each\), so none of them is the lowest\./);
+  assert.doesNotMatch(words, /large enough to compare/);
   assert.doesNotMatch(words, /the lowest is (Ana Cruz|Ben Diaz)/);
   plainForPerson(out);
 });

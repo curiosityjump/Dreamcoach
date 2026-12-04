@@ -639,6 +639,15 @@ export interface SurveyComparison {
     question: SurveyQuestion; /** The options every point's counts follow, in order. */ options: string[]; points: (SurveyComparePoint | null)[]; change: number | null;
     /** Matched comparisons of a number, scale or stars question: each person's own change from the first survey that asked it to the last. */
     individual?: { people: number; wentUp: number; stayedTheSame: number; wentDown: number; medianChange: number | null };
+    /**
+     * Matched comparisons of a yes/no or single-choice question: each person's own answer, first survey that asked it to
+     * the last, by name. yes_no: no→yes, yes→no, yes both times, no both times. ordered (an agree or frequency scale):
+     * steps up, same, down. unordered choices: same answer or a different one.
+     */
+    answerChanges?:
+      | { kind: 'yes_no'; people: number; noToYes: string[]; yesToNo: string[]; yesBothTimes: string[]; noBothTimes: string[] }
+      | { kind: 'ordered'; people: number; order: string[]; wentUp: string[]; stayedTheSame: string[]; wentDown: string[]; stepsUp: { name: string; steps: number }[] }
+      | { kind: 'unordered'; people: number; sameAnswer: string[]; differentAnswer: string[] };
   }[];
   /** Per survey: questions that have no counterpart (or are free text). */
   notShared: { surveyId: number; prompts: string[] }[];

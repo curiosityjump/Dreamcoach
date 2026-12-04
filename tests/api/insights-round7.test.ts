@@ -171,8 +171,9 @@ test('compare_cohorts: the gap of two close changes, and "about the same" at the
   assert.deepEqual(r.closeButNotTheSame, [{ rows: ['Ana Cruz', 'Ben Diaz'], changes: ['+1.33', '+1.25'], gap: 0.08 }]);
   const cav = out.display!.caveats;
   assert.ok(cav.some((c) => c.startsWith('Close but not the same: Ana Cruz (+1.33) and Ben Diaz (+1.25), a gap of 0.08: ')), cav.join(' | '));
-  assert.deepEqual(r.highestIsASmallGroup.amongRowsLargeEnoughToCompare, { name: 'Ana Cruz', value: 1.33, people: 3, aboutTheSameAs: { name: 'Ben Diaz', value: 1.25, people: 4, gap: 0.08 } });
-  assert.ok(cav.includes('The highest figure (+3.00) is Dana Fixture’s, from 1 person (the Director’s own dreamers): too few to compare. Among the rows large enough to compare, Ana Cruz (+1.33, 3 people) and Ben Diaz (+1.25, 4 people) are about the same (a gap of 0.08), so neither is the highest in any meaningful way.'), cav.join(' | '));
+  // Round 15 (r15q16): rows of 3 and 4 people are still small: "the rows of 3 or more people", never "large enough".
+  assert.deepEqual(r.highestIsASmallGroup.amongTheRowsOfThreeOrMorePeopleAllStillSmall, { name: 'Ana Cruz', value: 1.33, people: 3, aboutTheSameAs: { name: 'Ben Diaz', value: 1.25, people: 4, gap: 0.08 } });
+  assert.ok(cav.includes('The highest figure (+3.00) is Dana Fixture’s, from 1 person (the Director’s own dreamers): too few to compare. Among the rows with 3 or more people (all still small: 5 or fewer people each, Ana Cruz 3 people, Ben Diaz 4 people), Ana Cruz (+1.33, 3 people) and Ben Diaz (+1.25, 4 people) are about the same (a gap of 0.08), so neither is the highest in any meaningful way.'), cav.join(' | '));
   // No filters, so no "without the filters" rows.
   assert.equal(r.withoutTheFilters, undefined);
 });

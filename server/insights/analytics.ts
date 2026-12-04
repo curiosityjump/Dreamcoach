@@ -509,7 +509,7 @@ export function catalog(ctx: Ctx): Catalog {
       return { name: x.name, startsOn: x.starts_on, endsOn: x.ends_on, daysUntilEnd: Math.round((Date.parse(`${x.ends_on}T00:00:00Z`) - Date.parse(`${todayLocal}T00:00:00Z`)) / 86400000), dreamers: x.n, byStatus, joinedFrom: x.j0, joinedTo: x.j1 };
     });
   const programmesMean = programmes.length === 1
-    ? `Every dreamer is in one programme, ${programmes[0]!.name}, which runs from ${programmes[0]!.startsOn} to ${programmes[0]!.endsOn} (the Director sees this on the Dreamers page). No earlier programme or cohort is recorded, so drop-out or retention cannot be compared with a past cohort. Dreamers who have left are not recorded as leaving: status is only active, paused or completed.`
+    ? `Every dreamer is in one programme, ${programmes[0]!.name}, which runs from ${programmes[0]!.startsOn} to ${programmes[0]!.endsOn} (the Director sees this on the Dreamers page), ending in ${programmes[0]!.daysUntilEnd} days (daysUntilEnd). No earlier intake of a programme is recorded, so drop-out or retention cannot be compared with a past intake.${groups.length ? ` Groups (Dream Circle and Dream Accelerator cohorts: ${groups.slice(0, 8).map((g) => `“${g.name}”`).join(', ')}${groups.length > 8 ? `, and ${groups.length - 8} more` : ''}) are groups within this programme, not earlier intakes: a cohort that has finished its sessions is not an earlier programme, and its members stayed in the programme when it ended. When you name such a cohort (or one of its surveys), say that.` : ''} Dreamers who have left are not recorded as leaving: status is only active, paused or completed.`
     : `The programmes the dreamers are in, each with its own dates (the Director sees them on the Dreamers page). Status is only active, paused or completed: leaving is not recorded.`;
   return {
     data: ctx.viewer.isDemo ? 'sample data' : 'real people',
@@ -919,6 +919,8 @@ export interface CompareArgs { measure: string; by: 'org' | 'group' | 'coach'; m
 
 const EVERY_ROW_SMALL_WORDS = `Every row is small (${FEW_N} or fewer people with a value): none is large enough to compare or more reliable than another. Say that plainly; never call one row “the only one large enough to compare” or “bigger”, and do not name a highest or lowest as meaningful.`;
 
+const ALL_STILL_SMALL_WORDS = `Those rows are all still small (${FEW_N} or fewer people each, everyComparedRowIsStillSmall): say so in the same sentence, with each row’s number of people. Never call them “big enough to compare”, “large enough” or more reliable; they are only less small than the rows of one or two. A figure for part of a row (without someone) rests on fewer people still: give its number of people too.`;
+
 export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   const m = measureOf(args.measure);
   const source = args.source ?? 'any';
@@ -1136,6 +1138,10 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   // (With two or more such rows the answer names both and says they are close or small; with one, it would otherwise be
   // called "the only row large enough to compare", which a row of FEW_N or fewer is not.)
   const everyRowIsSmall = comparableRows.length === 1 && comparableRows[0]!.n <= FEW_N;
+  // Two or more rows clear of the small-row line that still have FEW_N or fewer people each (3 and 5): they can be set
+  // side by side, but none is "large enough to compare"; they are named as the rows of SMALL_N or more, all still small.
+  const comparableAllSmall = comparableRows.length >= 2 && comparableRows.every((r) => r.n <= FEW_N);
+  const amongKey = comparableAllSmall ? 'amongTheRowsOfThreeOrMorePeopleAllStillSmall' : 'amongRowsLargeEnoughToCompare';
   type Among = { name: string; value: number | null; people: number; exactlyLevelWith?: { name: string; value: number | null; people: number }[]; aboutTheSameAs?: { name: string; value: number | null; people: number; gap: number } };
   const amongOf = (c: (typeof rows)[number], level: (typeof rows)[number][], about: Among['aboutTheSameAs'] | null): Among => ({
     name: c.name, value: c.value, people: c.n,
@@ -1159,7 +1165,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     if (everyRowIsSmall) return { name: top.name, value: top.value, people: top.n, ...(directorRows.includes(top) ? { theDirectorsOwnDreamers: true } : {}), everyRowIsSmall: { smallMeansUpTo: FEW_N, rows: comparableRows.map((r) => ({ name: r.name, people: r.n })) } };
     return {
       name: top.name, value: top.value, people: top.n, ...(directorRows.includes(top) ? { theDirectorsOwnDreamers: true } : {}),
-      ...(comparable && comparableRows.length >= 2 ? { amongRowsLargeEnoughToCompare: amongOf(comparable, level, tie && next ? { name: next.name, value: next.value, people: next.n, gap: tie.gap } : null) } : {}),
+      ...(comparable && comparableRows.length >= 2 ? { [amongKey]: amongOf(comparable, level, tie && next ? { name: next.name, value: next.value, people: next.n, gap: tie.gap } : null) } : {}),
+      ...(comparableAllSmall ? { everyComparedRowIsStillSmall: { smallMeansUpTo: FEW_N, rows: comparableRows.map((r) => ({ name: r.name, people: r.n })) } } : {}),
       ...(comparable && comparableRows.length === 1 ? { onlyRowLargeEnoughToCompare: { name: comparable.name, value: comparable.value, people: comparable.n } } : {}),
     };
   };
@@ -1168,12 +1175,15 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   const fv = (v: number | null) => (v == null ? '' : mode === 'latest' ? `${v}` : `${v > 0 ? '+' : ''}${v.toFixed(twoDp ? 2 : 1)}`);
   const extremeWords = (e: NonNullable<typeof highestSmall>, word: string, sayOnly = true) => {
     if ('everyRowIsSmall' in e && e.everyRowIsSmall) return `The ${word} figure (${fv(e.value)}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare. Every row is small (${FEW_N} or fewer people with a value; the most is ${Math.max(...e.everyRowIsSmall.rows.map((r) => r.people))}), so none can be read as larger or more reliable than another, and there is no meaningful ${word} among them.`;
-    const c = 'amongRowsLargeEnoughToCompare' in e ? e.amongRowsLargeEnoughToCompare : undefined;
+    const c = (e as Record<string, unknown>)[amongKey] as Among | undefined;
+    const amongWords = comparableAllSmall
+      ? `Among the rows with ${SMALL_N} or more people (all still small: ${FEW_N} or fewer people each, ${comparableRows.map((r) => `${r.name} ${plural(r.n, 'person', 'people')}`).join(', ')})`
+      : 'Among the rows large enough to compare';
     const among = !c ? '' : c.exactlyLevelWith
-      ? ` Among the rows large enough to compare, ${[c, ...c.exactlyLevelWith].map((x) => `${x.name} (${plural(x.people, 'person', 'people')})`).join(' and ')} are exactly level (${fv(c.value)} each), so none of them is the ${word}.`
+      ? ` ${amongWords}, ${[c, ...c.exactlyLevelWith].map((x) => `${x.name} (${plural(x.people, 'person', 'people')})`).join(' and ')} are exactly level (${fv(c.value)} each), so none of them is the ${word}.`
       : c.aboutTheSameAs
-      ? ` Among the rows large enough to compare, ${c.name} (${fv(c.value)}, ${plural(c.people, 'person', 'people')}) and ${c.aboutTheSameAs.name} (${fv(c.aboutTheSameAs.value)}, ${plural(c.aboutTheSameAs.people, 'person', 'people')}) are about the same (a gap of ${c.aboutTheSameAs.gap.toFixed(2)}), so neither is the ${word} in any meaningful way.`
-      : ` Among the rows large enough to compare, the ${word} is ${c.name} (${fv(c.value)}, ${plural(c.people, 'person', 'people')}).`;
+      ? ` ${amongWords}, ${c.name} (${fv(c.value)}, ${plural(c.people, 'person', 'people')}) and ${c.aboutTheSameAs.name} (${fv(c.aboutTheSameAs.value)}, ${plural(c.aboutTheSameAs.people, 'person', 'people')}) are about the same (a gap of ${c.aboutTheSameAs.gap.toFixed(2)}), so neither is the ${word} in any meaningful way.`
+      : ` ${amongWords}, the ${word} is ${c.name} (${fv(c.value)}, ${plural(c.people, 'person', 'people')}).`;
     const only = 'onlyRowLargeEnoughToCompare' in e ? e.onlyRowLargeEnoughToCompare : undefined;
     return `The ${word} figure (${fv(e.value)}) is ${e.name}’s, from ${plural(e.people, 'person', 'people')}${e.theDirectorsOwnDreamers ? ' (the Director’s own dreamers)' : ''}: too few to compare.${among}${only && sayOnly ? ` ${only.name} (${fv(only.value)}, ${plural(only.people, 'person', 'people')}) is the only row large enough to compare, so there is no highest or lowest among comparable rows.` : ''}`;
   };
@@ -1255,8 +1265,8 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(sameChange.length ? { sameChange: sameChange.map((x) => ({ rows: x.rows, change: fv(r2(x.change)), words: 'These rows’ mean changes are exactly equal: say they are level (the same change), never that one is higher or that they are close but not the same.' })) } : {}),
       ...(roundedApart.length ? { startAndEndRoundedSeparately: { rows: roundedApart, words: 'For these rows the start and end are each rounded to 2 decimals, so they can differ from the change by 0.01. Quote the change as given (it is the exact mean change, rounded once); do not work it out from start and end. When you give a start and end for one of these rows in your answer, add a short note in the same sentence that they are rounded separately, so they can be 0.01 away from the change (“from 6.33 to 7.67, a change of +1.33; each is rounded on its own”).' } } : {}),
       spansMean: 'How long people’s first-to-latest spans run: quote only typicalDaysFromFirstToLatest, spanRange (shortest and longest, with names) and shortSpans as given; never give a range of days of your own.',
-      ...(highestSmall ? { highestIsASmallGroup: { ...highestSmall, words: 'everyRowIsSmall' in highestSmall ? EVERY_ROW_SMALL_WORDS : 'The highest figure belongs to a row too small to compare. If the question asks which is highest or most, say so plainly in your first paragraph (its figure, and that it is too few people to compare), then name the highest among the rows large enough to compare.' } } : {}),
-      ...(lowestSmall ? { lowestIsASmallGroup: { ...lowestSmall, words: 'everyRowIsSmall' in lowestSmall ? EVERY_ROW_SMALL_WORDS : 'The lowest figure belongs to a row too small to compare. If the question asks which is lowest or least, say so plainly in your first paragraph, then name the lowest among the rows large enough to compare.' } } : {}),
+      ...(highestSmall ? { highestIsASmallGroup: { ...highestSmall, words: 'everyRowIsSmall' in highestSmall ? EVERY_ROW_SMALL_WORDS : `The highest figure belongs to a row too small to compare. If the question asks which is highest or most, say so plainly in your first paragraph (its figure, and that it is too few people to compare), then name the highest among the rows ${comparableAllSmall ? `of ${SMALL_N} or more people. ${ALL_STILL_SMALL_WORDS}` : 'large enough to compare.'}` } } : {}),
+      ...(lowestSmall ? { lowestIsASmallGroup: { ...lowestSmall, words: 'everyRowIsSmall' in lowestSmall ? EVERY_ROW_SMALL_WORDS : `The lowest figure belongs to a row too small to compare. If the question asks which is lowest or least, say so plainly in your first paragraph, then name the lowest among the rows ${comparableAllSmall ? `of ${SMALL_N} or more people. ${ALL_STILL_SMALL_WORDS}` : 'large enough to compare.'}` } } : {}),
       ...(unfiltered ? { withoutTheFilters: { rows: unfiltered, words: 'The same comparison with everyone in (no people left out, no active-only or joined-date filter), as the result gives it.' } } : {}),
       ...(outsideEveryRow.length ? { leftOutByFiltersOutsideEveryRow: outsideEveryRow } : {}),
       ...(orderChanged.length ? { orderChangedByFilters: { pairs: orderChanged, words: 'The filters change which row is higher: say so, with both figures each way.' } } : {}),
@@ -1399,8 +1409,20 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
   }));
   const notSent = c.surveys.filter((s) => (totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg);
   if (notSent.length) caveats.push(`Not sent to anyone at ${org.label}: ${notSent.map((s) => `“${s.title}”`).join(', ')}.`);
-  const ind = (x: (typeof c.questions)[number]) => (x.individual ? `${x.individual.wentUp} up · ${x.individual.stayedTheSame} same · ${x.individual.wentDown} down` : null);
-  const anyInd = c.questions.some((x) => x.individual);
+  // Each person's own answer on a yes/no or choice question, by name, as the same people's own change.
+  const names = (list: string[]) => (list.length ? list.join(', ') : 'nobody');
+  const choiceWords = (x: (typeof c.questions)[number]) => {
+    const a = x.answerChanges;
+    if (!a) return null;
+    if (a.kind === 'yes_no') return `No to yes: ${a.noToYes.length} (${names(a.noToYes)}); yes to no: ${a.yesToNo.length} (${names(a.yesToNo)}); yes both times: ${a.yesBothTimes.length} (${names(a.yesBothTimes)}); no both times: ${a.noBothTimes.length} (${names(a.noBothTimes)})`;
+    if (a.kind === 'ordered') {
+      const oneStepEach = a.wentUp.length === a.people && a.stepsUp.every((p) => p.steps === 1);
+      return `${a.wentUp.length} up${oneStepEach ? ' (one step each)' : ''} · ${a.stayedTheSame.length} same · ${a.wentDown.length} down${a.wentDown.length ? ` (down: ${a.wentDown.join(', ')})` : ''}`;
+    }
+    return `${a.sameAnswer.length} gave the same answer · ${a.differentAnswer.length} a different one`;
+  };
+  const ind = (x: (typeof c.questions)[number]) => (x.individual ? `${x.individual.wentUp} up · ${x.individual.stayedTheSame} same · ${x.individual.wentDown} down` : choiceWords(x));
+  const anyInd = c.questions.some((x) => x.individual || x.answerChanges);
   return {
     forModel: {
       surveys: c.surveys.map((s) => ({ id: s.id, title: s.title, sentOn: s.sentAt?.slice(0, 10) ?? null, ...(c.matched ? { matchedPeopleCounted: s.responses } : { responses: s.responses, recipients: s.recipients }), everyoneSentTo: totals.get(s.id)!.sentTo, everyoneWhoAnswered: totals.get(s.id)!.answered, ...((totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg ? { notSentToOrg: `This survey was not sent to anyone at ${org.label}: say “not sent”, never that people there did not answer.` } : {}) })),
@@ -1410,6 +1432,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
         prompt: x.question.prompt, type: x.question.type, perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: avgOf(x, p), ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: changeOf(x),
         ...(twoDp.has(x) ? { precision: 'Averages and change are given to 2 decimals because at 1 decimal the averages would not subtract to the change: quote them exactly as given, never re-rounded.' } : {}),
         ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange } } : {}),
+        ...(x.answerChanges ? { eachPersonsOwnAnswer: { ...x.answerChanges, ...(x.answerChanges.kind === 'ordered' ? { everyoneWentUpOneStep: x.answerChanges.wentUp.length === x.answerChanges.people && x.answerChanges.stepsUp.every((p) => p.steps === 1) } : {}), words: x.answerChanges.kind === 'yes_no' ? 'Each matched person’s own answer, first survey to last, by name: say who went from no to yes, whether anyone went from yes to no, and who said no both times.' : x.answerChanges.kind === 'ordered' ? 'The options are a scale (order, lowest first): each matched person’s own step up, same or down, by name. Give the full spread at each survey too (perSurvey counts), unfavourable answers included.' : 'The options are not a scale: only who gave the same answer and who a different one.' } } : {}),
       })),
       notAskedInAll: c.notShared.filter((n) => n.prompts.length).map((n) => ({ survey: title(n.surveyId), questions: n.prompts.length })),
       caveats,
@@ -1425,7 +1448,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
           ? `${plural(c.matchedPeople, 'person', 'people')} who answered every one of these surveys. Only they are counted, so the change is for the same people. In all${org.label ? ` at ${org.label}` : ''}: ${c.surveys.map((s) => ((totals.get(s.id) as { notSentToOrg?: boolean }).notSentToOrg ? `“${s.title}” was not sent there` : `${totals.get(s.id)!.answered} of ${totals.get(s.id)!.sentTo} answered “${s.title}”`)).join(', ')}.`
           : `Everyone who answered each survey: ${c.surveys.map((s) => `${s.responses} for “${s.title}”`).join(', ')}.`,
         dates: `Surveys in the order they were sent: ${c.surveys.map((s) => `${s.title}${s.sentAt ? ` (${fmtDay(s.sentAt)})` : ''}`).join(', ')}.`,
-        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s, worked out from the unrounded averages (for matched people, the same as the mean of each person’s own change).', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first.'] : [])],
+        notes: ['In each cell the number in brackets is how many people answered that question.', 'Change in average = the last survey’s average minus the first survey’s, worked out from the unrounded averages (for matched people, the same as the mean of each person’s own change).', ...(anyInd ? ['“Same people, each one’s own change”: for number, scale and star questions, how many of the matched people gave a higher, the same or a lower answer in the last survey that asked it than in the first. For yes/no questions, who went from no to yes, from yes to no, or gave the same answer both times; for a choice question whose options are a scale (disagree to agree), who moved up, stayed the same or moved down it.'] : [])],
       },
       caveats,
     },
@@ -1534,9 +1557,26 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
   const accumulates = !isShare && k.cadence !== 'weekly';
   const gapUnit = isShare ? 'percentage points' : (k.unit ?? '').trim();
   const shown = (v: number) => (isShare ? `${v}%` : `${v}${gapUnit ? ` ${gapUnit}` : ''}`);
+  // The gap between the latest value, whatever period it was logged in, and the target, either direction: so every
+  // off-target KPI can be given its gap the same way, not only the ones logged in the current period.
+  const latest = entries[entries.length - 1];
+  const latestGap = (() => {
+    if (!latest || k.target == null) return null;
+    const down = k.direction === 'down';
+    if (down ? latest.value <= k.target : latest.value >= k.target) return null;
+    const gap = Math.round(Math.abs(latest.value - k.target) * 1000) / 1000;
+    const on = local(latest.at);
+    const side = down ? 'above' : 'below';
+    const targetWords = down ? `a target of ${shown(k.target)} or fewer` : `a target of ${shown(k.target)}`;
+    const thisPeriod = on >= starts;
+    // "1 day", "1 percentage point": a gap of one in the singular.
+    const unitWords = gapUnit && gap === 1 ? gapUnit.replace(/s$/, '') : gapUnit;
+    return { value: latest.value, on, inTheCurrentPeriod: thisPeriod, gap, unit: gapUnit || null, side, words: `${shown(latest.value)} against ${targetWords}, ${gap}${unitWords ? ` ${unitWords}` : ''} ${side} it (logged ${fmtDay(on)}).` };
+  })();
   return {
     starts, today, words: `the current ${PERIOD_WORDS[k.cadence] ?? 'period'}, from ${starts}; it is not over yet, so its final figure cannot be told`,
-    ...(short != null && accumulates ? { toReachTheTargetThisPeriod: { more: short, by: ends, words: `The figure so far (${last!.value}) is ${short} short of the target of ${k.target}: for “how many more”, say ${short} more by ${fmtDay(ends)}, in those words.` } } : {}),
+    ...(latestGap ? { latestAgainstTarget: latestGap } : {}),
+    ...(short != null && accumulates ? { toReachTheTargetThisPeriod: { more: short, by: ends, words: `The figure so far (${last!.value}) is ${short} short of the target of ${k.target}: for “how many more”, say ${short} more by ${fmtDay(ends)}, in those words, as what would reach the target (“${short} more by ${fmtDay(ends).replace(/ \d{4}$/, '')} would reach the target”), not as what someone “needs”.` } } : {}),
     ...(short != null && !accumulates ? { belowTheTarget: { gap: short, unit: gapUnit || null, words: `The latest value (${shown(last!.value)}) is ${short}${gapUnit ? ` ${gapUnit}` : ''} below the target of ${shown(k.target!)}. Say it that way (“${shown(last!.value)} against a target of ${shown(k.target!)}, ${short}${gapUnit ? ` ${gapUnit}` : ''} below it”); never “${short} more by ${fmtDay(ends)}”: ${isShare ? 'a share is not something added to before the period ends' : 'a weekly value is that week’s one figure, already logged'}.` } } : {}),
     ...(last
       ? { valueLoggedThisPeriod: { value: last.value, on: local(last.at), ...(k.cadence !== 'weekly' ? { figureSoFarFor: { from: starts, to: today } } : {}), ...loggedWords! }, ...(k.target != null ? { onTargetSoFar: kpiStatus(k.direction as KpiDirection, k.target, last.value) === 'on_target' } : {}) }
@@ -1625,6 +1665,9 @@ export function kpiAppRecords(name: string, description: string | null | undefin
   if (/one-on-one|\b1:1|first session|sessions? (held|completed)/.test(t)) return { recordedInTheApp: 'one-on-ones', personWords: null, words: 'The app records completed one-on-ones with who ran each (coach_activity, count_activity coaching_sessions). Set the app’s figure for the same period beside the logged value when the question compares them.' };
   return null;
 }
+
+/** Most people in a group for which the possible shares (0%, 50%, 100% …) are listed. */
+const MAX_SHARES_LISTED = 10;
 
 export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null; to?: string | null }): ToolOutput {
   const k = ctx.db
@@ -1819,9 +1862,13 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
     const added = perPerson.filter((x) => !x.days.length && !joinedAfter(x) && ids2.has(x.id)).map((x) => { const k = [...new Set(more.filter((e) => e.d === x.id).map((e) => KIND_WORD[e.kind] ?? e.kind))]; return `${x.name} (${k.join(', ')})`; });
     return { people: n, of: inProgramme, percent: Math.round((n / inProgramme) * 1000) / 10, addedBySessions: added };
   })() : null;
+  // With few people, a share can only take a handful of values (2 people: 0%, 50% or 100%): listed, so a logged
+  // percentage that no count of this group can give is said plainly by the server's figures, not worked out.
+  const possibleShares = listed && inProgramme > 0 && inProgramme <= MAX_SHARES_LISTED ? Array.from({ length: inProgramme + 1 }, (_, i) => Math.round((i / inProgramme) * 1000) / 10) : null;
   const caveats = [...cohort.notes, ...(!cohort.people.length ? ['Nobody matches these filters.'] : []), ...(cohort.people.length && !inProgramme ? ['Nobody in this group was in the programme during this period (everyone joined after it).'] : smallNote(inProgramme))];
   return {
     forModel: {
+      ...(possibleShares ? { possibleSharesForThisGroup: { people: inProgramme, shares: possibleShares, words: `With ${inProgramme} ${inProgramme === 1 ? 'person' : 'people'}, the only possible shares are ${possibleShares.map((x) => `${x}%`).join(', ')}, on any basis (self check-ins only, or counting sessions too). When a logged or quoted percentage is not one of these, say plainly that it cannot be the share of these ${inProgramme} people on any basis, without guessing why.` } } : {}),
       counting: kind, cohort: cohort.label, ...coachBasisOf(cohort), peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })),
       ...(listed ? {
         byPerson: withSome.map((x) => ({ name: x.name, count: x.days.length, days: x.days.slice(-MAX_DAYS_PER_PERSON), ...(kind === 'any_check_in_or_session' ? { what: [...new Set(x.kinds)] } : {}) })), peopleWithNone: withNone,

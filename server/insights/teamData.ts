@@ -65,7 +65,7 @@ function teamMember(ctx: Ctx, id: number, what = 'team member'): { id: number; n
 
 /* ---------- Coach activity ---------- */
 
-export interface CoachActivityArgs { coachId?: number | null; from?: string | null; to?: string | null; notSeenDays?: number | null }
+export interface CoachActivityArgs { coachId?: number | null; from?: string | null; to?: string | null; notSeenDays?: number | null; notSeenSince?: string | null }
 
 /** What the app does not hold, said wherever a question reaches past today. */
 export const NO_BOOKINGS = 'Dream Coach has no calendar, bookings or scheduled sessions: a one-on-one is recorded only once it is started, and a group session only once it goes live.';
@@ -135,13 +135,16 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
   // has nothing to show (a table of zeros would read as "nobody has anything booked"), so it is refused with the reason.
   if (r.from! > localToday(ctx)) throw new AnalyticsError(`This period (${dates(r)}) is after today (${fmtDay(localToday(ctx))}). ${NO_BOOKINGS} So nothing can be shown for days after today: say that Dream Coach does not hold bookings, and do not suggest another screen for them.`);
   const lo = localStart(ctx, r.from!); const hi = localEnd(ctx, r.to);
-  const days = Math.max(1, Math.min(365, Math.round(args.notSeenDays ?? 30)));
   // "No session in the last N days" counts calendar days in the Director's own zone, today included (as "the last N
   // days" does everywhere else), so the day it names and the comparison agree and the time of day does not matter.
   const today = localToday(ctx);
+  const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+  // not_seen_since: the line starts on that day (the question's own start, "since 1 Oct"), so its window matches the question.
+  const sinceDay = args.notSeenSince ? toDay(args.notSeenSince, 'not seen since') : null;
+  if (sinceDay && sinceDay > today) throw new AnalyticsError(`not_seen_since (${sinceDay}) is after today (${today}).`);
+  const days = sinceDay ? Math.max(1, Math.min(365, daysBetween(sinceDay, today) + 1)) : Math.max(1, Math.min(365, Math.round(args.notSeenDays ?? 30)));
   const firstSeenDay = addDays(today, -(days - 1));
   const cutoff = localStart(ctx, firstSeenDay);
-  const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
   const lastSession = ctx.db.prepare(`SELECT MAX(occurred_at) AS at FROM coaching_sessions WHERE dreamer_id = ? AND status = 'completed'`);
   const lastSeen = (dreamerId: number) => {
     const at = (lastSession.get(dreamerId) as { at: string | null }).at;
@@ -170,6 +173,13 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     const notActive = caseload.filter((d) => d.status !== 'active').map((d) => {
       const last = lastSeen(d.id);
       return { name: d.name, status: d.status, lastSessionOn: last.lastSessionOn, ...(last.daysSince != null ? { daysSince: last.daysSince } : {}), noOneOnOneInThoseDays: !last.at || last.at < cutoff, ...ownActivitySince(d.id, last.lastSessionOn) };
+    });
+    // Everyone on the caseload now (paused people too, marked), with their last one-on-one and how many they had in the
+    // period: so "who has gone longest" and "none in November" are the server's reading, across everyone or the active only.
+    const inPeriodOf = ctx.db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE dreamer_id = ? AND status = 'completed' AND occurred_at >= ? AND occurred_at <= ?`);
+    const everyone = caseload.map((d) => {
+      const last = d.status === 'active' ? lastOf.find((x) => x.d.id === d.id)!.last : lastSeen(d.id);
+      return { name: d.name, status: d.status, coach: c.name, lastOneOnOneOn: last.lastSessionOn, daysSince: last.daysSince, oneOnOnesInPeriod: (inPeriodOf.get(d.id, lo, hi) as { n: number }).n };
     });
     const offCaseload = [...seen].filter((d) => !onCaseload.has(d)).map((d) => ({ name: people.get(d)?.name ?? 'a dreamer', currentCoach: people.get(d)?.coach ?? 'no coach now' }));
     const open = (ctx.db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE coach_user_id = ? AND status = 'in_progress'`).get(c.id) as { n: number }).n;
@@ -202,7 +212,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     const byMonth = new Map<string, number>();
     for (const s of ran) { const m = localDay(ctx, s.at).slice(0, 7); byMonth.set(m, (byMonth.get(m) ?? 0) + 1); }
     return {
-      c, ran: ran.length, ranList: ran.map((s) => ({ dreamer: people.get(s.dreamerId)?.name ?? 'a dreamer', on: localDay(ctx, s.at) })), seenRecently, seen: seen.size, seenIds: [...seen], seenNames: [...seen].map((d) => people.get(d)?.name ?? 'a dreamer').sort((a, b) => a.localeCompare(b)), offCaseload,
+      c, everyone, ran: ran.length, ranList: ran.map((s) => ({ dreamer: people.get(s.dreamerId)?.name ?? 'a dreamer', on: localDay(ctx, s.at) })), seenRecently, seen: seen.size, seenIds: [...seen], seenNames: [...seen].map((d) => people.get(d)?.name ?? 'a dreamer').sort((a, b) => a.localeCompare(b)), offCaseload,
       caseload: caseload.length, active: active.length, notActive, notSeen, open,
       groupSessions: gs.length, groupSessionsRun, groupNotOnCaseload, live, attendees: gs.reduce((n, g) => n + g.came, 0), ratings: ratings.length, avgRating: avg(ratings),
       actionsSet: actions.length, actionsDone: actions.filter((a) => a.status === 'completed').length, page, byMonth,
@@ -243,6 +253,20 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     const byCoach = rows.map((x) => ({ coach: x.c.name, oneOnOnesRun: x.ran + sessionsRunBy(ctx, x.c.id).filter((s) => s.at >= lo2 && s.at < lo).length }));
     return { from: lastBefore.day, to: r.to, days: periodDays + 1, byCoach, ...(rows.length > 1 ? { oneOnOnesRunInAll: byCoach.reduce((n, x) => n + x.oneOnOnesRun, 0) } : {}) };
   })() : null;
+  // Everyone on a caseload, the longest since their last one-on-one first (never had one: first of all), paused people
+  // included and marked. "Longest" is said from here, across everyone or among the active only, never worked out.
+  const sinceOrder = (x: { daysSince: number | null }) => (x.daysSince == null ? Number.POSITIVE_INFINITY : x.daysSince);
+  const everyoneSorted = rows.flatMap((x) => x.everyone).sort((a, b) => sinceOrder(b) - sinceOrder(a) || a.name.localeCompare(b.name));
+  const longestOf = (list: typeof everyoneSorted) => {
+    if (!list.length) return null;
+    const top = sinceOrder(list[0]!);
+    const tied = list.filter((x) => sinceOrder(x) === top);
+    return tied.map((x) => ({ name: x.name, status: x.status, lastOneOnOneOn: x.lastOneOnOneOn, daysSince: x.daysSince }));
+  };
+  const longestEveryone = longestOf(everyoneSorted);
+  const activeSorted = everyoneSorted.filter((x) => x.status === 'active');
+  const longestActive = longestOf(activeSorted);
+  const noneInPeriod = everyoneSorted.filter((x) => x.oneOnOnesInPeriod === 0);
   const few = rows.filter((x) => x.ran > 0 && x.ran < SMALL_N).map((x) => x.c.name);
   const moved = rows.filter((x) => x.offCaseload.length > 0);
   const paused = rows.filter((x) => x.notActive.length > 0);
@@ -300,7 +324,16 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
       kind: 'coach_activity', period: { from: r.from, to: r.to, days: periodDays, ...(endsToday ? { words: `the last ${periodDays} calendar days, today included` } : {}), ...(r.defaulted ? { note: 'No start date was given, so this is the 90 days up to the end date.' } : {}) },
       lastOneOnOneBeforePeriod: lastBefore ? { on: lastBefore.day, ...(endsToday ? { daysAgo: lastBefore.daysAgo } : {}), dreamer: lastBefore.dreamer, ranBy: lastBefore.ranBy, ...(lastBefore.justBeforeTheWindow ? { justBeforeTheWindow: true } : {}) } : 'none before this period',
       ...(fromTheDayBefore ? { countedFromTheDayBefore: { ...fromTheDayBefore, words: `The same one-on-one counts if the period started one day earlier, on ${fromTheDayBefore.from} (the day of lastOneOnOneBeforePeriod). When the question’s start was loose (“the last three months”), give both side by side, each with its own start date (“from ${fmtDay(r.from!)}: …; from ${fmtDay(fromTheDayBefore.from)}: …”). Never call a window that leaves out the day N days ago “the last N days”, and never describe the boundary as “N days ago” inside and outside at once.` } } : {}),
-      notSeenDays: days, notSeenMeans: `active dreamers on the caseload now with no completed one-on-one (with anyone) from ${firstSeenDay} to ${today}: the last ${days} calendar days, today included. lastSessionOn is the day of their last one-on-one, not the last time they were active: call it their "last one-on-one", never "last seen" (ownActivityInTheAppSince gives a later check-in or written entry of their own, answeredASurveySince a later survey answer). Group sessions are not counted here. On the line: a one-on-one exactly ${days} days ago (${addDays(firstSeenDay, -1)}) is outside these days, so it counts here as not seen (justOutsideTheWindow); for "more than ${days} days" it is on the line, not over it. People not active now are not in these counts, but the same line is checked for them (notActiveOnCaseload.noOneOnOneInThoseDays, notActiveAndOverTheLine). For "who has gone more than N days/weeks", name every person on each side with their date and day count (activeNotSeenInDays, activeWithAOneOnOneInThoseDays), and say plainly whether a paused person is over the line, with their day count, before saying they are paused; never just say they are "not counted". Give day counts exactly (daysSince) rather than loose words like "in the last month".`,
+      notSeenDays: days, ...(sinceDay ? { notSeenSince: sinceDay } : {}), notSeenMeans: `active dreamers on the caseload now with no completed one-on-one (with anyone) from ${firstSeenDay} to ${today}: the last ${days} calendar days, today included. lastSessionOn is the day of their last one-on-one, not the last time they were active: call it their "last one-on-one", never "last seen" (ownActivityInTheAppSince gives a later check-in or written entry of their own, answeredASurveySince a later survey answer). Group sessions are not counted here. On the line: a one-on-one exactly ${days} days ago (${addDays(firstSeenDay, -1)}) is outside these days, so it counts here as not seen (justOutsideTheWindow); for "more than ${days} days" it is on the line, not over it. People not active now are not in these counts, but the same line is checked for them (notActiveOnCaseload.noOneOnOneInThoseDays, notActiveAndOverTheLine). For "who has gone more than N days/weeks", name every person on each side with their date and day count (activeNotSeenInDays, activeWithAOneOnOneInThoseDays), and say plainly whether a paused person is over the line, with their day count, before saying they are paused; never just say they are "not counted". Give day counts exactly (daysSince) rather than loose words like "in the last month".`,
+      ...(everyoneSorted.length ? {
+        lastOneOnOneOfEveryoneOnACaseload: {
+          people: everyoneSorted.slice(0, 60),
+          longestSinceAmongEveryone: longestEveryone,
+          ...(longestActive && JSON.stringify(longestActive) !== JSON.stringify(longestEveryone) ? { longestSinceAmongActiveOnly: longestActive } : {}),
+          noOneOnOneInThisPeriod: { from: r.from, to: r.to, people: noneInPeriod.map((x) => ({ name: x.name, status: x.status, lastOneOnOneOn: x.lastOneOnOneOn })) },
+          words: `Everyone on a caseload now${args.coachId != null ? ' (this coach)' : ''}, paused people included (status), the longest since their last one-on-one first, with how many one-on-ones each had in this period (${r.from} to ${r.to}). For “who has gone longest”, copy longestSinceAmongEveryone; when you name someone as longest among active people only (longestSinceAmongActiveOnly), say “among active dreamers” in the same sentence. Never call anyone “the longest”, “the most” or “the only” unless one of these lists says so. For anyone with no one-on-one in this period (noOneOnOneInThisPeriod), say it outright (“none since 8 Oct”, “none in November”), with their last one-on-one. Dreamers with no coach now are not on a caseload and are not in this list (dreamersWithNoCoachNow).`,
+        },
+      } : {}),
       ...(args.coachId == null ? { dreamersWithNoCoachNow: noCoach, ...(noCoach.length ? { noCoachWords: 'These dreamers are on no coach’s caseload: when caseloads are asked about, say so and name them.' } : {}) } : {}),
       coachChanges, oneOnOnesRunBySomeoneOtherThanTheCoachNow: coachCheck,
       ...(groupWords ? { groupSessionsWithOtherCoachesDreamers: groupWords } : {}),
@@ -551,8 +584,12 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
       ...(offTargetFreshness ? { offTargetFreshness } : {}),
       kpiComparisons: 'KPIs have different units and owners: never call one KPI’s change “the biggest” or rank changes across KPIs.',
       loggedBy: reviewValues.length ? 'Some latest values here were recorded in a KPI review (latestRecordedBy); say so for those, and “logged by the owner or recorded in a KPI review” in full when you say who logs KPIs.' : olderReviewOnly.length ? 'Every latest value here was logged by its owner. Some earlier values were recorded in a KPI review (valuesRecordedInAKpiReview): mention them only when asked about those values or that review, by their dates, never beside a current figure as if the review recorded it.' : 'Every value here was logged by its owner (the normal case): do not mention who logged them at all (no “all logged by their owners”).',
-      selfLoggedAgainstAppRecords: 'A KPI is self-logged and counts what its description says; it is not worked out from the app’s records. When it differs from what the app records (group sessions, reviews, one-on-ones), say that they differ and that the KPI is self-logged, and do not suggest reasons for the difference.',
+      selfLoggedAgainstAppRecords: 'A KPI is self-logged and counts what its description says; it is not worked out from the app’s records. When it differs from what the app records (group sessions, reviews, one-on-ones), say that they differ and that the KPI is self-logged, and do not suggest reasons for the difference. Give the app’s count as a number beside the logged value, zero included (“the app has 0 one-on-ones run by them this week so far, against the 7 they logged”), with the dates it covers. Say that the KPI is self-logged as a separate fact in its own sentence: never join it to the difference with “so”, “because” or “which is why”, as if it explained it.',
       offTargetKpis: rows.filter((x) => x.k.status === 'off_target').map((x) => `${x.k.owner.name}: ${x.k.name}`),
+      offTargetGaps: {
+        kpis: rows.filter((x) => x.k.status === 'off_target' && 'latestAgainstTarget' in x.current && x.current.latestAgainstTarget).map((x) => ({ kpi: kpiLabel(x), ...(x.current as { latestAgainstTarget: object }).latestAgainstTarget })),
+        words: 'The gap to target of every off-target KPI, from its latest value whatever period it was logged in (lower-is-better KPIs too, as a gap above the target). When you name an off-target KPI, give its gap in these words, the same way for every one you name (shares in percentage points); never work out a gap yourself.',
+      },
       byPerson,
       kpis: rows.map((x) => ({
         kpiId: x.k.id, owner: x.k.owner.name, ownerId: x.k.owner.id, role: x.k.role, name: x.k.name, unit: x.k.unit, cadence: x.k.cadence,
@@ -1720,12 +1757,20 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
   const measureDirections = moved.length ? {
     up: moved.filter((x) => dir(x) === 'up').map((x) => x.label), same: moved.filter((x) => dir(x) === 'same').map((x) => x.label), down: moved.filter((x) => dir(x) === 'down').map((x) => x.label), ofMeasures: moved.length,
     words: `First to latest value: ${moved.filter((x) => dir(x) === 'up').length} of ${moved.length} measures up, ${moved.filter((x) => dir(x) === 'same').length} the same, ${moved.filter((x) => dir(x) === 'down').length} down. A summary such as “up on most measures” must fit these counts for this person.`,
+    naming: 'When you give a count of measures (“up on 5 of 8”), name the measures it covers, or at least every one that held or fell, so the reader knows which they are.',
   } : null;
 
   // CARE: occasions where only some of the four areas were rated have no CARE average (said, with why), and the number of
   // single area ratings, so "how many CARE readings" can give both counts.
   const careIncomplete = incompleteCareOccasions(ctx, p);
   const careIncompleteWords = incompleteCareWords(careIncomplete, day);
+  // In the table's CARE average row: each occasion only when there are a few; otherwise a count by kind (the caveat
+  // lists them), so the row's own figures stay readable.
+  const careIncompleteCell = (list: typeof careIncomplete) => {
+    if (list.length <= 3) return list.map((o) => `${o.source === 'self' ? 'self check-in' : 'one-on-one'} on ${fmtDay(day(o.at))} rated only ${o.areasRated.length} of 4 areas, so it has no CARE average`).join('; ');
+    const self = list.filter((o) => o.source === 'self').length; const sess = list.length - self;
+    return `${[self ? plural(self, 'self check-in') : '', sess ? plural(sess, 'one-on-one') : ''].filter(Boolean).join(' and ')} rated only some of the 4 areas, so ${list.length === 1 ? 'it has' : 'they have'} no CARE average (see the caveats)`;
+  };
   const areaRatings = (['contribution', 'alignment', 'relationships', 'energy'] as const).map((k) => ({ area: MEASURES[k].label, ratings: measures.find((x) => x.measure === k)?.values ?? 0 }));
   const careAverageValues = measures.find((x) => x.measure === 'care_average')?.values ?? 0;
 
@@ -1856,7 +1901,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
     ...groupRows.map((g) => [`Group: ${g.group}`, `Facilitated by ${g.facilitatorNow}${g.groupNow.archived ? ' (archived)' : ''}${g.attendedSessionsRunBy ? ` (sessions attended run by ${g.attendedSessionsRunBy.map((x) => `${x.facilitator}: ${x.sessions}`).join(', ')})` : ''}; ${g.attended} of ${g.sessionsRecordedInDreamCoach} recorded sessions attended${g.missed.length ? `; missed ${g.missed.map((m) => `${m.session} (${fmtDay(m.on)})`).join(', ')}` : ''}${g.attendedSessions.length ? `; ratings given: ${g.attendedSessions.map((x) => `${x.session} ${x.rating ?? 'not rated'}`).join(', ')}` : ''}${g.sessionLiveNow ? `; ${g.sessionLiveNow.map((l) => `${l.session} in progress since ${fmtDay(l.startedOn)}: ${p.name} ${l.them === 'let in' ? 'has been let in' : l.them === 'waiting to be let in' ? 'is waiting to be let in' : l.them === 'asked to join, not let in' ? 'asked to join and was not let in' : 'has not joined it yet'}`).join('; ')}` : g.groupNow.daysSinceLastSession != null ? `; last met ${fmtDay(addDays(today, -g.groupNow.daysSinceLastSession))}` : ''}`]),
     ...applications.map((a) => [`Group application: ${a.group}`, `${a.status === 'applied, waiting to be let in (not a member yet)' ? 'Applied' : 'Declined'} ${fmtDay(a.appliedOn)}; not a member${a.groupNow.sessionLiveNow ? `; ${a.groupNow.sessionLiveNow.map((l) => `${l.session} live since ${fmtDay(l.startedOn)}, ${plural(l.letInSoFar, 'person', 'people')} let in so far`).join('; ')}` : ''}; members now: ${a.groupNow.members.join(', ') || 'none'}`]),
     ...surveys.map((s) => [`Survey: ${s.title}`, `${s.answered ? `Answered${s.answeredOn ? ` ${fmtDay(s.answeredOn)}` : ''}` : s.open ? 'Not answered yet (open)' : 'Did not answer (closed)'}${s.sentOn ? `; sent ${fmtDay(s.sentOn)}` : ''}`]),
-    ...measures.filter((m) => m.values).map((m) => [m.label, `${plural(m.values!, m.measure === 'care_average' ? 'CARE average' : m.measure === 'dream_progress' ? 'value' : 'rating')} (from ${[m.occasions!.oneOnOnes ? plural(m.occasions!.oneOnOnes, 'one-on-one') : '', m.occasions!.selfCheckIns ? plural(m.occasions!.selfCheckIns, 'self check-in') : ''].filter(Boolean).join(' and ')})${m.measure === 'care_average' && careIncomplete.length ? `; ${careIncomplete.map((o) => `${o.source === 'self' ? 'self check-in' : 'one-on-one'} on ${fmtDay(day(o.at))} rated only ${o.areasRated.length} of 4 areas, so it has no CARE average`).join('; ')}` : ''}: first ${m.first!.value}${MEASURES[m.measure].unit} (${fmtDay(m.first!.on)}), latest ${m.latest!.value}${MEASURES[m.measure].unit} (${fmtDay(m.latest!.on)}), lowest ${m.lowest}, highest ${m.highest}${'fallsAlongTheWay' in m && m.fallsAlongTheWay ? `; fell along the way: ${fallWords(m.fallsAlongTheWay)}` : ''}`]),
+    ...measures.filter((m) => m.values).map((m) => [m.label, `${plural(m.values!, m.measure === 'care_average' ? 'CARE average' : m.measure === 'dream_progress' ? 'value' : 'rating')} (from ${[m.occasions!.oneOnOnes ? plural(m.occasions!.oneOnOnes, 'one-on-one') : '', m.occasions!.selfCheckIns ? plural(m.occasions!.selfCheckIns, 'self check-in') : ''].filter(Boolean).join(' and ')})${m.measure === 'care_average' && careIncomplete.length ? `; ${careIncompleteCell(careIncomplete)}` : ''}: first ${m.first!.value}${MEASURES[m.measure].unit} (${fmtDay(m.first!.on)}), latest ${m.latest!.value}${MEASURES[m.measure].unit} (${fmtDay(m.latest!.on)}), lowest ${m.lowest}, highest ${m.highest}${'fallsAlongTheWay' in m && m.fallsAlongTheWay ? `; fell along the way: ${fallWords(m.fallsAlongTheWay)}` : ''}`]),
     ...dreams.map((d) => [`Focus dream: ${d.title.text}`, d.latest ? `${d.latest.value}% (${fmtDay(d.latest.on)})${d.first && d.values > 1 ? `, first ${d.first.value}% (${fmtDay(d.first.on)})` : ''}` : 'No progress recorded']),
     ...(dreams.length ? [['Focus dreams’ timelines', dreams.map((d) => `${d.title.text}: ${timelineCell(d.timeline)}`).join('; ')]] : []),
     ['Shared writing, last 30 days', written.length ? `${plural(written.length, 'entry', 'entries')}, latest ${recentSharedWriting.latest.map((x) => fmtDay(x.on)).join(', ')}` : 'None'],

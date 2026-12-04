@@ -792,6 +792,31 @@ const signature = (q: SurveyQuestion) => [norm(q.prompt), q.type, q.type === 'sc
 const COMPARABLE = ['scale', 'stars', 'number', 'single_choice', 'multi_choice', 'yes_no'];
 const NUMERIC = ['scale', 'stars', 'number'];
 
+/**
+ * The rank of each option when a single-choice question's options are a natural scale (agree to disagree, never to
+ * always, poor to excellent), in either order; null when they are not, so "went up" is never read into plain choices.
+ */
+const ORDERED_SCALES: string[][] = [
+  ['strongly disagree', 'disagree', 'somewhat disagree', 'neither agree nor disagree', 'neutral', 'somewhat agree', 'agree', 'strongly agree'],
+  ['never', 'rarely', 'sometimes', 'often', 'usually', 'always'],
+  ['very poor', 'poor', 'fair', 'good', 'very good', 'excellent'],
+  ['not at all', 'a little', 'somewhat', 'quite a bit', 'a lot', 'very much', 'completely'],
+];
+export function orderedOptionRanks(options: string[]): number[] | null {
+  if (options.length < 3) return null;
+  const norm = options.map((o) => o.trim().toLowerCase().replace(/[.!]+$/, ''));
+  for (const scale of ORDERED_SCALES) {
+    const ranks = norm.map((o) => scale.indexOf(o));
+    if (ranks.some((r) => r < 0) || new Set(ranks).size !== ranks.length) continue;
+    const up = ranks.every((r, i) => i === 0 || r > ranks[i - 1]!); const down = ranks.every((r, i) => i === 0 || r < ranks[i - 1]!);
+    if (!up && !down) continue;
+    // Ranks as consecutive steps in the options' own order, lowest first: 0, 1, 2 …
+    const sorted = [...ranks].sort((a, b) => a - b);
+    return ranks.map((r) => sorted.indexOf(r));
+  }
+  return null;
+}
+
 export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultFilters & { matched?: boolean } = {}): SurveyComparison {
   const unique = [...new Set(ids)];
   if (unique.length < 2 || unique.length > 6) throw new HttpError(400, 'Choose between two and six surveys to compare.', 'invalid');
@@ -855,7 +880,41 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
         medianChange: diffs.length ? round1(diffs.length % 2 ? diffs[mid]! : (diffs[mid - 1]! + diffs[mid]!) / 2) : null,
       };
     }
-    return { question: e.question, options, points, change, ...(individual ? { individual } : {}) };
+    // The same people on a yes/no or single-choice question: each one's own answer, first to last, by name (a survey that
+    // can be matched is never anonymous, and the Director sees each named person's answers on its responses page).
+    let answerChanges: SurveyComparison['questions'][number]['answerChanges'];
+    if (matched && (e.question.type === 'yes_no' || e.question.type === 'single_choice') && asked.length >= 2 && everyone.length) {
+      const read = (a: { surveyId: number; questionId: number }) => new Map((db.prepare(`SELECT user_id, value FROM survey_answers WHERE survey_id = ? AND question_id = ? AND user_id IN (${everyone.map(() => '?').join(',')})`).all(a.surveyId, a.questionId, ...everyone) as { user_id: number; value: string }[])
+        .map((row) => { let v: unknown; try { v = JSON.parse(row.value); } catch { v = null; } return [row.user_id, v] as const; }));
+      const first = read(asked[0]!); const last = read(asked[asked.length - 1]!);
+      const names = new Map((db.prepare(`SELECT id, name FROM users WHERE id IN (${everyone.map(() => '?').join(',')})`).all(...everyone) as { id: number; name: string }[]).map((u) => [u.id, u.name]));
+      const both = everyone.filter((u) => first.has(u) && last.has(u)).sort((x, y) => (names.get(x) ?? '').localeCompare(names.get(y) ?? ''));
+      const nm = (u: number) => names.get(u) ?? 'a person';
+      if (e.question.type === 'yes_no') {
+        const yn = both.filter((u) => typeof first.get(u) === 'boolean' && typeof last.get(u) === 'boolean');
+        answerChanges = {
+          kind: 'yes_no', people: yn.length,
+          noToYes: yn.filter((u) => first.get(u) === false && last.get(u) === true).map(nm), yesToNo: yn.filter((u) => first.get(u) === true && last.get(u) === false).map(nm),
+          yesBothTimes: yn.filter((u) => first.get(u) === true && last.get(u) === true).map(nm), noBothTimes: yn.filter((u) => first.get(u) === false && last.get(u) === false).map(nm),
+        };
+      } else {
+        const opts = e.question.options;
+        const sc = both.filter((u) => typeof first.get(u) === 'string' && typeof last.get(u) === 'string');
+        const rank = orderedOptionRanks(opts);
+        if (rank) {
+          const step = (u: number) => { const a = opts.indexOf(first.get(u) as string); const b = opts.indexOf(last.get(u) as string); return a < 0 || b < 0 ? null : rank[b]! - rank[a]!; };
+          const known = sc.filter((u) => step(u) != null);
+          answerChanges = {
+            kind: 'ordered', people: known.length, order: [...opts].sort((x, y) => rank[opts.indexOf(x)]! - rank[opts.indexOf(y)]!),
+            wentUp: known.filter((u) => step(u)! > 0).map(nm), stayedTheSame: known.filter((u) => step(u) === 0).map(nm), wentDown: known.filter((u) => step(u)! < 0).map(nm),
+            stepsUp: known.map((u) => ({ name: nm(u), steps: step(u)! })),
+          };
+        } else {
+          answerChanges = { kind: 'unordered', people: sc.length, sameAnswer: sc.filter((u) => first.get(u) === last.get(u)).map(nm), differentAnswer: sc.filter((u) => first.get(u) !== last.get(u)).map(nm) };
+        }
+      }
+    }
+    return { question: e.question, options, points, change, ...(individual ? { individual } : {}), ...(answerChanges ? { answerChanges } : {}) };
   });
   const shared = new Set(questions.map((x) => signature(x.question)));
   return {

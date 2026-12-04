@@ -286,6 +286,18 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       const me = room.attendees.find((a) => a.userId === p.userId && a.status === 'approved');
       return me && me.ratingComment.trim() ? [{ group: x.grp, session: room.title || 'Session', on: x.at.slice(0, 10), rating: me.rating, text: clean(me.ratingComment) }] : [];
     });
+  // Group sessions as three separate facts, in the period and over all time: attended, rated, commented. So an empty list
+  // of comments is never read as "attended but said nothing" when they were at no session in the period.
+  const attendedAll = ctx.db.prepare(`SELECT s.started_at AS at, a.rating, TRIM(COALESCE(a.rating_comment, '')) != '' AS commented FROM group_session_attendees a JOIN group_sessions s ON s.id = a.session_id JOIN groups g ON g.id = s.group_id WHERE a.user_id = ? AND a.status = 'approved' AND s.status = 'ended' AND g.is_demo = ? ORDER BY s.started_at`).all(p.userId, ctx.viewer.isDemo ? 1 : 0) as { at: string; rating: number | null; commented: number }[];
+  const groupFacts = (list: typeof attendedAll) => ({ sessionsAttended: list.length, ratingsGiven: list.filter((x) => x.rating != null).length, commentsLeft: list.filter((x) => x.commented).length, ...(list.length ? { lastAttendedOn: list[list.length - 1]!.at.slice(0, 10) } : {}) });
+  const ranged = !!(from || to || since);
+  const groupSessions = { inThisPeriod: groupFacts(attendedAll.filter((x) => inRange(x.at))), ...(ranged ? { allTime: groupFacts(attendedAll) } : {}) };
+  // Shared writing outside the period asked about: when the period holds none (or little) of it, the rest is named, so
+  // "what has X told us in their own words" does not miss the only entries there are.
+  const everWritten = ranged ? journalOf(ctx, p, null, null, 'dreamer') : [];
+  const insideIds = new Set(writing.map((w) => `${w.at}|${w.text}`));
+  const outside = everWritten.filter((w) => !insideIds.has(`${w.at}|${w.text}`));
+  const outsideLatest = outside.length ? outside.map((w) => w.on).sort().at(-1)! : null;
   const d = capped(dreamsAll, PERSON_SHARE.dreams);
   const se = capped(sessionsAll, PERSON_SHARE.sessions);
   const ac = capped(actionsAll, PERSON_SHARE.actions);
@@ -297,6 +309,8 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const caveats = [
     ...capNote(leftOut, 'entry'), ...capNote(d.leftOut, 'dream'), ...capNote(se.leftOut, 'session'), ...capNote(ac.leftOut, 'action'),
     ...(!writing.length && !sessionsAll.length && !groupComments.length ? [`${p.name} has nothing shared in writing${from || to ? ' in this period' : ''}.`] : []),
+    ...(outside.length ? [`${p.name} has ${plural(outside.length, 'shared entry', 'shared entries')} of their own outside this period, the latest on ${fmtDay(outsideLatest!)}; they are not listed here.`] : []),
+    ...(ranged && groupSessions.allTime && groupSessions.allTime.sessionsAttended ? [`Group sessions: ${groupSessions.inThisPeriod.sessionsAttended ? `attended ${groupSessions.inThisPeriod.sessionsAttended} in this period, with ${plural(groupSessions.inThisPeriod.commentsLeft, 'comment')} left with their ratings` : `none attended in this period (the last on ${fmtDay(groupSessions.allTime.lastAttendedOn!)})`}; over all time, ${plural(groupSessions.allTime.sessionsAttended, 'session')} attended, ${plural(groupSessions.allTime.ratingsGiven, 'rating')} given and ${plural(groupSessions.allTime.commentsLeft, 'comment')} left.`] : []),
   ];
   const rows: (string | number | null)[][] = [
     ...(about ? [['About', '', about]] : []),
@@ -330,6 +344,8 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
         for (const w of kept) if (w.dream) per.get(w.dream)!.listed++;
         return per.size ? { entriesOnEachDream: { dreams: [...per.entries()].map(([dream, e]) => ({ dream: { text: clean(dream) }, entries: e.found, ...(e.listed < e.found ? { listedHere: e.listed } : {}) })), words: 'How many entries were written on each dream. When asked what someone wrote on a dream, quote every one of these entries, oldest first, or say how many there are and which you left out; never present part of the list as the whole.' } } : {};
       })()),
+      ...(outside.length ? { sharedWritingOutsideThisPeriod: { entries: outside.length, latestOn: outsideLatest, words: `Their own shared entries outside the dates read here. When the question is about what they have said in their own words and this period has few or none, call person_shared_notes again with no dates (or dates that reach ${outsideLatest}) and quote those entries with their dates; never say they have shared nothing.` } } : {}),
+      groupSessions: { ...groupSessions, words: 'Group sessions they were let in to that have ended: attended, ratings given and comments left, in this period and over all time. Say these as separate facts (“no group sessions since 14 Oct; no comment at any of the 5 they attended”); never say they left no comments “from <date>” when they attended no session then.' },
       groupSessionRatingComments: groupComments, groupSessionRatingCommentsMean: 'What they wrote with their wrap-up rating at a group session (the group, the session and its day): their own words, shared with the group’s facilitator and Directors. Include these when asked what they have been saying or sharing; a list without them is not everything they shared.',
       coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, caveats,
     },
