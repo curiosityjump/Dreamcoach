@@ -445,6 +445,37 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
       sentence: `${cadence[0]!.toUpperCase()}${cadence.slice(1)} KPIs (this ${noun}: ${fmtDay(starts)} to ${fmtDay(ends)}): ${logged.length ? `already logged this ${noun}: ${logged.map((x) => { const v = loggedOf(x); return `${kpiLabel(x)} ${fmtValue(v.value, x.k.unit)} on ${fmtDay(v.on)}${v.loggedAtTheUsualPointInThePeriod ? ' (the owner’s usual point in the ' + noun + ')' : cadence === 'weekly' ? ' (part-way through, not at the owner’s usual point: it may reflect the week before)' : ` (the figure so far: the ${noun} is not over)`}`; }).join('; ')}` : `none logged yet this ${noun}`}${none.length && logged.length ? `; no value yet this ${noun}: ${none.length} of ${mine.length} (${none.map(kpiLabel).join(', ')})` : !logged.length ? ` (${none.length} of ${mine.length})` : ''}.${earlierWords ? ` ${earlierWords}` : ''}`,
     };
   }).filter((x): x is NonNullable<typeof x> => !!x);
+  // How current each off-target KPI's latest value is, counted by the server: logged in the current period of its
+  // cadence (this week, or this month or quarter so far), or logged in an earlier period with no value yet in this one.
+  // So "how many are from this week" is never the model's own tally, and a weekly KPI is not "from this week" for being
+  // weekly.
+  const NOUN = { weekly: 'week', monthly: 'month', quarterly: 'quarter' } as const;
+  const offRows = rows.filter((x) => x.k.status === 'off_target');
+  const freshGroups = (['weekly', 'monthly', 'quarterly'] as const).flatMap((cadence) => {
+    const noun = NOUN[cadence];
+    const mine = offRows.filter((x) => x.k.cadence === cadence);
+    const now = mine.filter((x) => 'valueLoggedThisPeriod' in x.current);
+    const before = mine.filter((x) => !('valueLoggedThisPeriod' in x.current) && x.k.latest);
+    const on = (x: (typeof rows)[number]) => fmtDay(localDay(ctx, x.k.latest!.occurredAt)).replace(/ \d{4}$/, '');
+    return [
+      ...(now.length ? [{ cadence, loggedThisPeriod: true, count: now.length, kpis: now.map(kpiLabel), words: `${now.length} ${cadence} logged this ${noun}${cadence === 'weekly' ? '' : ' (the figure so far)'} (${now.map((x) => `${kpiLabel(x)}, ${on(x)}`).join('; ')})` }] : []),
+      ...(before.length ? [{ cadence, loggedThisPeriod: false, count: before.length, kpis: before.map(kpiLabel), words: `${before.length} ${cadence} with no value yet this ${noun}, latest logged earlier (${before.map((x) => `${kpiLabel(x)}, ${on(x)}`).join('; ')})` }] : []),
+    ];
+  });
+  const offTargetFreshness = offRows.length ? {
+    offTarget: offRows.length,
+    loggedInTheCurrentPeriod: { weekly: freshGroups.find((g) => g.cadence === 'weekly' && g.loggedThisPeriod)?.count ?? 0, monthly: freshGroups.find((g) => g.cadence === 'monthly' && g.loggedThisPeriod)?.count ?? 0, quarterly: freshGroups.find((g) => g.cadence === 'quarterly' && g.loggedThisPeriod)?.count ?? 0 },
+    groups: freshGroups,
+    sentence: `${offRows.length} off target: ${freshGroups.map((g) => g.words).join('; ')}.`,
+    words: 'How current each off-target value is, counted for you. For "how many are from this week (or month)", copy these counts: a KPI is from this week only when it is a weekly KPI logged this week (loggedThisPeriod), never because it is weekly.',
+  } : null;
+  // One line per cadence for the answer text: the period, how many were logged in it, and the latest of the rest.
+  const readingNotes = currentPeriodSummary.map((c) => {
+    const noun = NOUN[c.cadence];
+    const days = [...new Set(c.loggedThisPeriod.map((v) => v.on))].sort();
+    const rest = c.noValueYetThisPeriod.latestValuesFromEarlierPeriods ?? [];
+    return `${c.cadence[0]!.toUpperCase()}${c.cadence.slice(1)} (this ${noun}: ${fmtDay(c.periodStarts)} to ${fmtDay(c.periodEnds)}): ${c.loggedThisPeriod.length} of ${c.kpis} logged this ${noun}${days.length ? ` (${days.map((d) => `${weekdayShort(d)} ${fmtDay(d).replace(/ \d{4}$/, '')}`).join(', ')})` : ''}${rest.length ? `; no value yet this ${noun} for ${rest.map((e) => `${e.kpi} (last logged ${weekdayShort(e.on)} ${fmtDay(e.on).replace(/ \d{4}$/, '')})`).join(', ')}` : ''}.`;
+  });
   const byPerson = members.map((m) => {
     const mine = rows.filter((x) => x.k.owner.id === m.id);
     const n = (s: KpiStatusFilter) => mine.filter((x) => x.k.status === s).length;
@@ -463,17 +494,22 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
   const described = rows.filter((x) => x.k.description.trim());
   // Values a Director recorded in a KPI review (not by the owner), among those this result reports on.
   const reviewEntries = (x: (typeof rows)[number]) => x.k.entries.filter((e) => e.source === 'review' && (e.occurredAt >= lo && e.occurredAt <= hi));
-  const reviewValues = rows.flatMap((x) => reviewEntries(x).map((e) => `${x.k.owner.name}’s “${x.k.name}”: ${fmtValue(e.value, x.k.unit)} on ${fmtDay(localDay(ctx, e.occurredAt))}`));
+  // Only a latest value (the one each KPI is judged on) recorded in a review is said by value: an older review value
+  // beside a current figure reads as if the review recorded the current one. Older review values are only named.
+  const latestFromReview = rows.filter((x) => x.k.latest?.source === 'review');
+  const reviewValues = latestFromReview.map((x) => `${x.k.owner.name}’s “${x.k.name}”: ${fmtValue(x.k.latest!.value, x.k.unit)} on ${fmtDay(localDay(ctx, x.k.latest!.occurredAt))}`);
+  const olderReviewOnly = rows.filter((x) => x.k.latest?.source !== 'review' && reviewEntries(x).length);
   // Who recorded them in the review (a Director: "you" when it is the Director asking).
-  const reviewRecorders = [...new Set(rows.flatMap((x) => reviewEntries(x).flatMap((e) => (e.by ? [e.by.id === ctx.viewer.user.id ? 'you' : e.by.name] : []))))];
+  const reviewRecorders = [...new Set(latestFromReview.flatMap((x) => (x.k.latest!.by ? [x.k.latest!.by.id === ctx.viewer.user.id ? 'you' : x.k.latest!.by.name] : [])))];
   const caveats = [
     ...(!rows.length ? [args.status ? `No KPI is ${STATUS_WORDS[args.status].toLowerCase()} right now.` : 'No KPIs have been set yet.'] : []),
     'On or off target compares each KPI’s latest value with its target, taking into account whether higher or lower is better, as the KPI pages do. KPIs belong to different people and roles, so they are not added together.',
     ...(rows.some((x) => x.k.direction === 'down') ? ['Some KPIs are “lower is better” (for example days to first session): for those, a value at or below the target is on target, and a fall is an improvement.'] : []),
     ...(rows.some((x) => x.count === 1) && r.from ? ['Some KPIs have only one value in this period, so no change is shown for them.'] : []),
-    ...(stale.length ? [`Not logged for more than a whole period of their cadence (the KPI pages show them as due), so the latest value may be out of date: ${stale.map((x) => `${x.k.owner.name}’s “${x.k.name}” (last logged ${fmtDay(localDay(ctx, x.k.latest!.occurredAt))})`).join('; ')}.`] : []),
+    ...(stale.length ? [`Not logged for more than a whole period of their cadence, so the latest value may be out of date (only these; the KPI pages also show as due every KPI with no value yet this period): ${stale.map((x) => `${x.k.owner.name}’s “${x.k.name}” (last logged ${fmtDay(localDay(ctx, x.k.latest!.occurredAt))})`).join('; ')}.`] : []),
     'Each KPI counts only what its description (whatItCounts) says, and is logged by its owner (or recorded in a KPI review). It is not worked out from other records, so it can differ from, for example, the group sessions or one-on-ones the app counts.',
     ...(reviewValues.length ? [`Recorded in a KPI review rather than by the owner: ${reviewValues.slice(0, 20).join('; ')}.${reviewRecorders.length ? ` Recorded in the review by ${reviewRecorders.join(' and ')}.` : ''} Repeat “logged by its owner or recorded in a KPI review” in full; never say these values were all logged by the owner.`] : []),
+    ...(olderReviewOnly.length ? [`Earlier values of ${olderReviewOnly.map(kpiLabel).join(', ')} were recorded in a KPI review; ${reviewValues.length ? 'the latest values of these were' : 'every latest value shown was'} logged by ${olderReviewOnly.length === 1 ? 'its' : 'their'} owner${olderReviewOnly.length === 1 ? '' : 's'}.`] : []),
     ...(rows.some((x) => x.k.previousValue != null && x.rangeTrend != null && x.k.trend !== x.rangeTrend) ? ['The trend since the previous value (as the KPI pages show it) and the change since the first value in the period can point different ways for the same KPI; say which one you mean.'] : []),
     ...currentPeriodSummary.map((c) => c.sentence),
     // A figure so far, for every monthly and quarterly KPI logged in a period still running: on and off target alike.
@@ -491,9 +527,10 @@ export function kpiOverview(ctx: Ctx, args: KpiOverviewArgs): ToolOutput {
       ...(new Set(rows.filter((x) => x.first).map((x) => localDay(ctx, x.first!.occurredAt))).size > 1 ? { firstValueDates: 'Each KPI’s first value in the period has its own date (inPeriod.first.on). When you describe change since the first value, give each KPI’s own date (or say “since its first logged value”); never sum several dates up as one month or part of a month.' } : {}),
       summary: { onTarget: count('on_target'), offTarget: count('off_target'), noTarget: count('no_target'), noValueYet: count('no_data') },
       summaryWords: `${summaryWords} These counts cover every KPI in this result${peopleWithKpis > 1 ? ', everyone together' : ''}: quote them for a total (they add up to kpiCount), or give byPerson’s counts per person. Never add up counts from separate look-ups yourself.`,
-      currentPeriodSummary: { byCadence: currentPeriodSummary, words: 'Per cadence: which KPIs already have a value logged in the current period (with the day, and whether it was logged at the owner’s usual point in the period) and which have none yet. Give each cadence separately (never one “most weekly and monthly KPIs” claim), and when one KPI logged part-way through gets a caveat, give it for every KPI it applies to.' },
+      currentPeriodSummary: { byCadence: currentPeriodSummary, readingNotes, words: 'Per cadence: which KPIs already have a value logged in the current period (with the day, and whether it was logged at the owner’s usual point in the period) and which have none yet. Give each cadence separately (never one “most weekly and monthly KPIs” claim), and when one KPI logged part-way through gets a caveat, give it for every KPI it applies to. When you answer about current values, give one reading note in the answer text for EVERY cadence in readingNotes (weekly too), in its words, so the reader knows what period each value is from.' },
+      ...(offTargetFreshness ? { offTargetFreshness } : {}),
       kpiComparisons: 'KPIs have different units and owners: never call one KPI’s change “the biggest” or rank changes across KPIs.',
-      loggedBy: reviewValues.length ? 'Some values here were recorded in a KPI review (latestRecordedBy, valuesRecordedInAKpiReview); say so for those, and “logged by the owner or recorded in a KPI review” in full when you say who logs KPIs.' : 'Every value here was logged by its owner (the normal case): do not mention who logged them at all (no “all logged by their owners”).',
+      loggedBy: reviewValues.length ? 'Some latest values here were recorded in a KPI review (latestRecordedBy); say so for those, and “logged by the owner or recorded in a KPI review” in full when you say who logs KPIs.' : olderReviewOnly.length ? 'Every latest value here was logged by its owner. Some earlier values were recorded in a KPI review (valuesRecordedInAKpiReview): mention them only when asked about those values or that review, by their dates, never beside a current figure as if the review recorded it.' : 'Every value here was logged by its owner (the normal case): do not mention who logged them at all (no “all logged by their owners”).',
       selfLoggedAgainstAppRecords: 'A KPI is self-logged and counts what its description says; it is not worked out from the app’s records. When it differs from what the app records (group sessions, reviews, one-on-ones), say that they differ and that the KPI is self-logged, and do not suggest reasons for the difference.',
       offTargetKpis: rows.filter((x) => x.k.status === 'off_target').map((x) => `${x.k.owner.name}: ${x.k.name}`),
       byPerson,
@@ -1183,8 +1220,24 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
       if (!p.submittedAt) e.missed.push({ survey: x.s.title, open: x.s.status !== 'closed' });
       perPerson.set(p.id, e);
     }
-    const people = [...perPerson.entries()].filter(([, e]) => e.missed.length).map(([id, e]) => { const st = dreamerStatus(id); return { name: e.name, org: e.org, ...(st && st !== 'active' ? { status: st } : {}), surveysSent: e.sent, surveysNotAnswered: e.missed.length, notAnswered: e.missed.map((m) => `${m.survey} (${m.open ? 'still open' : 'closed'})`) }; })
-      .sort((a, b) => b.surveysNotAnswered - a.surveysNotAnswered || a.name.localeCompare(b.name));
+    // A survey still open that someone has not answered yet is not missed: they can still answer it. So each person's
+    // figure is split into closed surveys they did not answer and open ones not answered yet.
+    const people = [...perPerson.entries()].filter(([, e]) => e.missed.length).map(([id, e]) => {
+      const st = dreamerStatus(id);
+      const closedMissed = e.missed.filter((m) => !m.open); const openNotYet = e.missed.filter((m) => m.open);
+      return {
+        name: e.name, org: e.org, ...(st && st !== 'active' ? { status: st } : {}), surveysSent: e.sent, surveysNotAnswered: e.missed.length,
+        closedSurveysMissed: closedMissed.length, openSurveysNotAnsweredYet: openNotYet.length,
+        notAnswered: e.missed.map((m) => `${m.survey} (${m.open ? 'still open' : 'closed'})`),
+        words: closedMissed.length
+          ? `did not answer ${closedMissed.length} of the closed surveys sent to them (${closedMissed.map((m) => m.survey).join('; ')})${openNotYet.length ? `; has not yet answered ${openNotYet.map((m) => m.survey).join('; ')} (still open)` : ''}`
+          : `answered every closed survey sent to them; has not yet answered ${openNotYet.map((m) => m.survey).join('; ')} (still open, so not missed)`,
+        ...(closedMissed.length ? {} : { onlyOpenSurveysOutstanding: true }),
+      };
+    }).sort((a, b) => b.closedSurveysMissed - a.closedSurveysMissed || b.surveysNotAnswered - a.surveysNotAnswered || a.name.localeCompare(b.name));
+    // Everyone who answered every survey sent to them (named surveys only), so "has anyone answered every one" is named.
+    const answeredEvery = [...perPerson.entries()].filter(([, e]) => !e.missed.length).map(([id, e]) => { const st = dreamerStatus(id); return { name: e.name, org: e.org, ...(st && st !== 'active' ? { status: st } : {}), surveysSent: e.sent }; })
+      .sort((a, b) => b.surveysSent - a.surveysSent || a.name.localeCompare(b.name));
     const orgs = new Map<string, { sent: number; answered: number; short: string[] }>();
     for (const x of rows) for (const a of x.audience) {
       const k = a.org?.name ?? 'in no org';
@@ -1204,11 +1257,11 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
         return { org: o.name, setUpOn: setUp, people: o.people, words: `${o.name} has not been sent any survey${after ? ` (it was set up on ${fmtDay(setUp)}, after the last survey went out on ${fmtDay(localDay(ctx, lastSentAt!))})` : ''}, so it has no response rate.` };
       });
     return {
-      peopleWhoMissedAny: people,
+      peopleWhoMissedAny: people, peopleWhoAnsweredEvery: answeredEvery,
       ...(notSent.length ? { orgsNotSentAnySurvey: notSent } : {}),
       ...(rows.length > named.length ? { anonymousSurveysLeftOutOfNames: rows.length - named.length } : {}),
       byOrgAcrossSurveys: [...orgs.entries()].map(([org, e]) => ({ org, sentTo: e.sent, answered: e.answered, responseRatePercent: pct(e.answered, e.sent), surveysBelow100Percent: e.short })),
-      words: 'Across every sent survey. When you say whether an org or a person keeps missing surveys, name EVERY survey where it fell short (surveysBelow100Percent, notAnswered), not only the lowest, and give a person’s figure as “missed N of M”. An org’s sentTo counts invitations (each person once per survey sent to them), not surveys: call them invitations. When orgs differ by only one or two answers, say the gap is that small. For an org with no rate, give the reason from orgsNotSentAnySurvey.',
+      words: 'Across every sent survey. When you say whether an org or a person keeps missing surveys, name EVERY survey where it fell short (surveysBelow100Percent, notAnswered), not only the lowest, and give a person’s figure as “missed N of M” counting closed surveys only (closedSurveysMissed); a survey still open that they have not answered yet is not missed: say “has not yet answered” it (each person’s words). For “has anyone answered every survey”, name everyone in peopleWhoAnsweredEvery with how many they were sent. An org’s sentTo counts invitations (each person once per survey sent to them), not surveys: call them invitations. When orgs differ by only one or two answers, say the gap is that small. For an org with no rate, give the reason from orgsNotSentAnySurvey.',
     };
   })() : null;
   // One survey: active orgs that were not in its audience, with the reason when the records show one (the org was set
@@ -1235,12 +1288,13 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
   if (across) {
     for (const o of across.byOrgAcrossSurveys) tableRows.push(['All surveys', o.org, o.sentTo, o.answered, o.responseRatePercent]);
     for (const o of across.orgsNotSentAnySurvey ?? []) tableRows.push(['All surveys', `${o.org} (not sent any survey)`, 0, 0, null]);
-    for (const p of across.peopleWhoMissedAny.slice(0, 60)) tableRows.push(['All surveys', `Missed ${p.surveysNotAnswered} of ${p.surveysSent}: ${p.name} (${p.org}${p.status ? `, ${p.status}` : ''}): ${p.notAnswered.join('; ')}`, p.surveysSent, p.surveysSent - p.surveysNotAnswered, pct(p.surveysSent - p.surveysNotAnswered, p.surveysSent)]);
+    for (const p of across.peopleWhoMissedAny.slice(0, 60)) tableRows.push(['All surveys', `${!p.openSurveysNotAnsweredYet ? `Missed ${p.closedSurveysMissed} of ${p.surveysSent}` : `${p.closedSurveysMissed ? `Missed ${p.closedSurveysMissed} of` : 'Answered all'} ${p.surveysSent - p.openSurveysNotAnsweredYet} closed, ${p.openSurveysNotAnsweredYet} open not answered yet`}: ${p.name} (${p.org}${p.status ? `, ${p.status}` : ''}): ${p.notAnswered.join('; ')}`, p.surveysSent, p.surveysSent - p.surveysNotAnswered, pct(p.surveysSent - p.surveysNotAnswered, p.surveysSent)]);
+    for (const p of across.peopleWhoAnsweredEvery.slice(0, 60)) tableRows.push(['All surveys', `Answered all ${p.surveysSent}: ${p.name} (${p.org}${p.status ? `, ${p.status}` : ''})`, p.surveysSent, p.surveysSent, 100]);
   }
   if (one) for (const o of notSentThis) tableRows.push([one.s.title, `${o.org} (not sent this survey)`, 0, 0, null]);
   if (one && notAnswered) for (const p of notAnswered.slice(0, 60)) tableRows.push([one.s.title, `${closed ? 'Did not answer' : 'Not answered yet'}: ${p.name} (${p.org}${p.status ? `, ${p.status}` : ''}${p.startedButNotSubmitted ? ', started' : ''})`, null, null, null]);
   const whoCaveat = args.surveyId == null
-    ? [across ? `Across all surveys, who missed any is listed by name${across.anonymousSurveysLeftOutOfNames ? ` (not for the ${plural(across.anonymousSurveysLeftOutOfNames, 'anonymous survey')}, which name nobody)` : ''}. The full list for a single survey (with who started but did not submit) is listed by name only for one survey at a time (pass survey_id).` : 'Who has not answered is listed by name only for one survey at a time (pass survey_id).']
+    ? [across ? `Across all surveys, who missed any and who answered every one are listed by name${across.anonymousSurveysLeftOutOfNames ? ` (not for the ${plural(across.anonymousSurveysLeftOutOfNames, 'anonymous survey')}, which name nobody)` : ''}. The full list for a single survey (with who started but did not submit) is listed by name only for one survey at a time (pass survey_id).` : 'Who has not answered is listed by name only for one survey at a time (pass survey_id).']
     : one?.s.anonymous ? ['This survey is anonymous, so who has or has not answered is not shown, here or on its People tab.']
     : notAnswered && !notAnswered.length ? ['Everyone it was sent to has answered.']
     : [
@@ -1303,19 +1357,27 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
   };
 
   // Groups they are a member of, each session with whether they came (let in) and the rating they gave.
-  const memberOf = ctx.db.prepare(`SELECT g.id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = ? AND m.status = 'member' AND g.is_demo = ? ORDER BY g.name COLLATE NOCASE, g.id`).all(p.userId, demo(ctx)) as { id: number; name: string }[];
+  // With who facilitates the group, and who ran each session (a session keeps who ran it when it started; older rows
+  // fall back to the group's facilitator), as the Groups pages show a Director. Group contact is not coaching.
+  const memberOf = ctx.db.prepare(`SELECT g.id, g.name, f.name AS facilitator FROM group_members m JOIN groups g ON g.id = m.group_id JOIN users f ON f.id = g.facilitator_user_id WHERE m.user_id = ? AND m.status = 'member' AND g.is_demo = ? ORDER BY g.name COLLATE NOCASE, g.id`).all(p.userId, demo(ctx)) as { id: number; name: string; facilitator: string }[];
   const groupRows = memberOf.map((g) => {
     const list = ctx.db.prepare(
-      `SELECT s.id, s.title, s.status, s.started_at, a.status AS came, a.rating FROM group_sessions s LEFT JOIN group_session_attendees a ON a.session_id = s.id AND a.user_id = ? WHERE s.group_id = ? ORDER BY s.started_at, s.id`,
-    ).all(p.userId, g.id) as { id: number; title: string; status: string; started_at: string; came: string | null; rating: number | null }[];
+      `SELECT s.id, s.title, s.status, s.started_at, a.status AS came, a.rating, f.name AS ranBy FROM group_sessions s JOIN groups g ON g.id = s.group_id LEFT JOIN users f ON f.id = COALESCE(s.facilitator_user_id, g.facilitator_user_id) LEFT JOIN group_session_attendees a ON a.session_id = s.id AND a.user_id = ? WHERE s.group_id = ? ORDER BY s.started_at, s.id`,
+    ).all(p.userId, g.id) as { id: number; title: string; status: string; started_at: string; came: string | null; rating: number | null; ranBy: string | null }[];
     const ended = list.map((s, i) => ({ ...s, title: s.title || `Session ${i + 1}` })).filter((s) => s.status === 'ended');
     const attended = ended.filter((s) => s.came === 'approved');
     const missed = ended.filter((s) => s.came !== 'approved');
     const last = attended.at(-1);
     const live = list.filter((s) => s.status !== 'ended');
     const hint = earlierMeetingsHint(g.name, list.map((s) => s.title));
+    // Who ran the sessions they came to, counted by session (only when someone other than today's facilitator ran any).
+    const ranByMap = new Map<string, number>();
+    for (const s of attended) if (s.ranBy) ranByMap.set(s.ranBy, (ranByMap.get(s.ranBy) ?? 0) + 1);
+    const attendedRunBy = [...ranByMap.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([by, n]) => ({ facilitator: by, sessions: n }));
+    const otherFacilitators = attendedRunBy.some((x) => x.facilitator !== g.facilitator);
     return {
-      group: g.name, sessionsRecordedInDreamCoach: ended.length, attended: attended.length, ...(hint ? { earlierMeetingsNotRecorded: hint } : {}),
+      group: g.name, facilitatorNow: g.facilitator, ...(otherFacilitators ? { attendedSessionsRunBy: attendedRunBy } : {}),
+      sessionsRecordedInDreamCoach: ended.length, attended: attended.length, ...(hint ? { earlierMeetingsNotRecorded: hint } : {}),
       // Every ended session they came to, with the wrap-up rating they gave (null: none given), so "how did they do in
       // the group" has each session's rating, not only the last.
       attendedSessions: attended.map((s) => ({ session: s.title, on: day(s.started_at), rating: s.rating })),
@@ -1371,6 +1433,15 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
     };
   });
 
+  // Which measures are up, the same, or down from first to latest value (to 2 decimals), so a summary of several
+  // measures ("up on most measures") is the server's count, said for this person alone.
+  const moved = measures.filter((x) => x.values >= 2 && x.first && x.latest);
+  const dir = (x: (typeof moved)[number]) => (x.latest!.value > x.first!.value ? 'up' : x.latest!.value < x.first!.value ? 'down' : 'same');
+  const measureDirections = moved.length ? {
+    up: moved.filter((x) => dir(x) === 'up').map((x) => x.label), same: moved.filter((x) => dir(x) === 'same').map((x) => x.label), down: moved.filter((x) => dir(x) === 'down').map((x) => x.label), ofMeasures: moved.length,
+    words: `First to latest value: ${moved.filter((x) => dir(x) === 'up').length} of ${moved.length} measures up, ${moved.filter((x) => dir(x) === 'same').length} the same, ${moved.filter((x) => dir(x) === 'down').length} down. A summary such as “up on most measures” must fit these counts for this person.`,
+  } : null;
+
   // CARE: occasions where only some of the four areas were rated have no CARE average (said, with why), and the number of
   // single area ratings, so "how many CARE readings" can give both counts.
   const careIncomplete = incompleteCareOccasions(ctx, p);
@@ -1396,7 +1467,20 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
   // engagement between sessions.
   const since = addDays(today, -29);
   const written = q.listJournal(ctx.db, scope, { from: localStart(ctx, since) }).filter((j) => j.body.trim() && j.author.id === p.userId);
-  const recentSharedWriting = { days: 30, from: since, entries: written.length, latest: written.slice(0, 3).map((j) => ({ on: day(q.activityAt(j)), text: clip(j.body, 160) })) };
+  // The dream an entry is about (tagged, or the dream of the progress update it is a note on), so a quoted entry can name it.
+  const dreamTitles = new Map(q.listDreams(ctx.db, scope).map((d) => [d.id, d.title] as const));
+  const progressDream = new Map(progressRows.map((r) => [r.id, r.dreamId] as const));
+  const dreamOf = (j: { dreamId: number | null; progressId: number | null }) => { const id = j.dreamId ?? (j.progressId != null ? progressDream.get(j.progressId) : undefined); const t = id != null ? dreamTitles.get(id) : undefined; return t ? { aboutDream: { text: clip(t, 200) } } : {}; };
+  const recentSharedWriting = { days: 30, from: since, entries: written.length, latest: written.slice(0, 3).map((j) => ({ on: day(q.activityAt(j)), text: clip(j.body, 160), ...dreamOf(j) })) };
+  // Since their last one-on-one (from the moment it was held), so "since their last session" is never the 30-day count.
+  const lastDone = done.at(-1);
+  const writtenSinceLast = lastDone ? q.listJournal(ctx.db, scope, { from: lastDone.occurredAt }).filter((j) => j.body.trim() && j.author.id === p.userId && q.activityAt(j) > lastDone.occurredAt) : null;
+  const sharedWritingSinceLastOneOnOne = lastDone && writtenSinceLast ? {
+    lastOneOnOneOn: day(lastDone.occurredAt), entries: writtenSinceLast.length,
+    latest: writtenSinceLast.slice(0, 3).map((j) => ({ on: day(q.activityAt(j)), text: { text: clip(j.body, 160) }, ...dreamOf(j) })),
+    ...(writtenSinceLast.length ? { firstOn: day(q.activityAt(writtenSinceLast.at(-1)!)) } : {}),
+    words: `Entries they wrote and shared after their last one-on-one (${fmtDay(day(lastDone.occurredAt))}), up to now. For “since their last session”, give this count with that date, not recentSharedWriting (a fixed 30 days). For every entry they wrote in that time, call person_shared_notes from ${day(lastDone.occurredAt)}.`,
+  } : null;
 
   // Their own shared writing over all time: "nothing in the last 30 days" is not "never".
   const everWritten = q.listJournal(ctx.db, scope, {}).filter((j) => j.body.trim() && j.author.id === p.userId);
@@ -1443,13 +1527,14 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
     ['Coach now', profile.coach?.name ?? 'No coach'],
     ['One-on-ones', done.length ? `${done.length} completed, ${fmtDay(oneOnOnes.first!.on)} to ${fmtDay(oneOnOnes.last!.on)} (last with ${oneOnOnes.last!.coach}, ${plural(lastOneOnOneDaysAgo!, 'day')} ago)${oneOnOnes.inProgressNow ? `; ${oneOnOnes.inProgressNow} in progress now` : ''}` : 'None completed'],
     ...(done.length ? [['One-on-ones run by', `${runBy.map((r) => `${r.coach}: ${r.oneOnOnes} of ${done.length}`).join('; ')}${notByCoachNow ? `; ${notByCoachNow} run by someone other than the coach now` : ''}`]] : []),
-    ...groupRows.map((g) => [`Group: ${g.group}`, `${g.attended} of ${g.sessionsRecordedInDreamCoach} recorded sessions attended${g.missed.length ? `; missed ${g.missed.map((m) => `${m.session} (${fmtDay(m.on)})`).join(', ')}` : ''}${g.attendedSessions.length ? `; ratings given: ${g.attendedSessions.map((x) => `${x.session} ${x.rating ?? 'not rated'}`).join(', ')}` : ''}`]),
+    ...groupRows.map((g) => [`Group: ${g.group}`, `Facilitated by ${g.facilitatorNow}${g.attendedSessionsRunBy ? ` (sessions attended run by ${g.attendedSessionsRunBy.map((x) => `${x.facilitator}: ${x.sessions}`).join(', ')})` : ''}; ${g.attended} of ${g.sessionsRecordedInDreamCoach} recorded sessions attended${g.missed.length ? `; missed ${g.missed.map((m) => `${m.session} (${fmtDay(m.on)})`).join(', ')}` : ''}${g.attendedSessions.length ? `; ratings given: ${g.attendedSessions.map((x) => `${x.session} ${x.rating ?? 'not rated'}`).join(', ')}` : ''}`]),
     ...applications.map((a) => [`Group application: ${a.group}`, `${a.status === 'applied, waiting to be let in (not a member yet)' ? 'Applied' : 'Declined'} ${fmtDay(a.appliedOn)}; not a member${a.groupNow.sessionLiveNow ? `; ${a.groupNow.sessionLiveNow.map((l) => `${l.session} live since ${fmtDay(l.startedOn)}, ${plural(l.letInSoFar, 'person', 'people')} let in so far`).join('; ')}` : ''}; members now: ${a.groupNow.members.join(', ') || 'none'}`]),
     ...surveys.map((s) => [`Survey: ${s.title}`, `${s.answered ? `Answered${s.answeredOn ? ` ${fmtDay(s.answeredOn)}` : ''}` : s.open ? 'Not answered yet (open)' : 'Did not answer (closed)'}${s.sentOn ? `; sent ${fmtDay(s.sentOn)}` : ''}`]),
-    ...measures.filter((m) => m.values).map((m) => [m.label, `${m.values} ${m.values === 1 ? 'value' : 'values'} (${[m.occasions!.oneOnOnes ? plural(m.occasions!.oneOnOnes, 'one-on-one') : '', m.occasions!.selfCheckIns ? plural(m.occasions!.selfCheckIns, 'self check-in') : ''].filter(Boolean).join(', ')})${m.measure === 'care_average' && careIncomplete.length ? `; ${careIncomplete.map((o) => `${o.source === 'self' ? 'self check-in' : 'one-on-one'} on ${fmtDay(day(o.at))} rated only ${o.areasRated.length} of 4 areas, so it has no CARE average`).join('; ')}` : ''}: first ${m.first!.value}${MEASURES[m.measure].unit} (${fmtDay(m.first!.on)}), latest ${m.latest!.value}${MEASURES[m.measure].unit} (${fmtDay(m.latest!.on)}), lowest ${m.lowest}, highest ${m.highest}`]),
+    ...measures.filter((m) => m.values).map((m) => [m.label, `${plural(m.values!, m.measure === 'care_average' ? 'CARE average' : m.measure === 'dream_progress' ? 'value' : 'rating')} (from ${[m.occasions!.oneOnOnes ? plural(m.occasions!.oneOnOnes, 'one-on-one') : '', m.occasions!.selfCheckIns ? plural(m.occasions!.selfCheckIns, 'self check-in') : ''].filter(Boolean).join(' and ')})${m.measure === 'care_average' && careIncomplete.length ? `; ${careIncomplete.map((o) => `${o.source === 'self' ? 'self check-in' : 'one-on-one'} on ${fmtDay(day(o.at))} rated only ${o.areasRated.length} of 4 areas, so it has no CARE average`).join('; ')}` : ''}: first ${m.first!.value}${MEASURES[m.measure].unit} (${fmtDay(m.first!.on)}), latest ${m.latest!.value}${MEASURES[m.measure].unit} (${fmtDay(m.latest!.on)}), lowest ${m.lowest}, highest ${m.highest}`]),
     ...dreams.map((d) => [`Focus dream: ${d.title.text}`, d.latest ? `${d.latest.value}% (${fmtDay(d.latest.on)})${d.first && d.values > 1 ? `, first ${d.first.value}% (${fmtDay(d.first.on)})` : ''}` : 'No progress recorded']),
     ...(dreams.length ? [['Focus dreams’ timelines', dreams.map((d) => `${d.title.text}: ${timelineCell(d.timeline)}`).join('; ')]] : []),
     ['Shared writing, last 30 days', written.length ? `${plural(written.length, 'entry', 'entries')}, latest ${recentSharedWriting.latest.map((x) => fmtDay(x.on)).join(', ')}` : 'None'],
+    ...(sharedWritingSinceLastOneOnOne ? [['Shared writing since last one-on-one', `${plural(sharedWritingSinceLastOneOnOne.entries, 'entry', 'entries')} since ${fmtDay(sharedWritingSinceLastOneOnOne.lastOneOnOneOn)}`]] : []),
     ['Shared writing, ever', everWritten.length ? `${plural(everWritten.length, 'entry', 'entries')}, latest ${fmtDay(latestEver!)}` : 'None ever shared'],
     ['Actions', `${actionCounts.total} shared: ${actionCounts.active} active, ${actionCounts.completed} completed${actionCounts.archived ? `, ${actionCounts.archived} archived (set aside)` : ''}`],
     ['Actions lately', `${actionsRecent.completedLast90Days} completed in the last 90 days${latestDone ? `; latest completed “${clip(latestDone.title, 80)}” ${fmtDay(actionsRecent.latestCompleted!.on)}` : '; none completed yet'}${actionsRecent.followThrough ? `; follow-through ${actionsRecent.followThrough.percent}% (${actionsRecent.followThrough.completed} of the ${actionsRecent.followThrough.ofActions} set more than 30 days ago are completed)` : ''}`],
@@ -1461,13 +1546,14 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number }): ToolOutpu
       kind: 'person_overview', about: ABOUT_NAMES, today,
       person: { dreamerId: p.dreamerId, name: p.name, status: profile.status, joinedOn: profile.joinedOn, coachNow: profile.coach?.name ?? null, orgs: profile.orgs.map((o) => o.name) },
       oneOnOnes, ...(lastOneOnOneDaysAgo != null ? { lastOneOnOneDaysAgo } : {}), ...(oneOnOnesRunBy ? { oneOnOnesRunBy } : {}), groups: groupRows, ...(applications.length ? { groupApplications: applications } : {}), surveys, ...(anonymousSent ? { anonymousSurveysNotListed: anonymousSent } : {}),
-      measures, careCounts, focusDreams: { count: dreams.length, dreams, words: `Dream progress in measures is the mean of ${plural(dreams.length, 'focus dream')} after each occasion: say it is the mean of the focus dreams, and when asked how far along someone's dreams are, give each dream's latest value too. Each dream's timeline is the target month (or rough timeframe) the dreamer chose: a target month that has passed is “target month passed”, never overdue; say “no target month set” only when timeline.targetMonth is null. For everyone's dream dates at once, use dream_timelines.` },
-      recentSharedWriting: { ...recentSharedWriting, latest: recentSharedWriting.latest.map((x) => ({ on: x.on, text: { text: x.text } })), words: 'Entries they wrote and shared in the last 30 days (private ones are never read). Cite them when asked whether someone is engaged or drifting.' },
+      measures, ...(measureDirections ? { measureDirections } : {}), careCounts, focusDreams: { count: dreams.length, dreams, words: `Dream progress in measures is the mean of ${plural(dreams.length, 'focus dream')} after each occasion: say it is the mean of the focus dreams, and when asked how far along someone's dreams are, give each dream's latest value too. Each dream's timeline is the target month (or rough timeframe) the dreamer chose: a target month that has passed is “target month passed”, never overdue; say “no target month set” only when timeline.targetMonth is null. For everyone's dream dates at once, use dream_timelines.` },
+      recentSharedWriting: { ...recentSharedWriting, latest: recentSharedWriting.latest.map((x) => ({ on: x.on, text: { text: x.text }, ...(x.aboutDream ? { aboutDream: x.aboutDream } : {}) })), words: 'Entries they wrote and shared in the last 30 days, from the date given in from (private ones are never read). Cite them when asked whether someone is engaged or drifting. This window is always these 30 days: never present it as “since” an event. When you quote an entry with aboutDream, name that dream.' },
+      ...(sharedWritingSinceLastOneOnOne ? { sharedWritingSinceLastOneOnOne } : {}),
       sharedWritingEver,
       actions: { ...actionCounts, ...actionsRecent, activeTitles: actions.filter((a) => a.status === 'active').slice(0, 10).map((a) => ({ text: clip(a.title, 200) })), words: 'Shared actions only (private ones are never read). Archived actions were set aside: call them archived, never “neither completed nor open”. For "are they keeping up with their actions", give followThrough (say what it is a share of) and the latest completion with its date and completedLast90Days, not only the lifetime count. For "lately" or "recently", give completedLast30Days beside completedLast90Days (and oldestOpenAction, with when it was set, when one is open), stated plainly without judging.' },
       lastTimeInASession: lastInASession ?? 'never',
       ownActivityInTheApp: self ? { lastOn: self.on, kind: self.kind, words: 'their own last shared check-in or written entry, as the Dreamers page shows it' } : 'none shared',
-      words: 'For "how did they do in a group", give every session they attended with the rating they gave (groups[].attendedSessions) and any session they missed. A group they applied to and are not a member of is in groupApplications (with the group as it stands now): say plainly that they are not a member yet. For "when did we last see them", use lastTimeInASession (one-on-ones AND group sessions), and say which kind it was. A group\'s sessionsRecordedInDreamCoach counts the sessions recorded here: when earlierMeetingsNotRecorded is given, say "one session is recorded", never that the group has met only once. Dream Coach does not record why someone missed a session or a survey. Measures are given to 2 decimals; each value is one occasion (a one-on-one or a self check-in): word how many from each measure’s occasions ("over 8 one-on-ones", or "over 5 one-on-ones and 3 self check-ins"), never a stock "sessions and check-ins" and never "N values", and dream progress is the mean of the focus dreams after that occasion. Never say a measure "stayed" at a value when sameAtFirstAndLatestButMovedInBetween lists other values.',
+      words: 'groups[].facilitatorNow is who facilitates that group (attendedSessionsRunBy, when given, counts who ran the sessions they came to): that is group contact, not coaching. For "how did they do in a group", give every session they attended with the rating they gave (groups[].attendedSessions) and any session they missed. A group they applied to and are not a member of is in groupApplications (with the group as it stands now): say plainly that they are not a member yet. For "when did we last see them", use lastTimeInASession (one-on-ones AND group sessions), and say which kind it was. A group\'s sessionsRecordedInDreamCoach counts the sessions recorded here: when earlierMeetingsNotRecorded is given, say "one session is recorded", never that the group has met only once. Dream Coach does not record why someone missed a session or a survey. Measures are given to 2 decimals; each value is one occasion (a one-on-one or a self check-in): word how many from each measure’s occasions ("over 8 one-on-ones", or "over 5 one-on-ones and 3 self check-ins"), never a stock "sessions and check-ins" and never "N values", and dream progress is the mean of the focus dreams after that occasion. Never say a measure "stayed" at a value when sameAtFirstAndLatestButMovedInBetween lists other values.',
       caveats,
     },
     display: {

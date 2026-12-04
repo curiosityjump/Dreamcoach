@@ -913,6 +913,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       const withoutRecent = recent.length && rest.length ? { people: rest.length, mean: stats(rest).mean } : null;
       return {
         ...base, n: st.n, value: st.mean as number | null, recent, withoutRecent, withoutNotActive: null as { leftOut: string[]; people: number; meanAtStart: number; meanAtEnd: number; meanChange: number } | null, stale, noValue, short: [] as { name: string; from: string; to: string; days: number; values: number }[], shortChanges: [] as { name: string; change: number }[], withoutShort: null as { people: number; meanChange: number } | null, change: null as ChangeFigures | null, spanDays: [] as number[], cells: [withUnit(st.mean, m), withUnit(st.median, m), withUnit(st.min, m), withUnit(st.max, m), days.length ? `${fmtDay(days[0]!)} to ${fmtDay(days[days.length - 1]!)}` : null] as (string | null)[],
+        sourceLists: null as null | { pairs: { p: Person; start: Obs; end: Obs }[]; all: { d: number; o: Obs }[] },
         model: { peopleWithAValue: st.n, mean: st.mean, median: st.median, min: st.min, max: st.max, latestValuesDated: days.length ? { oldest: days[0]!.slice(0, 10), newest: days[days.length - 1]!.slice(0, 10) } : null, ...(stale.length ? { latestValueOlderThan30Days: stale } : {}), ...(noValue.length ? { noValueYet: noValue } : {}), ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { latestValuesFrom: src } : {}),
           ...(recent.length ? { joinedRecentlyWithAValue: recent, ...(withoutRecent ? { withoutTheRecentJoiners: { ...withoutRecent, words: 'The same row without the people who joined in the last 90 days, at the table’s precision: quote it as context, never as the reason the row is lower or higher.' } } : {}) } : {}) } as Record<string, unknown>,
       };
@@ -951,6 +952,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     return {
       ...base, n: nums.n, value: nums.meanChange, recent: [] as { name: string; joinedOn: string; daysInTheProgramme: number; value: number; on: string }[], withoutRecent: null as { people: number; mean: number | null } | null, withoutNotActive, stale: [] as string[], noValue: [] as { name: string; joinedOn: string | null; noCoachNow?: boolean }[], short, shortChanges, withoutShort, spanDays: sortedDays,
       change: { startX, endX, changeX, needs2, nums },
+      sourceLists: { pairs: pairs as { p: Person; start: Obs; end: Obs }[], all: pairs.flatMap((x) => obs.get(x.p.dreamerId)!.map((o) => ({ d: x.p.dreamerId, o }))) } as null | { pairs: { p: Person; start: Obs; end: Obs }[]; all: { d: number; o: Obs }[] },
       cells: [] as (string | null)[],
       model: {
         peopleWithBothValues: nums.n,
@@ -959,9 +961,28 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
         ...(withoutNotActive ? { withoutThoseNotActiveNow: { ...withoutNotActive, words: 'The same row with the people who are not active now left out, to 2 decimals: quote it as given when asked for the figure without them.' } } : {}),
         ...(notActive.length ? { notActiveButCounted: notActive } : {}), ...(src ? { valuesFrom: src, valuesFromCovers: `only the ${plural(pairs.length * 2, 'first and latest value')} compared (each person’s first and latest), not every value these people have` } : {}),
         ...(srcAll ? { everyValueOfThesePeople: { values: allUsed.length, ...srcAll } } : {}),
+        // Where the first values and the latest values came from, apart, when the two differ: the start and end of the
+        // change are then not the same kind of reading.
+        ...((() => { const a1 = sourcesOf(pairs.map((x) => x.start)); const b1 = sourcesOf(pairs.map((x) => x.end)); return a1 && b1 && JSON.stringify(a1) !== JSON.stringify(b1) ? { firstAndLatestFromDifferentSources: { firstValues: a1, latestValues: b1 } } : {}; })()),
       } as Record<string, unknown>,
     };
   });
+  // Change mode: where the compared values came from across the whole comparison (each person once, even when they are
+  // in more than one row), so "are these numbers mostly coaches' readings?" has the server's totals, not a sum of rows.
+  const comparisonSources = mode === 'latest' ? null : (() => {
+    const pairsBy = new Map<number, { start: Obs; end: Obs }>(); const allBy = new Map<string, Obs>();
+    for (const r of rows) {
+      for (const x of r.sourceLists?.pairs ?? []) pairsBy.set(x.p.dreamerId, x);
+      for (const x of r.sourceLists?.all ?? []) allBy.set(`${x.d}|${x.o.at}|${x.o.value}|${x.o.source ?? ''}`, x.o);
+    }
+    const ps = [...pairsBy.values()];
+    const compared = sourcesOf(ps.flatMap((x) => [x.start, x.end])); const every = sourcesOf([...allBy.values()]);
+    if (!compared || !ps.length) return null;
+    const firsts = sourcesOf(ps.map((x) => x.start))!; const latests = sourcesOf(ps.map((x) => x.end))!;
+    const fmtSrc = (o: { recordedByACoachInAOneOnOne: number; selfCheckIns: number }) => `${o.recordedByACoachInAOneOnOne} recorded by a coach in a one-on-one and ${o.selfCheckIns} from self check-ins`;
+    const words = `Across the whole comparison (${plural(ps.length, 'person', 'people')}, each counted once): of the ${ps.length * 2} first and latest values compared, ${fmtSrc(compared)} (first values: ${fmtSrc(firsts)}; latest values: ${fmtSrc(latests)})${every ? `; of all ${allBy.size} values these people have, ${fmtSrc(every)}` : ''}.`;
+    return { people: ps.length, firstAndLatestValuesCompared: { values: ps.length * 2, ...compared }, firstValues: firsts, latestValues: latests, ...(every ? { everyValue: { values: allBy.size, ...every } } : {}), words };
+  })();
   // Change mode: one precision for the whole comparison. Two decimals for every row when any row's rounded start and end
   // would not subtract to its change, or when two rows' changes round to the same figure but are not the same, so that
   // "the same" is never said of +1.08 and +1.10, and every row's start and end subtract to its change as shown.
@@ -1120,6 +1141,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     forModel: {
       measure: m, scale: scaleText(m), by: args.by, ...(basis ? { byCoach: basis === 'sessions_run' ? 'by who ran the session' : 'by current caseload' } : {}), mode,
       ...(args.by === 'group' ? { about: `${ABOUT_TEXT_SHORT} A group is never marked finished in the app: say it has finished only when its description says so; otherwise say when it last met.` } : {}),
+      ...(comparisonSources ? { comparisonValuesFrom: { ...comparisonSources, use: 'When asked where the compared numbers came from (coaches’ readings or people scoring themselves), give this comparison-wide split first, saying what it covers, then any row worth noting; when first and latest values come from different sources (firstAndLatestFromDifferentSources, or firstValues and latestValues here), say so.' } } : {}),
       valuesFromMeans: `recordedByACoachInAOneOnOne: rated in a coaching session and recorded by the coach; selfCheckIns: the dreamer’s own check-in. Say who gave a value only from these counts.${mode !== 'latest' ? ' In this comparison valuesFrom counts only the first and latest values compared (valuesFromCovers), not every value: say so when you give it (“of the 22 first and latest values compared, 1 was a self check-in”), and use everyValueOfThesePeople for all their values. A count of where values came from must always name what it counts.' : ''}`,
       ...(twoDp ? { precision: 'Every row is given to 2 decimals: quote start, end and change exactly as given. Two changes that differ in the second decimal are close, not the same; give both figures.' } : {}),
       ...(tiesAtOneDecimal.length ? { closeButNotTheSame: tiesAtOneDecimal } : {}),
@@ -1142,7 +1164,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
         filters: [ctx.viewer.isDemo ? 'Sample data only' : 'Real people only (sample data left out)', `Every ${args.by === 'coach' ? (basis === 'sessions_run' ? 'coach who ran a completed one-on-one, by who ran the session' : 'coach with dreamers, by current caseload') : `${args.by} that is not archived`}`],
         people: 'Counted per row: people with a value, of people in that row’s group.',
         dates: mode === 'latest' ? `Each person’s most recent value as of ${fmtDay(today)}, however old it is (see “Latest values dated”).` : 'Each person’s first value compared with their latest value, for people with at least two.',
-        notes: [...notes, ...(mode === 'latest' ? [] : [twoDp
+        notes: [...notes, ...(comparisonSources ? [comparisonSources.words] : []), ...(mode === 'latest' ? [] : [twoDp
           ? (roundedApart.length
             ? `Every row is shown to two decimals, so close figures are not rounded together. The change is the exact mean of each person’s own change, rounded once, so for ${roundedApart.join(', ')} the start and end shown can differ from it by 0.01; for the other rows they subtract to the change as shown.`
             : 'Every row is shown to two decimals (so start and end subtract to the change as shown, and close figures are not rounded together); the change is the average at end minus the average at start, which is the same as the mean of each person’s own change.')
@@ -1323,6 +1345,12 @@ const PERIOD_NOUN: Record<string, string> = { weekly: 'week', monthly: 'month', 
 const WEEKDAY = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
 /** The first day of the KPI period (the KPI pages' calendar week from Monday, month or quarter) that holds a local day. */
 export const kpiPeriodOf = (cadence: string, day: string) => periodStart(cadence as KpiCadence, new Date(`${day}T12:00:00Z`), 0);
+/** The first day of the KPI period after the one starting on `starts`. */
+const nextPeriodStart = (cadence: string, starts: string) => {
+  if (cadence === 'weekly') return new Date(Date.parse(`${starts}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  const d = new Date(`${starts}T00:00:00Z`);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (cadence === 'quarterly' ? 3 : 1), 1)).toISOString().slice(0, 10);
+};
 /** A KPI period in words, from its first day: "the week starting 23 Nov 2026", "Nov 2026", "the Jul to Sep 2026 quarter". */
 export const kpiPeriodLabel = (cadence: string, starts: string) => {
   if (cadence === 'weekly') return `the week starting ${fmtDay(starts)}`;
@@ -1435,10 +1463,23 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
   const setUpOn = k.created_at.slice(0, 10);
   const firstLoggedOn = all[0]?.at.slice(0, 10) ?? null;
   const startsBeforeValues = !!from && (from < setUpOn || (firstLoggedOn != null && from < firstLoggedOn));
+  // Calendar periods (as the KPI pages count them) between the first and last value shown that hold two or more values,
+  // or none: said by the server with the dates, so no value is given a span of its own making.
+  const periodOf = (at: string) => kpiPeriodOf(k.cadence, at.slice(0, 10));
+  const unevenPeriods: { period: string; values: number; on: string[] }[] = [];
+  if (first && last && k.cadence in PERIOD_NOUN) {
+    for (let p = periodOf(first.at); p <= periodOf(last.at); p = kpiPeriodOf(k.cadence, nextPeriodStart(k.cadence, p))) {
+      const inP = entries.filter((e) => periodOf(e.at) === p);
+      if (inP.length !== 1) unevenPeriods.push({ period: kpiPeriodLabel(k.cadence, p), values: inP.length, on: inP.map((e) => e.at.slice(0, 10)) });
+      if (unevenPeriods.length > 12) break;
+    }
+  }
+  const unevenWords = unevenPeriods.map((u) => (u.values ? `${plural(u.values, 'value')} ${u.values === 1 ? 'was' : 'were'} logged in ${u.period} (${u.on.map((d) => fmtDay(d)).join(', ')})` : `none was logged in ${u.period}`));
   const caveats = [
     ...(!entries.length ? ['No values have been logged for this KPI in this period.'] : []), ...(inRange.length > entries.length ? ['Only the latest 60 values are shown.'] : []),
     'A KPI is one person’s own measure, logged by them (or in a KPI review).',
     ...(startsBeforeValues ? [`This KPI was set up on ${fmtDay(setUpOn)} and ${firstLoggedOn ? `first logged on ${fmtDay(firstLoggedOn)}` : 'has no values yet'}, so there are no values before then in this period.`] : []),
+    ...(unevenWords.length ? [`Not one value per ${PERIOD_NOUN[k.cadence] ?? 'period'}: ${unevenWords.join('; ')}. Each value is shown by the day it was logged; what span it measures is not recorded.`] : []),
     ...(fromReview.length ? [`Not all of these were logged by ${k.owner}: ${fromReview.map((e) => `${fmtDay(e.at)} (${e.value}) was recorded in a KPI review${e.by ? ` by ${e.by}` : ''}`).join('; ')}.`] : []),
   ];
   return {
@@ -1446,14 +1487,16 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
       kpi: { id: k.id, name: k.name, unit: k.unit, owner: k.owner, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' : 'higher', setUpOn, firstLoggedOn },
       loggedBy: fromReview.length ? `${fromReview.length} of these ${entries.length} values were recorded in a KPI review; the rest by the owner` : 'every value here was logged by the owner (the normal case): do not mention who logged them at all (no “logged by X themselves”); this says nothing about the owner’s other KPIs',
       valuePeriods: `Each value counts toward the KPI’s calendar ${PERIOD_WORDS[k.cadence] ?? 'period'} that holds the day it was logged (countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting), as the KPI pages count it. What span the owner actually measured is not recorded: never describe what a value covers beyond this (not “a week counted from the day it was logged”). For “how many weeks on target”, say these are the values logged, one per ${PERIOD_NOUN[k.cadence] ?? 'period'} they were logged in.`,
-      values: entries.map((e) => ({ on: e.at.slice(0, 10), [`countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting`]: kpiPeriodOf(k.cadence, e.at.slice(0, 10)), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
+      values: entries.map((e) => ({ on: e.at.slice(0, 10), [`countsTowardThe${(PERIOD_NOUN[k.cadence] ?? 'period').replace(/^./, (c) => c.toUpperCase())}Starting`]: kpiPeriodOf(k.cadence, e.at.slice(0, 10)), value: e.value, ...(k.target != null ? { onTarget: met(e.value) } : {}), ...(loggedEarlyInPeriod(k.cadence, e.at.slice(0, 10)) ? { loggedInTheFirstDaysOfItsPeriod: true } : {}), loggedBy: e.source === 'review' ? `recorded in a KPI review${e.by ? ` by ${e.by}` : ''}` : 'the owner' })),
+      ...(unevenPeriods.length ? { periodsWithoutExactlyOneValue: { periods: unevenPeriods, words: `${unevenWords.join('; ')}. Say this plainly with the dates when it bears on the answer (a ${PERIOD_NOUN[k.cadence] ?? 'period'} with two values, or none); give each value by its date and do not say what span any value covers.` } } : {}),
+      spanOfAValue: 'Do not add a caveat of your own about what span a value covers or which period it is "really" for. loggedInTheFirstDaysOfItsPeriod is only the day: if you mention it for one value, mention it for every value that has it, in the same words, or for none.',
       count: s.n, mean: s.mean, median: s.median, min: s.min, max: s.max, first: first?.value ?? null, latest: last?.value ?? null, ...(onTarget ? { againstTarget: onTarget } : {}),
       ...(entries.length >= 2 ? { ranges: kpiRanges(entries.map((e) => ({ on: e.at.slice(0, 10), value: e.value }))) } : {}),
       currentPeriod: currentKpiPeriod(ctx, k, all), caveats,
     },
     display: {
       title: `KPI: ${k.name} (${k.owner})`,
-      table: { columns: ['Date', `Value${k.unit ? ` (${k.unit})` : ''}`, ...(k.target != null ? ['On target'] : []), 'Logged'], rows: entries.map((e) => [fmtDay(e.at), e.value, ...(k.target != null ? [met(e.value) ? 'Yes' : 'No'] : []), e.source === 'review' ? `In a KPI review${e.by ? ` (${e.by})` : ''}` : 'By the owner']) },
+      table: { columns: ['Date', `Value${k.unit ? ` (${k.unit})` : ''}`, ...(k.target != null ? ['On target'] : []), 'Logged'], rows: entries.map((e) => [fmtDay(e.at), e.value, ...(k.target != null ? [met(e.value) ? 'Yes' : 'No'] : []), e.source === 'review' ? `In a KPI review${e.by ? ` (${e.by})` : ''}` : `By ${k.owner}`]) },
       chart: entries.length >= 2 ? { kind: 'bars', title: `${k.name}${k.target != null ? ` · target ${k.target}${unit}` : ''}`, unit: '', max: null, points: entries.slice(-12).map((e) => ({ label: fmtDay(e.at), value: e.value })) } : null,
       method: {
         data: `Values logged for the KPI “${k.name}”${k.target != null ? `, target ${k.target}${unit}` : ''} (${k.cadence}; ${k.direction === 'down' ? 'lower' : 'higher'} is better). The notes beside values are not read.`,
@@ -1523,9 +1566,19 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
   // Who, and on which days: the Director sees each of these on the person's own page (a check-in is listed for staff
   // only when it has a shared entry), so naming them shows nothing private.
   const localDayOf = (iso: string) => new Date(Date.parse(iso) + (ctx.viewer.tzOffsetMin ?? 0) * 60000).toISOString().slice(0, 10);
-  const perPerson = cohort.people.map((p) => ({ name: p.name, days: events.filter((e) => e.d === p.dreamerId).map((e) => localDayOf(e.at)) }));
+  const perPerson = cohort.people.map((p) => ({ id: p.dreamerId, name: p.name, days: events.filter((e) => e.d === p.dreamerId).map((e) => localDayOf(e.at)) }));
   const withSome = perPerson.filter((x) => x.days.length).sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name));
-  const withNone = perPerson.filter((x) => !x.days.length).map((x) => x.name).sort((a, b) => a.localeCompare(b));
+  // Someone who joined after the period ended was not in the programme yet: not among those with none, and not counted
+  // in "of N". Someone with none who is not active now (paused) has that said beside their name.
+  const stOf = ctx.db.prepare('SELECT status, joined_on FROM dreamers WHERE id = ?');
+  const info = new Map(cohort.people.map((p) => [p.dreamerId, stOf.get(p.dreamerId) as { status: string; joined_on: string | null } | undefined]));
+  const joinedAfter = (x: { id: number; days: string[] }) => !!to && !x.days.length && (info.get(x.id)?.joined_on ?? '') > to;
+  const notYetJoined = perPerson.filter(joinedAfter).map((x) => ({ name: x.name, joinedOn: info.get(x.id)!.joined_on! })).sort((a, b) => a.name.localeCompare(b.name));
+  const noneList = perPerson.filter((x) => !x.days.length && !joinedAfter(x)).sort((a, b) => a.name.localeCompare(b.name));
+  const withNone = noneList.map((x) => x.name);
+  const noneNotActive = noneList.flatMap((x) => { const st = info.get(x.id)?.status; return st && st !== 'active' ? [{ name: x.name, status: st }] : []; });
+  const inProgramme = cohort.people.length - notYetJoined.length;
+  const noneLabel = (n: string) => { const st = noneNotActive.find((x) => x.name === n); return st ? `${n} (${st.status})` : n; };
   const listed = cohort.people.length <= MAX_NAMED_IN_COUNT;
   const dayList = (days: string[]) => { const shown = days.slice(-MAX_DAYS_PER_PERSON); return `${days.length > shown.length ? `latest ${shown.length}: ` : ''}${shown.map((d) => fmtDay(d)).join(', ')}`; };
   const caveats = [...cohort.notes, ...(!cohort.people.length ? ['Nobody matches these filters.'] : []), ...smallNote(cohort.people.length)];
@@ -1534,7 +1587,9 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
       counting: kind, cohort: cohort.label, ...coachBasisOf(cohort), peopleInCohort: cohort.people.length, total: events.length, peopleWithAtLeastOne: people, from, to, byMonth: byMonth.map((b) => ({ month: b.month, count: b.count })),
       ...(listed ? {
         byPerson: withSome.map((x) => ({ name: x.name, count: x.days.length, days: x.days.slice(-MAX_DAYS_PER_PERSON) })), peopleWithNone: withNone,
-        byPersonMeans: 'Who had at least one, with how many and on which days (the Director sees each on the person’s page), and who had none. Name them from here when asked who; never take names from shared writing for this.',
+        ...(noneNotActive.length ? { peopleWithNoneNotActiveNow: noneNotActive } : {}),
+        ...(notYetJoined.length ? { joinedAfterThisPeriod: notYetJoined, peopleInTheProgrammeDuringThePeriod: inProgramme } : {}),
+        byPersonMeans: `Who had at least one, with how many and on which days (the Director sees each on the person’s page), and who had none. Name them from here when asked who; never take names from shared writing for this.${noneNotActive.length ? ' Name a person in peopleWithNoneNotActiveNow with their status beside their name (“Victor Alvarez, paused”).' : ''}${notYetJoined.length ? ` joinedAfterThisPeriod joined after the period ended, so they were not in the programme yet: never list them as having gone without, say when they joined, and count “of ${inProgramme}” (peopleInTheProgrammeDuringThePeriod), not of peopleInCohort.` : ''}`,
       } : { byPersonNotListed: `More than ${MAX_NAMED_IN_COUNT} people: names are listed only for a smaller group (filter by coach, org or group).` }),
       caveats,
     },
@@ -1545,11 +1600,12 @@ export function countActivity(ctx: Ctx, args: { kind: string; cohort?: CohortSpe
       method: {
         data: ACTIVITY_DATA[kind],
         filters: cohort.filters,
-        people: `${plural(people, 'person', 'people')} with at least one, of ${cohort.people.length} in this group.`,
+        people: `${plural(people, 'person', 'people')} with at least one, of ${inProgramme} in this group${notYetJoined.length ? ` during this period (${notYetJoined.map((x) => `${x.name} joined ${fmtDay(x.joinedOn)}, after it`).join('; ')})` : ''}.`,
         dates: from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}. Months are in UTC.` : 'All dates. Months are in UTC.',
         notes: listed && cohort.people.length ? [
           ...(withSome.length ? [`By person: ${withSome.map((x) => `${x.name} ${x.days.length} (${dayList(x.days)})`).join('; ')}.`] : []),
-          ...(withNone.length ? [`None in this period: ${withNone.join(', ')}.`] : []),
+          ...(withNone.length ? [`None in this period: ${withNone.map(noneLabel).join(', ')}.`] : []),
+          ...(notYetJoined.length ? [`Not in the programme yet in this period: ${notYetJoined.map((x) => `${x.name} (joined ${fmtDay(x.joinedOn)})`).join(', ')}.`] : []),
         ] : [],
       },
       caveats,

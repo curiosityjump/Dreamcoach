@@ -200,7 +200,7 @@ test('person_overview: one dreamer’s sessions, groups, surveys and measures in
   const r = m(out);
   assert.deepEqual(r.person, { dreamerId: f.d[2], name: 'Xan Gammage', status: 'active', joinedOn: '2026-01-05', coachNow: 'Ana Cruz', orgs: ['Northside Fixture'] });
   assert.deepEqual(r.oneOnOnes, { completed: 0, inProgressNow: 0 });
-  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
+  assert.deepEqual(r.groups, [{ group: 'Dream Accelerator: Fixture cohort', facilitatorNow: 'Ana Cruz', sessionsRecordedInDreamCoach: 3, attended: 1, attendedSessions: [{ session: 'Finish line', on: '2026-05-01', rating: 8 }], missed: [{ session: 'Kick-off', on: '2026-03-01' }, { session: 'Midpoint', on: '2026-04-01' }], lastAttended: { session: 'Finish line', on: '2026-05-01', rating: 8 } }]);
   assert.deepEqual(r.lastTimeInASession, { on: '2026-05-01', kind: 'group session (Dream Accelerator: Fixture cohort, “Finish line”)' });
   assert.deepEqual(r.surveys.map((s: any) => [s.title, s.sentOn, s.open, s.answered, s.answeredOn]), [['Fixture: before', '2026-02-01', false, true, '2026-02-03'], ['Fixture: after', '2026-05-10', false, true, '2026-05-12']]);
   const sat = r.measures.find((x: any) => x.measure === 'satisfaction');

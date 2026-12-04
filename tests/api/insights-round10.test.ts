@@ -138,7 +138,7 @@ test('person_overview: CARE averages and single area ratings, the occasion with 
   assert.deepEqual([sat.occasions.oneOnOnes, sat.occasions.selfCheckIns], [4, 0]);
   assert.match(sat.occasions.words, /^all 4 one-on-ones: say “over 4 one-on-ones”/);
   const row = (what: string) => out.display!.table.rows.find((x) => x[0] === what)?.[1];
-  assert.equal(row('CARE average'), '2 values (1 one-on-one, 1 self check-in); one-on-one on 20 Mar 2026 rated only 3 of 4 areas, so it has no CARE average: first 6 (5 Mar 2026), latest 8 (5 May 2026), lowest 6, highest 8');
+  assert.equal(row('CARE average'), '2 CARE averages (from 1 one-on-one and 1 self check-in); one-on-one on 20 Mar 2026 rated only 3 of 4 areas, so it has no CARE average: first 6 (5 Mar 2026), latest 8 (5 May 2026), lowest 6, highest 8');
   assert.ok(out.display!.caveats.includes('One occasion has no CARE average because not all four areas were rated: a one-on-one (recorded by Ana Cruz) on 20 Mar 2026 rated only 3 of the 4 CARE areas (Contribution, Alignment, Relationships; not Energy). Their area ratings still count under each area.'));
   assert.doesNotMatch(r.words, /over N sessions and check-ins/);
   for (const s of PRIVATE_TEXT) assert.ok(!JSON.stringify(r).includes(s), s);

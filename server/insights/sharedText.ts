@@ -18,7 +18,7 @@ import * as groups from '../groups.ts';
 import { HttpError } from '../commands.ts';
 import { CATEGORY_META } from '../../shared/care.ts';
 import type { Dream, JournalEntry } from '../../shared/types.ts';
-import { STATUS_META, TIMEFRAME_META, type DreamStatus } from '../../shared/dreams.ts';
+import { AREA_META, STATUS_META, TIMEFRAME_META, type DreamStatus } from '../../shared/dreams.ts';
 import {
   AnalyticsError, FEW_N, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
   type CohortSpec, type Ctx, type Person, type ToolOutput,
@@ -283,6 +283,14 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       dreamTimelinesMean: 'Each dream’s timeline is the target month (or rough timeframe) the dreamer chose, as the dream page shows it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null.',
       writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, ...whenItHappened(w), text: w.text })), writingFound: writing.length,
       writingAndDreams: 'attachedToDream names the dream an entry was written on; notAttachedToADream entries are general (a reflection, or a note on a rating). When you list what someone wrote about one dream, label any general entry you include as general, not written on that dream.',
+      ...((() => {
+        // How many entries were written on each dream (in this period), so a list of "what they wrote on this dream" can be
+        // checked against the count: every entry, or the count with which are left out.
+        const per = new Map<string, { found: number; listed: number }>();
+        for (const w of writing) if (w.dream) { const e = per.get(w.dream) ?? { found: 0, listed: 0 }; e.found++; per.set(w.dream, e); }
+        for (const w of kept) if (w.dream) per.get(w.dream)!.listed++;
+        return per.size ? { entriesOnEachDream: { dreams: [...per.entries()].map(([dream, e]) => ({ dream: { text: clean(dream) }, entries: e.found, ...(e.listed < e.found ? { listedHere: e.listed } : {}) })), words: 'How many entries were written on each dream. When asked what someone wrote on a dream, quote every one of these entries, oldest first, or say how many there are and which you left out; never present part of the list as the whole.' } } : {};
+      })()),
       coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, caveats,
     },
     display: {
@@ -642,12 +650,12 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
       about: ABOUT_TEXT, kind: 'dream_timelines', today, cohort: cohort.label, peopleInCohort: cohort.people.length, ...(ranged ? { targetMonths: { from, to } } : {}),
       dreamsFound: picked.length, peopleWithADreamListed: new Set(picked.map((x) => x.p.dreamerId)).size,
       dreams: shown.map((x) => ({
-        name: x.p.name, dreamerId: x.p.dreamerId, ...(dreamerStatus.get(x.p.dreamerId) !== 'active' ? { dreamerStatus: dreamerStatus.get(x.p.dreamerId) } : {}), title: { text: clean(x.d.title) }, focus: x.d.isFocus, dreamStatus: x.d.status,
+        name: x.p.name, dreamerId: x.p.dreamerId, ...(dreamerStatus.get(x.p.dreamerId) !== 'active' ? { dreamerStatus: dreamerStatus.get(x.p.dreamerId) } : {}), title: { text: clean(x.d.title) }, focus: x.d.isFocus, dreamStatus: x.d.status, lifeArea: x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'none chosen',
         latestProgress: x.d.progress != null ? { value: x.d.progress, on: x.d.progressAt ? x.d.progressAt.slice(0, 10) : null } : 'no progress shared yet',
         timeline: x.t,
       })),
       ...(peopleWithNone.length ? { peopleWithNoSharedDream: peopleWithNone.map((p) => p.name) } : {}),
-      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached.',
+      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached. lifeArea is the life area the dreamer chose for the dream (Work & career, Learning & growth…): when you group dreams yourself (“job dreams”), say how you chose them (by lifeArea, or by what the titles say) and which dreams that leaves in or out.',
       caveats,
     },
     display: {
