@@ -317,7 +317,8 @@ test('r21q23: one_on_one_gaps by name gives no "past it now" count and no days-p
   const d = plainForPerson(out);
   // Round 24 (r24q23): the longest earlier gap is gone from this list too: beside "Days since" it picked out whoever was
   // past their own longest gap, a list of people to watch by another name.
-  assert.deepEqual(d.table!.columns, ['Dreamer', 'Status', 'Coach now', 'Last one-on-one', 'Days since', 'Own activity since']);
+  // Round 27 (r27q23): no "Own activity since" column either: lists of different lengths read as an engagement ranking.
+  assert.deepEqual(d.table!.columns, ['Dreamer', 'Status', 'Coach now', 'Last one-on-one', 'Days since']);
   assert.doesNotMatch(d.method.people, /past it now/);
   assert.equal(m(out).furthestPastTheirMedian, undefined);
   // Ordered by the gap, the usual-gap columns and count stay.

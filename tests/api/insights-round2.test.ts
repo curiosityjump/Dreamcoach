@@ -124,12 +124,12 @@ test('kpi_values: values on target by direction, the misses, and values recorded
   // 3, 6, 4, 4 against "at least 5": only 6 (1 May) meets it.
   assert.deepEqual(r.againstTarget, { target: 5, betterWhen: 'higher', valuesConsidered: 4, onTarget: 1, offTarget: 3, misses: [{ on: '2026-04-01', value: 3 }, { on: '2026-06-01', value: 4 }, { on: '2026-06-15', value: 4 }] });
   assert.deepEqual(r.values.map((v: any) => [v.on, v.onTarget, v.loggedBy]), [
-    ['2026-04-01', false, 'the owner'], ['2026-05-01', true, 'the owner'], ['2026-06-01', false, 'the owner'], ['2026-06-15', false, 'recorded in a KPI review by Dana Fixture'],
+    ['2026-04-01', false, 'the owner'], ['2026-05-01', true, 'the owner'], ['2026-06-01', false, 'the owner'], ['2026-06-15', false, 'recorded in a KPI review by you (the Director asking)'],
   ]);
   assert.deepEqual(out.display!.table.columns, ['Date', 'Value (calls)', 'On target', 'Logged']);
-  assert.deepEqual(out.display!.table.rows.at(-1), ['15 Jun 2026', 4, 'No', 'In a KPI review (Dana Fixture)']);
+  assert.deepEqual(out.display!.table.rows.at(-1), ['15 Jun 2026', 4, 'No', 'In a KPI review (you)']);
   assert.ok(out.display!.method.notes.includes('1 of 4 values met the target of 5 calls (at or above); missed: 1 Apr 2026 (3), 1 Jun 2026 (4), 15 Jun 2026 (4). Periods with no value logged are not counted either way.'));
-  assert.match(out.display!.caveats.join(' '), /Not all of these were logged by Ben Diaz: 15 Jun 2026 \(4\) was recorded in a KPI review by Dana Fixture\./);
+  assert.match(out.display!.caveats.join(' '), /Not all of these were logged by Ben Diaz: 15 Jun 2026 \(4\) was recorded in a KPI review by you\./);
   // Lower is better: 5, 4, 6 against "at most 3": none on target.
   assert.deepEqual(m(run(ctx, 'kpi_values', { kpi_id: daysKpi })).againstTarget.onTarget, 0);
   // From 1 May: 6, 4, 4.

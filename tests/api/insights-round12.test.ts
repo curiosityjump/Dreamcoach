@@ -204,8 +204,8 @@ test('kpi_values and kpi_reviews: the run at or above target, own values and wit
   const r = m(out).runAtOrBeyondTarget;
   assert.deepEqual(r.upToTheLatestValue, { endingAt: '2026-11-11', values: 5, from: '2026-10-14', to: '2026-11-11', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 4, from: '2026-10-14', to: '2026-11-11' }, brokenBy: { on: '2026-10-07', value: 5 }, ownValuesBeforeThisRunThatMetTheTarget: 'none' });
   assert.deepEqual(r.upToEachCompletedReview, [{ reviewId: ids.review, reviewCompletedOn: '2026-11-04', ...upToReview }]);
-  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the latest value: 5 values in a row at or above the target, 14 Oct 2026 to 11 Nov 2026 (1 of them recorded in a KPI review; 4 values in a row counting the owner’s own values only); before that, 5 on 7 Oct 2026 missed it.'));
-  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the KPI review of 4 Nov 2026: 4 values in a row at or above the target, 14 Oct 2026 to 4 Nov 2026 (1 of them recorded in a KPI review; 3 values in a row counting the owner’s own values only); before that, 5 on 7 Oct 2026 missed it.'));
+  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the latest value: 5 values in a row at or above the target, 14 Oct 2026 to 11 Nov 2026 (1 of them recorded in a KPI review); before that, 5 on 7 Oct 2026 missed it.'));
+  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the KPI review of 4 Nov 2026: 4 values in a row at or above the target, 14 Oct 2026 to 4 Nov 2026 (1 of them recorded in a KPI review); before that, 5 on 7 Oct 2026 missed it.'));
   // A run that has just been broken; the first value missing; a lower-is-better target.
   const met = (v: number) => v >= 6;
   const e = (day: string, value: number, fromReview = false) => ({ value, at: at(day), fromReview });
@@ -213,6 +213,11 @@ test('kpi_values and kpi_reviews: the run at or above target, own values and wit
   assert.deepEqual(a.targetRun([e('2026-01-01', 7), e('2026-01-08', 8)], met, at('2026-02-01'))!.brokenBy, 'no earlier value: the run starts with the first value logged');
   // A review value that missed is skipped when only the owner's own values count.
   assert.deepEqual(a.targetRun([e('2026-01-01', 7), e('2026-01-08', 5, true), e('2026-01-15', 6)], met, at('2026-02-01'))!.ownValuesOnly, { values: 2, from: '2026-01-01', to: '2026-01-15' });
+  // Round 27 (r27q04): the run shown to a person, and the words to the model, give no second run that leaves the
+  // review's value out: a value recorded in a KPI review is a valid value for its week.
+  assert.ok(!out.display!.method.notes.some((n: string) => /counting the owner’s own values only/.test(n)));
+  assert.match(r.words, /a value recorded in a KPI review is a valid value for its week or month, so give the run as values/);
+  assert.match(r.words, /never give a second, shorter run that leaves the review’s value out/);
   assert.equal(JSON.stringify(m(run(ctx, 'kpi_reviews', { review_id: ids.review }))).includes('R12-PRIVATE-REVIEW-NOTE'), false);
   assert.match(SYSTEM_PROMPT, /a written claim about a run.*how many of the owner's own logged values in a row.*Do not apply that verdict to other text/);
   plainForPerson(out);

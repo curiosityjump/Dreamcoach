@@ -95,9 +95,9 @@ test('coach_activity: each group session run, as N of M members with the members
   const ana = m(out).coaches[0];
   // Five members (Zed, Yara, Xan, Wilhelmina, Ben Diaz); Vee only applied, so she is not a member who was not there.
   assert.deepEqual(ana.groupSessionsRunInPeriod, [
-    { group: 'Dream Accelerator: Fixture cohort', session: 'Kick-off', on: '2026-03-01', came: 2, ofMembers: 5, membersThere: 2, membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro', 'Xan Gammage'], attendance: '2 of 5 members (Ben Diaz, Wilhelmina Deltoro, Xan Gammage not there)' },
-    { group: 'Dream Accelerator: Fixture cohort', session: 'Midpoint', on: '2026-04-01', came: 0, ofMembers: 5, membersThere: 0, membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro', 'Xan Gammage', 'Yara Betancourt', 'Zed Alphason'], attendance: '0 of 5 members (Ben Diaz, Wilhelmina Deltoro, Xan Gammage, Yara Betancourt, Zed Alphason not there)' },
-    { group: 'Dream Accelerator: Fixture cohort', session: 'Finish line', on: '2026-05-01', came: 3, ofMembers: 5, membersThere: 3, membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro'], attendance: '3 of 5 members (Ben Diaz, Wilhelmina Deltoro not there)' },
+    { group: 'Dream Accelerator: Fixture cohort', session: 'Kick-off', on: '2026-03-01', came: 2, recordedLengthMinutes: 60, ofMembers: 5, membersThere: 2, membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro', 'Xan Gammage'], attendance: '2 of 5 members (Ben Diaz, Wilhelmina Deltoro, Xan Gammage not there)' },
+    { group: 'Dream Accelerator: Fixture cohort', session: 'Midpoint', on: '2026-04-01', came: 0, recordedLengthMinutes: 60, ofMembers: 5, membersThere: 0, membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro', 'Xan Gammage', 'Yara Betancourt', 'Zed Alphason'], attendance: '0 of 5 members (Ben Diaz, Wilhelmina Deltoro, Xan Gammage, Yara Betancourt, Zed Alphason not there)' },
+    { group: 'Dream Accelerator: Fixture cohort', session: 'Finish line', on: '2026-05-01', came: 3, recordedLengthMinutes: 60, ofMembers: 5, membersThere: 3, membersNotThere: ['Ben Diaz', 'Wilhelmina Deltoro'], attendance: '3 of 5 members (Ben Diaz, Wilhelmina Deltoro not there)' },
   ]);
   assert.equal(ana.groupAttendees, 5);
   assert.ok(out.display!.caveats.includes('Group sessions run in this period, with attendance: Ana Cruz: Dream Accelerator: Fixture cohort, “Kick-off” (1 Mar 2026): 2 of 5 members (Ben Diaz, Wilhelmina Deltoro, Xan Gammage not there); Dream Accelerator: Fixture cohort, “Midpoint” (1 Apr 2026): 0 of 5 members (Ben Diaz, Wilhelmina Deltoro, Xan Gammage, Yara Betancourt, Zed Alphason not there); Dream Accelerator: Fixture cohort, “Finish line” (1 May 2026): 3 of 5 members (Ben Diaz, Wilhelmina Deltoro not there). Members are the group’s members now.'));
@@ -212,6 +212,8 @@ test('person_overview: every session rating in a group, and a group applied to b
   assert.deepEqual(vee.groups, []);
   assert.deepEqual(vee.groupApplications, [{
     group: 'Dream Accelerator: Fixture cohort', status: 'applied, waiting to be let in (not a member yet)', appliedOn: '2026-02-11',
+    // Round 27 (r27q19): whose decision letting her in is, by name.
+    facilitator: 'Ana Cruz', whoDecides: 'Letting Vee Epsilonas in is Ana Cruz’s decision, as the group’s facilitator.',
     groupNow: { members: ['Ben Diaz', 'Wilhelmina Deltoro', 'Xan Gammage', 'Yara Betancourt', 'Zed Alphason'], now: 'a session is in progress now', sessionLiveNow: [{ session: 'Spring 1', startedOn: '2026-12-03', letInSoFar: 0 }] },
     applicationNote: { writtenBy: 'Vee Epsilonas', writtenOn: '2026-02-11', note: { text: 'APPLICATION-NOTE-FROM-VEE' } },
   }]);

@@ -275,7 +275,9 @@ test('r23q20, r23q24: a measure back where it started in the period; writing lab
 test('r23q23: a note written later on a one-on-one is not "since" it; no usual-gap note when the table has no such column', () => {
   const out = run(ctx, 'one_on_one_gaps', { order: 'name', coach_id: f.coach2 });
   const r = m(out);
-  const e = r.people.find((p: any) => p.name === 'R23 Energy');
+  // Round 27 (r27q23): the list by name carries no activity since; the list by gap does, with the same rule.
+  const e = m(run(ctx, 'one_on_one_gaps', { coach_id: f.coach2 })).people.find((p: any) => p.name === 'R23 Energy');
+  assert.equal(r.people.find((p: any) => p.name === 'R23 Energy').everythingOfTheirOwnSince, undefined);
   // Last one-on-one 29 Nov. The note on its rating, written 30 Nov, belongs to it; the 1 Dec entry is the only thing since.
   assert.equal(e.lastOneOnOneOn, '2026-11-29');
   assert.deepEqual(e.everythingOfTheirOwnSince.checkInsAndWrittenEntries, { count: 1, list: [{ on: '2026-12-01', kind: 'reflection' }] });

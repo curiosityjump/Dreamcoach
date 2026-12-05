@@ -240,7 +240,8 @@ test('r18q21: the small-numbers caveat for one coach says what it is about', () 
 });
 
 test('r18q22: everything of a person’s own since their last one-on-one, complete, group sessions included', () => {
-  const out = run(ctx, 'one_on_one_gaps', { order: 'name' });
+  // Round 27 (r27q23): the list by name (drop-out questions) no longer carries it; the list by gap does.
+  const out = run(ctx, 'one_on_one_gaps', {});
   const zed = m(out).people.find((x: any) => x.name === 'Zed Alphason');
   // Zed's last completed one-on-one is 5 May (the 1 Jun one is still in progress). Since then: the "Fixture: after"
   // survey (answered 11 May) and the R18 circle session (20 Jun); no check-in or written entry after 5 May.

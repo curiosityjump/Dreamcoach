@@ -37,6 +37,7 @@ const TEXT: Rewrite[] = [
   [/: do not say “the [a-z]+ is not over” about them\./g, '.'],
   [/ \(that month has passed: say “target month passed”, never overdue or late\)/g, ' (target month passed)'],
   [/; say so plainly, by name, and do not tie it to the caveat about what people chose to share\./g, '.'],
+  [/, so do not say anything about “since then” or “most recent” from this look-up alone\./g, '; those are not part of this result.'],
 ];
 
 /** Error messages from an analysis that was asked for something it cannot do. */

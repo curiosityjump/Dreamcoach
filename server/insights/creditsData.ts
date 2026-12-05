@@ -121,6 +121,31 @@ export function notCountedAfterLeaving(enrollments: { programId: number; status:
   };
 }
 
+/**
+ * The most a programme can still add from its months, by the ledger's own rules (round 27, r27q22): credits earned
+ * from months so far, plus CREDITS_PER_MONTH for each month still in progress or to come, within the
+ * CREDIT_CAP_PER_PROGRAM cap on months earned. So "can he still reach the full 2,000" is the server's figure, never
+ * the model's sum. Null when no month can still be earned (credits off, left, or the programme's months are over).
+ */
+export function mostStillEarnable(months: LedgerMonth[], fromMonths: number) {
+  const capUsed = months.filter((m) => m.state === 'earned' || m.state === 'earned_late' || m.state === 'capped').reduce((n, m) => n + m.amount, 0);
+  const open = months.filter((m) => m.state === 'in_progress' || m.state === 'upcoming');
+  if (!open.length) return null;
+  const canAdd = Math.max(0, Math.min(CREDIT_CAP_PER_PROGRAM - capUsed, open.length * CREDITS_PER_MONTH));
+  const most = fromMonths + canAdd;
+  const notCounted = months.filter((m) => m.state === 'missed');
+  const reaches = capUsed + canAdd >= CREDIT_CAP_PER_PROGRAM;
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  return {
+    earnedFromMonthsSoFar: fromMonths, monthsStillOpen: open.map((m) => m.month), canStillAdd: canAdd, mostFromMonths: most, canReachTheFullCap: reaches,
+    words: `At most ${fmt(most)} of the ${fmt(CREDIT_CAP_PER_PROGRAM)} can be earned from this programme’s months: ${fmt(fromMonths)} earned so far${notCounted.length ? `; ${listWords(notCounted.map((m) => fmtMonth(m.month, true)))} ${notCounted.length === 1 ? 'was' : 'were'} not counted` : ''}; ${listWords(open.map((m) => fmtMonth(m.month, true)))} can each add ${CREDITS_PER_MONTH} if counted${reaches ? `, which would reach the ${fmt(CREDIT_CAP_PER_PROGRAM)}` : `, so the full ${fmt(CREDIT_CAP_PER_PROGRAM)} cannot be reached from months alone`}. Credits the Director adds by hand are separate from this.`,
+  };
+}
+
+/** The month in progress so far, for one person's line about credits held up by a survey (round 27, r27q13). */
+export const soFarInWords = (month: string, t: { oneOnOnes: number; groupSessionsOrEvents: number; surveysStillUnanswered: string[] }) =>
+  `so far in ${month}: ${t.oneOnOnes ? plural(t.oneOnOnes, 'one-on-one') : 'no one-on-one'}, ${t.groupSessionsOrEvents ? plural(t.groupSessionsOrEvents, 'group session or event', 'group sessions or events') : 'no group session or event'}${t.surveysStillUnanswered.length ? `, and ${listWords(t.surveysStillUnanswered)} still unanswered` : ''}`;
+
 function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: number | null, withMonths: boolean) {
   const buckets = d.ledger.buckets.filter((b) => programId == null || b.programId === programId);
   const enrollments = d.enrollments.filter((e) => programId == null || e.programId === programId);
@@ -129,6 +154,8 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
   return {
     name: r.name, dreamerId: r.dreamerId,
     creditStanding: standing.words,
+    // Round 27 (r27q21): credits off means an unanswered survey that counts for Dream Credits has cost them nothing.
+    ...(!r.creditsOn && !r.dropped ? { surveysAndCredits: `Credits are ${r.everOn ? 'turned off' : 'not on'} for ${r.name}, so no unanswered survey has cost them any Dream Credits${r.everOn ? ' since then' : ''}. When surveys are part of the question, say so plainly.` } : {}),
     ...(r.dropped ? { dropped: true, droppedWords: `Dropped from ${r.program?.name ?? 'their programme'}${r.dropReason ? ` (${DROP_REASON_LABEL[r.dropReason]})` : ''}` } : {}),
     programmeHistory: enrollments.map((e) => ({
       programme: e.programName, status: e.status === 'enrolled' ? 'in the programme' : e.status, startedOn: e.startedOn, ...(e.endedOn ? { endedOn: e.endedOn } : {}),
@@ -146,6 +173,7 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     byProgramme: buckets.map((b) => ({
       programme: b.programName, usableUntil: b.expiresOn, ...(b.isExpired ? { expired: true } : {}), earned: b.earned, fromMonths: b.accrued, byHand: b.adjusted,
       availableNow: b.available, held: b.held, approved: b.used, forfeited: b.forfeited, expiredUnused: b.expired, unused: b.unused,
+      ...((x) => (x ? { mostStillEarnable: x } : {}))(r.creditsOn && !r.dropped ? mostStillEarnable(b.months, b.accrued) : null),
       expirySignal: b.expiry.level === 'none' ? 'none' : `${b.expiry.level === 'urgent' ? 'urgent' : 'soon'}: ${b.unused} unused, ${plural(b.expiry.monthsLeft, 'month')} left including this one, ${plural(b.expiry.monthsNeeded, 'month')} of requests at ${MONTHLY_WITHDRAWAL_LIMIT} a month to use it`,
       ...(withMonths ? { months: b.months.map(monthRow) } : { monthCounts: monthCounts({ ...d.ledger, buckets: [b] }) }),
     })),
@@ -206,10 +234,13 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     expiringUrgent: urgent.map((r) => ({ name: r.name, usableUntil: r.expiresOn })), expiringSoon: soon.map((r) => ({ name: r.name, usableUntil: r.expiresOn })),
     surveysHoldingUpCredits: blocked.map((r) => ({ name: r.name, surveys: detailOf(r).ledger.blockingSurveys.map((s) => s.title) })),
     ...(() => {
-      const byPerson = people.flatMap((p) => (p.notEarnedOnlyBecauseOfASurvey ? [{ name: p.name, ...p.notEarnedOnlyBecauseOfASurvey }] : []));
+      // Round 27 (r27q13): for anyone whose survey is still unanswered, what the month in progress has so far, in the same line.
+      const monthNow = fmtMonth(monthOfInstant(now), true);
+      const soFar = (p: (typeof people)[number]) => (p.thisMonth ? soFarInWords(monthNow, p.thisMonth) : null);
+      const byPerson = people.flatMap((p) => (p.notEarnedOnlyBecauseOfASurvey ? [{ name: p.name, ...p.notEarnedOnlyBecauseOfASurvey, ...(p.notEarnedOnlyBecauseOfASurvey.surveyStillUnansweredToday && soFar(p) ? { soFarThisMonth: soFar(p)! } : {}) }] : []));
       if (!byPerson.length) return {};
       const open = byPerson.filter((x) => x.surveyStillUnansweredToday); const past = byPerson.filter((x) => !x.surveyStillUnansweredToday);
-      const each = (x: (typeof byPerson)[number]) => `${x.name}: ${plural(x.monthCount, 'month')} (${x.months.map((m) => fmtMonth(m, true)).join(', ')}), ${x.credits.toLocaleString('en-US')} credits ${x.surveyStillUnansweredToday ? 'not counted so far' : 'not counted'}, ${x.surveyStillUnansweredToday ? `${listWords(x.stillUnanswered!)} still unanswered${x.recoverableIfAnsweredNow?.months.length ? `; if answered now, ${listWords(x.recoverableIfAnsweredNow.months.map((m) => fmtMonth(m, true)))} would still be counted (${x.recoverableIfAnsweredNow.credits.toLocaleString('en-US')} credits), so ${x.goneForGood!.toLocaleString('en-US')} are gone for good` : ''}` : `the survey answered since${x.laterMonthsCountedAfterALateSurvey ? `, and ${plural(x.laterMonthsCountedAfterALateSurvey.length, 'later month')} counted after the late survey` : ''}`}`;
+      const each = (x: (typeof byPerson)[number]) => `${x.name}: ${plural(x.monthCount, 'month')} (${x.months.map((m) => fmtMonth(m, true)).join(', ')}), ${x.credits.toLocaleString('en-US')} credits ${x.surveyStillUnansweredToday ? 'not counted so far' : 'not counted'}, ${x.surveyStillUnansweredToday ? `${listWords(x.stillUnanswered!)} still unanswered${x.recoverableIfAnsweredNow?.months.length ? `; if answered now, ${listWords(x.recoverableIfAnsweredNow.months.map((m) => fmtMonth(m, true)))} would still be counted (${x.recoverableIfAnsweredNow.credits.toLocaleString('en-US')} credits), so ${x.goneForGood!.toLocaleString('en-US')} are gone for good` : ''}${'soFarThisMonth' in x && x.soFarThisMonth ? `; ${x.soFarThisMonth}` : ''}` : `the survey answered since${x.laterMonthsCountedAfterALateSurvey ? `, and ${plural(x.laterMonthsCountedAfterALateSurvey.length, 'later month')} counted after the late survey` : ''}`}`;
       const anyRecoverable = byPerson.some((x) => x.recoverableIfAnsweredNow?.months.length);
       return {
         creditsNotEarnedOnlyBecauseOfASurvey: {
@@ -217,7 +248,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
           ...(open.length && past.length ? { surveyStillUnanswered: { people: open.length, credits: open.reduce((n, x) => n + x.credits, 0) }, surveyAnsweredSince: { people: past.length, credits: past.reduce((n, x) => n + x.credits, 0) } } : {}),
           byPerson,
           words: `Months not counted only because a Dream Credits survey was unanswered at the month’s end (they had a one-on-one and a session or event), at ${CREDITS_PER_MONTH} credits a month: ${byPerson.map(each).join('; ')}. In all, ${byPerson.reduce((n, x) => n + x.credits, 0).toLocaleString('en-US')} credits for ${plural(byPerson.length, 'person', 'people')}${open.length && past.length ? ` (${open.reduce((n, x) => n + x.credits, 0).toLocaleString('en-US')} for the ${plural(open.length, 'person', 'people')} whose survey is still unanswered, ${past.reduce((n, x) => n + x.credits, 0).toLocaleString('en-US')} for those who have answered since)` : ''}.${anyRecoverable ? ' The rule that a late survey answer still counts the latest month it held up is for the Director’s information only: dreamers are not told it.' : ''}`,
-          ...(open.length ? { howToWordIt: 'For a survey still unanswered by the person, say the credits are “not counted so far”, never “lost” or “losing” (not in the opening line either): give recoverableIfAnsweredNow (the month that would still count if they answered now) and goneForGood separately, and say the late-survey rule is the Director’s information only.' } : {}),
+          ...(open.length ? { howToWordIt: 'For a survey still unanswered by the person, say the credits are “not counted so far”, never “lost” or “losing” (not in the opening line either): give recoverableIfAnsweredNow (the month that would still count if they answered now) and goneForGood separately, and say the late-survey rule is the Director’s information only. Give each such person’s soFarThisMonth with them (0 included: “so far in Dec 2026: no one-on-one, no group session or event”). For someone who has answered since, say “not counted” for those months, never “lost” or “losses”, and never head them as losses.' } : {}),
         },
       };
     })(),

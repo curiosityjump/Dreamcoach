@@ -141,7 +141,14 @@ function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, 
 /** What journalOf adds about when the thing written about happened, for a result. */
 const whenItHappened = (w: Written) => ({ ...(w.onAOneOnOne ? { onAOneOnOne: w.onAOneOnOne } : {}), ...(w.progressUpdate ? { progressUpdate: w.progressUpdate } : {}), ...(w.actionCompletedEarlier ? { actionCompletedEarlier: w.actionCompletedEarlier } : {}) });
 
-export interface SharedWritingArgs { cohort?: CohortSpec; from?: string | null; to?: string | null; writtenBy?: 'dreamer' | 'anyone'; search?: string | string[] | null }
+export interface SharedWritingArgs { cohort?: CohortSpec; from?: string | null; to?: string | null; writtenBy?: 'dreamer' | 'anyone'; search?: string | string[] | null; sensitiveTheme?: boolean | null }
+
+/**
+ * Search words that make a search one on a sensitive subject (illness, absence, leaving, money worries), whether or not
+ * the model said so (round 27, r27q23): the results panel then names and quotes nobody under it.
+ */
+const SENSITIVE_WORDS = /^(sick|ill|illness|ill-?health|unwell|poorly|hospital|doctor|surgery|off work|time off|absen|leave|leaving|quit|drop|dropping|give up|giving up|money|debt|broke|bills?|rent)/i;
+export const isSensitiveSearch = (terms: string[], flag?: boolean | null) => !!terms.length && (!!flag || terms.some((t) => SENSITIVE_WORDS.test(t)));
 
 /** Groups up to this size have the people who shared nothing named; above it, counted. */
 export const MAX_NAMED_SILENT = 12;
@@ -202,12 +209,26 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   })() : null;
   const afterCaveat = after ? `Only entries up to ${fmtDay(after.readUpTo)} were read. ${after.entriesSharedAfterThisPeriod ? `${plural(after.entriesSharedAfterThisPeriod, 'entry', 'entries')} ${after.entriesSharedAfterThisPeriod === 1 ? 'was' : 'were'} shared after that (the newest on ${fmtDay(after.newestSharedEntryOn!)}), so do not say anything about “since then” or “most recent” from this look-up alone.` : `Nothing was shared between then and today (${fmtDay(after.today)}).`}` : null;
   const leftOutCaveat = leftOutRange ? `${plural(leftOut, 'entry', 'entries')} more ${leftOut === 1 ? 'is' : 'are'} not included here (written ${fmtDay(leftOutRange.from)}${leftOutRange.to !== leftOutRange.from ? ` to ${fmtDay(leftOutRange.to)}` : ''}), to keep this to a readable size. A look-up for those dates reads them.` : null;
+  // Round 27 (r27q23): a search on a sensitive subject lists nobody by name in the results panel (the model still reads
+  // the entries, to say whether any is about the subject).
+  const sensitive = isSensitiveSearch(terms, args.sensitiveTheme);
+  // Round 27 (r27q18): other writing in the same dates that this search does not read: group sessions with poll answers
+  // or wrap-up comments, each with the look-up that reads them, so a theme question can read them too or say they exist.
+  const otherWriting = terms.length ? (ctx.db.prepare(`SELECT s.id AS sessionId, s.title, s.started_at AS at, g.id AS groupId, g.name AS grp,
+      (SELECT COUNT(*) FROM group_poll_answers a WHERE a.session_id = s.id) AS pollAnswers,
+      (SELECT COUNT(*) FROM group_session_attendees t WHERE t.session_id = s.id AND t.status = 'approved' AND TRIM(t.rating_comment) <> '') AS wrapUpComments
+      FROM group_sessions s JOIN groups g ON g.id = s.group_id WHERE g.is_demo = ? AND s.started_at >= ? AND s.started_at <= ? ORDER BY s.started_at, s.id`)
+    .all(ctx.viewer.isDemo ? 1 : 0, from ? dayStart(from) : '0000', to ? dayEnd(to) : '9999') as { sessionId: number; title: string; at: string; groupId: number; grp: string; pollAnswers: number; wrapUpComments: number }[])
+    .filter((x) => x.pollAnswers || x.wrapUpComments).slice(0, 20) : [];
+  const otherWritingWords = otherWriting.length ? `Group sessions in these dates also hold poll answers or wrap-up comments, which this search did not read: ${otherWriting.map((x) => `${x.grp}, ${x.title || 'Session'} (${fmtDay(x.at.slice(0, 10))}): ${[x.pollAnswers ? plural(x.pollAnswers, 'poll answer') : '', x.wrapUpComments ? plural(x.wrapUpComments, 'wrap-up comment') : ''].filter(Boolean).join(', ')}`).join('; ')}.` : null;
   const caveats = [
     ...cohort.notes,
     ...(!cohort.people.length ? ['Nobody matches these filters.'] : []),
     ...(cohort.people.length && !all.length ? [`Nobody in this group shared anything in writing${from || to ? ' in this period' : ''}${terms.length ? ` that mentions ${terms.length > 1 ? 'any of ' : ''}${quoted}` : ''}.`] : []),
+    ...(sensitive && all.length ? [`${plural(all.length, 'entry', 'entries')} by ${plural(writers, 'person', 'people')} matched a search word. Entries found by a search on a sensitive subject are not listed by name here, so nobody is singled out under it; Ask the data still reads them to tell whether any is about the subject.`] : []),
+    ...(otherWritingWords ? [otherWritingWords] : []),
     ...(terms.length ? [`This is a word search (${quoted}, each at the start of a word). Writing on the same theme in other words is not found, so ${plural(writers, 'person', 'people')} is how many mentioned these words, not how many wrote about the theme. ${plural(writersAny, 'person', 'people')} shared ${everything.length === 1 ? 'an entry' : `${everything.length} entries`} in all in this period; to be sure of a theme, read them without a search (in shorter periods if they do not fit) or search more words.`] : []),
-    ...smallNote(writers),
+    ...(sensitive ? [] : smallNote(writers)),
     ...(leftOutCaveat ? [leftOutCaveat] : []),
     ...(afterCaveat ? [afterCaveat] : []),
     ...(silentWords && everything.length ? [silentWords] : []),
@@ -223,6 +244,8 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
         : { peopleWhoShared: writers, entriesFound: all.length }),
       // Said whether or not there was a word search: a “nobody wrote X” covers these entries only.
       ...(terms.length ? {} : { searchedSources: SEARCHED_SOURCES }),
+      ...(otherWriting.length ? { otherWrittenSourcesInTheseDates: { sessions: otherWriting.map((x) => ({ group: x.grp, groupId: x.groupId, session: x.title || 'Session', sessionId: x.sessionId, on: x.at.slice(0, 10), pollAnswers: x.pollAnswers, wrapUpComments: x.wrapUpComments })), words: 'Group sessions in these dates with poll answers or wrap-up comments, which this search does not read. For a theme question (“is anyone mentioning X”), read them with group_session_feedback (group_id, session_id) before answering, and report any answer or comment on the theme: an anonymous poll’s answers as counts only, never with names (“one person answered “tired” in the Circle 5 poll on 20 Nov”). If you do not read them, say they exist and were not read.' } } : {}),
+      ...(sensitive && terms.length ? { sensitiveSearch: 'This is a search on a sensitive subject: the results panel lists no names or quotes. In the answer, name or quote a person only when their entry is about the subject itself; an entry that matched a word by accident (“Booked the time off”) is said as a count (“1 entry matched “time off” and is not about being ill”), never with the person’s name.' } : {}),
       notCovered: ['survey free-text answers', 'group session poll answers (anonymous polls give unnamed answers)', 'wrap-up rating comments at group sessions', 'group application notes (read with groups_overview for people still waiting to join, and person_overview for one person)', 'coaches’ one-on-one notes'],
       notCoveredWords: 'A “nobody wrote about X” statement covers only the written entries read here: say so in the same sentence (“in their shared journal-type writing, nobody…”), and name what was not looked at once: every item in notCovered that no other look-up in this answer read (group application notes and coaches’ one-on-one notes included), even when you read some of the others (survey answers, polls, rating comments) with other look-ups. For what applicants or one person wrote when applying to a group, use groups_overview or person_overview, which give the note as their own words. For a wellbeing theme (tired, sleep, stress), group session polls are read with the group session look-ups; an anonymous poll answer is one unnamed answer.',
       ...(silent.length ? { sharedNothingInLeavingOrAbsenceAnswers: 'In an answer about leaving, dropping out, staying to the end, absence or sickness, do not name only the people who shared nothing in writing (that singles them out): give it as a count (“2 of the 10 shared nothing in writing”) or not at all.' } : {}),
@@ -235,7 +258,9 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
     },
     display: {
       title: `What people shared: ${cohort.label}`,
-      table: { columns: ['Dreamer', 'Date', 'What', 'Shared text'], rows: kept.map((w) => [w.who, fmtDay(w.on), `${w.about ? `${w.kind} · ${w.about}` : w.kind}${w.onAOneOnOne ? ` (on the ${fmtDay(w.onAOneOnOne.sessionOn)} one-on-one)` : ''}`, w.text]) },
+      table: sensitive
+        ? { columns: ['Search word', 'Entries that mention it'], rows: terms.map((t) => [t, all.filter((w) => w.matched?.includes(t)).length]) }
+        : { columns: ['Dreamer', 'Date', 'What', 'Shared text'], rows: kept.map((w) => [w.who, fmtDay(w.on), `${w.about ? `${w.kind} · ${w.about}` : w.kind}${w.onAOneOnOne ? ` (on the ${fmtDay(w.onAOneOnOne.sessionOn)} one-on-one)` : ''}`, w.text]) },
       chart: null,
       method: {
         data: `Written entries as they appear to staff on each dreamer’s page: reflections, check-in reflections, notes on ratings and dream progress, milestones${writtenBy === 'anyone' ? ', and notes coaches added' : ' (written by the dreamer)'}. ${PRIVATE_LINE}`,
@@ -698,7 +723,8 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       },
       chart: null,
       method: {
-        data: 'Wrap-up ratings and the comments left with them, written poll answers, and how each choice or scale poll was answered (every option, with who chose it), as the session page shows them to a Director.',
+        // Round 27 (r27q11): the note says what the table shows: names only for polls where they are shown.
+        data: ((anyHidden, anyNamed) => `Wrap-up ratings and the comments left with them, written poll answers, and how each choice or scale poll was answered (${anyHidden ? `every option with its count; ${anyNamed ? 'who chose each option is shown only for polls the room was not told were anonymous, and ' : ''}names are left out for polls the room was told were anonymous (the session page shows them to a Director)` : 'every option, with who chose it'}), as the session page shows them to a Director.`)(polls.some((p) => hideNames(p.session, p.poll)) || kept.some((k) => k.kind === 'poll answer' && hideNames(k.session, k.prompt)), polls.some((p) => !hideNames(p.session, p.poll))),
         filters: [realmLine(ctx), `Group: ${g.name}`],
         people: 'Everyone let in to these sessions who rated, commented or answered a poll.',
         dates: picked.length ? `${plural(picked.length, 'session')} from ${fmtDay(picked[0]!.day)} to ${picked.some((s) => s.live) ? `today (${fmtDay(g.finish)}; a session is still in progress)` : fmtDay(picked[picked.length - 1]!.day)}.` : 'No sessions.',

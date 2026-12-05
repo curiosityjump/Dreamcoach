@@ -145,10 +145,11 @@ test('r24q08: kpi_reviews sets the app’s weekly count beside the value logged 
   // From Sat 14 Nov (the day after the review) to Sat 5 Dec: weeks of 9, 16, 23 and 30 Nov. Ben ran one-on-ones on
   // 18 Nov and 1 Dec. Logged after the review: 5 (20 Nov, week of 16 Nov), 6 (27 Nov, week of 23 Nov), 4 (4 Dec, week of 30 Nov).
   // Round 26 (r26q07): each logged value keeps the day it was logged; the week is only the week it was logged in.
-  assert.deepEqual(c.byWeek, [{ weekStarting: '2026-11-09', oneOnOnes: 0 }, { weekStarting: '2026-11-16', oneOnOnes: 1, loggedInThatWeek: { value: 5, on: '2026-11-20' } }, { weekStarting: '2026-11-23', oneOnOnes: 0, loggedInThatWeek: { value: 6, on: '2026-11-27' } }, { weekStarting: '2026-11-30', oneOnOnes: 1, loggedInThatWeek: { value: 4, on: '2026-12-04' } }]);
+  // Round 27 (r27q06): the first week is counted from 14 Nov, the day after the review, and named by those days.
+  assert.deepEqual(c.byWeek, [{ weekStarting: '2026-11-09', countedFrom: '2026-11-14', oneOnOnes: 0 }, { weekStarting: '2026-11-16', oneOnOnes: 1, loggedInThatWeek: { value: 5, on: '2026-11-20' } }, { weekStarting: '2026-11-23', oneOnOnes: 0, loggedInThatWeek: { value: 6, on: '2026-11-27' } }, { weekStarting: '2026-11-30', oneOnOnes: 1, loggedInThatWeek: { value: 4, on: '2026-12-04' } }]);
   assert.equal(c.oneOnOnesRunByThem, 2);
   assert.equal(c.differsFromLogged.words, 'Ben Diaz’s logged values may count sessions that are not recorded in Dream Coach (held but not entered in the app); the app shows only what was recorded here, so its count is set beside the logged values, not used to correct them.');
-  assert.equal(c.words, `In the app, from 14 Nov 2026 to 5 Dec 2026: 2 one-on-ones run by Ben Diaz (week of 9 Nov 2026: 0; week of 16 Nov 2026: 1 in the app; logged on 20 Nov 2026, in that week: 5; week of 23 Nov 2026: 0 in the app; logged on 27 Nov 2026, in that week: 6; week of 30 Nov 2026: 1 in the app; logged on 4 Dec 2026, in that week: 4). ${c.differsFromLogged.words} The app records only the day a value was logged, not which week it counts: each logged value is set beside the week it was logged in.`);
+  assert.equal(c.words, `In the app, from 14 Nov 2026 to 5 Dec 2026: 2 one-on-ones run by Ben Diaz (14 Nov 2026 to 15 Nov 2026: 0; week of 16 Nov 2026: 1 in the app; logged on 20 Nov 2026, in that week: 5; week of 23 Nov 2026: 0 in the app; logged on 27 Nov 2026, in that week: 6; week of 30 Nov 2026: 1 in the app; logged on 4 Dec 2026, in that week: 4). ${c.differsFromLogged.words} The app records only the day a value was logged, not which week it counts: each logged value is set beside the week it was logged in.`);
   // Private notes: never read, and brought up only when the question asks.
   assert.ok(!JSON.stringify(out).includes('R24-PRIVATE-REVIEW-NOTE'));
   assert.match(r.privateNotesMeans, /only when the question asks about them/);
@@ -275,7 +276,8 @@ test('r24q23: one_on_one_gaps by name carries no gap baseline; a word search say
   for (const p of r.people) for (const k of ['medianEarlierGap', 'longestEarlierGap', 'daysPastTheirMedianGap', 'tooLittleHistory']) assert.equal(p[k], undefined, `${p.name} ${k}`);
   assert.doesNotMatch(r.words, /tooLittleHistory/);
   const d = plainForPerson(out);
-  assert.deepEqual(d.table!.columns, ['Dreamer', 'Status', 'Coach now', 'Last one-on-one', 'Days since', 'Own activity since']);
+  // Round 27 (r27q23): no "Own activity since" column either.
+  assert.deepEqual(d.table!.columns, ['Dreamer', 'Status', 'Coach now', 'Last one-on-one', 'Days since']);
   // Ordered by the gap, the baseline stays.
   assert.ok(m(run(ctx, 'one_on_one_gaps', {})).people.some((p: any) => p.longestEarlierGap));
   const search = m(run(ctx, 'shared_writing', { cohort: {}, search: ['sick', 'ill'] }));

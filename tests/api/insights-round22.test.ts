@@ -279,7 +279,9 @@ test('r22q23: one_on_one_gaps by name gives one line per person in the same word
   const out = run(ctx, 'one_on_one_gaps', { order: 'name' });
   const lines: string[] = m(out).eachPersonInTheSameWords.lines;
   // R22 Mixed: last one-on-one 4 Oct, 61 days before 4 Dec (27 + 30 + 4).
-  assert.ok(lines.some((l) => l.startsWith('R22 Mixed: last one-on-one 4 Oct 2026 (61 days ago); since then: ')), lines.join('\n'));
+  // Round 27 (r27q23): one same-form line, with nothing about what each person has done since.
+  assert.ok(lines.includes('R22 Mixed: last one-on-one 4 Oct 2026 (61 days ago).'), lines.join('\n'));
+  assert.ok(lines.every((l) => !l.includes('since then')), lines.join('\n'));
   // R22 Late has no one-on-one: no day count, its joining day instead.
   assert.ok(lines.includes('R22 Late: no one-on-one yet (joined 5 Jan 2026).'), lines.join('\n'));
   assert.ok(lines.every((l) => /\(\d+ days? ago\)|no one-on-one yet/.test(l)));
@@ -306,6 +308,6 @@ test('askData: day counts beside only some of the people listed are sent back on
   assert.equal(model.requests.length, 3);
   const nudge = model.requests[2]!.messages.at(-1)!.content as string;
   assert.match(nudge, /it gives a count of days beside some of the people it lists and not others/);
-  assert.match(nudge, /R22 Mixed: last one-on-one 4 Oct 2026 \(61 days ago\); since then: /);
+  assert.match(nudge, /R22 Mixed: last one-on-one 4 Oct 2026 \(61 days ago\)\./);
   assert.match(ans.answer, /\(213 days ago\)/);
 });
