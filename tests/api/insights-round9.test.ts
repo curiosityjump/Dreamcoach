@@ -27,7 +27,7 @@ import { coachSummary } from '../../server/metrics.ts';
 import { runTool } from '../../server/insights/tools.ts';
 import { SYSTEM_PROMPT, askData, rangeCheck, seriesIn } from '../../server/insights/ask.ts';
 import { callTool, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
-import { buildFixture, viewerFor, PRIVATE_TEXT, UNREAD_TEXT, type Fixture } from './insights-fixture.ts';
+import { buildFixture, viewerFor, PRIVATE_TEXT, APPLICATION_NOTE, type Fixture } from './insights-fixture.ts';
 
 const NOW = new Date('2026-12-04T12:00:00.000Z');
 let db: DB; let f: Fixture; let ctx: a.Ctx;
@@ -266,7 +266,7 @@ test('project_tasks: a dated window names the missed deadlines outside it (r9q11
   assert.equal(m(run(ctx, 'project_tasks', { within_days: 7, assignee_id: f.coach1 })).missedDeadlinesOutsideTheseDates, undefined);
 });
 
-test('groups_overview names who has applied, with the day, and never reads the application note (r9q13)', () => {
+test('groups_overview names who has applied, with the day, and gives the application note as theirs, attributed and dated (r9q13, DECISIONS #172)', () => {
   const one = run(ctx, 'groups_overview', { group_id: f.group });
   const r = m(one);
   assert.equal(r.applicationsWaiting, 1);
@@ -276,7 +276,11 @@ test('groups_overview names who has applied, with the day, and never reads the a
   const all = run(ctx, 'groups_overview', {});
   assert.deepEqual(m(all).groups.find((g: any) => g.groupId === f.group).applicants, [{ name: 'Vee Epsilonas', appliedOn: '2026-02-11' }]);
   assert.ok(all.display!.caveats.some((c) => c.includes('Dream Accelerator: Fixture cohort: Vee Epsilonas (applied 11 Feb 2026)')));
-  for (const s of UNREAD_TEXT) assert.ok(!JSON.stringify([r, m(all), one.display, all.display]).includes(s), s);
+  // Vee's note comes as her own words with the day she applied, never in what the page shows; never a ranking.
+  assert.deepEqual(r.applicationNotes, [{ writtenBy: 'Vee Epsilonas', appliedOn: '2026-02-11', note: { text: APPLICATION_NOTE } }]);
+  assert.deepEqual(m(all).groups.find((g: any) => g.groupId === f.group).applicationNotes, [{ writtenBy: 'Vee Epsilonas', appliedOn: '2026-02-11', note: { text: APPLICATION_NOTE } }]);
+  assert.match(r.applicationNotesMean, /never rank, compare or recommend applicants/);
+  assert.ok(!JSON.stringify([one.display, all.display]).includes(APPLICATION_NOTE));
 });
 
 test('survey_response_rates for one survey names the orgs it was not sent to, and why; written answers name who left a question blank (r9q14)', () => {

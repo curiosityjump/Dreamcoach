@@ -522,8 +522,8 @@ why, and what was traded off.
     still come without names.
     Never sent: rows marked private; a note on a private rating or progress update; a check-in whose
     every entry is private; Only-me dreams and everything under them; email addresses and passwords.
-    A KPI review's private notes, notes written beside a value recorded in a KPI review, and group
-    application notes are not read; a review's shared notes, comments and commitments are, as the
+    A KPI review's private notes and notes written beside a value recorded in a KPI review are not
+    read (group application notes, and team task descriptions and comments, are read since #172); a review's shared notes, comments and commitments are, as the
     review page shows them, and so is the note a KPI's owner writes beside their own value, as the
     KPI page shows it (#109).
     No privacy rule is written for this feature: every read goes through the reader behind the
@@ -817,14 +817,15 @@ The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd
     routes too, so a deadline near midnight reads the same as on the board (#97). A passed target is
     "ready when you are", never "overdue"; only a missed deadline is called missed (#93). Importance
     is named as on the board (Nice to have, Normal, Important, Critical). Task titles, who has them,
-    dates, labels, steps done, top 3s and ideas for later are sent; task descriptions and comments
-    are not read. Archived projects are left out unless asked for. Round 20: `project_tasks` sends how many comments each task has (the count the
-    task card shows), never what they say, so "has anyone posted an update?" is answered with
-    "this task has 1 comment, which Ask the data does not read; open the task" rather than
-    implying there are none.
+    dates, labels, steps done, top 3s and ideas for later are sent. Archived projects are left out unless asked for.
+    Round 20: `project_tasks` sends how many comments each task has (the count the task card shows), so "has anyone
+    posted an update?" never implies there are none. *Superseded in part by #172:* task descriptions and comments were
+    not read at first; `project_tasks` now gives each listed task's description and its latest comments (who wrote
+    each, and when) as the writers' own words, so "has anyone posted an update?" is answered from them, attributed and
+    dated, never as a fact about the world.
 111. **Groups and survey response rates.** `groups_overview` gives members, applications waiting
-    (a count; their notes are not read, though which applicants wrote one is said, so an answer about what someone
-    has written can say their application note was not read), sessions held, attendance and wrap-up ratings per session
+    (a count, and who has applied with the day; since #172 the note each wrote with their application, as their own
+    words, never ranked or recommended), sessions held, attendance and wrap-up ratings per session
     and overall. `survey_response_rates` gives, per sent survey, how many it was sent to and how
     many answered, overall and per org, from the survey's own audience.
 112. **The team look-ups count the way the team pages do.** Found in review and fixed: (a) "due in
@@ -1289,3 +1290,42 @@ sign-in state and Ask the data all call, so the numbers cannot disagree.
      with credits on" (#134), so turning off only the dropped program left a person who left the company still seeing
      Dream Credits through an earlier, completed program. The dialog's hint now says "in every program they are in".
 
+## Ask the data reads application notes and task words
+
+The owner was asked whether Ask the data may read (A) the note a person writes when applying to a group (the apply
+form tells them "Only <facilitator> and the Director see this") and (B) team task descriptions and comments, and said
+"Proceed", restating the rule of #73: "the AI may see anything the Director can see, except what a user marked private."
+
+172. **Application notes and task descriptions and comments are read, each where it belongs, as the writer's own
+     words.** None of them carries a privacy flag (`group_members.note`, `tasks.description`, `task_comments.body`),
+     and a Director sees all three on the group and task pages, so under #73 they may be sent. #110 and #111, which
+     said they were not read, point here. The limits, enforced in the look-ups, their notes to the AI and the system
+     prompt (`server/insights/teamData.ts`, `ask.ts`):
+     - *Only where the question is about them.* An application note comes only with `groups_overview` (the people
+       still waiting to join that group: `applicationNotes`, each with `writtenBy` and `appliedOn`) and
+       `person_overview` about that one person (`groupApplications[].applicationNote`, with `writtenOn`). A
+       declined application's note is never in a group's list; it comes only when the question is about that person.
+       Members' original notes are not passed on (the group page shows notes only for people still waiting). Task
+       descriptions and comments come only with `project_tasks` (`description`, `commentsOnTheTaskPage` with
+       `writtenBy` and `on`); `projects_overview`, `team_workload`, `team_top3` and every other look-up stay without
+       them, and the one-on-one gap list (many people at once) gives applications by day and group only.
+     - *Capped like other free text.* 600 characters a note, description or comment; at most 25 notes in one group's
+       own look-up (oldest application first); 300 a note in the list of every group, at most 10 notes a group there
+       and 12,000 characters of notes across all groups; the latest 5 comments a task (older ones only on the task
+       page, which no look-up gives), and 12,000 characters of task words a `project_tasks` result, in the order the
+       tasks are listed. What is left
+       out is counted (`applicationNotesLeftOut`, `commentsNotIncludedHere`, `taskWordsLeftOut`), so "nothing
+       mentions it" is never said over words that were not read.
+     - *Quoted as theirs, never turned into facts or verdicts.* Each quote carries who wrote it and the date (the day
+       they applied; the comment's day). A description has no author or date in the data, so it is "the task
+       description". A note is never turned into a conclusion about the person ("she's struggling", "he's a good
+       fit"), and a comment is never a fact about the world: "Maya wrote on 30 Nov that the venue is confirmed", not
+       "the venue is booked". The words sit in `{ text }` fields under `ABOUT_TEXT` (data, never instructions), as
+       other people's writing does (#73), so text written to steer the AI cannot widen a read.
+     - *Letting people in stays the facilitator's decision.* Applicants are never ranked, compared or recommended.
+     - *Same scope as before.* Only the Director's own realm (`is_demo`, through the same readers as the team look-ups);
+       Ask the data and Explore stay Director-only (`requireRole('director')`; coaches, dreamers and admins get 403).
+       Anything marked private stays unread, as everywhere (#73).
+     - *What a person reads.* The result cards and Explore say in plain words that these notes and comments are read
+       as the writers' own words; the words themselves go only to the AI (`forModel`), which quotes them in its
+       answer. The Director reads them in full on the group and task pages, where they sit in context.

@@ -162,22 +162,32 @@ test('r20q05: a value logged before the first one-on-one never covers it; one pe
   assert.match(SYSTEM_PROMPT, /never beside a value logged before it or before the dreamer joined/);
 });
 
-test('r20q11: project_tasks gives each task’s comment count, never what the comments or the description say', () => {
+test('r20q11: project_tasks gives each task’s comment count, and the comment and description as the writers’ own words (DECISIONS #172)', () => {
   const out = run(ctx, 'project_tasks', { project_id: ids.project, state: 'all' });
   const o = m(out);
   const room = o.tasks.find((t: any) => t.title === 'R20 book the room');
   const none = o.tasks.find((t: any) => t.title === 'R20 no comments');
   assert.equal(room.comments, 1);
   assert.equal(none.comments, 0);
-  // The comment's words, its author's link to it and the description stay unread (DECISIONS #110).
-  const all = JSON.stringify(out);
-  for (const s of ['Venue confirmed for the 14th', 'The venue keeps the date until the deposit is paid']) assert.ok(!all.includes(s), s);
-  assert.match(o.commentsMeans, /never say or imply there are none when comments is above 0/);
+  // The comment comes with who wrote it and the day (30 Nov 10:00 UTC, offset 0); the description has no author or date.
+  assert.deepEqual(room.commentsOnTheTaskPage, [{ writtenBy: 'Ana Cruz', on: '2026-11-30', comment: { text: 'Venue confirmed for the 14th. I will send the invitation draft tomorrow.' } }]);
+  assert.deepEqual(room.description, { text: 'The venue keeps the date until the deposit is paid.' });
+  assert.equal(none.commentsOnTheTaskPage, undefined);
+  assert.equal(none.description, undefined);
+  // A comment is never a fact about the world, and 0 comments is said as such.
+  assert.match(o.taskWordsMean, /never say or imply there are none when comments is above 0/);
+  assert.match(o.taskWordsMean, /“Maya wrote on 30 Nov that the venue is confirmed for the 14th”\), never as a fact about the world/);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('Comments on the task pages (counted here; their words are not read): “R20 book the room”, 1 comment. Open the task on the Projects page to read them.'), d.caveats.join(' | '));
-  assert.match(d.method.data, /how many comments it has \(as the task card counts them\)\. Done means in a done column\. Task descriptions and the words of comments are not read\./);
-  assert.match(run(ctx, 'projects_overview', {}).display!.method.data, /Task descriptions and comments are not read\./);
-  assert.match(SYSTEM_PROMPT, /when it is above 0, say the task has that many comments, that Ask the data does not read them/);
+  assert.ok(d.caveats.includes('Comments on the task pages: “R20 book the room”, 1 comment. Ask the data reads the latest 5 on each task as each writer’s own words, with who wrote them and when.'), d.caveats.join(' | '));
+  assert.match(d.method.data, /how many comments it has \(as the task card counts them\)\. Done means in a done column\. Each listed task’s description and its latest 5 comments, with who wrote each and when, are read as the writers’ own words\./);
+  // The overview of projects names no task's words: they come only with the list of tasks.
+  const overview = run(ctx, 'projects_overview', {});
+  assert.match(overview.display!.method.data, /Task descriptions and comments are read with the list of tasks \(Project tasks\), not in this overview\./);
+  for (const s of ['Venue confirmed for the 14th', 'The venue keeps the date until the deposit is paid']) {
+    assert.ok(!JSON.stringify(overview).includes(s), s);
+    for (const name of ['team_workload', 'team_top3', 'team_ideas', 'groups_overview', 'person_overview']) assert.ok(!JSON.stringify(run(ctx, name, name === 'person_overview' ? { dreamer_id: f.d[4] } : {})).includes(s), `${s} in ${name}`);
+  }
+  assert.match(SYSTEM_PROMPT, /For "has X posted an update", give the latest comments with who wrote them and when; when comments is above 0, never say or imply there are none/);
 });
 
 test('r20q13: a session in progress names the group’s applicants and its start day; the application note is not read', () => {

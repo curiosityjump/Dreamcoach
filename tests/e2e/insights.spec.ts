@@ -27,6 +27,9 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   await expect(intro).toContainText('Never sent');
   await expect(page.getByTestId('ask-sent-summary')).toHaveText('The AI service is sent what you can see here, including names and what dreamers chose to share; never anything marked private.');
   await expect(intro).toContainText('Anything marked private');
+  // Application notes and task words are read now (DECISIONS #172): listed as sent, and no longer as never sent.
+  await expect(intro).toContainText('The note a person writes when applying to a group, and team task descriptions and comments');
+  await expect(intro.locator('h3:has-text("Never sent") + ul')).not.toContainText('task descriptions');
   await expect(page.getByTestId('ask-input')).toHaveCount(0);
   await page.getByTestId('ask-acknowledge').click();
   await expect(page.getByTestId('ask-input')).toBeFocused();

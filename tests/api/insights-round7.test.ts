@@ -213,11 +213,14 @@ test('person_overview: every session rating in a group, and a group applied to b
   assert.deepEqual(vee.groupApplications, [{
     group: 'Dream Accelerator: Fixture cohort', status: 'applied, waiting to be let in (not a member yet)', appliedOn: '2026-02-11',
     groupNow: { members: ['Ben Diaz', 'Wilhelmina Deltoro', 'Xan Gammage', 'Yara Betancourt', 'Zed Alphason'], now: 'a session is in progress now', sessionLiveNow: [{ session: 'Spring 1', startedOn: '2026-12-03', letInSoFar: 0 }] },
+    applicationNote: { writtenBy: 'Vee Epsilonas', writtenOn: '2026-02-11', note: { text: 'APPLICATION-NOTE-FROM-VEE' } },
   }]);
   assert.ok(out.display!.table.rows.some((x) => x[0] === 'Group application: Dream Accelerator: Fixture cohort' && x[1] === 'Applied 11 Feb 2026; not a member; Spring 1 live since 3 Dec 2026, 0 people let in so far; members now: Ben Diaz, Wilhelmina Deltoro, Xan Gammage, Yara Betancourt, Zed Alphason'));
   assert.match(vee.words, /groupApplications .* say plainly that they are not a member yet/);
-  // The application's note is never read.
-  assert.ok(!JSON.stringify(out).includes('APPLICATION-NOTE-UNREAD'));
+  // The application's note comes with it as Vee's own words, dated by the day she applied (DECISIONS #172), and only in
+  // what the AI is sent; Zed, who wrote none, gets none.
+  assert.ok(JSON.stringify(out.forModel).includes('APPLICATION-NOTE-FROM-VEE') && !JSON.stringify(out.display).includes('APPLICATION-NOTE-FROM-VEE'));
+  assert.ok(!JSON.stringify(zed).includes('APPLICATION-NOTE-FROM-VEE'));
 });
 
 test('the prompt carries the round 7 rules', () => {

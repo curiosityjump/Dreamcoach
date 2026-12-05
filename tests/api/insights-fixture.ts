@@ -15,8 +15,15 @@ export const PRIVATE_TEXT = [
   'PRIVATE-DREAM-SECRET', 'PRIVATE-JOURNAL-SECRET', 'PRIVATE-ACTION-SECRET', 'NOTE-ON-PRIVATE-RATING-SECRET', 'PRIVATE-NOTE-ON-SHARED-RATING-SECRET',
   'ONLY-ME-DREAM-NOTE-SECRET', 'PRIVATE-PROGRESS-NOTE-SECRET', 'PRIVATE-CHECKIN-REFLECTION-SECRET',
 ];
-/** Text no tool reads (not asked for): group application notes. */
-export const UNREAD_TEXT = ['APPLICATION-NOTE-UNREAD'];
+/**
+ * The note Vee wrote with her application to the Accelerator (she is still waiting to be let in). A Director sees it on
+ * the group page, so groups_overview (the group's applicants) and person_overview (about Vee) pass it on as her own
+ * words (DECISIONS #172). Every other look-up must leave it out: carriesApplicationNote says which may carry it.
+ */
+export const APPLICATION_NOTE = 'APPLICATION-NOTE-FROM-VEE';
+/** Whether a look-up may carry APPLICATION_NOTE: about the group's applicants, or about Vee herself (dreamer f.d[4]). */
+export const carriesApplicationNote = (tool: string, input: unknown, f: { d: number[] }) =>
+  tool === 'groups_overview' || (tool === 'person_overview' && (input as { dreamer_id?: number } | null)?.dreamer_id === f.d[4]);
 /** The note the KPI's owner wrote beside each of their own values: shown on the KPI page, so kpi_values passes it on. */
 export const KPI_OWN_NOTE = 'KPI-OWN-NOTE-SHARED';
 /** Text people shared, which the Director sees on their own screens: the assistant may be given it. */
@@ -110,7 +117,7 @@ export function buildFixture(db: DB): Fixture {
   // An Accelerator: four members who are dreamers, one coach as a member, one applicant. Three sessions.
   const group = Number(db.prepare(`INSERT INTO groups (name, kind, description, facilitator_user_id, accepting, flow, is_demo, created_at) VALUES ('Dream Accelerator: Fixture cohort', 'accelerator', 'A test group', ?, 0, '[]', 0, ?)`).run(coach1, t('2026-02-10')).lastInsertRowid);
   for (const u of [...users.slice(0, 4), coach2]) db.prepare(`INSERT INTO group_members (group_id, user_id, status, note, applied_at, decided_at) VALUES (?, ?, 'member', '', ?, ?)`).run(group, u, t('2026-02-11'), t('2026-02-12'));
-  db.prepare(`INSERT INTO group_members (group_id, user_id, status, note, applied_at) VALUES (?, ?, 'applied', 'APPLICATION-NOTE-UNREAD', ?)`).run(group, users[4], t('2026-02-11'));
+  db.prepare(`INSERT INTO group_members (group_id, user_id, status, note, applied_at) VALUES (?, ?, 'applied', ?, ?)`).run(group, users[4], APPLICATION_NOTE, t('2026-02-11'));
   const flow = JSON.stringify([
     { id: 'intro', type: 'content', title: 'Welcome', body: '', startsLocked: false, locked: false },
     { id: 'word', type: 'poll', title: 'One word for today', startsLocked: true, locked: false, poll: { kind: 'text', options: [], showResults: 'after', anonymous: true, state: 'closed' } },

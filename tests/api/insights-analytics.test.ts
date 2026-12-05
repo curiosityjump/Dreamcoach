@@ -17,7 +17,7 @@ import * as q from '../../server/queries.ts';
 import { staffScope } from '../../server/privacy.ts';
 import { askData, dataJson, MAX_RESULT_CHARS, SYSTEM_PROMPT } from '../../server/insights/ask.ts';
 import { callTool, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
-import { buildFixture, viewerFor, PRIVATE_TEXT, UNREAD_TEXT, SHARED_TEXT, DREAMER_NAMES, KPI_OWN_NOTE, CREDIT_TEXT, type Fixture } from './insights-fixture.ts';
+import { buildFixture, viewerFor, PRIVATE_TEXT, APPLICATION_NOTE, carriesApplicationNote, SHARED_TEXT, DREAMER_NAMES, KPI_OWN_NOTE, CREDIT_TEXT, type Fixture } from './insights-fixture.ts';
 import { creditOverview, creditPersonDetail } from '../../server/credits.ts';
 import { FOR_THE_AI } from '../../server/insights/forPerson.ts';
 
@@ -303,7 +303,7 @@ test('a private value that would change an average is left out exactly as the Di
     return calls;
   }
 
-  test('nothing marked private, no email and no unread text is in anything any tool returns', () => {
+  test('nothing marked private and no email is in anything any tool returns; an application note only where it belongs', () => {
     const calls = everyCall();
     assert.deepEqual([...new Set(calls.map((c) => c[0]))].sort(), [...TOOL_NAMES].sort(), 'every tool is exercised');
     let all = '';
@@ -312,7 +312,12 @@ test('a private value that would change an average is left out exactly as the Di
       assert.ok(run.ok, `${name} ${JSON.stringify(input)}: ${JSON.stringify(run.forModel).slice(0, 200)}`);
       const out = JSON.stringify(run.forModel) + JSON.stringify(run.display);
       all += out;
-      for (const s of [...PRIVATE_TEXT, ...UNREAD_TEXT]) assert.ok(!out.includes(s), `${s} in ${name} ${JSON.stringify(input)}`);
+      for (const s of PRIVATE_TEXT) assert.ok(!out.includes(s), `${s} in ${name} ${JSON.stringify(input)}`);
+      // Vee's application note comes only with a look-up about the group's applicants or about her (DECISIONS #172),
+      // in the AI's copy only, never in what the page shows.
+      if (carriesApplicationNote(name, input, f)) assert.ok(JSON.stringify(run.forModel).includes(APPLICATION_NOTE), `the application note in ${name} ${JSON.stringify(input)}`);
+      else assert.ok(!out.includes(APPLICATION_NOTE), `the application note in ${name} ${JSON.stringify(input)}`);
+      assert.ok(!JSON.stringify(run.display).includes(APPLICATION_NOTE), `the application note shown by ${name}`);
       assert.ok(!out.includes('@fixture.test'), `an email in ${name}`);
     }
     // And what the Director can see does arrive: names and every kind of shared text.

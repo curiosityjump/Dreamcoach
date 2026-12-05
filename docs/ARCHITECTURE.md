@@ -274,7 +274,11 @@ question ──> ask.ts ──────────────────�
   page shows them, never private notes), `projects_overview`, `project_tasks`, `team_workload`,
   `team_top3`, `team_ideas` (through `team.ts`, with "today" from the `x-dc-tz-offset` header),
   `groups_overview` and `survey_response_rates`. Measures and counts "by coach" take `coach_basis`
-  (`caseload` or `sessions_run`) and say which (DECISIONS #107 to #111).
+  (`caseload` or `sessions_run`) and say which (DECISIONS #107 to #111). `groups_overview` passes on the
+  note each person still waiting to join wrote with their application, and `person_overview` the notes
+  of that one person's applications (declined ones included); `project_tasks` passes on each listed
+  task's description and latest comments (who wrote each, and when). All of it goes in `{ text }` fields as
+  the writer's own words, clipped and counted, only in those results (DECISIONS #172).
 - `creditsData.ts` answers `dream_credits` (read only): balances, each program month with its state and why,
   requests, changes by hand, expiry and blocking surveys, for everyone with a program or credit record, people whose
   credits are off and dropped people included and labelled, with totals worked out on the server. It calls
@@ -298,7 +302,8 @@ question ──> ask.ts ──────────────────�
 - Nothing is written to the database, and no schema change was needed.
 
 Sent to the AI service: what the signed-in Director can see on their own screens, including
-names and what dreamers chose to share. Never sent: anything marked private, Only-me dreams and
+names, what dreamers chose to share, group application notes and team task descriptions and comments
+(DECISIONS #172). Never sent: anything marked private, Only-me dreams and
 everything in them, emails, passwords. The sample data uses the real model when a key is set, with
 a realm-wide daily cap. Details and the reasons: DECISIONS #71 to #80.
 

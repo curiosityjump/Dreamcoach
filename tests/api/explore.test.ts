@@ -10,7 +10,7 @@ import { openDatabase, type DB } from '../../server/db.ts';
 import { createApp } from '../../server/app.ts';
 import { resetAndSeed } from '../../server/seed.ts';
 import { Client, allStrings } from './helpers.ts';
-import { buildFixture, viewerFor, FIXTURE_PASSWORD, PRIVATE_TEXT, UNREAD_TEXT, SHARED_TEXT, DREAMER_NAMES, type Fixture } from './insights-fixture.ts';
+import { buildFixture, viewerFor, FIXTURE_PASSWORD, PRIVATE_TEXT, APPLICATION_NOTE, SHARED_TEXT, DREAMER_NAMES, type Fixture } from './insights-fixture.ts';
 import { callTool, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
 import { runTool, TOOL_NAMES } from '../../server/insights/tools.ts';
 import { displayForPerson, FOR_THE_AI } from '../../server/insights/forPerson.ts';
@@ -274,7 +274,9 @@ test('privacy sweep: nothing marked private, no Only-me dream, no private note a
   // A KPI review with a private note (the Director reads it on the review page; no analysis ever does).
   const review = Number(db.prepare(`INSERT INTO kpi_reviews (subject_user_id, director_user_id, status, notes, private_notes, commitments, started_at, completed_at) VALUES (?, ?, 'completed', 'REVIEW-SHARED-NOTE', 'REVIEW-PRIVATE-EXPLORE-SECRET', '[]', '2026-05-20T10:00:00.000Z', '2026-05-20T11:00:00.000Z')`).run(f.coach1, f.director).lastInsertRowid);
   db.prepare(`INSERT INTO kpi_review_items (review_id, kpi_id, comment) VALUES (?, ?, 'REVIEW-COMMENT-SHARED')`).run(review, f.kpi);
-  const secrets = [...PRIVATE_TEXT, ...UNREAD_TEXT, 'REVIEW-PRIVATE-EXPLORE-SECRET'];
+  // An application note's words go only to the AI, with the look-ups about that group or person (DECISIONS #172): Explore
+  // shows that a note was written, never its words.
+  const secrets = [...PRIVATE_TEXT, APPLICATION_NOTE, 'REVIEW-PRIVATE-EXPLORE-SECRET'];
   const calls = everyExploreCall();
   calls.push(['kpi_reviews', { review_id: review }]);
   assert.deepEqual([...new Set(calls.map((c) => c[0]))].sort(), [...EXPLORE_TOOLS].sort(), 'every allow-listed analysis is exercised');
@@ -291,7 +293,7 @@ test('privacy sweep: nothing marked private, no Only-me dream, no private note a
   }
   // The catalog too.
   const cat = JSON.stringify((await d.get('/insights/catalog')).body);
-  for (const s of [...PRIVATE_TEXT, ...UNREAD_TEXT]) assert.ok(!cat.includes(s), `${s} in the catalog`);
+  for (const s of [...PRIVATE_TEXT, APPLICATION_NOTE]) assert.ok(!cat.includes(s), `${s} in the catalog`);
   // And it is not empty: names and the shared words a Director sees on the session and review pages do arrive.
   for (const n of DREAMER_NAMES) assert.ok(all.includes(n), `${n} is named`);
   for (const k of ['ratingComment', 'poll'] as const) assert.ok(all.includes(SHARED_TEXT[k]), `shared ${k} is shown`);

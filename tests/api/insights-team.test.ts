@@ -18,12 +18,14 @@ import { runTool, TOOL_NAMES } from '../../server/insights/tools.ts';
 import { askData, MAX_TOOL_CALLS, SYSTEM_PROMPT } from '../../server/insights/ask.ts';
 import { callTool, demoModel, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
 import { Client } from './helpers.ts';
-import { buildFixture, viewerFor, FIXTURE_PASSWORD, PRIVATE_TEXT, UNREAD_TEXT, type Fixture } from './insights-fixture.ts';
+import { buildFixture, viewerFor, FIXTURE_PASSWORD, PRIVATE_TEXT, APPLICATION_NOTE, type Fixture } from './insights-fixture.ts';
 
 const NOW = new Date('2026-07-01T20:00:00.000Z');
 const t = (day: string, time = '15:00:00') => `${day}T${time}.000Z`;
 /** Text no tool may return: a review's private notes, and the note beside a value recorded in a review. */
-const NEVER = ['REVIEW-PRIVATE-SECRET', 'REVIEW-ENTRY-NOTE-UNREAD', 'TASK-COMMENT-UNREAD', 'TASK-DESCRIPTION-UNREAD'];
+const NEVER = ['REVIEW-PRIVATE-SECRET', 'REVIEW-ENTRY-NOTE-UNREAD'];
+/** Every task's description and one comment: only project_tasks passes them on, as the writers' words (DECISIONS #172). */
+const TASK_WORDS = ['TASK-DESCRIPTION-FIXTURE', 'TASK-COMMENT-FIXTURE'];
 
 interface TeamFixture { ana: number[]; ben: number[]; benDays: number; benResponse: number; benCalls: number; danaReviews: number; reviewOld: number; reviewNew: number; reviewBen: number; project: number; archived: number; tasks: Record<string, number> }
 
@@ -80,7 +82,7 @@ function buildTeamFixture(db: DB, f: Fixture): TeamFixture {
   const p = project('Fixture launch', false); const old = project('Old fixture project', true);
   const tasks: Record<string, number> = {};
   const task = (pr: { pid: number; cols: number[] }, col: number, title: string, who: number | null, due: string | null, kind: string, priority: string, labels: string[], done: string | null = null) => {
-    tasks[title] = Number(db.prepare(`INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, due_kind, priority, labels, checklist, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, 'TASK-DESCRIPTION-UNREAD', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    tasks[title] = Number(db.prepare(`INSERT INTO tasks (project_id, column_id, title, description, assignee_id, due_on, due_kind, priority, labels, checklist, position, created_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, 'TASK-DESCRIPTION-FIXTURE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(pr.pid, pr.cols[col], title, who, due, kind, priority, JSON.stringify(labels), JSON.stringify([{ id: 's1', text: 'First step', done: true }, { id: 's2', text: 'Second step', done: false }]), Object.keys(tasks).length + 1, dana, t('2026-05-01'), t('2026-06-01'), done ? t(done) : null).lastInsertRowid);
   };
   task(p, 0, 'Book venue', ana, '2026-06-25', 'deadline', 'urgent', ['Event']); // missed deadline
@@ -91,7 +93,7 @@ function buildTeamFixture(db: DB, f: Fixture): TeamFixture {
   task(p, 0, 'Order snacks', null, null, 'target', 'low', ['Food']);
   task(p, 2, 'Old task', dana, '2026-05-01', 'target', 'normal', [], '2026-05-02'); // done before the period
   task(old, 0, 'Archived missed deadline', ben, '2026-06-01', 'deadline', 'normal', []);
-  db.prepare(`INSERT INTO task_comments (task_id, author_id, body, created_at) VALUES (?, ?, 'TASK-COMMENT-UNREAD', ?)`).run(tasks['Book venue'], ana, t('2026-06-02'));
+  db.prepare(`INSERT INTO task_comments (task_id, author_id, body, created_at) VALUES (?, ?, 'TASK-COMMENT-FIXTURE', ?)`).run(tasks['Book venue'], ana, t('2026-06-02'));
   const top = db.prepare('INSERT INTO team_priorities (user_id, task_id, rank, updated_at) VALUES (?, ?, ?, ?)');
   top.run(ana, tasks['Book venue'], 1, t('2026-06-01')); top.run(ana, tasks['Edge deadline'], 2, t('2026-06-01')); top.run(ben, tasks['Print badges'], 1, t('2026-06-01'));
   db.prepare(`INSERT INTO team_ideas (title, notes, project_id, is_demo, created_by, created_at, updated_at) VALUES ('Fixture idea: a summer picnic', 'Somewhere with shade.', ?, 0, ?, ?, ?)`).run(p.pid, ben, t('2026-06-05'), t('2026-06-05'));
@@ -296,10 +298,16 @@ test('team projects: missed deadlines vs passed targets, with "today" the Direct
   assert.deepEqual(tops.people.map((q: any) => [q.person, q.tasks.map((k: any) => `${k.rank}. ${k.title}`)]), [['Ana Cruz', ['1. Book venue', '2. Edge deadline']], ['Ben Diaz', ['1. Print badges']], ['Dana Fixture', []]]);
   const ideas = model(run(ctx, 'team_ideas', {}));
   assert.deepEqual(ideas.ideas.map((i: any) => [i.title.text, i.notes.text, i.project, i.addedBy]), [['Fixture idea: a summer picnic', 'Somewhere with shade.', 'Fixture launch', 'Ben Diaz']]);
-  // No task description or comment is read.
+  // Task descriptions and comments come only with the list of tasks, as the writers' words: the comment with who wrote it
+  // and the day (DECISIONS #172). The other project look-ups never carry them.
+  assert.deepEqual(venue.description, { text: 'TASK-DESCRIPTION-FIXTURE' });
+  assert.deepEqual(venue.commentsOnTheTaskPage, [{ writtenBy: 'Ana Cruz', on: '2026-06-02', comment: { text: 'TASK-COMMENT-FIXTURE' } }]);
   for (const name of ['projects_overview', 'project_tasks', 'team_workload', 'team_top3', 'team_ideas']) {
-    const all = JSON.stringify(runTool(ctx, name, { state: 'all', include_archived: true }));
+    const out = runTool(ctx, name, { state: 'all', include_archived: true });
+    const all = JSON.stringify(out);
     for (const s of NEVER) assert.ok(!all.includes(s), `${s} in ${name}`);
+    for (const s of TASK_WORDS) assert.equal(JSON.stringify(out.forModel).includes(s), name === 'project_tasks', `${s} in ${name}`);
+    for (const s of TASK_WORDS) assert.ok(!JSON.stringify(out.display).includes(s), `${s} shown by ${name}`);
   }
 });
 
@@ -308,7 +316,8 @@ test('groups and survey response rates', () => {
   // Kick-off: 2 people (6, 8); Midpoint: nobody; Finish line: 3 (9, 7, 8). Five members, one application waiting.
   assert.deepEqual([g.memberCount, g.applicationsWaiting, g.sessionsHeld, g.averageAttendance, g.wrapUpRatings, g.averageWrapUpRating], [5, 1, 3, 1.7, 5, 7.6]);
   assert.deepEqual(g.sessions.map((s: any) => [s.title, s.attended, s.ratings, s.averageRating]), [['Kick-off', 2, 2, 7], ['Midpoint', 0, 0, null], ['Finish line', 3, 3, 8]]);
-  assert.ok(!JSON.stringify(g).includes('APPLICATION-NOTE-UNREAD'));
+  // Vee's application note comes as her own words with the day she applied (DECISIONS #172).
+  assert.deepEqual(g.applicationNotes, [{ writtenBy: 'Vee Epsilonas', appliedOn: '2026-02-11', note: { text: APPLICATION_NOTE } }]);
   const list = model(run(ctx, 'groups_overview', {}));
   assert.deepEqual(list.groups.map((r: any) => [r.name, r.facilitator, r.members, r.sessionsHeld, r.averageAttendance, r.averageWrapUpRating]), [['Dream Accelerator: Fixture cohort', 'Ana Cruz', 5, 3, 1.7, 7.6]]);
   // "Before": sent to Zed, Yara and Xan, all answered. "After": sent to four, three answered; Vee (Southside) did not.
@@ -366,7 +375,11 @@ test('realms never mix and scope never comes from the arguments: ids from the ot
     const theirs = JSON.stringify(run(demoCtx, name, {}));
     assert.ok(!/Maya Thompson|Daniel Okafor|Winter cohort|Dream Series/.test(mine), `${name}: sample data in the real realm`);
     assert.ok(!/Ana Cruz|Ben Diaz|Fixture/.test(theirs), `${name}: real people in the sample data`);
-    for (const s of [...PRIVATE_TEXT, ...UNREAD_TEXT, ...NEVER]) assert.ok(!mine.includes(s), `${s} in ${name}`);
+    for (const s of [...PRIVATE_TEXT, ...NEVER]) assert.ok(!mine.includes(s), `${s} in ${name}`);
+    // Application notes and task words stay in their own look-ups, and in their own realm (DECISIONS #172).
+    assert.equal(mine.includes(APPLICATION_NOTE), name === 'groups_overview', `the application note in ${name}`);
+    for (const s of TASK_WORDS) assert.equal(mine.includes(s), name === 'project_tasks', `${s} in ${name}`);
+    for (const s of [APPLICATION_NOTE, ...TASK_WORDS]) assert.ok(!theirs.includes(s), `${s} in the sample data's ${name}`);
     assert.ok(!mine.includes('@fixture.test'), `an email in ${name}`);
   }
   // The sample data's own review private notes never come out either.

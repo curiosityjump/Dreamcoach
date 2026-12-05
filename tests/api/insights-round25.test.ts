@@ -213,7 +213,9 @@ test('r25q19/r25q20: person_shared_notes titles a table with coaches’ notes ne
   const read = run(ctx, 'shared_writing', { cohort: {}, from: '2026-01-01' });
   const r = m(read);
   assert.match(r.searchedSources, /Not searched: survey answers/);
-  assert.deepEqual(r.notCovered, ['survey free-text answers', 'group session poll answers (anonymous polls give unnamed answers)', 'wrap-up rating comments at group sessions', 'group application notes', 'coaches’ one-on-one notes']);
+  assert.deepEqual(r.notCovered, ['survey free-text answers', 'group session poll answers (anonymous polls give unnamed answers)', 'wrap-up rating comments at group sessions', 'group application notes (read with groups_overview for people still waiting to join, and person_overview for one person)', 'coaches’ one-on-one notes']);
+  // Application notes are read where they belong (DECISIONS #172): the words say where, never that they are unread.
+  assert.match(r.notCoveredWords, /For what applicants or one person wrote when applying to a group, use groups_overview or person_overview/);
   assert.match(r.notCoveredWords, /covers only the written entries read here/);
   assert.match(r.periodRead.words, /give every near-theme entry you find \(or none\), never a selection/);
   assert.ok(read.display!.caveats.includes(READ_SCOPE_FOR_A_PERSON));
@@ -225,7 +227,8 @@ test('r25q19/r25q20: person_shared_notes titles a table with coaches’ notes ne
 
 test('r25q10/r25q23: the prompt keeps board facts apart from the world, and drop-out answers even-handed', () => {
   assert.match(SYSTEM_PROMPT, /never into a verdict about it in other words \("isn't fully booked yet"/);
-  assert.match(SYSTEM_PROMPT, /Do not guess which task's description or comments are "most likely"/);
+  // Task comments are read now (DECISIONS #172), but a comment saying something happened is still someone's words that day.
+  assert.match(SYSTEM_PROMPT, /A comment or description that says something happened \("booked", "paid"\) is still what someone wrote on the board on that day: give it attributed and dated beside the board facts, never as your own confirmation\./);
   assert.match(SYSTEM_PROMPT, /mention an earlier intake at most as "there is an earlier intake, but it is not compared here"/);
   assert.match(SYSTEM_PROMPT, /\("has shared nothing in writing", "no entries", "no check-ins", "no survey answers"\): give it for everyone you list or for no one/);
   const read = m(run(ctx, 'shared_writing', { cohort: {}, from: '2026-11-01' }));
