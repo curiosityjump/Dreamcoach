@@ -36,6 +36,7 @@ const TEXT: Rewrite[] = [
   [/\s*Say “waiting” only of someone listed as waiting to be let in\./g, ''],
   [/: do not say “the [a-z]+ is not over” about them\./g, '.'],
   [/ \(that month has passed: say “target month passed”, never overdue or late\)/g, ' (target month passed)'],
+  [/; say so plainly, by name, and do not tie it to the caveat about what people chose to share\./g, '.'],
 ];
 
 /** Error messages from an analysis that was asked for something it cannot do. */

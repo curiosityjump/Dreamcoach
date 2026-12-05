@@ -248,9 +248,11 @@ test('compare_cohorts: 2 decimals when 1 would not subtract, short spans, where 
     { name: 'Yara Betancourt', from: '2026-02-25', to: '2026-04-20', days: 54, values: 2 },
     { name: 'Xan Gammage', from: '2026-03-10', to: '2026-04-30', days: 51, values: 2 },
   ]);
+  // Round 25: the median comes with its range (51 to 120) and the range without the short spans (110, 120), so no range
+  // is made up around the median.
   // Round 4: each short span's own change (Yara 0, Xan −2) and the average without them ((5 + 2) / 2 = +3.50), and no
   // claim that the short spans are why the average is what it is.
-  assert.ok(out.display!.caveats.includes('From first to latest value covers very different lengths of time: a median of 82 days between first and latest value across all 4 people, but under 90 days for Northside Fixture: Yara Betancourt (2 values, 25 Feb 2026 to 20 Apr 2026, 54 days, 0.00), Xan Gammage (2 values, 10 Mar 2026 to 30 Apr 2026, 51 days, -2.00); without those people, Northside Fixture averages +3.50 (2 people). A shorter span has had less time to change; the data does not show whether that, or anything else, is why someone’s change is larger or smaller.'));
+  assert.ok(out.display!.caveats.includes('From first to latest value covers very different lengths of time: a median of 82 days between first and latest value across all 4 people (from 51 to 120 days; leaving out the spans under 90 days, from 110 to 120 days for 2 people), but under 90 days for Northside Fixture: Yara Betancourt (2 values, 25 Feb 2026 to 20 Apr 2026, 54 days, 0.00), Xan Gammage (2 values, 10 Mar 2026 to 30 Apr 2026, 51 days, -2.00); without those people, Northside Fixture averages +3.50 (2 people). A shorter span has had less time to change; the data does not show whether that, or anything else, is why someone’s change is larger or smaller.'));
   // Eight values: seven recorded by a coach in a session, Wilhelmina's 10 from a self check-in.
   assert.deepEqual(north.valuesFrom, { recordedByACoachInAOneOnOne: 7, selfCheckIns: 1 });
   // Latest: Wilhelmina's 10 on 1 Jun is exactly 30 days before 1 Jul, so not "more than 30 days old".

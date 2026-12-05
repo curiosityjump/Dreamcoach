@@ -165,6 +165,8 @@ export function matchedTerms(text: string, terms: string[]): string[] {
  * answers and wrap-up rating comments are other kinds of writing, so a search here is never "everything they wrote".
  */
 export const SEARCHED_SOURCES = 'Searched: the written entries on each dreamer’s page (reflections, check-in reflections, notes on ratings and dream progress, milestones). Not searched: survey answers, group application notes, group poll answers and wrap-up rating comments. Never call this search “everything they shared in writing” or “all their writing”: say it covered their written entries (journal, check-in reflections, notes on values, milestones).';
+/** What a read of shared writing covers and leaves out, for a person reading the result (with or without a word search). */
+export const READ_SCOPE_FOR_A_PERSON = 'This covers the written entries on dreamers’ pages (reflections, check-in reflections, notes on ratings and dream progress, milestones). Survey answers, group session poll answers, wrap-up rating comments, group application notes and coaches’ one-on-one notes are not part of it.';
 /** What a group of dreamers shared in writing in a date range: reflections, check-in reflections, notes on values, milestones. */
 export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   const cohort = resolveCohort(ctx, args.cohort);
@@ -207,6 +209,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
     ...(afterCaveat ? [afterCaveat] : []),
     ...(silentWords && everything.length ? [silentWords] : []),
     ...(all.length ? ['These are the people who chose to write and share something, not everyone in the group.'] : []),
+    READ_SCOPE_FOR_A_PERSON,
   ];
   const dates = from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'}, by the day each entry was written.` : 'All dates, newest first.';
   return {
@@ -215,11 +218,16 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       ...(terms.length
         ? { searchedSources: SEARCHED_SOURCES, peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, entriesMatchingEachWord: terms.map((t) => ({ word: t, entries: all.filter((w) => w.matched?.includes(t)).length })), ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}), searchWords: 'When you report this search, name every word in searchedFor, the way entriesMatchingEachWord counts them. If some words matched only unrelated uses (“first job”, “in my position”), say that they matched and that those entries are not about the theme; never say a word list found nothing while entries here matched any of the words searched.' }
         : { peopleWhoShared: writers, entriesFound: all.length }),
+      // Said whether or not there was a word search: a “nobody wrote X” covers these entries only.
+      ...(terms.length ? {} : { searchedSources: SEARCHED_SOURCES }),
+      notCovered: ['survey free-text answers', 'group session poll answers (anonymous polls give unnamed answers)', 'wrap-up rating comments at group sessions', 'group application notes', 'coaches’ one-on-one notes'],
+      notCoveredWords: 'A “nobody wrote about X” statement covers only the written entries read here: say so in the same sentence (“in their shared journal-type writing, nobody…”), and name what was not looked at (notCovered) once. For a wellbeing theme (tired, sleep, stress), group session polls are read with the group session look-ups; an anonymous poll answer is one unnamed answer.',
+      ...(silent.length ? { sharedNothingInLeavingOrAbsenceAnswers: 'In an answer about leaving, dropping out, staying to the end, absence or sickness, do not name only the people who shared nothing in writing (that singles them out): give it as a count (“2 of the 10 shared nothing in writing”) or not at all.' } : {}),
       ...(silent.length ? { peopleWhoSharedNothingInThisPeriod: nameSilent ? silent.map((x) => ({ name: x.name, dreamerId: x.dreamerId })) : silent.length } : {}),
       themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an action the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
       ...(after ? { afterThisPeriod: { ...after, words: 'This look-up stopped before today. Claims about after its last day (“since then”, “most recent”, “has not shared since”) rest only on these figures.' } } : {}),
       entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut, leftOutWereWritten: leftOutRange, readTheRestWith: `the same look-up with to: ${leftOutRange!.to}${from ? ` and from: ${from}` : ''}` } : {}), from, to,
-      periodRead: { from: from ?? 'the first entry', to: to ?? today, words: `The dates read: ${from ? fmtDay(from) : 'from the first entry'} to ${fmtDay(to ?? today)}. When the question gives a relative period (“since September”, “this year”), state both ends as dates (“${from ? fmtDay(from) : '…'} to ${fmtDay(to ?? today)}”). Quote entries word for word and whole, with their own punctuation (curly apostrophes and dashes as written); if you shorten one, mark the cut with “…”. A headline count of people for a theme counts only entries on that theme; give entries near it (tiredness beside sleep) under their own label, outside that count.` },
+      periodRead: { from: from ?? 'the first entry', to: to ?? today, words: `The dates read: ${from ? fmtDay(from) : 'from the first entry'} to ${fmtDay(to ?? today)}. When the question gives a relative period (“since September”, “this year”), state both ends as dates (“${from ? fmtDay(from) : '…'} to ${fmtDay(to ?? today)}”). Quote entries word for word and whole, with their own punctuation (curly apostrophes and dashes as written); if you shorten one, mark the cut with “…”. A headline count of people for a theme counts only entries on that theme; give entries near it (tiredness beside sleep) under their own label, outside that count, and give every near-theme entry you find (or none), never a selection.` },
       writtenBy, entries: kept.map((w) => ({ name: w.who, dreamerId: w.dreamerId, on: w.on, kind: w.kind, about: w.about, ...(writtenBy === 'anyone' ? { by: w.by } : {}), ...(w.matched ? { matched: w.matched } : {}), ...whenItHappened(w), text: w.text })), caveats,
     },
     display: {
@@ -371,7 +379,8 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. actionsChosenInIt lists the shared actions chosen in that one-on-one, with the dream each is linked to: before you say a note “does not mention” a dream or a measure, check its text and these actions; when an action on that dream was set in that one-on-one, say so neutrally (“an action on that dream was set in the same session”), never as a cause. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, actionsMean: 'Shared actions only. linkedToDream is the shared dream an action is linked to in the data: say plainly that it is linked to that dream, never guess a link from its title; an action without it is not linked to any dream you can see.', caveats,
     },
     display: {
-      title: `Shared by ${p.name}`,
+      // Coaches' one-on-one notes sit in this table too: the title does not name the dreamer as the author of every row.
+      title: sessions.length ? `${p.name}: shared writing, with coaches’ one-on-one notes` : `Shared by ${p.name}`,
       table: { columns: ['What', 'Date', 'Text'], rows },
       chart: null,
       method: {
