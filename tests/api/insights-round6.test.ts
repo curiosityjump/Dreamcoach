@@ -169,13 +169,17 @@ test('kpi_overview: every KPI already logged this period and every one not yet, 
     words: 'Their latest values were logged before this month began (Ana Cruz’s “Fixture sessions held”: 7 sessions on Fri 1 May 2026, the start of May 2026, so it may be the figure for the month before). What span each one measures is not recorded. They are not figures for this month in progress: do not say “the month is not over” about them.',
   }]);
   // Quarterly: Ben's shadowing is off target while the quarter runs to 30 Sep.
-  assert.deepEqual([by.quarterly.periodEnds, by.quarterly.offTargetWhileThePeriodIsStillRunning], ['2026-09-30', ['Ben Diaz’s “R6 shadowing”']]);
+  // Round 26 (r26q03): logged on 1 Jul, the start of the quarter, it may be the Apr to Jun figure: not "off target while
+  // the quarter is still running".
+  assert.deepEqual([by.quarterly.periodEnds, by.quarterly.offTargetWhileThePeriodIsStillRunning], ['2026-09-30', undefined]);
+  assert.deepEqual(by.quarterly.loggedAtTheStartOrTheUsualPoint.kpis, ['Ben Diaz’s “R6 shadowing” (off target, 1 Jul 2026)']);
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /Weekly KPIs \(this week: 29 Jun 2026 to 5 Jul 2026\): already logged this week: /);
   assert.match(caveats, /Ana Cruz’s “R6 notes on time” 91% on 1 Jul 2026 \(the owner’s usual point in the week\)/);
   assert.match(caveats, /Ben Diaz’s “R6 calls” 3 on 30 Jun 2026 \(part-way through, not at the owner’s usual point: it may reflect the week before\)/);
   assert.match(caveats, /Monthly KPIs \(this month: 1 Jul 2026 to 31 Jul 2026\): none logged yet this month \(1 of 1\)\./);
-  assert.match(caveats, /Off target while the quarter is still running \(to 30 Sep 2026\): Ben Diaz’s “R6 shadowing”\. The quarter is not over for any of them\./);
+  assert.doesNotMatch(caveats, /Off target while the quarter is still running/);
+  assert.match(caveats, /Logged at the start of the quarter or at the owner’s usual point in it: Ben Diaz’s “R6 shadowing” \(off target, 1 Jul 2026\)\. The app records only the day a value was logged, not which span it measures, so a value logged at the start of the quarter may be the figure for the Apr to Jun 2026 quarter\./);
   assert.match(m(out).kpiComparisons, /never call one KPI’s change “the biggest”/);
 });
 

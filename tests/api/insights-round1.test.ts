@@ -171,7 +171,10 @@ test('groups: who came and which members were not there; every rating; choice po
   assert.match(g.display!.caveats.join(' '), /Small numbers: 4 sessions and 5 ratings so far/);
   assert.match(g.display!.method.data, /which members were not there/);
 
-  const fb = run(ctx, 'group_session_feedback', { group_id: f.group, session_id: f.sessions[2] });
+  // Round 26 (r26q20): the poll is anonymous to the room, so the table names who chose what only when asked.
+  const hidden = run(ctx, 'group_session_feedback', { group_id: f.group, session_id: f.sessions[2] });
+  assert.deepEqual(hidden.display!.table.rows.filter((x) => String(x[2]).startsWith('Poll: What would help?')).map((x) => x[1]), ['(anonymous to the room)', '(anonymous to the room)', '—']);
+  const fb = run(ctx, 'group_session_feedback', { group_id: f.group, session_id: f.sessions[2], names_for_anonymous_polls: true });
   const fr = m(fb);
   assert.deepEqual(fr.ratingsGiven, [{ session: 'Finish line', on: '2026-05-01', ratings: [
     { name: 'Xan Gammage', rating: 8, leftAComment: false }, { name: 'Yara Betancourt', rating: 7, leftAComment: true }, { name: 'Zed Alphason', rating: 9, leftAComment: true },

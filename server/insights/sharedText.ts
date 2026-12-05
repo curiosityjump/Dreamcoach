@@ -187,8 +187,10 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   // person" is never left unnamed. The data does not say why: that is said, and kept apart from "chose to share".
   const sharedIds = new Set(everything.map((w) => w.dreamerId));
   const silent = cohort.people.filter((x) => !sharedIds.has(x.dreamerId));
-  const nameSilent = silent.length > 0 && cohort.people.length <= MAX_NAMED_SILENT;
-  const silentWords = silent.length ? `${nameSilent ? `Nothing shared in writing${from || to ? ' in this period' : ''} by ${silent.map((x) => x.name).join(', ')}` : `${plural(silent.length, 'person', 'people')} in this group shared nothing in writing${from || to ? ' in this period' : ''}`} (of ${cohort.people.length} in this group). The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.` : null;
+  // A word search (illness, leaving) says nothing about who shared nothing at all: that line is left out of a search's
+  // results, so nobody is singled out beside a sensitive theme (r26q23). The count stays for the model.
+  const nameSilent = silent.length > 0 && cohort.people.length <= MAX_NAMED_SILENT && !terms.length;
+  const silentWords = silent.length && !terms.length ? `${nameSilent ? `Nothing shared in writing${from || to ? ' in this period' : ''} by ${silent.map((x) => x.name).join(', ')}` : `${plural(silent.length, 'person', 'people')} in this group shared nothing in writing${from || to ? ' in this period' : ''}`} (of ${cohort.people.length} in this group). The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.` : null;
   // Entries come newest first, so the ones left out are the oldest: say which days they span, so a second look-up can read them.
   const leftOutRange = leftOut ? { from: all[all.length - 1]!.on, to: all[kept.length]!.on } : null;
   // A period that ends before today says nothing about the days after it: count what was shared since, so "nothing
@@ -222,7 +224,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       // Said whether or not there was a word search: a “nobody wrote X” covers these entries only.
       ...(terms.length ? {} : { searchedSources: SEARCHED_SOURCES }),
       notCovered: ['survey free-text answers', 'group session poll answers (anonymous polls give unnamed answers)', 'wrap-up rating comments at group sessions', 'group application notes (read with groups_overview for people still waiting to join, and person_overview for one person)', 'coaches’ one-on-one notes'],
-      notCoveredWords: 'A “nobody wrote about X” statement covers only the written entries read here: say so in the same sentence (“in their shared journal-type writing, nobody…”), and name what was not looked at (notCovered) once. For what applicants or one person wrote when applying to a group, use groups_overview or person_overview, which give the note as their own words. For a wellbeing theme (tired, sleep, stress), group session polls are read with the group session look-ups; an anonymous poll answer is one unnamed answer.',
+      notCoveredWords: 'A “nobody wrote about X” statement covers only the written entries read here: say so in the same sentence (“in their shared journal-type writing, nobody…”), and name what was not looked at once: every item in notCovered that no other look-up in this answer read (group application notes and coaches’ one-on-one notes included), even when you read some of the others (survey answers, polls, rating comments) with other look-ups. For what applicants or one person wrote when applying to a group, use groups_overview or person_overview, which give the note as their own words. For a wellbeing theme (tired, sleep, stress), group session polls are read with the group session look-ups; an anonymous poll answer is one unnamed answer.',
       ...(silent.length ? { sharedNothingInLeavingOrAbsenceAnswers: 'In an answer about leaving, dropping out, staying to the end, absence or sickness, do not name only the people who shared nothing in writing (that singles them out): give it as a count (“2 of the 10 shared nothing in writing”) or not at all.' } : {}),
       ...(silent.length ? { peopleWhoSharedNothingInThisPeriod: nameSilent ? silent.map((x) => ({ name: x.name, dreamerId: x.dreamerId })) : silent.length } : {}),
       themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an action the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
@@ -508,7 +510,7 @@ export function surveyPersonAnswers(ctx: Ctx, args: { surveyId: number; dreamerI
 
 /* ---------- Group sessions: rating comments and poll answers, as the Director sees the session ---------- */
 
-export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionId?: number | null }): ToolOutput {
+export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionId?: number | null; namesForAnonymousPolls?: boolean | null }): ToolOutput {
   const g = groupInfo(ctx, args.groupId);
   const picked = args.sessionId != null ? g.sessions.filter((s) => s.id === args.sessionId) : g.sessions.slice(-12);
   if (args.sessionId != null && !picked.length) throw new AnalyticsError(`${g.name} has no session with id ${args.sessionId}.`);
@@ -527,6 +529,9 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   const planOf = new Map<number, { name: string; inYourLibrary: boolean } | null>();
   // Polls the room was told are anonymous. The session page still shows a Director who chose what; the answer should say so.
   const anonymousPolls = new Map<string, string[]>();
+  // Each anonymous poll run (session and poll): the table names nobody for it unless the question asks who answered (r26q20).
+  const anonRuns = new Set<string>();
+  const hideNames = (session: string, poll: string | null) => !args.namesForAnonymousPolls && poll != null && anonRuns.has(`${session}\u0000${poll}`);
   for (const s of picked) {
     let room;
     try { room = groups.getSession(ctx.db, ctx.viewer, s.id); } catch (e) { if (e instanceof HttpError) continue; throw e; }
@@ -554,7 +559,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       const opened = b.poll.state !== 'ready' || !!b.poll.openedAt;
       // A poll never opened has no results to show: it is listed once, as never opened (pollsInThePlan), not as "0 of 0".
       if (!opened && b.poll.answered === 0) continue;
-      if (b.poll.anonymous && b.poll.answered > 0) anonymousPolls.set(b.title, [...(anonymousPolls.get(b.title) ?? []), label]);
+      if (b.poll.anonymous && b.poll.answered > 0) { anonymousPolls.set(b.title, [...(anonymousPolls.get(b.title) ?? []), label]); anonRuns.add(`${label}\u0000${b.title}`); }
       if (b.poll.kind === 'text') {
         for (const t of res.texts) items.push({ session: label, on: s.day, kind: 'poll answer', name: t.names?.join(', ') ?? null, prompt: b.title, rating: null, text: clean(t.text) });
       } else {
@@ -600,7 +605,9 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       ...(without.length ? [`${without.map((s) => s.title).join(', ')}: not started from a saved plan (or the plan is not recorded)`] : []),
     ].join('; ')}.`];
   })();
-  const anonWords = [...anonymousPolls.entries()].map(([title, list]) => `The poll “${title}” (${list.join(', ')}) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous.`);
+  const anonWords = [...anonymousPolls.entries()].map(([title, list]) => (args.namesForAnonymousPolls
+    ? `The poll “${title}” (${list.join(', ')}) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous.`
+    : `The poll “${title}” (${list.join(', ')}) was set as anonymous for the group, so this table does not name who chose what. The session page shows the names to a Director.`));
   // How much the ratings rest on: one session, or a handful of ratings, is too little to call how the group "went".
   const endedRead = picked.filter((s) => !s.live).length;
   const fewWords = ratings.length && (endedRead === 1 || ratings.length < FEW_N) ? [`Small numbers: based on ${plural(ratings.length, 'rating')} at ${plural(endedRead, 'session')}. Say so (for example “from ${plural(ratings.length, 'rating')} at ${endedRead === 1 ? 'one session' : plural(endedRead, 'session')}”) before judging how it went.`] : [];
@@ -670,9 +677,9 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       table: {
         columns: ['Session', 'Who', 'What', 'Text'],
         rows: [
-          ...kept.map((k) => [`${k.session} (${fmtDay(k.on)})`, k.name ?? '—', k.kind === 'rating comment' ? `Rated ${k.rating}` : `Poll: ${k.prompt}`, k.text]),
+          ...kept.map((k) => [`${k.session} (${fmtDay(k.on)})`, k.kind === 'poll answer' && hideNames(k.session, k.prompt) ? '(anonymous to the room)' : k.name ?? '—', k.kind === 'rating comment' ? `Rated ${k.rating}` : `Poll: ${k.prompt}`, k.text]),
           // Choice and scale polls: one row per answer, the ones nobody chose included.
-          ...polls.flatMap((p) => p.counts.map((c) => [`${p.session} (${fmtDay(p.on)})`, c.names?.join(', ') || '—', `Poll: ${p.poll}`, `${c.answer}: ${c.count} of ${p.answered}`])),
+          ...polls.flatMap((p) => p.counts.map((c) => [`${p.session} (${fmtDay(p.on)})`, hideNames(p.session, p.poll) ? (c.count ? '(anonymous to the room)' : '—') : c.names?.join(', ') || '—', `Poll: ${p.poll}`, `${c.answer}: ${c.count} of ${p.answered}`])),
           ...ratings.filter((r) => !r.leftAComment).map((r) => [`${r.session} (${fmtDay(r.on)})`, r.name, `Rated ${r.rating}`, '(no comment)']),
           // Polls with no answers still get a row, so the table shows they were not run (or not answered).
           ...pollRuns.filter((p) => p.answered === 0).map((p) => [`${p.session} (${fmtDay(p.on)})`, '—', `Poll: ${p.poll}`, p.opened ? `Opened, 0 of ${p.eligible} answered` : liveLabels.has(p.session) ? 'Not opened yet (the session is still in progress)' : 'Never opened in this session (no answers)']),

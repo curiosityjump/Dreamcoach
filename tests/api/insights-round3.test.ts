@@ -193,7 +193,9 @@ test('group feedback: no "0 of 0" for a poll never opened, a live session is "no
   assert.deepEqual(r.pollsAnonymousToTheRoom, ['Pick one']);
   const shown = out.display!.caveats.join(' | ');
   assert.match(shown, /Live R3 \(1 Jul 2026\) is in progress now: nobody has been let in yet; Yara Betancourt, Zed Alphason have not joined it \(not waiting to be let in\)\. It has no ratings or poll answers yet/);
-  assert.match(shown, /The poll “Pick one” \(Ended R3\) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous\./);
+  // Round 26 (r26q20): the table names nobody for an anonymous poll unless the question asks who answered.
+  assert.match(shown, /The poll “Pick one” \(Ended R3\) was set as anonymous for the group, so this table does not name who chose what\. The session page shows the names to a Director\./);
+  assert.match(run(ctx, 'group_session_feedback', { group_id: circle, names_for_anonymous_polls: true }).display!.caveats.join(' | '), /The poll “Pick one” \(Ended R3\) was set as anonymous for the group: names are shown here because the session page shows them to a Director, but participants were told their answers were anonymous\./);
   assert.match(shown, /The poll “Later” has not been opened yet in Live R3, which is still in progress/);
   // The Director's caveats are in plain words; the model's name the fields to read.
   assert.ok(shown.includes('the table marks who was not there') && !/membersNotThere|cameButDidNotRate/.test(shown));

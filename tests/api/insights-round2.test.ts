@@ -168,7 +168,11 @@ test('kpi_reviews: better, worse or the same since the review by direction, with
   assert.equal(r.privateNotesReadableBy, 'the Director on the review page (not here)');
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /Ana Cruz’s review of 15 Apr 2026, value now against the value then \(better or worse by each KPI’s direction\), of 2 KPIs: 1 better \(“Fixture sessions held”\), 1 worse \(“Days to first call”\), 0 the same\. Separately, on or off target: 1 of these same 2 KPIs changed \(“Fixture sessions held”, off target then, on target now, counted above as better\)\. That is not an extra group: the counts of better, worse and the same already cover all 2 KPIs\. Quote these counts/);
-  assert.match(caveats, /never read here\. The Director can still read them on the review page itself/);
+  // Round 26 (r26q06): the private notes are named only when the question asks about them.
+  assert.doesNotMatch(caveats, /Private notes/);
+  assert.match(out.display!.caveats.join(' | '), /The notes people write beside their own KPI values after a completed review are included/);
+  const asked = run(ctx, 'kpi_reviews', { review_id: review, asks_about_private_notes: true });
+  assert.match(asked.display!.caveats.join(' | '), /never read here\. The Director can still read them on the review page itself/);
   assert.deepEqual(out.display!.table.columns, ['KPI', 'Before', 'In the review', 'Target', 'Now', 'Since the review', 'Comment']);
   assert.deepEqual(out.display!.table.rows.find((x) => x[0] === 'Fixture sessions held')!.slice(1, 3), ['5 sessions', 'Not recorded in the review']);
   assert.ok(!JSON.stringify(out).includes('REVIEW-PRIVATE-SECRET'), 'private notes are never read');

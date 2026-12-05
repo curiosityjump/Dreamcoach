@@ -202,7 +202,10 @@ test('r23q05: a monthly value at the owner’s usual point is not a figure "so f
   const v = r.currentPeriod.valueLoggedThisPeriod;
   assert.deepEqual([v.value, v.on, v.loggedAtTheUsualPointInThePeriod, v.figureSoFarFor], [8, '2026-12-01', true, undefined]);
   assert.doesNotMatch(v.words, /not over yet/);
-  assert.match(v.words, /do not call it a figure “so far”, do not say the month’s final figure is unknown/);
+  // Round 26 (r26q03): at the owner's usual point, which is the start of the month, so it may be November's figure.
+  assert.match(v.words, /never call it this month’s figure “so far”/);
+  assert.match(v.words, /so it may be the figure for Nov 2026/);
+  assert.equal(v.loggedAtTheStartOfThePeriod, true);
   assert.match(r.currentPeriod.words, /its value is already logged, at the owner’s usual point in the month$/);
   // R23 Newcomer: joined 3 Oct, first one-on-one 16 Oct (13 days), the only one in October. Set beside it: the 9 logged
   // on 3 Nov (early in November, so it may cover October); the 10 on 4 Oct came before the one-on-one. The 8 on 1 Dec is

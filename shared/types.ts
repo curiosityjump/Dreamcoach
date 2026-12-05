@@ -668,7 +668,7 @@ export interface SurveyComparison {
   questions: {
     question: SurveyQuestion; /** The options every point's counts follow, in order. */ options: string[]; points: (SurveyComparePoint | null)[]; change: number | null;
     /** Matched comparisons of a number, scale or stars question: each person's own change from the first survey that asked it to the last. */
-    individual?: { people: number; wentUp: number; stayedTheSame: number; wentDown: number; medianChange: number | null; byPerson?: { name: string; first: number; last: number; change: number }[] };
+    individual?: { people: number; wentUp: number; stayedTheSame: number; wentDown: number; medianChange: number | null; byPerson?: { name: string; userId?: number; first: number; last: number; change: number }[] };
     /**
      * Matched comparisons of a yes/no or single-choice question: each person's own answer, first survey that asked it to
      * the last, by name. yes_no: no→yes, yes→no, yes both times, no both times. ordered (an agree or frequency scale):

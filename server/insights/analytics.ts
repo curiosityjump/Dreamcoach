@@ -850,6 +850,37 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
       words: `valuesFrom counts the whole series. For the rise to the highest (${hi} on ${fmtDay(values[peakAt]!.on)}) use upToTheHighest's counts (${plural(peakAt + 1, 'value')}: ${list.slice(0, peakAt + 1).filter((o) => o.source === 'session').length} from one-on-ones, ${list.slice(0, peakAt + 1).filter((o) => o.source === 'self').length} from self check-ins), and for what came after, stepsAfterTheHighest, each with its date and source. A fall over several values came in that many steps (${falls === 1 ? '1 step down' : `${falls} steps down`} here): say so, never as one drop.`,
     };
   })();
+  // The latest low point, the value just before the fall that led to it, and how the latest compares with that value,
+  // worked out here, so "above where it was before" is the server's comparison, never the model's (r26q13).
+  const lowestPointAndRecovery = (() => {
+    if (values.length < 3 || m === 'group_session_rating') return null;
+    const vs = values.map((v) => v.value);
+    const lo = Math.min(...vs);
+    const lowAt = vs.lastIndexOf(lo);
+    if (lowAt === values.length - 1) return null;
+    // Walk back through the run of falls (and level steps) that led to the low; its top is the level before the fall.
+    let start = lowAt;
+    while (start > 0 && vs[start - 1]! >= vs[start]!) start--;
+    const top = vs[start]!;
+    if (top <= lo) return null;
+    let before = start;
+    while (before + 1 < lowAt && vs[before + 1] === top) before++;
+    const pre = values[before]!; const low = values[lowAt]!; const last = latest!;
+    const diff = r2(last.value - pre.value);
+    const compared = diff === 0 ? 'back to the same level as before the fall' : diff > 0 ? `above the level before the fall, by ${diff}` : `still below the level before the fall, by ${r2(-diff)}`;
+    const src = (v: (typeof values)[number]) => (v.from ? ` (${v.from})` : '');
+    return {
+      lowPoint: { value: low.value, on: low.on, ...(low.from ? { from: low.from } : {}) },
+      beforeTheFall: { value: pre.value, on: pre.on, ...(pre.from ? { from: pre.from } : {}) },
+      latest: { value: last.value, on: last.on, ...(last.from ? { from: last.from } : {}) },
+      latestAgainstBeforeTheFall: diff === 0 ? 'same' : diff > 0 ? 'above' : 'below', difference: diff,
+      words: `The lowest was ${low.value} on ${fmtDay(low.on)}${src(low)}. Just before the fall that led to it, the value was ${pre.value} on ${fmtDay(pre.on)}${src(pre)}. The latest, ${last.value} on ${fmtDay(last.on)}${src(last)}, is ${compared}.`,
+    };
+  })();
+  // The latest value from each source (their own check-in, a one-on-one), so an answer can say when the coach last
+  // recorded one beside the latest self check-in.
+  const latestFrom = (src: 'self' | 'session') => { const o = [...list].reverse().find((x) => x.source === src); return o ? { value: r2(o.value), on: o.at.slice(0, 10), ...(src === 'session' && o.by ? { recordedBy: o.by } : {}) } : null; };
+  const latestEachSource = m !== 'group_session_rating' && latestFrom('self') && latestFrom('session') ? { selfCheckIn: latestFrom('self')!, oneOnOne: latestFrom('session')! } : null;
   // Each source's own path (their self check-ins alone; the one-on-one readings alone), with every fall and its dates,
   // so "her own rating went down" is said only when her own check-ins went down.
   const sourcePath = (src: 'self' | 'session') => {
@@ -902,6 +933,8 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
       ...(m !== 'group_session_rating' ? { valuesFrom: { ...bySource, ...(from || to ? { onlyTheDatesRead: { from: from ?? null, to: to ?? null, ...(bySource.selfCheckIns ? { ownSelfCheckInValues: list.filter((o) => o.source === 'self').map((o) => r2(o.value)) } : {}), ...(selfBefore ? { selfCheckInValuesBeforeTheseDates: selfBefore } : {}), words: `These counts cover only ${from ? `values from ${fmtDay(from)}` : 'values'}${to ? ` to ${fmtDay(to)}` : ''}: say so with them (“their own self check-ins since ${from ? fmtDay(from) : 'then'}: …”), never “both times”, “every time” or “always” as if it were all their check-ins${selfBefore ? ` (they gave ${plural(selfBefore, 'self check-in value')} before these dates)` : ''}.` } } : {}), words: 'Each value in history says where it came from (from): the dreamer’s own self check-in, or a one-on-one, where the coach named recorded it. When you describe their values, say which came from their own check-ins and which were recorded in one-on-ones. These counts are for the whole series: never attach them to part of it (a rise or a fall); sinceTheHighest has the counts for those parts.' } } : {}),
       ...(stepsBetweenSources.length ? { stepsBetweenSources: stepsBetweenSources.slice(-20) } : {}),
       ...(sinceHighest ? { sinceTheHighest: sinceHighest } : {}),
+      ...(lowestPointAndRecovery ? { lowestPointAndRecovery: { ...lowestPointAndRecovery, howToUse: 'For how the latest value compares with where it was before the fall, use latestAgainstBeforeTheFall and these words: “back to the same level” when it is the same, “above” or “below” only as given here. Never call the latest value above or below the earlier level from the values yourself.' } } : {}),
+      ...(latestEachSource ? { latestFromEachSource: { ...latestEachSource, words: `Latest self check-in: ${latestEachSource.selfCheckIn.value} on ${fmtDay(latestEachSource.selfCheckIn.on)}. Latest one-on-one reading: ${latestEachSource.oneOnOne.value} on ${fmtDay(latestEachSource.oneOnOne.on)}${latestEachSource.oneOnOne.recordedBy ? `, recorded by ${latestEachSource.oneOnOne.recordedBy}` : ''}. When the latest value is a self check-in, say when the latest one-on-one reading was.` } } : {}),
       ...(ownPath && coachPath ? { eachSourceOnItsOwn: { selfCheckIns: ownPath, oneOnOnes: coachPath, words: `Values from both sources are in history. ${ownPath.words.replace(/^./, (c) => c.toUpperCase())}. ${coachPath.words.replace(/^./, (c) => c.toUpperCase())}. A step whose two values come from different sources (stepsBetweenSources: ${stepsBetweenSources.length ? stepsBetweenSources.slice(0, 6).map((x) => `${x.stepFrom.value} on ${fmtDay(x.stepFrom.on)} to ${x.to.value} on ${fmtDay(x.to.on)}`).join('; ') : 'none that changed the value'}) is not a change in their own rating nor in the coach’s reading: name both sources (“from the 6 their coach recorded in a one-on-one on <day> to their own 5 on <day>”, with the coach’s name from the value). Say “her own rating went down” only for a fall listed under their own self check-ins.` } } : {}),
       ...(incomplete.length ? { occasionsWithoutACareAverage: { count: incomplete.length, occasions: incomplete.map((o) => ({ on: o.at.slice(0, 10), from: o.source === 'self' ? 'self check-in' : `one-on-one, recorded by ${o.by}`, areasRated: o.areasRated, areasNotRated: o.areasNotRated })), words: 'These occasions rated only some of the four CARE areas, so they have no CARE average and are not among the values. When you say how many CARE averages came from check-ins or one-on-ones, say why any are missing (for example: their one self check-in rated only 3 of the 4 areas, so it has no CARE average; its area ratings count under each area).' } } : {}),
       ...(againstOtherAreas ? { againstOtherAreas } : {}),
@@ -921,6 +954,7 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
         dates: values.length ? `${plural(values.length, 'value')} from ${fmtDay(first!.on)} to ${fmtDay(latest!.on)}.` : 'No values.',
         notes: [`From ${first ? withUnit(first.value, m) : '—'} to ${latest ? withUnit(latest.value, m) : '—'}: the value ${path}.`,
           ...(ownPath && coachPath ? [`Each source on its own: ${ownPath.words}; ${coachPath.words}.`] : []),
+          ...(lowestPointAndRecovery ? [lowestPointAndRecovery.words] : []),
           ...(sinceHighest ? [`Up to the latest time it was at its highest (${withUnit(sinceHighest.highest, m)} on ${fmtDay(sinceHighest.lastAtTheHighestOn)}): ${plural(sinceHighest.upToTheHighest.values, 'value')} (${sinceHighest.upToTheHighest.recordedInOneOnOnes} from one-on-ones, ${sinceHighest.upToTheHighest.selfCheckIns} from self check-ins). After it: ${sinceHighest.stepsAfterTheHighest.map((x) => `${x.from} to ${x.to} on ${fmtDay(x.on)}${x.source ? ` (${x.source})` : ''}`).join('; ')}.`] : []),
           ...(againstOtherAreas ? [`Against the other three CARE areas, on the ${plural(ranks.length, 'occasion')} when all four were rated: lowest at ${againstOtherAreas.lowest}, joint lowest at ${againstOtherAreas.jointLowest}, in between at ${againstOtherAreas.inBetween}, joint highest at ${againstOtherAreas.jointHighest}, highest at ${againstOtherAreas.highest}.`] : []),
           ...(areaActions.length ? [`Shared actions tagged ${MEASURES[m].label}: ${areaActions.map((a) => `“${a.title.text}” (${a.status})`).join(', ')}.`] : [])],
@@ -1603,8 +1637,12 @@ export function surveyResults(ctx: Ctx, args: { surveyId: number; orgId?: number
  * Each matched person's own change on a number, scale or star question, by name, with who rose most (every one tied
  * on it) and who went down: so "how much for each person" and "who moved most" are the server's, never worked out.
  */
-function ownChangeDetail(byPerson: { name: string; first: number; last: number; change: number }[] | undefined) {
-  if (!byPerson?.length) return {};
+/** Whether someone has since left the programme, said beside their name in a survey comparison (r26q18). */
+type LeftOf = (userId: number) => { endedOn: string; words: string } | null;
+const sinceLeft = (leftOf: LeftOf | undefined, userId: number | undefined) => { const l = leftOf && userId != null ? leftOf(userId) : null; return l ? { hasSinceLeftTheProgramme: { endedOn: l.endedOn, words: l.words } } : {}; };
+function ownChangeDetail(rawByPerson: { name: string; userId?: number; first: number; last: number; change: number }[] | undefined, leftOf?: LeftOf) {
+  if (!rawByPerson?.length) return {};
+  const byPerson = rawByPerson.map(({ userId, ...p }) => ({ ...p, ...sinceLeft(leftOf, userId) }));
   const top = Math.max(...byPerson.map((p) => p.change));
   const risers = byPerson.filter((p) => p.change === top);
   return {
@@ -1647,17 +1685,26 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
   };
   // Matched: who answered some of these surveys but not all, by name (none of them is anonymous, so the survey's People
   // tab names them for the Director), so "one person is left out" can say who and which survey they did not answer.
+  // Someone who left and has since rejoined (enrolled again) has not "since left".
+  const enrolledNow = ctx.db.prepare(`SELECT 1 FROM program_enrollments WHERE user_id = ? AND status = 'enrolled' LIMIT 1`);
+  const leftReader = leftProgrammeReader(ctx);
+  const leftOf = (userId: number) => (enrolledNow.get(userId) ? null : leftReader(userId));
   const leftOutOfMatch = c.matched ? (() => {
     const answeredBy = c.surveys.map((s) => new Map(viaAdmin(() => admin.surveyResults(ctx.db, ctx.viewer, s.id, { orgId: org.orgId }), 'survey').people.filter((p) => p.submittedAt).map((p) => [p.id, p.name] as const)));
     const names = new Map(answeredBy.flatMap((m) => [...m.entries()]));
     return [...names.entries()].filter(([id]) => !answeredBy.every((m) => m.has(id))).sort((x, y) => x[1].localeCompare(y[1]))
-      .map(([id, name]) => ({ name, answered: c.surveys.filter((_, i) => answeredBy[i]!.has(id)).map((s) => s.title), didNotAnswer: c.surveys.filter((_, i) => !answeredBy[i]!.has(id)).map((s) => s.title) }));
+      .map(([id, name]) => ({ name, answered: c.surveys.filter((_, i) => answeredBy[i]!.has(id)).map((s) => s.title), didNotAnswer: c.surveys.filter((_, i) => !answeredBy[i]!.has(id)).map((s) => s.title), ...sinceLeft(leftOf, id) }));
   })() : [];
+  // Everyone named here (matched or left out) who has since left the programme, with the day: their answers still count.
+  const leftNames = new Map<string, string>();
+  for (const x of c.questions) for (const p of x.individual?.byPerson ?? []) { const l = p.userId != null ? leftOf(p.userId) : null; if (l) leftNames.set(p.name, l.words); }
+  for (const x of leftOutOfMatch) if ('hasSinceLeftTheProgramme' in x && x.hasSinceLeftTheProgramme) leftNames.set(x.name, x.hasSinceLeftTheProgramme.words);
   const caveats = [
     ...(wantMatched && !c.canMatch ? ['At least one of these surveys is anonymous, so the same people cannot be followed from one to the next. Everyone who answered each survey is counted instead.'] : []),
     ...(c.matched ? smallNote(c.matchedPeople) : []),
     ...(c.matched && c.matchedPeople >= SMALL_N && c.matchedPeople <= FEW_N ? [`Only ${c.matchedPeople} people answered all of these surveys, so one person can move an average a lot: read it as these people’s own changes, not a pattern to generalise from.`] : []),
     ...(leftOutOfMatch.length ? [`Left out because they did not answer every survey: ${leftOutOfMatch.slice(0, 20).map((x) => `${x.name} (did not answer ${x.didNotAnswer.map((t) => `“${t}”`).join(', ')})`).join('; ')}${leftOutOfMatch.length > 20 ? `, and ${leftOutOfMatch.length - 20} more` : ''}.`] : []),
+    ...[...leftNames].map(([name, words]) => `${name} has since left the programme (${words}); their answers still count here.`),
     ...(c.questions.length ? ['This shows how answers changed between the surveys, not what caused the change: other things happened between them too, so do not put it down to the programme on its own.'] : []),
     ...(c.matched && !c.matchedPeople ? ['Nobody answered all of these surveys, so there is no matched group.'] : []),
     ...(!c.matched ? ['Each survey counts everyone who answered it, so a change can come from different people answering, not from people changing.'] : []),
@@ -1701,7 +1748,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
       questions: c.questions.map((x) => ({
         prompt: x.question.prompt, type: x.question.type, ...scaleOf(x.question), perSurvey: x.points.map((p, i) => (p ? { survey: c.surveys[i]!.title, answered: p.answered, average: avgOf(x, p), ...(p.average == null ? { counts: p.counts } : {}) } : null)), changeInAverage: changeOf(x),
         ...(twoDp.has(x) ? { precision: 'Averages and change are given to 2 decimals because at 1 decimal the averages would not subtract to the change: quote them exactly as given, never re-rounded.' } : {}),
-        ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange, ...ownChangeDetail(x.individual.byPerson) } } : {}),
+        ...(x.individual ? { eachPersonsOwnChange: { people: x.individual.people, wentUp: x.individual.wentUp, stayedTheSame: x.individual.stayedTheSame, wentDown: x.individual.wentDown, medianChange: x.individual.medianChange, ...ownChangeDetail(x.individual.byPerson, leftOf) } } : {}),
         ...(x.answerChanges ? { eachPersonsOwnAnswer: { ...x.answerChanges, ...(x.answerChanges.kind === 'ordered' ? { everyoneWentUpOneStep: x.answerChanges.wentUp.length === x.answerChanges.people && x.answerChanges.stepsUp.every((p) => p.steps === 1) } : {}), words: x.answerChanges.kind === 'yes_no' ? 'Each matched person’s own answer, first survey to last, by name: say who went from no to yes, whether anyone went from yes to no, and who said no both times.' : x.answerChanges.kind === 'ordered' ? 'The options are a scale (order, lowest first): each matched person’s own step up, same or down, by name. Give the full spread at each survey too (perSurvey counts), unfavourable answers included.' : 'The options are not a scale: only who gave the same answer and who a different one.' } } : {}),
       })),
       notAskedInAll: c.notShared.filter((n) => n.prompts.length).map((n) => ({ survey: title(n.surveyId), questions: n.prompts.length })),
@@ -1800,6 +1847,13 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
     const on = local(last.at);
     const pattern = usualLoggingPoint(k.cadence, entries.filter((e) => local(e.at) < starts).map((e) => local(e.at)), on);
     const where = k.cadence === 'weekly' ? `a ${WEEKDAY(on)}` : `day ${dayInPeriod(k.cadence, on) + 1} of the ${noun}`;
+    const periodBefore = kpiPeriodLabel(k.cadence, kpiPeriodOf(k.cadence, new Date(Date.parse(`${starts}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)));
+    const atTheStart = k.cadence !== 'weekly' && loggedEarlyInPeriod(k.cadence, on);
+    if (pattern?.usual && atTheStart) {
+      // The owner's usual point is the start of the month or quarter: the value is as comparable as the earlier ones,
+      // and it may well be the figure for the period before, never this one's figure "so far" (r26q03).
+      return { loggedAtTheUsualPointInThePeriod: true, loggedAtTheStartOfThePeriod: true, words: `logged on ${on} (${where}), the owner’s usual point in the ${noun} (${pattern.matching} of the last ${pattern.of} earlier values), at the start of the ${noun}. What span a self-logged value measures is not recorded, so it may be the figure for ${periodBefore}. Say the day it was logged and that it may be the figure for ${periodBefore}; never call it this ${noun}’s figure “so far” and never say it is on or off target “so far”.` };
+    }
     if (pattern?.usual) {
       // A weekly value logged at the owner's usual point is that week's figure, like every earlier one: it is not a
       // figure "so far". A month or quarter still running is said to be not over.
@@ -1808,6 +1862,15 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
         : `logged on ${on} (${where}), the same point in the ${noun} as the owner’s earlier values (${pattern.matching} of the last ${pattern.of}), so it is as comparable as they are: logged on the owner’s usual day, like the earlier values, and what span it measures is not recorded (the earlier values logged at this point were read as whole figures, and so is this one). Say the day it was logged and give it like an earlier value; do not call it a figure “so far”, do not say the ${noun}’s final figure is unknown or still to come, and do not add a caveat that it may cover a different span unless you say the same of the earlier values logged at this point.` };
     }
     const off = pattern ? ` That is ${where}, not the point in the ${noun} where the owner’s earlier values were logged (only ${pattern.matching} of the last ${pattern.of} were).` : '';
+    // A month or quarter value logged in its first days may well be the figure for the period before: it is not called
+    // this period's figure "so far" (r26q03).
+    if (atTheStart) {
+      const before = periodBefore;
+      return {
+        loggedAtTheUsualPointInThePeriod: false, loggedAtTheStartOfThePeriod: true,
+        words: `logged on ${on}, at the start of this ${noun}.${off} The KPI pages count it toward this ${noun}, but what span a self-logged value measures is not recorded, so it may be the figure for ${before}. Say the day it was logged and that it may be the figure for ${before}; never call it this ${noun}’s figure “so far”.`,
+      };
+    }
     // A week is short: a value logged early in it may well be last week's figure. A month or quarter still running holds
     // the figure so far, which is what to say about it.
     return {
@@ -1825,11 +1888,13 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (k.cadence === 'quarterly' ? 3 : 1), 0)).toISOString().slice(0, 10);
   })();
   const short = last && k.target != null && k.direction === 'up' && last.value < k.target ? Math.round((k.target - last.value) * 1000) / 1000 : null;
+  // Only a figure so far (logged part-way through a month or quarter still running) can be added to before it ends.
+  const isFigureSoFar = !!last && !loggedWords?.loggedAtTheUsualPointInThePeriod && !('loggedAtTheStartOfThePeriod' in (loggedWords ?? {}));
   // "N more by <the period's end>" fits only a count that keeps adding up through a month or quarter (reviews held,
   // sessions shadowed). A share or rate (unit %) is not added to, and a weekly value is the week's one figure: for those
   // the gap is said as a gap below the target, in the KPI's own unit, never as "N more by <date>".
   const isShare = isShareUnit(k.unit);
-  const accumulates = !isShare && k.cadence !== 'weekly';
+  const accumulates = !isShare && k.cadence !== 'weekly' && isFigureSoFar;
   const gapUnit = isShare ? 'percentage points' : (k.unit ?? '').trim();
   const shown = (v: number) => (isShare ? `${v}%` : `${v}${gapUnit ? ` ${gapUnit}` : ''}`);
   // The gap between the latest value, whatever period it was logged in, and the target, either direction: so every
@@ -1854,9 +1919,9 @@ export function currentKpiPeriod(ctx: Ctx, k: { cadence: string; direction: stri
       : `the current ${PERIOD_WORDS[k.cadence] ?? 'period'}, from ${starts}; it is not over yet, so its final figure cannot be told`,
     ...(latestGap ? { latestAgainstTarget: latestGap } : {}),
     ...(short != null && accumulates ? { toReachTheTargetThisPeriod: { more: short, by: ends, words: `The figure so far (${last!.value}) is ${short} short of the target of ${k.target}: for “how many more”, say ${short} more by ${fmtDay(ends)}, in those words, as what would reach the target (“${short} more by ${fmtDay(ends).replace(/ \d{4}$/, '')} would reach the target”), not as what someone “needs”.` } } : {}),
-    ...(short != null && !accumulates ? { belowTheTarget: { gap: short, unit: gapUnit || null, words: `The latest value (${shown(last!.value)}) is ${short}${gapUnit ? ` ${gapUnit}` : ''} below the target of ${shown(k.target!)}. Say it that way (“${shown(last!.value)} against a target of ${shown(k.target!)}, ${short}${gapUnit ? ` ${gapUnit}` : ''} below it”); never “${short} more by ${fmtDay(ends)}”: ${isShare ? 'a share is not something added to before the period ends' : 'a weekly value is that week’s one figure, already logged'}.` } } : {}),
+    ...(short != null && !accumulates ? { belowTheTarget: { gap: short, unit: gapUnit || null, words: `The latest value (${shown(last!.value)}) is ${short}${gapUnit ? ` ${gapUnit}` : ''} below the target of ${shown(k.target!)}. Say it that way (“${shown(last!.value)} against a target of ${shown(k.target!)}, ${short}${gapUnit ? ` ${gapUnit}` : ''} below it”); never “${short} more by ${fmtDay(ends)}”: ${isShare ? 'a share is not something added to before the period ends' : k.cadence === 'weekly' ? 'a weekly value is that week’s one figure, already logged' : `this value was logged at the start of the ${noun} or at the owner’s usual point, so it is not a figure that builds up through this ${noun}`}.` } } : {}),
     ...(last
-      ? { valueLoggedThisPeriod: { value: last.value, on: local(last.at), ...(k.cadence !== 'weekly' && !loggedWords?.loggedAtTheUsualPointInThePeriod ? { figureSoFarFor: { from: starts, to: today } } : {}), ...loggedWords! }, ...(k.target != null ? { onTargetSoFar: kpiStatus(k.direction as KpiDirection, k.target, last.value) === 'on_target' } : {}) }
+      ? { valueLoggedThisPeriod: { value: last.value, on: local(last.at), ...(k.cadence !== 'weekly' && isFigureSoFar ? { figureSoFarFor: { from: starts, to: today } } : {}), ...loggedWords! }, ...(k.target != null ? { onTargetSoFar: kpiStatus(k.direction as KpiDirection, k.target, last.value) === 'on_target' } : {}) }
       : { nothingLoggedYetThisPeriod: true }),
   };
 }

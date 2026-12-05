@@ -915,7 +915,7 @@ export function compareSurveys(db: DB, viewer: Viewer, ids: number[], f: ResultF
       individual = {
         people: diffs.length, wentUp: diffs.filter((d) => d > 0).length, stayedTheSame: diffs.filter((d) => d === 0).length, wentDown: diffs.filter((d) => d < 0).length,
         medianChange: diffs.length ? round1(diffs.length % 2 ? diffs[mid]! : (diffs[mid - 1]! + diffs[mid]!) / 2) : null,
-        byPerson: both.map((u) => ({ name: names.get(u) ?? 'a person', first: first.get(u)!, last: last.get(u)!, change: round1(last.get(u)! - first.get(u)!) })).sort((x, y) => x.name.localeCompare(y.name)),
+        byPerson: both.map((u) => ({ name: names.get(u) ?? 'a person', userId: u, first: first.get(u)!, last: last.get(u)!, change: round1(last.get(u)! - first.get(u)!) })).sort((x, y) => x.name.localeCompare(y.name)),
       };
     }
     // The same people on a yes/no or single-choice question: each one's own answer, first to last, by name (a survey that
