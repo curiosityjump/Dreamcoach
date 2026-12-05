@@ -222,7 +222,12 @@ test('KPI reviews: what the review page shows, latest first; private notes and v
   assert.equal(m.reviewsFound, 1);
   const r = m.reviews[0];
   assert.deepEqual([r.reviewId, r.person, r.director, r.status, r.startedOn, r.completedOn], [x.reviewNew, 'Ana Cruz', 'Dana Fixture', 'completed', '2026-06-01', '2026-06-01']);
-  assert.deepEqual(r.kpis, [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, sinceReview: 'same', comparedWith: 'the value recorded in the review', newValueLoggedSinceReview: false,
+  // Round 23 (r23q08): a KPI that counts one-on-ones carries the app's own record since the review was completed (1 Jun):
+  // Ana ran none after it (hers were 20 Mar, 21 Mar, 10 Apr and 5 May), so every week from 1 Jun to the week of 29 Jun
+  // (today is Wed 1 Jul) is 0.
+  const { appCheckSinceReview: check, ...kpi0 } = r.kpis[0];
+  assert.deepEqual([check.from, check.to, check.oneOnOnesRunByThem, check.byWeek.map((w: any) => [w.weekStarting, w.oneOnOnes]), check.latestOneOnOne], ['2026-06-02', '2026-07-01', 0, [['2026-06-01', 0], ['2026-06-08', 0], ['2026-06-15', 0], ['2026-06-22', 0], ['2026-06-29', 0]], undefined]);
+  assert.deepEqual([kpi0], [{ kpi: 'Fixture sessions held', unit: 'sessions', target: 6, betterWhen: 'higher', before: { value: 7, on: '2026-05-01' }, recordedInReview: 7, statusThen: 'On target', now: { latest: { value: 7, on: '2026-06-01' }, status: 'On target' }, sinceReview: 'same', comparedWith: 'the value recorded in the review', newValueLoggedSinceReview: false,
     // Round 12: values in a row at or above 6 up to the review: 7 (1 Jun, recorded in it) and 7 (1 May); 5 on 1 Apr broke it.
     runAtOrBeyondTargetUpToTheReview: { endingAt: '2026-06-01', values: 2, from: '2026-05-01', to: '2026-06-01', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 1, from: '2026-05-01', to: '2026-05-01' }, brokenBy: { on: '2026-04-01', value: 5 }, ownValuesBeforeThisRunThatMetTheTarget: 'none' },
     comment: { text: 'REVIEW-COMMENT on sessions' } }]);

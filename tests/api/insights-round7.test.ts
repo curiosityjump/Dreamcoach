@@ -173,7 +173,7 @@ test('compare_cohorts: the gap of two close changes, and "about the same" at the
   assert.ok(cav.some((c) => c.startsWith('Close but not the same: Ana Cruz (+1.33) and Ben Diaz (+1.25), a gap of 0.08: ')), cav.join(' | '));
   // Round 15 (r15q16): rows of 3 and 4 people are still small: "the rows of 3 or more people", never "large enough".
   assert.deepEqual(r.highestIsASmallGroup.amongTheRowsOfThreeOrMorePeopleAllStillSmall, { name: 'Ana Cruz', value: 1.33, people: 3, aboutTheSameAs: { name: 'Ben Diaz', value: 1.25, people: 4, gap: 0.08 } });
-  assert.ok(cav.includes('The highest figure (+3.00) is Dana Fixture’s, from 1 person (the Director’s own dreamers): too few to compare. Among the rows with 3 or more people (all still small: 5 or fewer people each, Ana Cruz 3 people, Ben Diaz 4 people), Ana Cruz (+1.33, 3 people) and Ben Diaz (+1.25, 4 people) are about the same (a gap of 0.08), so neither is the highest in any meaningful way.'), cav.join(' | '));
+  assert.ok(cav.includes('The highest figure (+3.00) is Dana Fixture’s, from 1 person (the Director’s own dreamers): too few to compare. Among the rows with 3 or more people (every row is small, 5 or fewer people each: Dana Fixture 1, Ana Cruz 3, Ben Diaz 4), Ana Cruz (+1.33, 3 people) and Ben Diaz (+1.25, 4 people) are about the same (a gap of 0.08), so neither is the highest in any meaningful way.'), cav.join(' | '));
   // No filters, so no "without the filters" rows.
   assert.equal(r.withoutTheFilters, undefined);
 });
@@ -185,14 +185,16 @@ test('compare_cohorts: joined-date and active filters name who they leave out, a
   // Ben without Vee (paused) and Uma (joined 3 Oct): 6.50 → 8.50, +2.00, given to 2 decimals as the comparison with
   // everyone in is.
   assert.deepEqual([row('Ben Diaz').meanAtStart, row('Ben Diaz').meanAtEnd, row('Ben Diaz').meanChange, row('Ben Diaz').peopleWithBothValues], [6.5, 8.5, 2, 2]);
-  assert.deepEqual(row('Ben Diaz').leftOutByFilters, [{ name: 'Vee Epsilonas', why: 'paused: not active now' }, { name: 'Uma Zetterlund', why: 'joined 3 Oct 2026' }]);
+  // Round 23 (r23q17): each person left out comes with their status now and their own first and latest value with
+  // everyone in (Vee 6 to 5, Uma 5 to 7, from the fixture's satisfaction values).
+  assert.deepEqual(row('Ben Diaz').leftOutByFilters, [{ name: 'Vee Epsilonas', why: 'paused: not active now', statusNow: 'paused', ownFirstToLatest: { first: 6, latest: 5, change: -1 } }, { name: 'Uma Zetterlund', why: 'joined 3 Oct 2026', statusNow: 'active', ownFirstToLatest: { first: 5, latest: 7, change: 2 } }]);
   assert.equal(row('Ana Cruz').leftOutByFilters, undefined);
   assert.deepEqual(out.display!.table.rows.find((x) => x[0] === 'Ben Diaz')!.slice(2), ['6.50', '8.50', '+2.00']);
   assert.deepEqual(r.withoutTheFilters.rows.map((x: any) => [x.name, x.people, x.value]), [['Ana Cruz', 3, 1.33], ['Ben Diaz', 4, 1.25], ['Dana Fixture', 1, 3]]);
   assert.deepEqual(r.orderChangedByFilters.pairs, [{ withTheFilters: 'Ben Diaz (+2.00) is above Ana Cruz (+1.33)', withoutTheFilters: 'Ana Cruz (+1.33) is above Ben Diaz (+1.25)' }]);
   const cav = out.display!.caveats;
-  assert.ok(cav.includes('Left out by the filters: from Ben Diaz’s row, Vee Epsilonas (paused: not active now), Uma Zetterlund (joined 3 Oct 2026).'), cav.join(' | '));
-  assert.ok(cav.includes('The filters change the order: with them, Ben Diaz (+2.00) is above Ana Cruz (+1.33); with everyone in, Ana Cruz (+1.33) is above Ben Diaz (+1.25). Say so in the answer.'), cav.join(' | '));
+  assert.ok(cav.includes('Left out by the filters: from Ben Diaz’s row, Vee Epsilonas (paused: not active now; own value 6 to 5, -1.00), Uma Zetterlund (joined 3 Oct 2026; own value 5 to 7, +2.00).'), cav.join(' | '));
+  assert.ok(cav.includes('The filters change the order: with them, Ben Diaz (+2.00) is above Ana Cruz (+1.33); with everyone in, Ana Cruz (+1.33) is above Ben Diaz (+1.25). With everyone in: Ana Cruz 5.00 to 6.33 (+1.33, 3 people); Ben Diaz 6.00 to 7.25 (+1.25, 4 people). Say so in the answer.'), cav.join(' | '));
   assert.ok(out.display!.method.notes.includes('By joined date: only dreamers who joined before 1 Sep 2026, in every row.'));
   // The same filter on a cohort tool: one coach's dreamers who joined before 1 Sep.
   const one = run(ctx, 'summarize_measure', { measure: 'satisfaction', cohort: { coach_id: f.coach2, joined_before: '2026-09-01' } });

@@ -127,11 +127,11 @@ test('person_overview: shared writing since the last one-on-one, each quoted ent
   // before it.
   assert.deepEqual({ ...r.sharedWritingSinceLastOneOnOne, words: undefined }, {
     lastOneOnOneOn: '2026-05-05', entries: 2, firstOn: '2026-05-10', words: undefined,
-    latest: [{ on: '2026-11-20', text: { text: 'R11 ran 5k' }, aboutDream: { text: 'Run a 10k' } }, { on: '2026-05-10', text: { text: 'R11 after the session' }, aboutDream: { text: 'Open a bakery' } }],
+    latest: [{ on: '2026-11-20', kindOfEntry: 'journal entry', text: { text: 'R11 ran 5k' }, aboutDream: { text: 'Run a 10k' } }, { on: '2026-05-10', kindOfEntry: 'journal entry', text: { text: 'R11 after the session' }, aboutDream: { text: 'Open a bakery' } }],
   });
   assert.match(r.sharedWritingSinceLastOneOnOne.words, /not recentSharedWriting \(a fixed 30 days\)/);
   // The last 30 days run from 5 Nov: only the 20 Nov entry.
-  assert.deepEqual([r.recentSharedWriting.from, r.recentSharedWriting.entries, r.recentSharedWriting.latest], ['2026-11-05', 1, [{ on: '2026-11-20', text: { text: 'R11 ran 5k' }, aboutDream: { text: 'Run a 10k' } }]]);
+  assert.deepEqual([r.recentSharedWriting.from, r.recentSharedWriting.entries, r.recentSharedWriting.latest], ['2026-11-05', 1, [{ on: '2026-11-20', kindOfEntry: 'journal entry', text: { text: 'R11 ran 5k' }, aboutDream: { text: 'Run a 10k' } }]]);
   assert.match(r.recentSharedWriting.words, /never present it as “since” an event/);
   // CARE 6 → 8, Contribution 4 → 8, Alignment 6 → 8, Energy 6 → 8, Satisfaction 4 → 9 up; Relationships 8 → 8 the same;
   // nothing down. (Dream progress, the mean of the focus dreams, also rises: 20 → 50.)

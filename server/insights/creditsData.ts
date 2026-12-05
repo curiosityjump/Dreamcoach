@@ -82,7 +82,7 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     ...(d.ledger.blockingSurveys.length ? { surveysHoldingUpTheirCredits: d.ledger.blockingSurveys.map((s) => ({ title: s.title, sentOn: etDay(s.sentAt) })) } : {}),
     requests: requests.map((q) => ({
       requestedOn: etDay(q.createdAt), amount: q.amount, status: CREDIT_REQUEST_STATUS_LABEL[q.status], dream: { text: clip(q.dreamText) }, dreamBoard: BOARD_ANSWER_LABEL[q.board],
-      ...(q.decidedAt && q.status !== 'requested' ? { decidedOn: etDay(q.decidedAt) } : {}), ...(q.directorNote.trim() ? { noteFromTheDirector: { text: clip(q.directorNote) } } : {}),
+      ...(q.decidedAt && q.status !== 'requested' ? { decidedOn: etDay(q.decidedAt) } : {}), ...(q.status === 'approved' ? { approvedMeans: APPROVED_MEANS } : {}), ...(q.directorNote.trim() ? { noteFromTheDirector: { text: clip(q.directorNote) } } : {}),
     })),
     changesByHand: d.adjustments.filter((x) => programId == null || x.programId === programId).map((x) => ({
       on: etDay(x.createdAt), programme: x.programName, kind: ADJUSTMENT_KIND_LABEL[x.kind], amount: x.amount, ...(x.month ? { month: x.month } : {}),
@@ -90,6 +90,9 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     })),
   };
 }
+
+/** What "approved" is, next to every approved request: the app has no paid state. */
+const APPROVED_MEANS = 'Approved by the Director. HR pays through payroll outside the app, and the app does not record payment: say approved, never paid or paid out.';
 
 /** The dream_credits tool. */
 export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; programId?: number | null; who?: CreditWho | null }): ToolOutput {
@@ -128,6 +131,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     availableNow: sum((p) => p.balance?.availableNow ?? 0), held: sum((p) => p.balance?.held ?? 0), approved: sum((p) => p.balance?.approved ?? 0),
     forfeited: sum((p) => p.balance?.forfeited ?? 0), expired: sum((p) => p.balance?.expired ?? 0),
     requestsWaitingForTheDirector: waiting,
+    returnedRequests: rows.flatMap((r) => detailOf(r).requests.filter((q) => q.status === 'returned').map((q) => ({ name: r.name, amount: q.amount, requestedOn: etDay(q.createdAt), returnedOn: q.decidedAt ? etDay(q.decidedAt) : null }))),
     expiringUrgent: urgent.map((r) => ({ name: r.name, usableUntil: r.expiresOn })), expiringSoon: soon.map((r) => ({ name: r.name, usableUntil: r.expiresOn })),
     surveysHoldingUpCredits: blocked.map((r) => ({ name: r.name, surveys: detailOf(r).ledger.blockingSurveys.map((s) => s.title) })),
   };
@@ -175,12 +179,13 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
       table, chart: null,
       method: {
         data: 'Balances, months, requests and changes made by hand, from the same records and rules as the Dream Credits pages.',
-        filters: [realmLine(ctx), whoWords[who], ...(programme ? [`Program: ${programme.name}`] : [])],
+        filters: [realmLine(ctx), ...(oneName ? [`Dreamer: ${oneName}`, ...(who !== 'all' ? [whoWords[who]] : [])] : [whoWords[who]]), ...(programme ? [`Program: ${programme.name}`] : [])],
         people: one ? one.name : `${plural(rows.length, 'person', 'people')}, including people whose credits are off and people who dropped, labelled as such.`,
         dates: `As of ${fmtDay(today)}. Months follow US Eastern time.`,
         notes: [
           `A month earns ${CREDITS_PER_MONTH} with a one-on-one, another program session or event, and no Dream Credits survey left unanswered at the month’s end. Credits are usable from the next month, up to ${CREDIT_CAP_PER_PROGRAM.toLocaleString('en-US')} per program, at most ${MONTHLY_WITHDRAWAL_LIMIT} requested a month.`,
           'Available is usable now, after requests waiting (held) and approved.',
+          'Approved means the Director approved the request. HR pays through payroll outside the app, so the app does not record payments.',
         ],
       },
       caveats: caveatsPerson,

@@ -279,7 +279,7 @@ test('person_overview: each focus dream, recent shared writing, and recorded gro
   ]);
   assert.match(r.focusDreams.words, /mean of 2 focus dreams/);
   // Shared writing since 2 Jun (the last 30 days): the shared 25 Jun entry only.
-  assert.deepEqual({ ...r.recentSharedWriting, words: undefined }, { days: 30, from: '2026-06-02', entries: 1, latest: [{ on: '2026-06-25', text: { text: 'Baked for the market' } }], words: undefined });
+  assert.deepEqual({ ...r.recentSharedWriting, words: undefined }, { days: 30, from: '2026-06-02', entries: 1, latest: [{ on: '2026-06-25', kindOfEntry: 'journal entry', text: { text: 'Baked for the market' } }], words: undefined });
   const circle = r.groups.find((g: any) => g.group === 'Thursday Circle');
   assert.deepEqual([circle.sessionsRecordedInDreamCoach, circle.attended], [2, 2]);
   assert.match(circle.earlierMeetingsNotRecorded, /titled “Circle 5”/);

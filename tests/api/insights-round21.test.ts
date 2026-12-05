@@ -236,9 +236,11 @@ test('r21q14: open surveys apart from shortfalls; a basis with an open survey sa
   assert.deepEqual([r.byOrgSurveysSentToEveryoneOnly.surveys, r.byOrgSurveysSentToEveryoneOnly.includesOpenSurvey], [['R21 open'], ['R21 open']]);
   // Time to answer, Northside (Southside's only invitee never answered): six answers 3 hours after they were sent
   // (0.125 days), Wilhelmina 6 hours (0.25), Yara 29 hours (1.21), Xan 3 days. Mean 5.21 / 9 = 0.58 → 0.6; median 0.125 → 0.1.
-  assert.deepEqual(r.timeToAnswerByOrg.orgs, [{ org: 'Northside Fixture', answers: 9, medianDays: 0.1, averageDays: 0.6 }]);
+  // Round 23: each org's longest wait (Xan, 3 days, on "R21 open"). No outlier note: the median is 0.1, but the average
+  // without Xan's answer is (5.21 - 3) / 8 = 0.28, under a day from 0.6, so one answer does not carry it.
+  assert.deepEqual(r.timeToAnswerByOrg.orgs, [{ org: 'Northside Fixture', answers: 9, medianDays: 0.1, averageDays: 0.6, longestWait: { days: 3, survey: 'R21 open', person: 'Xan Gammage' } }]);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('Time to answer (surveys that are not anonymous, from the day each was sent to the day it was submitted, people who answered only): Northside Fixture 0.6 days on average (median 0.1, 9 answers).'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('Time to answer (surveys that are not anonymous, from the day each was sent to the day it was submitted, people who answered only): Northside Fixture median 0.1 days (average 0.6, 9 answers).'), d.caveats.join(' | '));
   assert.ok(d.caveats.some((c: string) => c.includes('Counting only the 1 survey sent to everyone in the programme (R21 open still open, so not answered yet counts as not answered there)')), d.caveats.join(' | '));
   assert.match(SYSTEM_PROMPT, /"Slowest at getting surveys back" can mean the response rate or the time people took to answer \(timeToAnswerByOrg/);
 });

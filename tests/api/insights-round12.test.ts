@@ -231,7 +231,7 @@ test('compare_cohorts: two comparable rows exactly level are neither the highest
   assert.deepEqual(low.everyComparedRowIsStillSmall, { smallMeansUpTo: 5, rows: [{ name: 'Ana Cruz', people: 3 }, { name: 'Ben Diaz', people: 3 }] });
   assert.match(r.lowestIsASmallGroup.words, /Never call them “big enough to compare”/);
   const words = out.display!.caveats.join(' ');
-  assert.match(words, /Among the rows with 3 or more people \(all still small: 5 or fewer people each, Ana Cruz 3 people, Ben Diaz 3 people\), (Ana Cruz|Ben Diaz) \(3 people\) and (Ana Cruz|Ben Diaz) \(3 people\) are exactly level \(\+1\.0+ each\), so none of them is the lowest\./);
+  assert.match(words, /Among the rows with 3 or more people \(every row is small, 5 or fewer people each: Dana Fixture 1, Ana Cruz 3, Ben Diaz 3\), (Ana Cruz|Ben Diaz) \(3 people\) and (Ana Cruz|Ben Diaz) \(3 people\) are exactly level \(\+1\.0+ each\), so none of them is the lowest\./);
   assert.doesNotMatch(words, /large enough to compare/);
   assert.doesNotMatch(words, /the lowest is (Ana Cruz|Ben Diaz)/);
   plainForPerson(out);
