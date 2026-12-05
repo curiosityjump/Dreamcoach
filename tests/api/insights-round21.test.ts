@@ -315,7 +315,9 @@ test('r21q22: person_overview from a date: measures inside the period, falls ste
 test('r21q23: one_on_one_gaps by name gives no "past it now" count and no days-past-usual column', () => {
   const out = run(ctx, 'one_on_one_gaps', { order: 'name' });
   const d = plainForPerson(out);
-  assert.deepEqual(d.table!.columns, ['Dreamer', 'Status', 'Coach now', 'Last one-on-one', 'Days since', 'Longest earlier gap', 'Own activity since']);
+  // Round 24 (r24q23): the longest earlier gap is gone from this list too: beside "Days since" it picked out whoever was
+  // past their own longest gap, a list of people to watch by another name.
+  assert.deepEqual(d.table!.columns, ['Dreamer', 'Status', 'Coach now', 'Last one-on-one', 'Days since', 'Own activity since']);
   assert.doesNotMatch(d.method.people, /past it now/);
   assert.equal(m(out).furthestPastTheirMedian, undefined);
   // Ordered by the gap, the usual-gap columns and count stay.

@@ -54,6 +54,26 @@ function monthCounts(l: CreditLedger) {
   };
 }
 
+/**
+ * Months a person did not earn only because a Dream Credits survey was unanswered at the month's end (they had a
+ * one-on-one and a session or event): with the credits that is, so "how much was lost to surveys" is the server's
+ * figure. A month later counted after a late survey is not among them (it earned); it is said apart, as is whether a
+ * survey behind them is still unanswered today.
+ */
+export function missedOnlyForASurvey(l: CreditLedger) {
+  const months = l.buckets.flatMap((b) => b.months.map((m) => ({ b, m })));
+  const only = months.filter(({ m }) => m.state === 'missed' && m.reasons && m.reasons.outstandingSurveys.length && !m.reasons.noOneOnOne && !m.reasons.noEvent);
+  if (!only.length) return null;
+  const surveys = [...new Set(only.flatMap(({ m }) => m.reasons!.outstandingSurveys))];
+  const stillOpen = l.blockingSurveys.map((x) => x.title).filter((t) => surveys.includes(t));
+  const late = months.filter(({ m }) => m.state === 'earned_late');
+  return {
+    months: only.map(({ m }) => m.month), monthCount: only.length, credits: only.length * CREDITS_PER_MONTH, surveys,
+    surveyStillUnansweredToday: stillOpen.length > 0, ...(stillOpen.length ? { stillUnanswered: stillOpen } : {}),
+    ...(late.length ? { laterMonthsCountedAfterALateSurvey: late.map(({ m }) => m.month) } : {}),
+  };
+}
+
 function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: number | null, withMonths: boolean) {
   const buckets = d.ledger.buckets.filter((b) => programId == null || b.programId === programId);
   const enrollments = d.enrollments.filter((e) => programId == null || e.programId === programId);
@@ -72,6 +92,8 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     balance: programId == null
       ? { availableNow: d.ledger.totals.availableNow, held: d.ledger.totals.held, approved: d.ledger.totals.used, earned: d.ledger.totals.earned, expired: d.ledger.totals.expired, forfeited: d.ledger.totals.forfeited, requestedThisMonth: d.ledger.thisMonthRequested, roomLeftThisMonth: d.ledger.monthlyRoom }
       : (() => { const b = buckets[0]; return b ? { availableNow: b.available, held: b.held, approved: b.used, earned: b.earned, expired: b.expired, forfeited: b.forfeited } : null; })(),
+    ...(programId == null && d.ledger.thisMonthRequested === 0 && d.ledger.totals.availableNow > 0 ? { thisMonthsRequests: `Nothing requested yet this month, so ${Math.min(d.ledger.monthlyRoom, d.ledger.totals.availableNow)} of the ${MONTHLY_WITHDRAWAL_LIMIT} a month can still be requested this month.` } : {}),
+    ...((() => { const x = missedOnlyForASurvey({ ...d.ledger, buckets }); return x ? { notEarnedOnlyBecauseOfASurvey: x } : {}; })()),
     byProgramme: buckets.map((b) => ({
       programme: b.programName, usableUntil: b.expiresOn, ...(b.isExpired ? { expired: true } : {}), earned: b.earned, fromMonths: b.accrued, byHand: b.adjusted,
       availableNow: b.available, held: b.held, approved: b.used, forfeited: b.forfeited, expiredUnused: b.expired, unused: b.unused,
@@ -134,6 +156,20 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     returnedRequests: rows.flatMap((r) => detailOf(r).requests.filter((q) => q.status === 'returned').map((q) => ({ name: r.name, amount: q.amount, requestedOn: etDay(q.createdAt), returnedOn: q.decidedAt ? etDay(q.decidedAt) : null }))),
     expiringUrgent: urgent.map((r) => ({ name: r.name, usableUntil: r.expiresOn })), expiringSoon: soon.map((r) => ({ name: r.name, usableUntil: r.expiresOn })),
     surveysHoldingUpCredits: blocked.map((r) => ({ name: r.name, surveys: detailOf(r).ledger.blockingSurveys.map((s) => s.title) })),
+    ...(() => {
+      const byPerson = people.flatMap((p) => (p.notEarnedOnlyBecauseOfASurvey ? [{ name: p.name, ...p.notEarnedOnlyBecauseOfASurvey }] : []));
+      if (!byPerson.length) return {};
+      const open = byPerson.filter((x) => x.surveyStillUnansweredToday); const past = byPerson.filter((x) => !x.surveyStillUnansweredToday);
+      const each = (x: (typeof byPerson)[number]) => `${x.name}: ${plural(x.monthCount, 'month')} (${x.months.map((m) => fmtMonth(m, true)).join(', ')}), ${x.credits.toLocaleString('en-US')} credits, ${x.surveyStillUnansweredToday ? `${listWords(x.stillUnanswered!)} still unanswered` : `the survey answered since${x.laterMonthsCountedAfterALateSurvey ? `, and ${plural(x.laterMonthsCountedAfterALateSurvey.length, 'later month')} counted after the late survey` : ''}`}`;
+      return {
+        creditsNotEarnedOnlyBecauseOfASurvey: {
+          total: byPerson.reduce((n, x) => n + x.credits, 0), people: byPerson.length,
+          ...(open.length && past.length ? { surveyStillUnanswered: { people: open.length, credits: open.reduce((n, x) => n + x.credits, 0) }, surveyAnsweredSince: { people: past.length, credits: past.reduce((n, x) => n + x.credits, 0) } } : {}),
+          byPerson,
+          words: `Months not counted only because a Dream Credits survey was unanswered at the month’s end (they had a one-on-one and a session or event), at ${CREDITS_PER_MONTH} credits a month: ${byPerson.map(each).join('; ')}. In all, ${byPerson.reduce((n, x) => n + x.credits, 0).toLocaleString('en-US')} credits for ${plural(byPerson.length, 'person', 'people')}${open.length && past.length ? ` (${open.reduce((n, x) => n + x.credits, 0).toLocaleString('en-US')} for the ${plural(open.length, 'person', 'people')} whose survey is still unanswered, ${past.reduce((n, x) => n + x.credits, 0).toLocaleString('en-US')} for those who have answered since)` : ''}.`,
+        },
+      };
+    })(),
   };
   const today = dayOfInstant(now);
   const rules = `Policy, as the app applies it: an active participant earns ${CREDITS_PER_MONTH} Dream Credits ($1 each) for each programme month with a one-on-one, at least one other programme session or event (any group session, Inspiration Session, workshop…), and no Dream Credits survey left unanswered at the month's end. Months follow US Eastern time. Credits become usable the month after they are earned, up to ${CREDIT_CAP_PER_PROGRAM} per programme. At most ${MONTHLY_WITHDRAWAL_LIMIT} credits can be requested a month; the Director approves each request and HR pays it through payroll. Credits are usable until the last day of the 12th month after the programme ends, and are forfeited on leaving the company. A month counted after a late survey: when months were missed only because a survey was outstanding and it was then done, the most recent of those months is counted. That rule is not shown to dreamers in advance: never suggest telling a dreamer about it.`;
@@ -165,6 +201,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     ...(across.dropped.length ? [`Dropped: ${across.dropped.map((x) => `${x.name} (${x.reason})`).join(', ')}.`] : []),
     ...(across.expiringUrgent.length ? [`Credits close to expiring: ${across.expiringUrgent.map((x) => `${x.name} (usable until ${x.usableUntil ? fmtDay(x.usableUntil) : 'soon'})`).join(', ')}.`] : []),
     ...(across.surveysHoldingUpCredits.length ? [`A Dream Credits survey is holding up credits for ${listWords(across.surveysHoldingUpCredits.map((x) => x.name))}.`] : []),
+    ...(across.creditsNotEarnedOnlyBecauseOfASurvey ? [across.creditsNotEarnedOnlyBecauseOfASurvey.words] : []),
   ];
   return {
     forModel: {

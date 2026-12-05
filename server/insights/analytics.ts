@@ -23,6 +23,7 @@ import * as admin from '../admin.ts';
 import { HttpError } from '../commands.ts';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '../../shared/care.ts';
 import type { InsightChart, InsightResult } from '../../shared/insights.ts';
+import { DROP_REASON_LABEL } from '../../shared/credits.ts';
 
 export const SMALL_N = 3;
 /** Up to this many people, a comparison between groups is flagged as resting on few people (one person can move an average a lot). */
@@ -1079,11 +1080,19 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     return list.some((o) => o.source) ? { recordedByACoachInAOneOnOne: n('session'), selfCheckIns: n('self') } : null;
   };
   const status = new Map((ctx.db.prepare('SELECT d.id, d.status, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ?').all(demo(ctx)) as { id: number; status: string; joined_on: string | null }[]).map((d) => [d.id, d]));
+  // Someone counted although not active now, said with when and why they left the programme when the app records it
+  // (their programme enrolment's end day and drop reason, as the Dream Credits pages show them to the Director).
+  const dropOf = ctx.db.prepare(`SELECT e.ended_on AS endedOn, e.drop_reason AS reason, pr.name AS program FROM program_enrollments e LEFT JOIN programs pr ON pr.id = e.program_id WHERE e.user_id = ? AND e.status = 'dropped' AND e.ended_on IS NOT NULL ORDER BY e.ended_on DESC, e.id DESC LIMIT 1`);
+  const notActiveWords = (p: Person) => {
+    const st = status.get(p.dreamerId)!.status;
+    const d = st === 'dropped' ? dropOf.get(p.userId) as { endedOn: string; reason: string | null; program: string | null } | undefined : undefined;
+    return `${p.name} (${st}${d ? ` ${fmtDay(d.endedOn)}${d.program ? ` from ${d.program}` : ''}${d.reason && d.reason in DROP_REASON_LABEL ? `, ${DROP_REASON_LABEL[d.reason as keyof typeof DROP_REASON_LABEL].toLowerCase()}` : ''}` : ''})`;
+  };
   type ChangeFigures = { startX: number | null; endX: number | null; changeX: number | null; needs2: boolean; nums: ReturnType<typeof changeNumbers> };
   const rows = specs.slice(0, MAX_COMPARE).map((s) => {
     const cohort = resolveCohort(ctx, s.spec);
     const obs = observations(ctx, m, cohort.people, source, cohort.group, cohort.sessionIds);
-    const notActive = cohort.people.filter((p) => (status.get(p.dreamerId)?.status ?? 'active') !== 'active').map((p) => `${p.name} (${status.get(p.dreamerId)!.status})`);
+    const notActive = cohort.people.filter((p) => (status.get(p.dreamerId)?.status ?? 'active') !== 'active').map(notActiveWords);
     // A group's last meeting: a group that last met long ago is not being compared "right now" with one still meeting.
     const g = cohort.group;
     const lastMet = g && g.sessions.length ? (g.sessions.some((x) => x.live) ? null : g.finish) : null;
@@ -1154,7 +1163,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const activePairs = pairs.filter((x) => !inactiveIds.has(x.p.dreamerId));
     const withoutNotActive = activePairs.length && activePairs.length < pairs.length ? (() => {
       const st = r2(exact(activePairs.map((x) => x.start.value))!); const en = r2(exact(activePairs.map((x) => x.end.value))!);
-      return { leftOut: pairs.filter((x) => inactiveIds.has(x.p.dreamerId)).map((x) => `${x.p.name} (${status.get(x.p.dreamerId)!.status})`), people: activePairs.length, meanAtStart: st, meanAtEnd: en, meanChange: r2(exact(activePairs.map((x) => x.end.value - x.start.value))!) };
+      return { leftOut: pairs.filter((x) => inactiveIds.has(x.p.dreamerId)).map((x) => notActiveWords(x.p)), people: activePairs.length, meanAtStart: st, meanAtEnd: en, meanChange: r2(exact(activePairs.map((x) => x.end.value - x.start.value))!) };
     })() : null;
     // A group's row compares each member's first value in the programme with their latest: when those first values
     // come before the group's first recorded session, the change is not "since joining the group", and is said so.
@@ -1420,6 +1429,21 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       orderChanged.push({ withTheFilters: desc(a1.name, a1.value!, b1.name, b1.value!), withoutTheFilters: desc(a1.name, ua, b1.name, ub) });
     }
   }
+  // Rows whose order flips when the people not active now are left out (each row's withoutThoseNotActiveNow), so "would
+  // it look different without Victor" is the server's comparison, said both ways.
+  const orderWithoutNotActive: { withThemCounted: string; withoutThem: string; leftOut: string[] }[] = [];
+  if (mode !== 'latest') {
+    const now = rows.filter((r) => r.value != null);
+    const without = (r: (typeof rows)[number]) => r.withoutNotActive?.meanChange ?? r.value!;
+    for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+      const a1 = now[i]!; const b1 = now[j]!;
+      if (!a1.withoutNotActive && !b1.withoutNotActive) continue;
+      if (Math.sign(a1.value! - b1.value!) === Math.sign(without(a1) - without(b1))) continue;
+      const desc = (x: string, xv: number, y: string, yv: number) => (xv === yv ? `${x} and ${y} are level (${fv(xv)} each)` : xv > yv ? `${x} (${fv(xv)}) is above ${y} (${fv(yv)})` : `${y} (${fv(yv)}) is above ${x} (${fv(xv)})`);
+      orderWithoutNotActive.push({ withThemCounted: desc(a1.name, a1.value!, b1.name, b1.value!), withoutThem: desc(a1.name, without(a1), b1.name, without(b1)), leftOut: [...(a1.withoutNotActive?.leftOut ?? []), ...(b1.withoutNotActive?.leftOut ?? [])] });
+    }
+  }
+  const orderWithoutNotActiveWords = orderWithoutNotActive.length ? `Leaving out the people not active now changes the order: ${orderWithoutNotActive.map((o) => `with them counted, ${o.withThemCounted}; without ${o.leftOut.join(', ')}, ${o.withoutThem}`).join('. ')}.` : null;
   // With everyone in, each row the order change involves, with its averages at start and end, not only its change.
   const everyoneInRows = unfiltered && orderChanged.length && mode !== 'latest' ? unfiltered.filter((x) => x.meanAtStart != null && orderChanged.some((o) => o.withTheFilters.includes(x.name))) : [];
   const orderWords = orderChanged.length ? `The filters change the order: ${orderChanged.map((o) => `with them, ${o.withTheFilters}; with everyone in, ${o.withoutTheFilters}`).join('. ')}.${everyoneInRows.length ? ` With everyone in: ${everyoneInRows.map((x) => `${x.name} ${x.meanAtStart!.toFixed(twoDp ? 2 : 1)} to ${x.meanAtEnd!.toFixed(twoDp ? 2 : 1)} (${fv(x.value)}, ${plural(x.people, 'person', 'people')})`).join('; ')}.` : ''} Say so in the answer.` : null;
@@ -1441,6 +1465,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(rows.some((r) => r.recent.length) ? [`Joined in the last ${SHORT_SPAN_DAYS} days, so their latest value reflects a short time in the programme: ${rows.filter((r) => r.recent.length).map((r) => `${r.recent.map((x) => `${x.name} (${r.name}; joined ${fmtDay(x.joinedOn)}, ${x.value}${unit} on ${fmtDay(x.on)})`).join(', ')}${r.withoutRecent ? `; ${r.name} without ${r.recent.length === 1 ? 'them' : 'those people'}: ${r.withoutRecent.mean}${unit} (${plural(r.withoutRecent.people, 'person', 'people')})` : ''}`).join('; ')}. When one value pulls a small row’s average, name the person and this context; the data does not show that it is the reason.`] : []),
       ...(stale.length ? [`“Latest” is each person’s most recent value, and some are more than ${STALE_DAYS} days old: ${stale.map((r) => `${r.name}: ${r.stale.join(', ')}`).join('; ')}.`] : []),
       ...(notActive.length ? [`Counted although not active now: ${notActive.map((r) => `${r.name}: ${r.notActive.join(', ')}`).join('; ')}.`] : []),
+      ...(orderWithoutNotActiveWords ? [orderWithoutNotActiveWords] : []),
       ...directorRows.map((r) => `${r.name} is the Director, not a staff coach, and is in this comparison for the dreamers they coach.`),
       ...(lastMetLongAgo.length ? [`Not a like-for-like “right now” comparison: ${lastMetLongAgo.map((r) => `${r.name} last met on ${fmtDay(r.meeting!.lastSessionEndedOn!)} (${r.meeting!.daysSinceLastSession} days ago${r.meeting!.sessionsHeld ? `, after ${plural(r.meeting!.sessionsHeld, 'session')}` : ''})`).join('; ')}, so its members’ latest values may date from during or soon after its sessions, while a group still meeting has newer ones. Say when each group last met.`] : []),
       ...(notMet.length ? [`Not met yet: ${notMet.map((r) => r.name).join(', ')}, so its members’ values come from before the group.`] : []),
@@ -1479,6 +1504,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
       ...(headline ? { headline: { text: headline, words: 'Open the answer with this sentence (you may shorten the group names, never drop the baseline): the baseline, each person’s first value in the programme and not joining the group, must be in the same sentence as the figures.' } } : {}),
       ...(fromJoining.length ? { fromJoiningTheGroup: { rows: fromJoining, ...(joinWords ? { inWords: joinWords } : {}), ...(startPointFlips.length ? { orderDependsOnTheStartPoint: startPointFlips } : {}), words: `The same change from the day each person joined the group (their latest value on or before that day) to their latest, to 2 decimals. ${startPointFlips.length ? 'The two start points put these groups in a different order: say so with both sets of figures, so the order is not read as something the groups did.' : 'Give it when the question is about what changed since joining.'} When the question says “since they joined”, “since signing up” (or since joining the group), lead with these figures and give the first-value figures (the table rows) second; give each row’s start and end as well as its change (inWords is a ready sentence). eachPerson.people gives each person’s own start, end and change on this basis. eachPerson says who rose, stayed level and fell on this basis: any “nobody fell” or “who went up” must name its basis, and when the two bases differ (someone fell on one and not the other) give both. joinedFrom and joinedTo are the days people were let into the group (or applied, when no decision is recorded). aroundTheFirstSession splits each row’s change since joining at the group’s first recorded session (by the time it started): when the question says “since they joined”, quote this split, not startsBeforeTheGroup’s split (that one runs from each person’s first value in the programme); say “all” or “none” only from noChangeUpToIt or noChangeAfterIt.` } } : {}),
       ...(orderChanged.length ? { orderChangedByFilters: { pairs: orderChanged, words: 'The filters change which row is higher: say so, with both figures each way.' } } : {}),
+      ...(orderWithoutNotActive.length ? { orderWithoutThoseNotActiveNow: { pairs: orderWithoutNotActive, words: 'Leaving out the people not active now flips which row is higher. When you give a row’s figure without them, say in the same sentence that it would put that row ahead (or level), with both figures each way.' } } : {}),
       rows: rows.map((r) => ({ name: r.name, ...(directorRows.includes(r) ? { role: 'Director' } : {}), ...(r.leftOutByFilters.length ? { leftOutByFilters: r.leftOutByFilters.map(leftOutDetail) } : {}), ...(r.meeting ? { groupMeetings: r.meeting } : {}), ...(r.description ? { groupDescription: { text: r.description.slice(0, 400) } } : {}), peopleInCohort: r.people, ...r.model })), caveats,
     },
     display: {
@@ -1898,8 +1924,11 @@ export function kpiAppRecords(name: string, description: string | null | undefin
   if (/\b(conversations?|1:1s?|one-on-ones?|catch-ups?|meetings?) with (each |every |my |the |a )?coach|\bcoach (1:1|one-on-one)/.test(t)) {
     return { recordedInTheApp: 'none', personWords: `Dream Coach records one-on-ones between coaches and dreamers, not conversations between the Director and coaches, so “${name}” is only its owner’s own logged figure (KPI reviews are recorded separately).`, words: 'Dream Coach records one-on-ones between coaches and dreamers only; it keeps no record of conversations between the Director and coaches (KPI reviews are recorded, in kpi_reviews). Say plainly that the app does not record these conversations, so the figure is only the owner’s logged value.' };
   }
+  if (/\bnotes?\b.*\b(within|on time|same day|written up|24 ?h|a day)\b/.test(t)) {
+    return { recordedInTheApp: 'none', personWords: `Dream Coach keeps a session’s notes but not when they were written up, so “${name}” is only its owner’s own logged figure: the app cannot check it.`, words: 'The app does not record when session notes were written relative to the session (a session keeps its notes, not the time they were written up), so this KPI cannot be checked against the app. Say that reason in the answer (“the app does not record when session notes were written, so this cannot be checked”), not only that Ask the data cannot check it.' };
+  }
   if (/\bfirst (one-on-one|session|1:1)|\bdays to (a |their )?first\b/.test(t)) return { recordedInTheApp: 'first one-on-ones', personWords: null, words: 'The app records when each dreamer joined and their completed one-on-ones, so it can show, for the owner’s caseload, who joined and how many days it was to their first one-on-one (kpi_values’ firstOneOnOnesInTheApp). Give those figures beside the logged value for the same period. When nobody joined the caseload in a period (noneJoinedSince), say plainly that the app has no first one-on-one in that period to check the logged value against; never present the logged value as checked.' };
-  if (/group session|dream circle|accelerator/.test(t)) return { recordedInTheApp: 'group sessions', personWords: null, words: 'The app records group sessions, with who ran each (coach_activity groupsFacilitated for all coaches, groups_overview). Set the app’s count for the same period beside the logged value, and when they differ, name who did run the sessions in that period.' };
+  if (/group session|dream circle|accelerator/.test(t)) return { recordedInTheApp: 'group sessions', personWords: null, words: 'The app records group sessions, with who ran each (coach_activity groupsFacilitated for all coaches, groups_overview). Set the app’s count for the same period beside the logged value, and when they differ, name who did run the sessions in that period. When the app has none run by the owner, say it neutrally: “the app has no record of group sessions run by <owner> in those months; <owner>’s sessions may not be recorded in Dream Coach”. Never say the figures “differ”, “do not match” or are “not backed up” as the headline, and never call the logged values wrong.' };
   if (/check(ed)?[ -]in/.test(t)) return { recordedInTheApp: 'self check-ins and sessions', personWords: null, words: 'The app records self check-ins, one-on-ones and group sessions. “Checked in” can mean their own self check-ins only, or any contact (a check-in or a session): count_activity self_check_ins gives both (shareWithAtLeastOne, and alsoCountingSessions). Give both N of M figures with their basis, say the KPI’s wording does not say which it means, and never say the figures “do not match” when one basis agrees within a point or two. Give the figure without paused people too when the result has it.' };
   if (/\breview/.test(t)) return { recordedInTheApp: 'KPI reviews', personWords: null, words: 'The app records Dream Team KPI reviews (kpi_reviews: completedThisQuarter, reviewsUnderWayNow). Set the app’s count for the same period beside the logged value.' };
   if (/one-on-one|\b1:1|first session|sessions? (held|completed)/.test(t)) return { recordedInTheApp: 'one-on-ones', personWords: null, words: 'The app records completed one-on-ones with who ran each (coach_activity, count_activity coaching_sessions). Set the app’s figure for the same period beside the logged value when the question compares them.' };

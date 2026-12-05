@@ -160,6 +160,11 @@ export function matchedTerms(text: string, terms: string[]): string[] {
   return terms.filter((t) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(t)}`, 'iu').test(text));
 }
 
+/**
+ * What a word search covers, said with every search: written entries only. Survey answers, application notes, poll
+ * answers and wrap-up rating comments are other kinds of writing, so a search here is never "everything they wrote".
+ */
+export const SEARCHED_SOURCES = 'Searched: the written entries on each dreamer’s page (reflections, check-in reflections, notes on ratings and dream progress, milestones). Not searched: survey answers, group application notes, group poll answers and wrap-up rating comments. Never call this search “everything they shared in writing” or “all their writing”: say it covered their written entries (journal, check-in reflections, notes on values, milestones).';
 /** What a group of dreamers shared in writing in a date range: reflections, check-in reflections, notes on values, milestones. */
 export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   const cohort = resolveCohort(ctx, args.cohort);
@@ -208,7 +213,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
     forModel: {
       about: ABOUT_TEXT, cohort: cohort.label, peopleInCohort: cohort.people.length,
       ...(terms.length
-        ? { peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, entriesMatchingEachWord: terms.map((t) => ({ word: t, entries: all.filter((w) => w.matched?.includes(t)).length })), ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}), searchWords: 'When you report this search, name every word in searchedFor, the way entriesMatchingEachWord counts them. If some words matched only unrelated uses (“first job”, “in my position”), say that they matched and that those entries are not about the theme; never say a word list found nothing while entries here matched any of the words searched.' }
+        ? { searchedSources: SEARCHED_SOURCES, peopleWhoseWritingMentionsTheseWords: writers, entriesMentioningTheseWords: all.length, peopleWhoSharedAnythingInThisPeriod: writersAny, entriesSharedInThisPeriod: everything.length, searchedFor: terms, entriesMatchingEachWord: terms.map((t) => ({ word: t, entries: all.filter((w) => w.matched?.includes(t)).length })), ...(unmatched.length ? { wordsWithNoMatch: unmatched } : {}), searchWords: 'When you report this search, name every word in searchedFor, the way entriesMatchingEachWord counts them. If some words matched only unrelated uses (“first job”, “in my position”), say that they matched and that those entries are not about the theme; never say a word list found nothing while entries here matched any of the words searched.' }
         : { peopleWhoShared: writers, entriesFound: all.length }),
       ...(silent.length ? { peopleWhoSharedNothingInThisPeriod: nameSilent ? silent.map((x) => ({ name: x.name, dreamerId: x.dreamerId })) : silent.length } : {}),
       themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an action the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
@@ -266,11 +271,18 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
     const title = clean(d.title); const description = d.description ? clean(d.description) : '';
     return { dreamId: d.id, title, description, status: d.status, focus: d.isFocus, progress: d.progress, progressOn: d.progressAt ? d.progressAt.slice(0, 10) : null, timeline: dreamTimeline(d, today), text: `${title}${description}` };
   });
-  const sessionsAll = q.listSessions(ctx.db, scope).filter((s) => inRange(s.occurredAt) && (s.notes.trim() || s.focus.trim())).reverse().slice(0, 20)
-    .map((s) => { const focus = clean(s.focus); const notes = clean(s.notes); return { on: s.occurredAt.slice(0, 10), number: s.number, coach: s.coach.name, status: s.status, focus, notes, text: `${focus}${notes}` }; });
+  const sessionsBase = q.listSessions(ctx.db, scope).filter((s) => inRange(s.occurredAt) && (s.notes.trim() || s.focus.trim())).reverse().slice(0, 20)
+    .map((s) => ({ id: s.id, on: s.occurredAt.slice(0, 10), number: s.number, coach: s.coach.name, status: s.status, focus: clean(s.focus), notes: clean(s.notes) }));
   // The shared dream each action is linked to, by title (only dreams the Director can see: an action on an Only-me dream
   // names no dream, and says nothing about it).
   const dreamTitles = new Map(q.listDreams(ctx.db, scope).map((d) => [d.id, clean(d.title)]));
+  // The shared actions chosen in each of those one-on-ones, with the dream each is linked to: a coach's note that lists
+  // its actions speaks to that dream, so "the note does not mention the dream" is never said of it.
+  const sessionActions = q.listActions(ctx.db, scope, 'all').filter((a) => a.sessionId != null);
+  const sessionsAll = sessionsBase.map(({ id, ...s }) => {
+    const chosen = sessionActions.filter((a) => a.sessionId === id).map((a) => { const dream = a.dreamId != null ? dreamTitles.get(a.dreamId) ?? null : null; return { title: clean(a.title), ...(dream ? { linkedToDream: dream } : {}) }; });
+    return { ...s, ...(chosen.length ? { actionsChosenInIt: chosen } : {}), text: `${s.focus}${s.notes}` };
+  });
   const actionsAll = q.listActions(ctx.db, scope, 'all').filter((a) => inRange(a.createdAt) || (a.completedAt != null && inRange(a.completedAt))).slice(0, 30)
     .map((a) => { const title = clean(a.title); const dream = a.dreamId != null ? dreamTitles.get(a.dreamId) ?? null : null; return { title, status: a.status, completedOn: a.completedAt?.slice(0, 10) ?? null, ...(dream ? { linkedToDream: dream } : {}), text: title }; });
   const writingAll = journalOf(ctx, p, from, to, 'anyone');
@@ -324,7 +336,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
     ...(about ? [['About', '', about]] : []),
     ...dreams.map((d) => ['Dream', d.status, `${d.title} (${[d.progress != null ? `${d.progress}%` : null, timelineCell(d.timeline)].filter(Boolean).join(', ')})${d.description ? ` — ${d.description}` : ''}`]),
     ...kept.map((w) => [`${w.about ? `${w.kind} · ${w.about}` : w.kind}${lastOneOnOne && w.on === lastDay ? (Date.parse(w.at) < startMs ? ' (before that day’s one-on-one)' : Date.parse(w.at) <= endMs ? ' (during that day’s one-on-one)' : ' (after that day’s one-on-one)') : ''}`, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
-    ...sessions.map((s) => [`Session ${s.number}`, fmtDay(s.on), [s.focus && `Focus: ${s.focus}`, s.notes && `Notes: ${s.notes}`].filter(Boolean).join(' · ')]),
+    ...sessions.map((s) => [`One-on-one ${s.number} · notes by ${s.coach}`, fmtDay(s.on), [s.focus && `Focus: ${s.focus}`, s.notes && `Notes: ${s.notes}`].filter(Boolean).join(' · ')]),
     ...groupComments.map((c) => [`Group session rating comment · ${c.group}, ${c.session}`, fmtDay(c.on), `${c.text}${c.rating != null ? ` (rated ${c.rating})` : ''}`]),
   ];
   return {
@@ -356,7 +368,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       ...(outside.length ? { sharedWritingOutsideThisPeriod: { entries: outside.length, latestOn: outsideLatest, words: `Their own shared entries outside the dates read here. When the question is about what they have said in their own words and this period has few or none, call person_shared_notes again with no dates (or dates that reach ${outsideLatest}) and quote those entries with their dates; never say they have shared nothing.` } } : {}),
       groupSessions: { ...groupSessions, words: 'Group sessions they were let in to that have ended: attended, ratings given and comments left, in this period and over all time. Say these as separate facts (“no group sessions since 14 Oct; no comment at any of the 5 they attended”); never say they left no comments “from <date>” when they attended no session then.' },
       groupSessionRatingComments: groupComments, groupSessionRatingCommentsMean: 'What they wrote with their wrap-up rating at a group session (the group, the session and its day): their own words, shared with the group’s facilitator and Directors. Include these when asked what they have been saying or sharing; a list without them is not everything they shared.',
-      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, actionsMean: 'Shared actions only. linkedToDream is the shared dream an action is linked to in the data: say plainly that it is linked to that dream, never guess a link from its title; an action without it is not linked to any dream you can see.', caveats,
+      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. actionsChosenInIt lists the shared actions chosen in that one-on-one, with the dream each is linked to: before you say a note “does not mention” a dream or a measure, check its text and these actions; when an action on that dream was set in that one-on-one, say so neutrally (“an action on that dream was set in the same session”), never as a cause. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, actionsMean: 'Shared actions only. linkedToDream is the shared dream an action is linked to in the data: say plainly that it is linked to that dream, never guess a link from its title; an action without it is not linked to any dream you can see.', caveats,
     },
     display: {
       title: `Shared by ${p.name}`,
