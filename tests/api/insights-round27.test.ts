@@ -108,7 +108,7 @@ test('r27q03 and r27q04: kpi_values says what "N more" counts from, "you" for th
   assert.ok(d.caveats.includes('Not all of these were logged by Ana Cruz: 13 Nov 2026 (7) was recorded in a KPI review by you.'), d.caveats.join(' | '));
   assert.deepEqual(d.table.rows[2], ['13 Nov 2026', 7, 'Yes', 'In a KPI review (you)']);
   // The run up to 20 Nov: 7, 7 (review), 6, back to 9 Nov; 5 on 2 Nov broke it. One run, with the review's value in it.
-  assert.ok(d.method.notes.includes('In a row at or above the target up to the latest value: 3 values in a row at or above the target, 9 Nov 2026 to 20 Nov 2026 (1 of them recorded in a KPI review); before that, 5 sessions on 2 Nov 2026 missed it.'), d.method.notes.join(' | '));
+  assert.ok(d.method.notes.includes('In a row at or above the target up to the latest value: 3 values in a row at or above the target, 9 Nov 2026 to 20 Nov 2026 (this includes the value recorded in a KPI review, which counts like any other); before that, 5 sessions on 2 Nov 2026 missed it.'), d.method.notes.join(' | '));
   assert.match(r.runAtOrBeyondTarget.words, /never give a second, shorter run that leaves the review’s value out/);
   // The notes-on-time reason is given whole, to copy, never shortened to "it".
   assert.match(a.kpiAppRecords('Session notes within 24h', 'Notes written up within a day.')!.words, /“the app does not record when session notes were written, so this figure cannot be checked against the app”\), never shortened to “it”/);
@@ -188,14 +188,13 @@ test('r27q11: group_session_feedback’s method note says names are left out for
   assert.match(named.method.data, /every option, with who chose it/);
 });
 
-test('r27q12: groups_overview never passes on a member’s application note, and says why as how the page works', () => {
+test('r27q12 (changed in round 28, r28q13): groups_overview gives a member’s application note to the AI, never in what a person reads', () => {
   const out = run(ctx, 'groups_overview', { group_id: ids.circle });
   const o = m(out);
   // Zed applied 19 Nov and was let in 20 Nov; Yara was added directly (same moment), so only Zed applied.
-  assert.deepEqual(o.membersWhoApplied.people, [{ name: 'Zed Alphason', appliedOn: '2026-11-19', letInOn: '2026-11-20' }]);
-  assert.match(o.membersWhoApplied.words, /once someone is let in, it no longer shows it, so it is not read here \(DECISIONS #172\)/);
-  assert.match(o.membersWhoApplied.words, /Never say or suggest a note exists, is being kept back or is hidden/);
-  assert.ok(!JSON.stringify(out).includes('R27-MEMBER-NOTE'));
+  assert.deepEqual(o.membersWhoApplied.people, [{ name: 'Zed Alphason', appliedOn: '2026-11-19', letInOn: '2026-11-20', applicationNote: { writtenBy: 'Zed Alphason', appliedOn: '2026-11-19', note: { text: 'R27-MEMBER-NOTE' } } }]);
+  assert.match(o.membersWhoApplied.words, /Never say a note stops being shown, or is hidden, once someone is let in/);
+  assert.ok(!JSON.stringify(out.display).includes('R27-MEMBER-NOTE'));
   // The waiting applicant's note is given as before.
   assert.deepEqual(o.applicationNotes.map((n: any) => [n.writtenBy, n.note.text]), [['Xan Gammage', 'R27 waiting note']]);
 });
@@ -289,7 +288,7 @@ test('the prompt carries the round 27 rules', () => {
   assert.match(SYSTEM_PROMPT, /quote a comment in full or not at all/);
   assert.match(SYSTEM_PROMPT, /Never say Ask the data "didn't give" or "doesn't show" a figure the question did not ask for/);
   assert.match(SYSTEM_PROMPT, /gather every check of the self-logged values against the app .* into at most one short neutral sentence in the middle of the answer, never as its last sentence/);
-  assert.match(SYSTEM_PROMPT, /once someone is let in the group page no longer shows the note they wrote when they applied/);
+  assert.match(SYSTEM_PROMPT, /letting someone in keeps their note, so never say the page stops showing it/);
   assert.match(SYSTEM_PROMPT, /first give soFarThisMonth \(what it has so far, 0 included/);
   assert.match(SYSTEM_PROMPT, /never head or describe them as losses/);
   assert.match(SYSTEM_PROMPT, /copy byProgramme's mostStillEarnable/);

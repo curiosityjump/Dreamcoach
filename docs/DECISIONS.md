@@ -1305,7 +1305,10 @@ form tells them "Only <facilitator> and the Director see this") and (B) team tas
        still waiting to join that group: `applicationNotes`, each with `writtenBy` and `appliedOn`) and
        `person_overview` about that one person (`groupApplications[].applicationNote`, with `writtenOn`). A
        declined application's note is never in a group's list; it comes only when the question is about that person.
-       Members' original notes are not passed on (the group page shows notes only for people still waiting). Task
+       *Changed in round 28 (r28q13):* a member who applied and was let in keeps their note (letting someone in
+       changes only the status, and the group API returns the note to a Director), so `groups_overview` with a
+       `group_id` gives it as `membersWhoApplied[].applicationNote`, or `wroteNoNote` when they wrote none; saying the
+       page "no longer shows" it was a limitation that did not exist. Task
        descriptions and comments come only with `project_tasks` (`description`, `commentsOnTheTaskPage` with
        `writtenBy` and `on`); `projects_overview`, `team_workload`, `team_top3` and every other look-up stay without
        them, and the one-on-one gap list (many people at once) gives applications by day and group only.

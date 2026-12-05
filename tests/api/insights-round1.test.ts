@@ -184,11 +184,12 @@ test('groups: who came and which members were not there; every rating; choice po
   ] }]);
   // The table now holds every poll figure the answer can quote, and the rating that came without a comment.
   const rows = fb.display!.table.rows.filter((x) => String(x[2]).startsWith('Poll: What would help?') || x[3] === '(no comment)');
+  // Round 28 (r28q12): each session's ratings come together, before its polls.
   assert.deepEqual(rows, [
+    ['Finish line (1 May 2026)', 'Xan Gammage', 'Rated 8', '(no comment)'],
     ['Finish line (1 May 2026)', 'Yara Betancourt, Zed Alphason', 'Poll: What would help?', 'A quiet hour: 2 of 3'],
     ['Finish line (1 May 2026)', 'Xan Gammage', 'Poll: What would help?', 'Someone to check in: 1 of 3'],
     ['Finish line (1 May 2026)', '—', 'Poll: What would help?', 'An introduction: 0 of 3'],
-    ['Finish line (1 May 2026)', 'Xan Gammage', 'Rated 8', '(no comment)'],
   ]);
   // The live session shows up in the coach figures as live (above), and in the group as in progress.
   assert.ok(r.sessions.some((s: any) => s.sessionId === live && s.status === 'live'));

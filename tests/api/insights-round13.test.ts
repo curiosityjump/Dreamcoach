@@ -199,7 +199,7 @@ test('kpi_values: what the KPI counts, the earlier values at target outside a ru
   // This quarter (1 Oct to 31 Dec): 1 logged on 12 Nov against a target of 3: 2 more by 31 Dec.
   // Round 27 (r27q03): it also says what it counts from (the self-logged 1 of 12 Nov), so more may have happened since.
   assert.deepEqual(r.currentPeriod.toReachTheTargetThisPeriod, { more: 2, by: '2026-12-31', countsFrom: { value: 1, loggedOn: '2026-11-12' }, words: r.currentPeriod.toReachTheTargetThisPeriod.words });
-  assert.match(r.currentPeriod.toReachTheTargetThisPeriod.words, /in the same sentence that it counts from the self-logged figure of 1 logged on 12 Nov 2026, so more may already have happened and not been logged yet \(“2 more by 31 Dec would reach the target, counting from the 1 logged on 12 Nov”\)/);
+  assert.match(r.currentPeriod.toReachTheTargetThisPeriod.words, /in the same sentence that it counts from the self-logged figure of 1 logged on 12 Nov 2026, so more may already have happened and not been logged yet \(“2 more by 31 Dec would reach the target, counting from the self-logged 1 logged on 12 Nov; more may already have happened and not been logged yet”\)/);
   assert.match(r.currentPeriod.toReachTheTargetThisPeriod.words, /is 2 short of the target of 3: for “how many more”, say 2 more by 31 Dec 2026/);
   // The run rule, on its own: 85 (1 Oct), 90 (28 Oct, met), 86 (4 Nov, missed), 92 recorded in a review (11 Nov).
   const met = (v: number) => v >= 90;

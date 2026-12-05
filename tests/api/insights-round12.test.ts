@@ -204,8 +204,12 @@ test('kpi_values and kpi_reviews: the run at or above target, own values and wit
   const r = m(out).runAtOrBeyondTarget;
   assert.deepEqual(r.upToTheLatestValue, { endingAt: '2026-11-11', values: 5, from: '2026-10-14', to: '2026-11-11', valuesRecordedInAKpiReview: 1, ownValuesOnly: { values: 4, from: '2026-10-14', to: '2026-11-11' }, brokenBy: { on: '2026-10-07', value: 5 }, ownValuesBeforeThisRunThatMetTheTarget: 'none' });
   assert.deepEqual(r.upToEachCompletedReview, [{ reviewId: ids.review, reviewCompletedOn: '2026-11-04', ...upToReview }]);
-  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the latest value: 5 values in a row at or above the target, 14 Oct 2026 to 11 Nov 2026 (1 of them recorded in a KPI review); before that, 5 on 7 Oct 2026 missed it.'));
-  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the KPI review of 4 Nov 2026: 4 values in a row at or above the target, 14 Oct 2026 to 4 Nov 2026 (1 of them recorded in a KPI review); before that, 5 on 7 Oct 2026 missed it.'));
+  // Round 28 (r28q05): the review's value counts like any other; the run up to a review is shown only for a look-up
+  // about that review (since_review_id).
+  assert.ok(out.display!.method.notes.includes('In a row at or above the target up to the latest value: 5 values in a row at or above the target, 14 Oct 2026 to 11 Nov 2026 (this includes the value recorded in a KPI review, which counts like any other); before that, 5 on 7 Oct 2026 missed it.'));
+  assert.ok(!out.display!.method.notes.some((x) => x.includes('up to the KPI review of')));
+  const aboutReview = run(ctx, 'kpi_values', { kpi_id: ids.kpi, since_review_id: ids.review });
+  assert.ok(aboutReview.display!.method.notes.includes('In a row at or above the target up to the KPI review of 4 Nov 2026: 4 values in a row at or above the target, 14 Oct 2026 to 4 Nov 2026 (this includes the value recorded in a KPI review, which counts like any other); before that, 5 on 7 Oct 2026 missed it.'));
   // A run that has just been broken; the first value missing; a lower-is-better target.
   const met = (v: number) => v >= 6;
   const e = (day: string, value: number, fromReview = false) => ({ value, at: at(day), fromReview });
@@ -271,8 +275,9 @@ test('person_measure_history: one CARE area against the other three, and the act
   // joint lowest with the other three on 5 May. The 20 Mar session rated only three areas, so it is not compared.
   const out = run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'contribution' });
   const r = m(out);
-  assert.deepEqual([r.againstOtherAreas.occasions, r.againstOtherAreas.lowest, r.againstOtherAreas.jointLowest, r.againstOtherAreas.inBetween, r.againstOtherAreas.highest], [2, 1, 1, 0, 0]);
-  assert.deepEqual(r.againstOtherAreas.eachOccasion.map((x: any) => [x.on, x.value, x.place, x.tiedWith]), [['2026-03-05', 4, 'lowest', undefined], ['2026-05-05', 8, 'joint lowest', ['Alignment', 'Relationships', 'Energy']]]);
+  // Round 28 (r28q18): 5 May has all four level, which is neither joint lowest nor joint highest.
+  assert.deepEqual([r.againstOtherAreas.occasions, r.againstOtherAreas.lowest, r.againstOtherAreas.jointLowest, r.againstOtherAreas.inBetween, r.againstOtherAreas.highest, r.againstOtherAreas.allFourLevel], [2, 1, 0, 0, 0, 1]);
+  assert.deepEqual(r.againstOtherAreas.eachOccasion.map((x: any) => [x.on, x.value, x.place, x.tiedWith]), [['2026-03-05', 4, 'lowest', undefined], ['2026-05-05', 8, 'all level', ['Alignment', 'Relationships', 'Energy']]]);
   // Energy on 5 Mar (6) ties with Alignment but sits between Contribution 4 and Relationships 8.
   assert.equal(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'energy' })).againstOtherAreas.eachOccasion[0].place, 'in between');
   // The shared action tagged Contribution; the private one is never read.

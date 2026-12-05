@@ -37,10 +37,13 @@ function creditStanding(r: CreditPersonRow): { key: Exclude<CreditWho, 'all' | '
 
 const matches = (r: CreditPersonRow, who: CreditWho) => who === 'all' || (who === 'dropped' ? r.dropped : creditStanding(r).key === who);
 
+const IN_PROGRESS_MEANS = 'This month is decided at its end (US Eastern time): say it will count if, by the end of the month, they have had a one-on-one and a group session or event and no counted survey is left unanswered (one sent later in the month counts too). Say no counted survey is outstanding so far, never that surveys are “done”, and never that the month counts “once” both sessions happen.';
 function monthRow(m: LedgerMonth) {
   return {
     month: m.month, monthOfProgramme: m.index, state: MONTH_STATE_LABEL[m.state].director, credits: m.amount,
-    ...(m.state === 'earned' && !m.cappedPartly ? {} : { why: monthReasonForDirector(m) }),
+    // Round 28 (r28q22): the month in progress is decided at its end, so "surveys done" is only "so far".
+    ...(m.state === 'earned' && !m.cappedPartly ? {} : { why: m.state === 'in_progress' ? monthReasonForDirector(m).replace(/surveys done$/, 'no counted survey outstanding so far') : monthReasonForDirector(m) }),
+    ...(m.state === 'in_progress' ? { decidedAtTheMonthsEnd: IN_PROGRESS_MEANS } : {}),
     ...(m.availableFrom && m.amount ? { usableFrom: m.availableFrom } : {}),
   };
 }
@@ -127,18 +130,21 @@ export function notCountedAfterLeaving(enrollments: { programId: number; status:
  * CREDIT_CAP_PER_PROGRAM cap on months earned. So "can he still reach the full 2,000" is the server's figure, never
  * the model's sum. Null when no month can still be earned (credits off, left, or the programme's months are over).
  */
-export function mostStillEarnable(months: LedgerMonth[], fromMonths: number) {
+export function mostStillEarnable(months: LedgerMonth[], fromMonths: number, recoverable: { months: string[]; surveys: string[] } = { months: [], surveys: [] }) {
   const capUsed = months.filter((m) => m.state === 'earned' || m.state === 'earned_late' || m.state === 'capped').reduce((n, m) => n + m.amount, 0);
   const open = months.filter((m) => m.state === 'in_progress' || m.state === 'upcoming');
-  if (!open.length) return null;
-  const canAdd = Math.max(0, Math.min(CREDIT_CAP_PER_PROGRAM - capUsed, open.length * CREDITS_PER_MONTH));
+  // Round 28 (r28q14): a month missed only for a survey still unanswered can still be counted by the ledger's
+  // late-survey rule once it is answered, so it is still earnable too.
+  const back = months.filter((m) => m.state === 'missed' && recoverable.months.includes(m.month));
+  if (!open.length && !back.length) return null;
+  const canAdd = Math.max(0, Math.min(CREDIT_CAP_PER_PROGRAM - capUsed, (open.length + back.length) * CREDITS_PER_MONTH));
   const most = fromMonths + canAdd;
-  const notCounted = months.filter((m) => m.state === 'missed');
+  const notCounted = months.filter((m) => m.state === 'missed' && !back.includes(m));
   const reaches = capUsed + canAdd >= CREDIT_CAP_PER_PROGRAM;
   const fmt = (n: number) => n.toLocaleString('en-US');
   return {
-    earnedFromMonthsSoFar: fromMonths, monthsStillOpen: open.map((m) => m.month), canStillAdd: canAdd, mostFromMonths: most, canReachTheFullCap: reaches,
-    words: `At most ${fmt(most)} of the ${fmt(CREDIT_CAP_PER_PROGRAM)} can be earned from this programme’s months: ${fmt(fromMonths)} earned so far${notCounted.length ? `; ${listWords(notCounted.map((m) => fmtMonth(m.month, true)))} ${notCounted.length === 1 ? 'was' : 'were'} not counted` : ''}; ${listWords(open.map((m) => fmtMonth(m.month, true)))} can each add ${CREDITS_PER_MONTH} if counted${reaches ? `, which would reach the ${fmt(CREDIT_CAP_PER_PROGRAM)}` : `, so the full ${fmt(CREDIT_CAP_PER_PROGRAM)} cannot be reached from months alone`}. Credits the Director adds by hand are separate from this.`,
+    earnedFromMonthsSoFar: fromMonths, monthsStillOpen: open.map((m) => m.month), ...(back.length ? { monthsStillCountableIfASurveyIsAnswered: back.map((m) => m.month) } : {}), canStillAdd: canAdd, mostFromMonths: most, canReachTheFullCap: reaches,
+    words: `At most ${fmt(most)} of the ${fmt(CREDIT_CAP_PER_PROGRAM)} can be earned from this programme’s months: ${fmt(fromMonths)} earned so far${notCounted.length ? `; ${listWords(notCounted.map((m) => fmtMonth(m.month, true)))} ${notCounted.length === 1 ? 'was' : 'were'} not counted` : ''}${back.length ? `; ${listWords(back.map((m) => fmtMonth(m.month, true)))} can still be counted if ${listWords(recoverable.surveys) || 'the survey holding it up'} ${recoverable.surveys.length > 1 ? 'are' : 'is'} answered` : ''}${open.length ? `; ${listWords(open.map((m) => fmtMonth(m.month, true)))} can each add ${CREDITS_PER_MONTH} if counted` : ''}${reaches ? `, which would reach the ${fmt(CREDIT_CAP_PER_PROGRAM)}` : `, so the full ${fmt(CREDIT_CAP_PER_PROGRAM)} cannot be reached from months alone`}. Credits the Director adds by hand are separate from this.`,
   };
 }
 
@@ -171,13 +177,13 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     ...((() => { const x = missedForOtherReasons({ ...d.ledger, buckets }); return x ? { monthsMissedForOtherReasons: x } : {}; })()),
     ...((() => { const x = notCountedAfterLeaving(enrollments, buckets); return x ? { monthsNotCountedAfterLeaving: x } : {}; })()),
     byProgramme: buckets.map((b) => ({
-      programme: b.programName, usableUntil: b.expiresOn, ...(b.isExpired ? { expired: true } : {}), earned: b.earned, fromMonths: b.accrued, byHand: b.adjusted,
+      programme: b.programName, usableUntil: b.expiresOn, ...(b.expiresOn ? { usableUntilMeans: `Usable until the end of ${fmtDay(b.expiresOn)}, US Eastern time${b.expiry.monthsLeft ? ` (${plural(b.expiry.monthsLeft, 'month')} from now, this one included)` : ''}.` } : {}), ...(b.isExpired ? { expired: true } : {}), earned: b.earned, fromMonths: b.accrued, byHand: b.adjusted,
       availableNow: b.available, held: b.held, approved: b.used, forfeited: b.forfeited, expiredUnused: b.expired, unused: b.unused,
-      ...((x) => (x ? { mostStillEarnable: x } : {}))(r.creditsOn && !r.dropped ? mostStillEarnable(b.months, b.accrued) : null),
+      ...((x) => (x ? { mostStillEarnable: x } : {}))(r.creditsOn && !r.dropped ? mostStillEarnable(b.months, b.accrued, ((m) => ({ months: m?.recoverableIfAnsweredNow?.months ?? [], surveys: m?.stillUnanswered ?? [] }))(missedOnlyForASurvey({ ...d.ledger, buckets: [b] }, { creditsOn: r.creditsOn }))) : null),
       expirySignal: b.expiry.level === 'none' ? 'none' : `${b.expiry.level === 'urgent' ? 'urgent' : 'soon'}: ${b.unused} unused, ${plural(b.expiry.monthsLeft, 'month')} left including this one, ${plural(b.expiry.monthsNeeded, 'month')} of requests at ${MONTHLY_WITHDRAWAL_LIMIT} a month to use it`,
       ...(withMonths ? { months: b.months.map(monthRow) } : { monthCounts: monthCounts({ ...d.ledger, buckets: [b] }) }),
     })),
-    ...(r.thisMonth ? { thisMonth: { state: MONTH_STATE_LABEL[r.thisMonth.state].director, oneOnOnes: r.thisMonth.checks.oneOnOnes, groupSessionsOrEvents: r.thisMonth.checks.events, surveysStillUnanswered: r.thisMonth.checks.outstandingSurveys.map((s) => s.title), soFarThisMonth: `So far this month: ${r.thisMonth.checks.oneOnOnes ? plural(r.thisMonth.checks.oneOnOnes, 'one-on-one') : 'no one-on-one'}, ${r.thisMonth.checks.events ? plural(r.thisMonth.checks.events, 'group session or event', 'group sessions or events') : 'no group session or event'}${r.thisMonth.checks.outstandingSurveys.length ? `, and ${listWords(r.thisMonth.checks.outstandingSurveys.map((s) => s.title))} still unanswered` : ''}.` } } : {}),
+    ...(r.thisMonth ? { thisMonth: { ...(r.thisMonth.state === 'in_progress' ? { decidedAtTheMonthsEnd: IN_PROGRESS_MEANS } : {}), state: MONTH_STATE_LABEL[r.thisMonth.state].director, oneOnOnes: r.thisMonth.checks.oneOnOnes, groupSessionsOrEvents: r.thisMonth.checks.events, surveysStillUnanswered: r.thisMonth.checks.outstandingSurveys.map((s) => s.title), soFarThisMonth: `So far this month: ${r.thisMonth.checks.oneOnOnes ? plural(r.thisMonth.checks.oneOnOnes, 'one-on-one') : 'no one-on-one'}, ${r.thisMonth.checks.events ? plural(r.thisMonth.checks.events, 'group session or event', 'group sessions or events') : 'no group session or event'}${r.thisMonth.checks.outstandingSurveys.length ? `, and ${listWords(r.thisMonth.checks.outstandingSurveys.map((s) => s.title))} still unanswered` : ''}.` } } : {}),
     ...(d.ledger.blockingSurveys.length ? { surveysHoldingUpTheirCredits: d.ledger.blockingSurveys.map((s) => ({ title: s.title, sentOn: etDay(s.sentAt) })) } : {}),
     requests: requests.map((q) => ({
       requestedOn: etDay(q.createdAt), amount: q.amount, status: CREDIT_REQUEST_STATUS_LABEL[q.status], dream: { text: clip(q.dreamText) }, dreamBoard: BOARD_ANSWER_LABEL[q.board],

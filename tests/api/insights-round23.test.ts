@@ -134,7 +134,7 @@ test('r23q02: person_overview reads programme events, and "last seen" covers the
   const d = plainForPerson(out);
   assert.ok(d.caveats.includes('Last one-on-one or group session: 5 May 2026, a one-on-one.'), d.caveats.join(' | '));
   assert.ok(d.caveats.includes('Last programme event attended: 10 Nov 2026, Inspiration Session “R23 Family dreams”.'), d.caveats.join(' | '));
-  assert.ok(d.caveats.includes('Most recent contact of any kind recorded here: 10 Nov 2026, a programme event (Inspiration Session: “R23 Family dreams”).'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('Most recent one-on-one, group session or programme event: 10 Nov 2026, a programme event (Inspiration Session: “R23 Family dreams”).'), d.caveats.join(' | '));
   assert.match(out.display!.method.data, /the Dream Credits programme page/);
   // With a period: the two events since 1 Aug, by name and day.
   const p = m(run(ctx, 'person_overview', { dreamer_id: f.d[0], from: '2026-08-01' }));
@@ -142,7 +142,7 @@ test('r23q02: person_overview reads programme events, and "last seen" covers the
   const row = run(ctx, 'person_overview', { dreamer_id: f.d[0], from: '2026-08-01' }).display!.table.rows.find((x) => x[0] === 'Programme events attended')!;
   assert.equal(row[1], '2 events since 1 Aug 2026: Workshop “R23 Budgeting” 17 Sep 2026; Inspiration Session “R23 Family dreams” 10 Nov 2026; 2 in all');
   noPrivate(out);
-  assert.match(SYSTEM_PROMPT, /Say "any session", "of any kind" or "last seen" only from lastSeenAnyKind/);
+  assert.match(SYSTEM_PROMPT, /Say "any session" or "last seen" only from lastSeenAnyKind, and call it the last time they were seen at a session or event, never "contact of any kind"/);
 });
 
 test('r23q04: "on or off target" in the sentence before is not about the off-target KPIs; recheck talk is taken off', () => {

@@ -65,6 +65,14 @@ const PRIVATE_LINE = 'Only what is shared with staff: entries a dreamer marked p
 
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
+/** Table rows sorted by session (in the order each first appears), each session's ratings before its polls; stable. */
+function byPlace(rows: (string | number | null)[][]): (string | number | null)[][] {
+  const first = new Map<unknown, number>();
+  rows.forEach((r, i) => { if (!first.has(r[0])) first.set(r[0], i); });
+  const rank = (r: (string | number | null)[]) => (String(r[2]).startsWith('Rated') ? 0 : 1);
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => first.get(a.r[0])! - first.get(b.r[0])! || rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r);
+}
+
 /* ---------- A dream's timeline, as the dream page shows it to staff ---------- */
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -539,7 +547,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   const g = groupInfo(ctx, args.groupId);
   const picked = args.sessionId != null ? g.sessions.filter((s) => s.id === args.sessionId) : g.sessions.slice(-12);
   if (args.sessionId != null && !picked.length) throw new AnalyticsError(`${g.name} has no session with id ${args.sessionId}.`);
-  const items: { session: string; on: string; kind: 'rating comment' | 'poll answer'; name: string | null; prompt: string | null; rating: number | null; text: string }[] = [];
+  const items: { session: string; on: string; kind: 'rating comment' | 'poll answer'; name: string | null; prompt: string | null; rating: number | null; text: string; count?: number; answered?: number }[] = [];
   const polls: { session: string; on: string; poll: string; kind: string; state: string; opened: boolean; answered: number; eligible: number; average: number | null; counts: { answer: string; count: number; names?: string[] }[] }[] = [];
   // Every poll in each session's plan, whether or not it was ever opened: a poll that was never opened has no answers
   // because nobody was asked, which is not the same as people choosing not to answer.
@@ -586,7 +594,8 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       if (!opened && b.poll.answered === 0) continue;
       if (b.poll.anonymous && b.poll.answered > 0) { anonymousPolls.set(b.title, [...(anonymousPolls.get(b.title) ?? []), label]); anonRuns.add(`${label}\u0000${b.title}`); }
       if (b.poll.kind === 'text') {
-        for (const t of res.texts) items.push({ session: label, on: s.day, kind: 'poll answer', name: t.names?.join(', ') ?? null, prompt: b.title, rating: null, text: clean(t.text) });
+        // Round 28 (r28q12, r28q19): one row per distinct answer, with how many gave it, so "hopeful" given twice reads 2.
+        for (const t of res.texts) items.push({ session: label, on: s.day, kind: 'poll answer', name: t.names?.join(', ') ?? null, prompt: b.title, rating: null, text: clean(t.text), count: t.count ?? 1, answered: b.poll.answered });
       } else {
         polls.push({
           session: label, on: s.day, poll: b.title, kind: b.poll.kind, state: b.poll.state, opened, answered: b.poll.answered, eligible: b.poll.eligible, average: res.average,
@@ -677,7 +686,7 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
   return {
     forModel: {
       about: ABOUT_TEXT, group: { id: g.id, name: g.name, kind: g.kind }, sessionsRead: picked.map((s) => ({ id: s.id, title: s.title, on: s.day })),
-      written: kept.map((k) => ({ session: k.session, on: k.on, kind: k.kind, name: k.name, ...(k.prompt ? { poll: k.prompt } : {}), ...(k.rating != null ? { rating: k.rating } : {}), text: k.text })),
+      written: kept.map((k) => ({ session: k.session, on: k.on, kind: k.kind, name: k.name, ...(k.prompt ? { poll: k.prompt } : {}), ...(k.rating != null ? { rating: k.rating } : {}), text: k.text, ...(k.count != null ? { gaveThisAnswer: k.count, ofAnswered: k.answered } : {}) })),
       polls: polls.map(({ on: _on, ...p }) => p),
       pollsInThePlan: pollRuns.map(({ on: _on, ...p }) => ({ ...p, ...(p.opened ? {} : liveLabels.has(p.session) ? { notOpenedYetSessionInProgress: true } : { neverOpened: true }) })),
       ...(anonymousPolls.size ? { pollsAnonymousToTheRoom: [...anonymousPolls.keys()] } : {}),
@@ -702,10 +711,13 @@ export function groupSessionFeedback(ctx: Ctx, args: { groupId: number; sessionI
       table: {
         columns: ['Session', 'Who', 'What', 'Text'],
         rows: [
-          ...kept.map((k) => [`${k.session} (${fmtDay(k.on)})`, k.kind === 'poll answer' && hideNames(k.session, k.prompt) ? '(anonymous to the room)' : k.name ?? '—', k.kind === 'rating comment' ? `Rated ${k.rating}` : `Poll: ${k.prompt}`, k.text]),
+          // Round 28 (r28q12): each session's ratings together (with a comment or not), then its polls.
+          ...byPlace([
+          ...kept.map((k) => [`${k.session} (${fmtDay(k.on)})`, k.kind === 'poll answer' && hideNames(k.session, k.prompt) ? '(anonymous to the room)' : k.name ?? '—', k.kind === 'rating comment' ? `Rated ${k.rating}` : `Poll: ${k.prompt}`, k.kind === 'poll answer' && k.count != null && k.answered ? `${k.text}: ${k.count} of ${k.answered}` : k.text]),
           // Choice and scale polls: one row per answer, the ones nobody chose included.
           ...polls.flatMap((p) => p.counts.map((c) => [`${p.session} (${fmtDay(p.on)})`, hideNames(p.session, p.poll) ? (c.count ? '(anonymous to the room)' : '—') : c.names?.join(', ') || '—', `Poll: ${p.poll}`, `${c.answer}: ${c.count} of ${p.answered}`])),
           ...ratings.filter((r) => !r.leftAComment).map((r) => [`${r.session} (${fmtDay(r.on)})`, r.name, `Rated ${r.rating}`, '(no comment)']),
+          ]),
           // Polls with no answers still get a row, so the table shows they were not run (or not answered).
           ...pollRuns.filter((p) => p.answered === 0).map((p) => [`${p.session} (${fmtDay(p.on)})`, '—', `Poll: ${p.poll}`, p.opened ? `Opened, 0 of ${p.eligible} answered` : liveLabels.has(p.session) ? 'Not opened yet (the session is still in progress)' : 'Never opened in this session (no answers)']),
           ...picked.flatMap((s) => {

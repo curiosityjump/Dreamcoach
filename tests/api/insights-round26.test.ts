@@ -193,11 +193,12 @@ test('r26q16: groups_overview counts and names declined applications, and lists 
   assert.deepEqual([r.declinedApplications.count, r.declinedApplications.people], [0, []]);
   assert.match(r.declinedApplications.words, /^Declined applications: 0\. Nobody has been turned down for this group\./);
   // Zed applied 19 Nov and was let in 20 Nov; Yara was added directly (the same moment), so she is not listed.
-  assert.deepEqual(r.membersWhoApplied.people, [{ name: 'Zed Alphason', appliedOn: '2026-11-19', letInOn: '2026-11-20' }]);
+  // Round 28 (r28q13): Zed wrote no note with his application, and that is said.
+  assert.deepEqual(r.membersWhoApplied.people, [{ name: 'Zed Alphason', appliedOn: '2026-11-19', letInOn: '2026-11-20', wroteNoNote: true }]);
   assert.deepEqual(r.applicants, [{ name: 'Vee Epsilonas', appliedOn: '2026-12-02' }]);
   const d = plainForPerson(out);
   assert.ok(d.caveats.includes('Declined applications: 0. Nobody has been turned down for this group.'), d.caveats.join(' | '));
-  assert.ok(d.caveats.includes('Members who applied and were let in: Zed Alphason (applied 19 Nov 2026, let in 20 Nov 2026).'));
+  assert.ok(d.caveats.includes('Members who applied and were let in: Zed Alphason (applied 19 Nov 2026 without a note, let in 20 Nov 2026).'));
   assert.match(d.method.data, /Declined applications are counted and named, as the group page lists them; their notes are not shown here\./);
   // One declined: named with both days; the note stays out (it comes only with person_overview about Xan).
   const circle = run(ctx, 'groups_overview', { group_id: ids.circle });
