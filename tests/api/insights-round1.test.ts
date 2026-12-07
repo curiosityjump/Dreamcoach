@@ -147,7 +147,7 @@ test('KPI reviews: each KPI now beside the review’s record of its day, and who
   assert.deepEqual([k.statusThen, k.now], ['Off target', { latest: { value: 7, on: '2026-05-01' }, status: 'On target' }]);
   // Coaches on the team: Ana (reviewed) and Ben (not). Dana has only the Director view.
   assert.deepEqual(r.coachesWithNoCompletedReview, ['Ben Diaz']);
-  assert.match(out.display!.caveats.join(' '), /Since the review: Ana Cruz’s “Fixture sessions held” was off target at the review and is on target now \(7 sessions on 1 May 2026\)/);
+  assert.match(out.display!.caveats.join(' '), /Since the review: Ana Cruz’s “Fixture sessions held” was off target going into the review \(last value [^)]*\) and is on target now \(7 sessions on 1 May 2026\)/);
   assert.match(out.display!.method.people, /No completed review yet: Ben Diaz\./);
   const one = run(ctx, 'kpi_reviews', { person_id: f.coach1 });
   assert.deepEqual(one.display!.table.columns, ['KPI', 'Before', 'In the review', 'Target', 'Now', 'Since the review', 'Comment']);

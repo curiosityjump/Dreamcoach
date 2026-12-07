@@ -121,7 +121,7 @@ before(() => {
 after(() => db.close());
 
 test('r19q05: several people joined on the latest date, so nobody is “the newest”; their first one-on-ones all listed', () => {
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.days });
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, sets_beside_the_app: true });
   const o = m(out).firstOneOnOnesInTheApp;
   // The period starts with the month before the first value (1 Sep): 1 Aug. Ben's caseload: Vee and Wilhelmina, both
   // joined 5 Jan (R19 Newcomer, 3 Dec, joined after it and is the one latest joiner: see below).
@@ -130,7 +130,7 @@ test('r19q05: several people joined on the latest date, so nobody is “the newe
   // Without the newcomer (looked at as of before he joined): a tie on 5 Jan.
   db.prepare(`UPDATE dreamers SET coach_user_id = ? WHERE joined_on = '2026-12-03' AND coach_user_id = ?`).run(f.coach1, f.coach2);
   try {
-    const tied = run(ctx, 'kpi_values', { kpi_id: ids.days });
+    const tied = run(ctx, 'kpi_values', { kpi_id: ids.days, sets_beside_the_app: true });
     const t = m(tied).firstOneOnOnesInTheApp;
     assert.deepEqual(t.latestJoining, { on: '2026-01-05', joinedThatDay: ['Vee Epsilonas', 'Wilhelmina Deltoro'], noSingleNewest: '2 people joined on 2026-01-05, the latest joining date: none of them is “the newest”' });
     assert.equal(t.newestOnTheCaseload, undefined);

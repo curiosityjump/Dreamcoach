@@ -438,12 +438,13 @@ const TOOLS = [
         properties: {
           dreamer_id: { type: 'integer', description: 'One dreamer (a dreamerId from the catalog’s people): their full month-by-month record.' },
           program_id: { type: 'integer', description: 'Only this programme (an id from the programmes this look-up lists).' },
+          coach_id: { type: 'integer', description: 'Only the dreamers on this coach’s caseload now (an id from the catalog’s team list).' },
           who: { type: 'string', enum: [...CREDIT_WHO], description: 'all (default): everyone with a programme or credit record; credits_on; credits_off (credits were on and have been turned off); never_on (in a programme, never in Dream Credits); dropped (dropped from their programme, whatever their credits).' },
         },
       },
     },
-    schema: z.object({ dreamer_id: id.nullish(), program_id: id.nullish(), who: z.enum(CREDIT_WHO).nullish() }),
-    run: (ctx, x) => dreamCredits(ctx, { dreamerId: x.dreamer_id, programId: x.program_id, who: x.who }),
+    schema: z.object({ dreamer_id: id.nullish(), program_id: id.nullish(), who: z.enum(CREDIT_WHO).nullish(), coach_id: id.nullish() }),
+    run: (ctx, x) => dreamCredits(ctx, { dreamerId: x.dreamer_id, programId: x.program_id, who: x.who, coachId: x.coach_id }),
   }),
 ];
 

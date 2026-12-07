@@ -185,12 +185,13 @@ test('r29q06: the first-one-on-one headline only when the question sets the KPI 
   const plain = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
   const fo = m(plain).firstOneOnOnesInTheApp;
   assert.equal(fo.headline, undefined);
-  assert.match(fo.words, /^The question was not marked as setting this KPI beside the app’s own records \(sets_beside_the_app\), so this is optional context: mention it at most once, in one neutral sentence near the end, or not at all; give no paragraph checking each value against the app/);
-  assert.doesNotMatch(fo.words, /Open with headline/);
-  // Both joined on 3 Oct, in order of name; R29 Gone has left the programme.
-  assert.deepEqual(fo.latestJoining.joinedThatDay, ['R29 Gone (has left the programme)', 'R29 Newcomer']);
-  const d = plainForPerson(plain);
-  assert.ok(d.caveats.some((c) => c.includes('R29 Gone (has left the programme) joined 3 Oct 2026, no one-on-one yet; R29 Newcomer joined 3 Oct 2026, first one-on-one 15 Oct 2026 (12 days)')), d.caveats.join(' | '));
+  // Round 30 (r30q05): without sets_beside_the_app the app's first one-on-ones are held back altogether (see round 30).
+  assert.equal(fo.notSetBesideTheValuesHere, true);
+  assert.doesNotMatch(JSON.stringify(m(plain)), /R29 Newcomer|R29 Gone/);
+  // The dropped dreamer is labelled where the first one-on-ones are given.
+  const shown = plainForPerson(run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true }));
+  assert.ok(shown.caveats.some((c) => c.includes('R29 Gone (has left the programme) joined 3 Oct 2026, no one-on-one yet; R29 Newcomer joined 3 Oct 2026, first one-on-one 15 Oct 2026 (12 days)')), shown.caveats.join(' | '));
+  assert.deepEqual(m(run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true })).firstOneOnOnesInTheApp.latestJoining.joinedThatDay, ['R29 Gone (has left the programme)', 'R29 Newcomer']);
 
   const beside = m(run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true })).firstOneOnOnesInTheApp;
   assert.equal(beside.headline, 'R29 Newcomer had a first one-on-one 12 days after joining (Oct 2026). R29 Days to first session has fallen at every value (12 days, 10 days, 9 days, 8 days; lower is better), still above the target of 7 days.');

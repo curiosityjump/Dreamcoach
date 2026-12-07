@@ -997,6 +997,11 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
       const offThen = i.kpi.status === 'off_target' && i.kpi.target != null && !!k;
       const metBefore = !offThen ? null
         : [...k!.entries].reverse().find((e) => e.occurredAt <= reviewAt && e.id !== i.entry?.id && kpis.kpiStatus(i.kpi.direction, i.kpi.target, e.value) === 'on_target') ?? null;
+      // Round 30 (r30q07): every value logged after the review, so "which numbers have moved since" never calls a KPI
+      // "the same" from its latest value alone when values in between moved.
+      const since = completed && v.completedAt && k ? [...k.entries].filter((e) => e.occurredAt > v.completedAt! && e.id !== i.entry?.id).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt))
+        .map((e) => ({ value: e.value, on: localDay(ctx, e.occurredAt), ...(i.kpi.target != null ? { status: STATUS_WORDS[kpis.kpiStatus(i.kpi.direction, i.kpi.target, e.value) as KpiStatusFilter] } : {}) })) : null;
+      const movedInBetween = sinceReview === 'same' && then != null && !!since?.some((x) => x.value !== then);
       return {
         kpi: i.kpi.name, unit: i.kpi.unit, target: i.kpi.target, betterWhen: i.kpi.direction === 'down' ? 'lower' : 'higher',
         before: i.before ? { value: i.before.value, on: localDay(ctx, i.before.occurredAt) } : null,
@@ -1006,6 +1011,8 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
         ...(offThen ? { lastOnTargetBeforeTheReview: metBefore ? { value: metBefore.value, on: localDay(ctx, metBefore.occurredAt) } : 'never: no value logged before the review met the target' } : {}),
         ...(k ? { now: { latest: k.latest ? { value: k.latest.value, on: localDay(ctx, k.latest.occurredAt) } : null, status: STATUS_WORDS[k.status as KpiStatusFilter], ...((g) => (g ? { gapToTarget: g } : {}))(k.latest ? kpiGapToTarget(k.latest.value, i.kpi.target, i.kpi.direction, i.kpi.unit) : null) } } : {}),
         ...(completed ? { sinceReview: sinceReview ?? 'no value to compare', comparedWith: i.entry ? 'the value recorded in the review' : 'the value before the review (none was recorded in it)', newValueLoggedSinceReview: newValueSince } : {}),
+        ...(since?.length ? { valuesLoggedSinceTheReview: since } : {}),
+        ...(movedInBetween ? { movedInBetween: `The latest value is the same as the value then (${fmtValue(then!, i.kpi.unit)}), but values logged in between differed (${since!.map((x) => `${fmtValue(x.value, i.kpi.unit)} on ${fmtDay(x.on)}`).join(', ')}).` } : {}),
         // The run of values at or beyond the target up to the review, so a comment's "N weeks running" can be checked.
         ...(completed && v.completedAt && i.kpi.target != null && k ? (() => {
           const run = targetRun(k.entries.map((e) => ({ value: e.value, at: e.occurredAt, fromReview: e.source === 'review' })).sort((a, b) => a.at.localeCompare(b.at)), (x) => kpis.kpiStatus(i.kpi.direction, i.kpi.target, x) === 'on_target', v.completedAt, (iso) => localDay(ctx, iso));
@@ -1040,6 +1047,8 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
       ...(figureCheck ? { figureCheckSentence: figureCheck } : {}),
       // Round 29 (r29q08): a KPI with no value recorded in the review is compared with the value logged before it.
       ...(completed && v.items.some((i) => !i.entry) ? { sinceReviewComparedWith: `${plural(v.items.filter((i) => !i.entry).length, 'KPI')} had no value recorded in the review, so ${v.items.filter((i) => !i.entry).length === 1 ? 'it is' : 'they are'} compared with the last value logged before it (each KPI's comparedWith). In a sentence that counts them all (counts.sinceReview), say “better than at or before the review”, never only “than at the review”.` } : {}),
+      // Round 30 (r30q07): a ready counting sentence that says what each KPI is compared with, and by value.
+      ...(completed && kpiRows.length ? { sinceReviewCountSentence: sinceReviewCount(kpiRows) } : {}),
       sharedNotes: v.notes.trim() ? { text: clip(v.notes, 2000) } : null,
       commitments: v.commitments.map((c) => ({ text: clip(c.text, 300), done: c.done })),
       ...(completed ? { statusChangedMeans: 'counts.sinceReview.statusChanged is how many of the same KPIs moved between on and off target: they are already among better, worse and same, so never add it to them as a further group; give it as a clause on the KPI that moved.' } : {}),
@@ -1080,7 +1089,7 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
     const b = k.lastOnTargetBeforeTheReview;
     return typeof b === 'string' ? ', on target for the first time in the values logged (none before the review met the target)' : `, back on target (it was last on target before the review at ${fmtValue(b!.value, k.unit)} on ${fmtDay(b!.on)})`;
   };
-  const moved = out.flatMap((x) => x.status === 'completed' ? x.kpis.filter((k) => k.now && k.now.status !== k.statusThen).map((k) => `${x.person}’s “${k.kpi}” was ${k.statusThen.toLowerCase()} at the review and is ${k.now!.status.toLowerCase()} now${k.now!.latest ? ` (${fmtValue(k.now!.latest.value, k.unit)} on ${fmtDay(k.now!.latest.on)})` : ''}${firstTimeWords(k)}`) : []);
+  const moved = out.flatMap((x) => x.status === 'completed' ? x.kpis.filter((k) => k.now && k.now.status !== k.statusThen).map((k) => `${x.person}’s “${k.kpi}” was ${k.statusThen.toLowerCase()} ${'noValueRecordedInTheReview' in k && k.before ? `going into the review (last value ${fmtValue(k.before.value, k.unit)} on ${fmtDay(k.before.on)}; none was recorded in it)` : 'at the review'} and is ${k.now!.status.toLowerCase()} now${k.now!.latest ? ` (${fmtValue(k.now!.latest.value, k.unit)} on ${fmtDay(k.now!.latest.on)})` : ''}${firstTimeWords(k)}`) : []);
   const caveats = [
     ...(!found ? ['No Dream Team KPI review matches this.'] : []),
     ...(found > out.length ? [`${found} reviews match; the ${out.length} most recent are included. Narrow the person or the dates to see others.`] : []),
@@ -1106,6 +1115,8 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
     // figures held up); a plain "what came out of the review" shows the review itself.
     ...(args.asksAboutChangeSince ? out.flatMap((x) => x.kpis.flatMap((k) => ('appCheckSinceReview' in k && k.appCheckSinceReview ? [`${x.person}’s “${k.kpi}” since the review: ${k.appCheckSinceReview.words}`] : []))) : []),
     ...(out.some((x) => x.kpis.some((k) => 'noValueRecordedInTheReview' in k)) ? ['Some KPIs had no value recorded in the review: their value going in is the last one logged before it.'] : []),
+    // Round 30 (r30q07): every value logged since the review, KPI by KPI, for a question about what moved since.
+    ...(args.asksAboutChangeSince ? out.flatMap((x) => { const w = x.kpis.filter((k) => 'valuesLoggedSinceTheReview' in k && k.valuesLoggedSinceTheReview?.length).map((k) => `“${k.kpi}” ${k.valuesLoggedSinceTheReview!.map((e) => `${fmtValue(e.value, k.unit)} (${fmtDay(e.on)})`).join(', ')}`); return w.length ? [`${x.person}’s values logged since the review of ${fmtDay(x.completedOn!)}: ${w.join('; ')}.`] : []; }) : []),
     ...(out.some((x) => x.commitments.length) ? ['Commitments show only whether they are ticked done on the review page. Whether the thing itself has happened is not recorded: an open commitment may have been done without being ticked, so say “not ticked done on the review page” rather than that it has not happened.'] : []),
   ];
   const tableRows: (string | number | null)[][] = [];
@@ -1569,34 +1580,57 @@ export function teamTopThree(ctx: Ctx): ToolOutput {
   const byId = new Map(loadTasks(ctx, today, false).map((t) => [t.id, t]));
   // Each person's open tasks too, so "no top 3" can be said beside what they do have (the boards' order: dated first, soonest first).
   const openWith = (id: number) => [...byId.values()].filter((t) => !t.done && t.assigneeId === id).sort((a, b) => (a.dueOn ?? '9999') .localeCompare(b.dueOn ?? '9999') || a.id - b.id);
+  // Round 30 (r30q10): the Director asking is marked wherever they appear (their own row, tasks with them), so the answer
+  // says "you" and "your top 3", never their name in the third person.
+  const me = ctx.viewer.user.id;
+  const mine = (id: number | null) => (id != null && id === me ? { withTheDirectorAsking: true as const } : {});
+  const withWords = (t: TaskInfo) => (t.assigneeId === me ? 'you (the Director asking)' : t.assignee ?? 'no one assigned');
   const people = members.map((m) => {
-    const tasks = rows.filter((r) => r.userId === m.id && byId.has(r.taskId)).map((r) => { const t = byId.get(r.taskId)!; return { rank: r.rank, taskId: t.id, title: t.title, project: t.project, column: t.column, with: t.assignee, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state] }; });
+    const tasks = rows.filter((r) => r.userId === m.id && byId.has(r.taskId)).map((r) => { const t = byId.get(r.taskId)!; return { rank: r.rank, taskId: t.id, title: t.title, project: t.project, column: t.column, with: t.assignee, ...mine(t.assigneeId), date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state] }; });
     const open = openWith(m.id);
     return {
-      person: m.name, personId: m.id, tasks, openTasksWithThem: open.length,
+      person: m.name, personId: m.id, ...(m.id === me ? { isTheDirectorAsking: true } : {}), tasks, openTasksWithThem: open.length,
       ...(!tasks.length && open.length ? { noTopThreeButOpenTasks: open.slice(0, 5).map((t) => ({ taskId: t.id, title: t.title, project: t.project, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state] })) } : {}),
     };
   });
   // Every open critical (urgent) task, and whether it is in anyone's top 3 or in its own assignee's: so "does anyone's
   // top 3 skip something urgent" is the server's answer, and passed targets are never mistaken for urgent tasks.
   const inTop = new Map<number, string[]>();
-  for (const r of rows) if (byId.has(r.taskId)) inTop.set(r.taskId, [...(inTop.get(r.taskId) ?? []), `${members.find((m) => m.id === r.userId)?.name ?? 'someone'} #${r.rank}`]);
-  const critical = [...byId.values()].filter((t) => !t.done && t.priority === 'urgent').map((t) => ({ taskId: t.id, title: t.title, project: t.project, with: t.assignee ?? 'no one assigned', date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state], inTopThreeOf: inTop.get(t.id) ?? [], inOwnAssigneesTopThree: t.assigneeId != null && rows.some((r) => r.taskId === t.id && r.userId === t.assigneeId) }));
+  for (const r of rows) if (byId.has(r.taskId)) inTop.set(r.taskId, [...(inTop.get(r.taskId) ?? []), `${r.userId === me ? 'yours' : members.find((m) => m.id === r.userId)?.name ?? 'someone'} #${r.rank}`]);
+  const critical = [...byId.values()].filter((t) => !t.done && t.priority === 'urgent').map((t) => ({ taskId: t.id, title: t.title, project: t.project, with: t.assignee ?? 'no one assigned', ...mine(t.assigneeId), date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, dateState: STATE_WORDS[t.state], inTopThreeOf: inTop.get(t.id) ?? [], inOwnAssigneesTopThree: t.assigneeId != null && rows.some((r) => r.taskId === t.id && r.userId === t.assigneeId) }));
   const criticalWords = {
     criticalOpenTasks: critical,
     criticalNotInAnyTop3: critical.filter((t) => !t.inTopThreeOf.length).map((t) => t.title),
     criticalOpenTasksInWords: critical.length
-      ? `${critical.length === 1 ? 'The only open critical task is' : `The ${critical.length} open critical tasks are`} ${critical.map((t) => `“${t.title}” (${t.project}, with ${t.with}${t.date ? `, ${t.dateKind} ${fmtDay(t.date)}${t.dateState === STATE_WORDS.missedDeadline ? ', missed' : ''}` : ''}; ${t.inTopThreeOf.length ? `in the top 3 of ${t.inTopThreeOf.join(', ')}` : 'in nobody’s top 3'})`).join('; ')}. Only these are urgent (critical); other tasks, passed targets and deadlines are not.`
+      ? `${critical.length === 1 ? 'The only open critical task is' : `The ${critical.length} open critical tasks are`} ${critical.map((t) => `“${t.title}” (${t.project}, with ${withWords(byId.get(t.taskId)!)}${t.date ? `, ${t.dateKind} ${fmtDay(t.date)}${t.dateState === STATE_WORDS.missedDeadline ? `, missed ${plural(daysFromTo(t.date, today), 'day')} ago` : ''}` : ''}; ${t.inTopThreeOf.length ? `in the top 3 of ${t.inTopThreeOf.join(', ')}` : `in nobody’s top 3${t.withTheDirectorAsking ? ', including your own' : ''}`})`).join('; ')}. Only these are urgent (critical); other tasks, passed targets and deadlines are not.`
       : 'No open task is critical (urgent).',
   };
+  // Round 30 (r30q10): open tasks with nobody, and passed dates in nobody's top 3, so "is anything slipping" can name them.
+  const openAll = [...byId.values()].filter((t) => !t.done).sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999') || a.id - b.id);
+  const unassigned = openAll.filter((t) => t.assigneeId == null);
+  const passed = (state: DueState) => openAll.filter((t) => t.state === state && !inTop.has(t.id)).map((t) => ({ taskId: t.id, title: t.title, project: t.project, with: t.assignee ?? 'no one assigned', ...mine(t.assigneeId), date: t.dueOn, daysAgo: daysFromTo(t.dueOn!, today), ...(t.priority === 'urgent' ? { critical: true } : {}) }));
+  const passedTargets = passed('pastTarget'); const missedDeadlines = passed('missedDeadline');
+  const alsoWorthKnowing = {
+    openTasks: openAll.length,
+    unassignedOpenTasks: { count: unassigned.length, tasks: unassigned.slice(0, 10).map((t) => ({ taskId: t.id, title: t.title, project: t.project, date: t.dueOn, dateKind: t.dueOn ? t.dueKind : null, importance: IMPORTANCE_WORDS[t.priority] })) },
+    passedTargetsNotInAnyTop3: passedTargets.slice(0, 10), missedDeadlinesNotInAnyTop3: missedDeadlines.slice(0, 10),
+    words: `${plural(openAll.length, 'open task')} in all: the people’s openTasksWithThem${unassigned.length ? ` plus ${unassigned.length} with no one assigned (unassignedOpenTasks)` : ''}. For “is anything slipping”, after the top 3s, name under “also worth knowing about” any open task with no one assigned, and each passed target and missed deadline in nobody’s top 3, with its date and how many days ago. A passed target is “ready when you are”, never late or overdue.`,
+  };
+  const meRow = people.find((x) => x.isTheDirectorAsking);
   return {
-    forModel: { kind: 'team_top3', about: ABOUT_NAMES, today, people, ...criticalWords, caveats: ['Each person chooses their own top 3 of open tasks; an empty list just means they have not set one. openTasksWithThem (and noTopThreeButOpenTasks) says what is with them all the same.'] },
+    forModel: { kind: 'team_top3', about: ABOUT_NAMES, today, people, ...criticalWords, alsoWorthKnowing,
+      ...(meRow ? { theDirectorAsking: `${meRow.person} is the Director asking: in the answer say “you” and “your top 3” for that row (isTheDirectorAsking) and for any task with withTheDirectorAsking, never the name in the third person.` } : {}),
+      caveats: ['Each person chooses their own top 3 of open tasks; an empty list just means they have not set one. openTasksWithThem (and noTopThreeButOpenTasks) says what is with them all the same.'] },
     display: {
       title: 'Everyone’s top 3',
-      table: { columns: ['Person', '#', 'Task', 'Project', 'Date'], rows: people.flatMap((p) => (p.tasks.length ? p.tasks.map((t) => [p.person, t.rank, t.title, t.project, dateWords(byId.get(t.taskId)!)]) : [[p.person, null, p.openTasksWithThem ? `No top 3 set (${plural(p.openTasksWithThem, 'open task')} with them: ${openWith(p.personId).slice(0, 5).map((t) => `${t.title}${t.dueOn ? `, ${t.dueKind} ${fmtDay(t.dueOn)}` : ''}`).join('; ')})` : 'No top 3 set (no open tasks with them)', null, null]])) },
+      table: { columns: ['Person', '#', 'Task', 'Project', 'Date'], rows: people.flatMap((p) => (p.tasks.length ? p.tasks.map((t) => [p.isTheDirectorAsking ? `You (${p.person})` : p.person, t.rank, t.title, t.project, dateWords(byId.get(t.taskId)!)]) : [[p.isTheDirectorAsking ? `You (${p.person})` : p.person, null, p.openTasksWithThem ? `No top 3 set (${plural(p.openTasksWithThem, 'open task')} with them: ${openWith(p.personId).slice(0, 5).map((t) => `${t.title}${t.dueOn ? `, ${t.dueKind} ${fmtDay(t.dueOn)}` : ''}`).join('; ')})` : 'No top 3 set (no open tasks with them)', null, null]])) },
       chart: null,
       method: { data: 'Each person’s own top 3 of open team tasks, as the Projects pages show it.', filters: [realmLine(ctx)], people: `${plural(members.length, 'person', 'people')} on the Dream Team.`, dates: `Today is ${fmtDay(today)} (the Director’s own day).`, notes: [] },
-      caveats: [],
+      caveats: [
+        ...(unassigned.length ? [`${unassigned.length === 1 ? '1 open task has' : `${unassigned.length} open tasks have`} no one assigned, so ${unassigned.length === 1 ? 'it is' : 'they are'} in no one’s count: ${unassigned.slice(0, 10).map((t) => `“${t.title}”${t.dueOn ? ` (${t.dueKind} ${fmtDay(t.dueOn)})` : ''}`).join(', ')}.`] : []),
+        ...(missedDeadlines.length ? [`Missed deadlines in nobody’s top 3: ${missedDeadlines.slice(0, 10).map((t) => `“${t.title}” (with ${t.withTheDirectorAsking ? 'you' : t.with}, ${fmtDay(t.date!)}, ${plural(t.daysAgo, 'day')} ago)`).join(', ')}.`] : []),
+        ...(passedTargets.length ? [`Passed targets in nobody’s top 3: ${passedTargets.slice(0, 10).map((t) => `“${t.title}” (with ${t.withTheDirectorAsking ? 'you' : t.with}, ${fmtDay(t.date!)}, ${plural(t.daysAgo, 'day')} ago)`).join(', ')}.`] : []),
+      ],
     },
   };
 }
@@ -1923,6 +1957,22 @@ const APPLICANTS_MEANS = 'applicants names each person who has applied to the gr
  * against the app: the app's one-on-ones beside the logged values where the app records them, how many KPIs it has
  * nothing to set beside, and that all are the person's own logged figures.
  */
+/**
+ * Round 30 (r30q07): "N of M better by value", naming the KPIs compared with the value logged before the review (none
+ * was recorded for them in it) and that value's day, so the count's basis is in the sentence itself.
+ */
+export function sinceReviewCount(rows: { kpi: string; sinceReview?: string; noValueRecordedInTheReview?: boolean; before: { on: string } | null; movedInBetween?: string }[]): string {
+  const c = (w: string) => rows.filter((k) => k.sinceReview === w).length;
+  const none = rows.filter((k) => k.sinceReview === 'no value to compare').length;
+  const earlier = rows.filter((k) => k.noValueRecordedInTheReview && k.before);
+  const byDay = new Map<string, string[]>();
+  for (const k of earlier) byDay.set(k.before!.on, [...(byDay.get(k.before!.on) ?? []), `“${k.kpi}”`]);
+  const basis = !earlier.length ? 'each against the value recorded in the review'
+    : `${[...byDay].map(([on, names]) => `${listWords(names)} against the value logged on ${fmtDay(on)}`).join('; ')}, as nothing was recorded for ${earlier.length === 1 ? 'it' : 'them'} in the review${earlier.length < rows.length ? `; the ${rows.length - earlier.length === 1 ? 'other' : 'others'} against the value recorded in it` : ''}`;
+  const inBetween = rows.filter((k) => k.movedInBetween).map((k) => `“${k.kpi}”`);
+  return `By value, latest against then, of ${plural(rows.length, 'KPI')}: ${c('better')} better, ${c('worse')} worse, ${c('same')} the same${none ? `, ${none} with no value to compare` : ''} (${basis}).${inBetween.length ? ` ${listWords(inBetween)} ${inBetween.length === 1 ? 'is' : 'are'} the same as then only at the latest value: values logged in between differed.` : ''}`;
+}
+
 export function figureCheckSentence(person: string, kpiRows: { kpi: string; logged: number[]; appCheck: { oneOnOnes: number; from: string } | null }[]) {
   // Round 29 (r29q08): only the app's counts beside the logged values, and that the logged values may count sessions
   // not recorded in Dream Coach; no clause about the KPIs the app has nothing to set beside, which adds doubt and nothing
@@ -2256,8 +2306,20 @@ export function oneOnOneGapsOf(days: string[], today: string): OneOnOneGaps | nu
     earlierGaps: gaps.length, gaps, medianGap: median, shortestGap: sorted[0]!, longestGap: { days: longestDays, between: longest.map((g) => ({ from: g.from, to: g.to })) },
     currentGap: { ...current, comparedWithEarlierGaps, ...(longer.length ? { earlierGapsLongerThanThis: longer } : {}) },
     ...(tooLittle ? { tooLittleHistory: `Only ${plural(gaps.length, 'earlier gap')}: too little history for a usual gap. Give the earlier ${gaps.length === 1 ? 'gap' : 'gaps'} with dates, never call ${gaps.length === 1 ? 'it' : 'them'} (or a median of ${gaps.length === 1 ? 'one gap' : 'two'}) their “usual” gap, and do not say they are past what is usual for them.` } : {}),
-    words: `Calendar days between consecutive completed one-on-ones, and the current gap so far (days since the last one, ${fmtDay(last)}).${tooLittle ? ' See tooLittleHistory first.' : ''} For “is this a long gap for them” or “longer than usual”, set currentGap.daysSoFar beside longestGap and medianGap, and say plainly when the current gap is not their longest (earlierGapsLongerThanThis, with dates). Never call their one-on-ones “regular” or say they met “every few weeks” beyond what these gaps show.`,
+    words: `Calendar days between consecutive completed one-on-ones, and the current gap so far (days since the last one, ${fmtDay(last)}).${tooLittle ? ' See tooLittleHistory first.' : ''} For “is this a long gap for them” or “longer than usual”, set currentGap.daysSoFar beside longestGap and medianGap, and say plainly when the current gap is not their longest (earlierGapsLongerThanThis, with dates). Never call their one-on-ones “regular” or say they met “every few weeks” beyond what these gaps show. When the question does not ask whether a gap is long or usual for them (a “gone quiet” question included), give only the days since their last one-on-one, with no comparison with their earlier gaps.`,
   };
+}
+
+/**
+ * Round 30 (r30q02): people not active now, each with the day and reason the app records when they left the programme.
+ * "No reason recorded" is said only of those with no leaving record (a pause), never of someone whose leaving is recorded.
+ */
+function notActiveWords(rows: { name: string; status: string; leftTheProgramme?: string }[]): string[] {
+  const notActive = rows.filter((x) => x.status !== 'active');
+  if (!notActive.length) return [];
+  const noRecord = notActive.filter((x) => !x.leftTheProgramme);
+  const reason = !noRecord.length ? '' : noRecord.every((x) => x.status === 'paused') ? ' The app records no reason for a pause.' : ` The app records no reason for ${listWords(noRecord.map((x) => x.name))}’s status.`;
+  return [`Not active now: ${notActive.map((x) => `${x.name} (${x.status}${x.leftTheProgramme ? `, left the programme on ${x.leftTheProgramme}` : ''})`).join(', ')}.${reason}`];
 }
 
 /**
@@ -2269,15 +2331,17 @@ export function oneOnOneGapsOf(days: string[], today: string): OneOnOneGaps | nu
 export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | null; coachId?: number | null; order?: 'past_usual' | 'name' | null }): ToolOutput {
   const today = localToday(ctx);
   if (args.coachId != null) teamMember(ctx, args.coachId, 'coach');
-  const people = (ctx.db.prepare(`SELECT d.id, u.name, d.status, d.joined_on, c.name AS coach, d.coach_user_id AS coachId FROM dreamers d JOIN users u ON u.id = d.user_id LEFT JOIN users c ON c.id = d.coach_user_id WHERE u.is_demo = ? ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; name: string; status: string; joined_on: string | null; coach: string | null; coachId: number | null }[])
+  const people = (ctx.db.prepare(`SELECT d.id, d.user_id AS userId, u.name, d.status, d.joined_on, c.name AS coach, d.coach_user_id AS coachId FROM dreamers d JOIN users u ON u.id = d.user_id LEFT JOIN users c ON c.id = d.coach_user_id WHERE u.is_demo = ? ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; userId: number; name: string; status: string; joined_on: string | null; coach: string | null; coachId: number | null }[])
     .filter((p) => (args.includeCompleted || p.status === 'active' || p.status === 'paused') && (args.coachId == null || p.coachId === args.coachId));
   const sessionsOf = ctx.db.prepare(`SELECT occurred_at AS at FROM coaching_sessions WHERE dreamer_id = ? AND status = 'completed' ORDER BY occurred_at, id`);
+  const leftOf = leftProgrammeReader(ctx);
   const rows = people.map((p) => {
     const days = (sessionsOf.all(p.id) as { at: string }[]).map((x) => localDay(ctx, x.at));
     const g = oneOnOneGapsOf(days, today);
     const usual = g && !g.tooLittleHistory && g.medianGap != null ? g.medianGap : null;
+    const left = p.status === 'dropped' ? leftOf(p.userId) : null;
     return {
-      name: p.name, status: p.status, coachNow: p.coach ?? 'no coach now', joinedOn: p.joined_on,
+      name: p.name, status: p.status, ...(left ? { leftTheProgrammeOn: left.endedOn, leftTheProgramme: left.words } : {}), coachNow: p.coach ?? 'no coach now', joinedOn: p.joined_on,
       oneOnOnes: days.length, lastOneOnOneOn: days.at(-1) ?? null, daysSinceLastOneOnOne: g?.currentGap.daysSoFar ?? null,
       earlierGaps: g?.earlierGaps ?? 0,
       ...(g?.medianGap != null ? { medianEarlierGap: g.medianGap, longestEarlierGap: { days: g.longestGap!.days, between: g.longestGap!.between } } : {}),
@@ -2311,7 +2375,9 @@ export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | n
     byName ? 'Gaps are calendar days between completed one-on-ones.' : `Gaps are calendar days between completed one-on-ones. A person’s usual gap is the median of their own earlier gaps, given only when they have at least ${MIN_GAPS_FOR_USUAL} earlier gaps; with fewer there is too little history to tell what is usual for them.`,
     ...(thin.length && !byName ? [`Too little history for a usual gap: ${thin.map((x) => `${x.name} (${plural(x.earlierGaps, 'earlier gap')})`).join(', ')}.`] : []),
     ...(none.length ? [`No one-on-one yet: ${none.map((x) => `${x.name}${x.joinedOn ? ` (joined ${fmtDay(x.joinedOn)})` : ''}`).join(', ')}.`] : []),
-    ...(rows.some((x) => x.status !== 'active') ? [`Not active now: ${rows.filter((x) => x.status !== 'active').map((x) => `${x.name} (${x.status})`).join(', ')}. The app records no reason for a pause.`] : []),
+    // Round 30 (r30q02): someone who left the programme is given with the day and reason the app records; "no reason
+    // recorded" is said only of people with no leaving record (a pause).
+    ...notActiveWords(rows),
     NO_BOOKINGS,
     'This shows gaps so far, not what will happen: it is not a prediction of who will stay or leave.',
   ];
@@ -2443,6 +2509,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
   const today = localToday(ctx);
   const scope = staffScope(ctx.viewer, p.dreamerId);
   const profile = q.getDreamerProfile(ctx.db, p.dreamerId)!;
+  const leftProgramme = profile.status === 'dropped' ? leftProgrammeReader(ctx)(p.userId) : null;
   const day = (iso: string) => localDay(ctx, iso);
   const fromDay = args.from ? toDay(args.from, 'from') : null;
   if (fromDay && fromDay > today) throw new AnalyticsError(`from (${fromDay}) is after today (${today}).`);
@@ -2773,7 +2840,8 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
   ].join('; ') : '';
 
   const caveats = [
-    ...(profile.status !== 'active' ? [`${p.name} is ${profile.status} now. The app records no reason; do not guess one.`] : []),
+    // Round 30 (r30q02): the leaving record (day, programme, reason) when the app has one; "no reason" only without one.
+    ...(profile.status !== 'active' ? [leftProgramme ? `${p.name} is ${profile.status} now: left ${leftProgramme.program ?? 'the programme'} on ${fmtDay(leftProgramme.endedOn)}${leftProgramme.reason ? ` (reason recorded: ${leftProgramme.reason})` : ' (no reason recorded)'}.` : `${p.name} is ${profile.status} now. The app records no reason for it.`] : []),
     ...(lastInASession ? [`Last one-on-one or group session: ${fmtDay(lastInASession.on)}, a ${lastInASession.kind}${oneOnOnes.last && lastInASession.kind !== 'one-on-one' ? ` (last one-on-one ${fmtDay(oneOnOnes.last.on)})` : ''}.`] : []),
     ...(lastEvent ? [`Last programme event attended: ${fmtDay(lastEvent.on)}, ${lastEvent.kind} “${lastEvent.title}”.`] : []),
     // Round 28 (r28q20): meetings only, never "contact of any kind": their own check-ins, writing and surveys can be later.
@@ -2787,7 +2855,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
     `${NO_BOOKINGS}`,
   ];
   const rows: (string | number | null)[][] = [
-    ['Status', `${profile.status}${profile.joinedOn ? `, joined ${fmtDay(profile.joinedOn)}` : ''}`],
+    ['Status', `${profile.status}${leftProgramme ? `: left ${leftProgramme.program ?? 'the programme'} on ${fmtDay(leftProgramme.endedOn)}${leftProgramme.reason ? ` (${leftProgramme.reason})` : ''}` : ''}${profile.joinedOn ? `${leftProgramme ? ';' : ','} joined ${fmtDay(profile.joinedOn)}` : ''}`],
     ['Coach now', profile.coach?.name ?? 'No coach'],
     ['One-on-ones', done.length ? `${done.length} completed, ${fmtDay(oneOnOnes.first!.on)} to ${fmtDay(oneOnOnes.last!.on)} (last with ${oneOnOnes.last!.coach}, ${plural(lastOneOnOneDaysAgo!, 'day')} ago)${oneOnOnes.inProgressNow ? `; ${oneOnOnes.inProgressNow} in progress now` : ''}` : 'None completed'],
     ...(oneOnOneGaps?.longestGap ? [['Gaps between one-on-ones', oneOnOneGaps.tooLittleHistory
@@ -2815,7 +2883,10 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
   return {
     forModel: {
       kind: 'person_overview', about: `${ABOUT_NAMES} ${ABOUT_TEXT}`, today,
-      person: { dreamerId: p.dreamerId, name: p.name, status: profile.status, joinedOn: profile.joinedOn, coachNow: profile.coach?.name ?? null, orgs: profile.orgs.map((o) => o.name) },
+      person: { dreamerId: p.dreamerId, name: p.name, status: profile.status, joinedOn: profile.joinedOn, coachNow: profile.coach?.name ?? null, orgs: profile.orgs.map((o) => o.name),
+        ...(profile.status !== 'active' ? { whyNotActive: leftProgramme
+          ? { leftTheProgrammeOn: leftProgramme.endedOn, programme: leftProgramme.program, reasonRecorded: leftProgramme.reason, words: `${leftProgramme.reason ? `The app records why they left (${leftProgramme.reason}): give it with the day, and add no reason beyond it.` : 'The app records the day they left but no reason: give the day, and do not guess a reason.'}` }
+          : { words: 'The app records no reason for this status: do not guess one.' } } : {}) },
       oneOnOnes, ...(lastOneOnOneDaysAgo != null ? { lastOneOnOneDaysAgo } : {}), ...(oneOnOneGaps ? (fromDay ? { oneOnOneGapsOverTheirWholeHistory: { ...oneOnOneGaps, words: `Gaps over their whole history, not only since ${fmtDay(fromDay)}: give the days since their last one-on-one (lastOneOnOneDaysAgo) by default, and these whole-history gaps (median, longest) only when the question asks whether a gap is long or usual for them, saying they cover their whole history.` } } : { oneOnOneGaps }) : {}), selfCheckIns, ...(oneOnOnesRunBy ? { oneOnOnesRunBy } : {}), groups: groupRows, ...(applications.length ? { groupApplications: applications, ...(applicationsWithANote.length ? { applicationNoteMeans: PERSON_APPLICATION_NOTE_MEANS } : {}) } : { noGroupApplications: 'They have not applied to any group they are not a member of.' }), surveys, ...(anonymousSent ? { anonymousSurveysNotListed: anonymousSent } : {}),
       // With a period: each measure as it stands in the period, and its whole history (first value, every fall, the path)
       // set apart under wholeHistoryOnlyIfAsked, so falls from before the period are not in front of the answer unless asked.

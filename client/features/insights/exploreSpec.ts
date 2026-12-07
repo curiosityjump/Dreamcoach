@@ -166,6 +166,7 @@ export const ANALYSES: AnalysisSpec[] = [
     fields: [
       { kind: 'select', key: 'kpi_id', label: 'KPI', options: kpis, numeric: true, required: true },
       { kind: 'dates', key: 'from', to: 'to', label: 'Dates', presets: true },
+      { kind: 'check', key: 'sets_beside_the_app', label: 'Set beside first one-on-ones in the app (days-to-first-session KPIs)' },
     ],
   },
   {
@@ -236,6 +237,7 @@ export const ANALYSES: AnalysisSpec[] = [
     fields: [
       { kind: 'select', key: 'who', label: 'Who', any: 'Everyone with a program record', options: [{ value: 'credits_on', label: 'Credits on' }, { value: 'credits_off', label: 'Credits turned off' }, { value: 'never_on', label: 'Never in Dream Credits' }, { value: 'dropped', label: 'Dropped' }] },
       { kind: 'select', key: 'dreamer_id', label: 'One dreamer', options: people, numeric: true, any: 'Everyone', hint: 'One person shows every month with why it did or did not earn.' },
+      { kind: 'select', key: 'coach_id', label: 'One coach’s caseload', options: coaches, numeric: true, any: 'Every coach' },
     ],
   },
   {

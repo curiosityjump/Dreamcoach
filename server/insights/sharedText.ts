@@ -20,7 +20,7 @@ import { CATEGORY_META } from '../../shared/care.ts';
 import type { Dream, JournalEntry } from '../../shared/types.ts';
 import { AREA_META, STATUS_META, TIMEFRAME_META, type DreamStatus } from '../../shared/dreams.ts';
 import {
-  AnalyticsError, FEW_N, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
+  AnalyticsError, FEW_N, TEXT_TYPES, dayEnd, dayStart, directory, fmtDay, groupInfo, leftProgrammeReader, listWords, nowOf, orgFilter, plural, resolveCohort, smallNote, toDay, viaAdmin,
   type CohortSpec, type Ctx, type Person, type ToolOutput,
 } from './analytics.ts';
 
@@ -205,7 +205,19 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
   // A word search (illness, leaving) says nothing about who shared nothing at all: that line is left out of a search's
   // results, so nobody is singled out beside a sensitive theme (r26q23). The count stays for the model.
   const nameSilent = silent.length > 0 && cohort.people.length <= MAX_NAMED_SILENT && !terms.length;
-  const silentWords = silent.length && !terms.length ? `${nameSilent ? `Nothing shared in writing${from || to ? ' in this period' : ''} by ${silent.map((x) => x.name).join(', ')}` : `${plural(silent.length, 'person', 'people')} in this group shared nothing in writing${from || to ? ' in this period' : ''}`} (of ${cohort.people.length} in this group). The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.` : null;
+  // Round 30 (r30q19): worded by what this look-up reads (entries on the dreamer's page), never "nothing shared in
+  // writing", since survey answers, application notes and poll answers are other places; and someone who left the
+  // programme by then is given with the day they left, never "the data does not show why".
+  const leftOf = leftProgrammeReader(ctx);
+  const statusOf = ctx.db.prepare('SELECT status FROM dreamers WHERE id = ?');
+  const silentLeft = new Map(silent.flatMap((x) => { if ((statusOf.get(x.dreamerId) as { status: string } | undefined)?.status !== 'dropped') return []; const l = leftOf(x.userId); return l && (!to || l.endedOn <= to) ? [[x.dreamerId, l] as const] : []; }));
+  const silentStill = silent.filter((x) => !silentLeft.has(x.dreamerId));
+  const inPeriod = from || to ? ' in this period' : '';
+  const silentWords = silent.length && !terms.length ? (nameSilent
+    ? [silentStill.length ? `No entries on their dreamer page${inPeriod} from ${listWords(silentStill.map((x) => x.name))} (of ${cohort.people.length} in this group). The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.` : '',
+      ...silent.filter((x) => silentLeft.has(x.dreamerId)).map((x) => `${x.name} left the programme on ${silentLeft.get(x.dreamerId)!.words}, and has no entries on their dreamer page${inPeriod}.`)].filter(Boolean).join(' ')
+    : `${plural(silent.length, 'person', 'people')} in this group had no entries on their dreamer page${inPeriod} (of ${cohort.people.length} in this group)${silentLeft.size ? `, ${silentLeft.size} of them after leaving the programme` : ''}. The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.`) : null;
+  const silentScope = 'Survey answers, group application notes and group session poll answers are not entries on the dreamer page, so they are not part of this.';
   // Entries come newest first, so the ones left out are the oldest: say which days they span, so a second look-up can read them.
   const leftOutRange = leftOut ? { from: all[all.length - 1]!.on, to: all[kept.length]!.on } : null;
   // A period that ends before today says nothing about the days after it: count what was shared since, so "nothing
@@ -277,7 +289,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
         filters: [...cohort.filters, ...(terms.length ? [`Mentions ${terms.length > 1 ? 'any of ' : ''}${quoted} (at the start of a word)`] : [])],
         people: terms.length
           ? `${plural(writers, 'person', 'people')} wrote something that mentions ${terms.length > 1 ? 'these words' : 'this word'}; ${plural(writersAny, 'person', 'people')} shared something in this period, of ${cohort.people.length} in this group.`
-          : `${plural(writers, 'person', 'people')} shared something, of ${cohort.people.length} in this group${nameSilent ? ` (nothing shared by ${silent.map((x) => x.name).join(', ')})` : ''}.`,
+          : `${plural(writers, 'person', 'people')} shared something on their dreamer page, of ${cohort.people.length} in this group${nameSilent ? ` (no entries there from ${silent.map((x) => x.name).join(', ')})` : ''}. ${silentScope}`,
         dates,
         notes: [`At most ${MAX_ITEMS} entries and ${MAX_TEXT} characters each are passed on; longer entries are shortened.`],
       },

@@ -156,7 +156,7 @@ test('kpi_values: a value logged early in its period names the period before for
 test('kpi_values: “days to first session” beside who joined the caseload and their first one-on-one (r16q08)', () => {
   assert.equal(a.kpiAppRecords('Days to first session', 'Average days from a dreamer joining to their first session with me.')!.recordedInTheApp, 'first one-on-ones');
   assert.equal(a.kpiAppRecords('Sessions held per week', 'One-on-one coaching sessions completed in the week.')!.recordedInTheApp, 'one-on-ones');
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.first });
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.first, sets_beside_the_app: true });
   const fo = m(out).firstOneOnOnesInTheApp;
   // The first value (1 Nov) counts toward November; the period before starts 1 Oct. Ben's caseload: Wilhelmina joined
   // 5 Jan (before), Vee joined 3 Oct, first one-on-one 15 Oct (Ben): 12 days.
@@ -167,11 +167,11 @@ test('kpi_values: “days to first session” beside who joined the caseload and
   assert.ok(out.display!.caveats.includes('In the app, for Ben Diaz’s caseload now: joined since 1 Oct 2026: Vee Epsilonas joined 3 Oct 2026, first one-on-one 15 Oct 2026 (12 days). Nobody has joined the caseload since 3 Oct 2026 (Vee Epsilonas, the newest), so the app has no later first one-on-one to set beside a logged value.'), out.display!.caveats.join(' | '));
   // From 1 Nov (round 21): the first value, 1 Nov, was logged in the first days of November and may be October's
   // figure, so joins are read from 1 Oct too: Vee (joined 3 Oct) is named, not "nobody joined".
-  const nov = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-01' })).firstOneOnOnesInTheApp;
+  const nov = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-01', sets_beside_the_app: true })).firstOneOnOnesInTheApp;
   assert.deepEqual([nov.since, nov.joinedSince.map((x: any) => x.name), nov.noneJoinedSince], ['2026-10-01', ['Vee Epsilonas'], undefined]);
   assert.match(nov.sinceWhy, /^joins are read from 2026-10-01, the start of the month before the first value here/);
   // From 15 Nov (no value logged early in it): joins are read from 15 Nov only, and nobody joined.
-  const mid = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-15' })).firstOneOnOnesInTheApp;
+  const mid = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-15', sets_beside_the_app: true })).firstOneOnOnesInTheApp;
   assert.deepEqual([mid.since, mid.joinedSince, mid.noneJoinedSince, mid.sinceWhy], ['2026-11-15', [], '2026-11-15', undefined]);
   assert.match(SYSTEM_PROMPT, /When a review hoped a KPI would move .*give the app's own check for each such KPI where one exists/);
   plainForPerson(out);

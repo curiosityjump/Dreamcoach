@@ -115,7 +115,7 @@ before(() => {
 after(() => db.close());
 
 test('r18q05: the app’s first one-on-one is set beside the logged values that may cover it; one table for a KPI looked up twice', () => {
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true });
   const o = m(out).firstOneOnOnesInTheApp;
   // Joined since 1 Sep: only R18 Newcomer (3 Oct), first one-on-one 15 Oct = 12 days, the only first one in October.
   // Values that may cover October: 9 (1 Nov, in the first days of November). The 10 logged on 2 Oct came before the

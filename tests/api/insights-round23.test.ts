@@ -196,7 +196,7 @@ test('r23q21: "November 2026" is a month and a year, never 20 Nov and a 26', () 
 });
 
 test('r23q05: a monthly value at the owner’s usual point is not a figure "so far"; later early values read the same way', () => {
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true });
   const r = m(out);
   // 1 Dec is day 1 of December; the earlier values were logged on days 3, 4 and 3: within 3 days, so the usual point.
   const v = r.currentPeriod.valueLoggedThisPeriod;
@@ -221,7 +221,7 @@ test('r23q10: team_top3 names every open critical task and whose top 3 it is in'
   const r = m(run(ctx, 'team_top3', {}));
   assert.deepEqual(r.criticalNotInAnyTop3, ['R23 guest speaker']);
   assert.deepEqual(r.criticalOpenTasks.map((t: any) => [t.title, t.with, t.date, t.dateKind, t.inTopThreeOf]), [['R23 guest speaker', 'Ana Cruz', '2026-12-02', 'deadline', []]]);
-  assert.equal(r.criticalOpenTasksInWords, 'The only open critical task is “R23 guest speaker” (R23 project, with Ana Cruz, deadline 2 Dec 2026, missed; in nobody’s top 3). Only these are urgent (critical); other tasks, passed targets and deadlines are not.');
+  assert.equal(r.criticalOpenTasksInWords, 'The only open critical task is “R23 guest speaker” (R23 project, with Ana Cruz, deadline 2 Dec 2026, missed 3 days ago; in nobody’s top 3). Only these are urgent (critical); other tasks, passed targets and deadlines are not.');
   assert.match(SYSTEM_PROMPT, /Use "urgent" or "critical" only for tasks whose priority is critical \(urgent\), in headings and body text alike/);
 });
 

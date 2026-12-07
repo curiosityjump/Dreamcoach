@@ -280,8 +280,8 @@ test('shared_writing names who in a small group shared nothing in the period, ap
   const r = m(out);
   assert.equal(r.peopleWhoShared, 2);
   assert.deepEqual(r.peopleWhoSharedNothingInThisPeriod.map((p: any) => p.name), ['Yara Betancourt', 'Xan Gammage', 'Uma Recent']);
-  assert.equal(out.display!.method.people, '2 people shared something, of 5 in this group (nothing shared by Yara Betancourt, Xan Gammage, Uma Recent).');
-  assert.ok(out.display!.caveats.includes('Nothing shared in writing in this period by Yara Betancourt, Xan Gammage, Uma Recent (of 5 in this group). The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.'), out.display!.caveats.join(' | '));
+  assert.equal(out.display!.method.people, '2 people shared something on their dreamer page, of 5 in this group (no entries there from Yara Betancourt, Xan Gammage, Uma Recent). Survey answers, group application notes and group session poll answers are not entries on the dreamer page, so they are not part of this.');
+  assert.ok(out.display!.caveats.includes('No entries on their dreamer page in this period from Yara Betancourt, Xan Gammage and Uma Recent (of 5 in this group). The data does not show why; say so plainly, by name, and do not tie it to the caveat about what people chose to share.'), out.display!.caveats.join(' | '));
   assert.match(r.themesAndQuotes, /Put each quote under a theme it fits/);
   for (const s of PRIVATE_TEXT) assert.ok(!JSON.stringify(r).includes(s), s);
 });

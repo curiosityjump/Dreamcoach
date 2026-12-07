@@ -254,8 +254,8 @@ test('r26q23: a word search names nobody who shared nothing; the writer-count ch
   // Without a search, the people who shared nothing are named (a small group of 5); with one, only their count is kept.
   assert.ok(Array.isArray(plain.peopleWhoSharedNothingInThisPeriod) && plain.peopleWhoSharedNothingInThisPeriod.length > 0, JSON.stringify(plain.peopleWhoSharedNothingInThisPeriod));
   assert.equal(s.peopleWhoSharedNothingInThisPeriod, plain.peopleWhoSharedNothingInThisPeriod.length);
-  assert.ok(plain.caveats.some((c: string) => c.startsWith('Nothing shared in writing by ')));
-  assert.ok(!search.display!.caveats.some((c) => /Nothing shared in writing by|shared nothing in writing/.test(c)), search.display!.caveats.join(' | '));
+  assert.ok(plain.caveats.some((c: string) => c.startsWith('No entries on their dreamer page from ')));
+  assert.ok(!search.display!.caveats.some((c) => /Nothing shared in writing by|shared nothing in writing|No entries on their dreamer page/.test(c)), search.display!.caveats.join(' | '));
   assert.match(s.notCoveredWords, /every item in notCovered that no other look-up in this answer read \(group application notes and coaches’ one-on-one notes included\)/);
   // "10 dreamers are active" is a status count, not a count of writers.
   const result = { entries: [{ name: 'Alicia Moreno' }], peopleInCohort: 11, peopleWhoShared: 1 };

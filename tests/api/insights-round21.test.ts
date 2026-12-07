@@ -165,7 +165,7 @@ test('r21q04: "4 of 5 were logged this week" is a count of 4, never of 5', () =>
 });
 
 test('r21q05: a value logged before the dreamer joined is named; only unchecked values are listed; value to value', () => {
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true });
   const o = m(out);
   const fo = o.firstOneOnOnesInTheApp;
   // The first value here (1 Sep) was logged in the first days of September, so it may be August's: joins are read from 1 Aug.

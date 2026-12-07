@@ -148,8 +148,8 @@ test('kpi_reviews: on target for the first time, or back on target, from the val
   assert.equal(held.lastOnTargetBeforeTheReview, 'never: no value logged before the review met the target');
   assert.deepEqual(back.lastOnTargetBeforeTheReview, { value: 6, on: '2026-03-01' });
   const caveats = out.display!.caveats.join(' | ');
-  assert.match(caveats, /“Fixture sessions held” was off target at the review and is on target now \(7 sessions on 1 May 2026\), on target for the first time in the values logged \(none before the review met the target\)/);
-  assert.match(caveats, /“Back again” was off target at the review and is on target now \(7 on 1 May 2026\), back on target \(it was last on target before the review at 6 on 1 Mar 2026\)/);
+  assert.match(caveats, /“Fixture sessions held” was off target going into the review \(last value 5 sessions on 1 Apr 2026; none was recorded in it\) and is on target now \(7 sessions on 1 May 2026\), on target for the first time in the values logged \(none before the review met the target\)/);
+  assert.match(caveats, /“Back again” was off target going into the review \(last value [^)]*\) and is on target now \(7 on 1 May 2026\), back on target \(it was last on target before the review at 6 on 1 Mar 2026\)/);
 });
 
 test('project_tasks: an unassigned look-up lists what is assigned at the same filters, with missed deadlines; importance_at_least (r3q10)', () => {

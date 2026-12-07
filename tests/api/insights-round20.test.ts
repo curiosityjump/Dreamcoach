@@ -145,7 +145,7 @@ test('r20q04: "N have no value yet for this week or this month" is a count for t
 });
 
 test('r20q05: a value logged before the first one-on-one never covers it; one person’s figure is not a check on a monthly figure', () => {
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true });
   const o = m(out).firstOneOnOnesInTheApp;
   // R20 Newcomer: joined 3 Oct, first one-on-one 15 Oct = 12 days, the only first one-on-one in October. Values that may
   // cover October: 10 on 2 Oct is logged before both the joining and the one-on-one, so it cannot; 9 on 1 Nov (first days

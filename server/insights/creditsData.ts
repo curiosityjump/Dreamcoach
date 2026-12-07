@@ -84,6 +84,9 @@ export function missedOnlyForASurvey(l: CreditLedger, opts: { creditsOn?: boolea
   }
   const blocking = new Set(l.blockingSurveys.map((x) => x.title));
   const recoverable = runs.filter((g) => [...g.surveys].some((t) => blocking.has(t))).map((g) => [...g.months].sort().at(-1)!).sort();
+  // Round 30 (r30q13): the month in progress and the months still to come that the unanswered survey will hold up too,
+  // so "answering would also stop it holding up Dec 2026 and Jan 2027" is the server's list, not the model's guess.
+  const ahead = [...new Set(months.filter(({ m }) => (m.state === 'in_progress' || m.state === 'upcoming') && m.checks.outstandingSurveys.some((x) => stillOpen.includes(x.title))).map(({ m }) => m.month))].sort();
   return {
     months: only.map(({ m }) => m.month), monthCount: only.length, credits: only.length * CREDITS_PER_MONTH, surveys,
     surveyStillUnansweredToday: stillOpen.length > 0, ...(stillOpen.length ? { stillUnanswered: stillOpen } : {}),
@@ -95,6 +98,7 @@ export function missedOnlyForASurvey(l: CreditLedger, opts: { creditsOn?: boolea
       ...(opts.creditsOn !== false ? { canStillAnswer: `${listWords(stillOpen)} can still be answered: a survey that counts for Dream Credits stays in the person’s My surveys after it closes, so they can answer it late. A “closed” status on the survey list means it takes no new invitations; it does not conflict with this.` } : {}),
       recoverableIfAnsweredNow: { months: recoverable, credits: recoverable.length * CREDITS_PER_MONTH },
       goneForGood: (only.length - recoverable.length) * CREDITS_PER_MONTH,
+      ...(ahead.length ? { stillHeldUpIfUnanswered: ahead } : {}),
     } : {}),
   };
 }
@@ -176,6 +180,8 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     balance: programId == null
       ? { availableNow: d.ledger.totals.availableNow, held: d.ledger.totals.held, approved: d.ledger.totals.used, earned: d.ledger.totals.earned, expired: d.ledger.totals.expired, forfeited: d.ledger.totals.forfeited, requestedThisMonth: d.ledger.thisMonthRequested, roomLeftThisMonth: d.ledger.monthlyRoom }
       : (() => { const b = buckets[0]; return b ? { availableNow: b.available, held: b.held, approved: b.used, earned: b.earned, expired: b.expired, forfeited: b.forfeited } : null; })(),
+    // Round 30 (r30q13): what makes up the approved total, each with its day, so "400 approved" is never read as this month.
+    ...((ap) => (ap.length ? { approvedRequests: { list: ap, words: `Approved: ${ap.map((q) => `${q.amount} on ${fmtDay(q.approvedOn)} (requested ${fmtDay(q.requestedOn)})`).join('; ')}. Give the approved total with these days.` } } : {}))(requests.filter((q) => q.status === 'approved' && q.decidedAt).map((q) => ({ amount: q.amount, requestedOn: dayOfInstant(q.createdAt), approvedOn: dayOfInstant(q.decidedAt!) }))),
     ...(programId == null && d.ledger.thisMonthRequested === 0 && d.ledger.totals.availableNow > 0 ? { thisMonthsRequests: `Nothing requested yet this month, so ${Math.min(d.ledger.monthlyRoom, d.ledger.totals.availableNow)} of the ${MONTHLY_WITHDRAWAL_LIMIT} a month can still be requested this month.` } : {}),
     ...((() => { const x = missedOnlyForASurvey({ ...d.ledger, buckets }, { creditsOn: r.creditsOn }); return x ? { notEarnedOnlyBecauseOfASurvey: x } : {}; })()),
     ...((() => { const x = missedForOtherReasons({ ...d.ledger, buckets }); return x ? { monthsMissedForOtherReasons: x } : {}; })()),
@@ -204,7 +210,7 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
 const APPROVED_MEANS = 'Approved by the Director. HR pays through payroll outside the app, and the app does not record payment: say approved, never paid or paid out.';
 
 /** The dream_credits tool. */
-export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; programId?: number | null; who?: CreditWho | null }): ToolOutput {
+export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; programId?: number | null; who?: CreditWho | null; coachId?: number | null }): ToolOutput {
   const now = nowOf(ctx);
   const overview = creditOverview(ctx.db, ctx.viewer, now);
   const programmes = overview.programs;
@@ -217,6 +223,15 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     if (!u) throw new AnalyticsError(`There is no dreamer with id ${args.dreamerId}. Use a dreamerId from the catalog’s people.`);
     oneName = u.name;
     rows = rows.filter((r) => r.userId === u.id);
+  }
+  // Round 30 (r30q22): one coach's caseload now, so a question about their dreamers gets a table of just those people.
+  let coachName: string | null = null;
+  if (args.coachId != null) {
+    const c = ctx.db.prepare('SELECT name FROM users WHERE id = ? AND is_demo = ?').get(args.coachId, ctx.viewer.isDemo ? 1 : 0) as { name: string } | undefined;
+    if (!c) throw new AnalyticsError(`There is no coach with id ${args.coachId}. Use an id from the catalog’s team list.`);
+    coachName = c.name;
+    const theirs = new Set((ctx.db.prepare('SELECT user_id AS u FROM dreamers WHERE coach_user_id = ?').all(args.coachId) as { u: number }[]).map((x) => x.u));
+    rows = rows.filter((r) => theirs.has(r.userId));
   }
   const who: CreditWho = args.who ?? 'all';
   const details = new Map<number, CreditPersonDetail>();
@@ -265,7 +280,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
       const byPerson = people.flatMap((p) => (p.notEarnedOnlyBecauseOfASurvey ? [{ name: p.name, ...p.notEarnedOnlyBecauseOfASurvey, ...(p.notEarnedOnlyBecauseOfASurvey.surveyStillUnansweredToday && soFar(p) ? { soFarThisMonth: soFar(p)! } : {}) }] : []));
       if (!byPerson.length) return {};
       const open = byPerson.filter((x) => x.surveyStillUnansweredToday); const past = byPerson.filter((x) => !x.surveyStillUnansweredToday);
-      const each = (x: (typeof byPerson)[number]) => `${x.name}: ${plural(x.monthCount, 'month')} (${x.months.map((m) => fmtMonth(m, true)).join(', ')}), ${x.credits.toLocaleString('en-US')} credits ${x.surveyStillUnansweredToday ? 'not counted so far' : 'not counted'}, ${x.surveyStillUnansweredToday ? `${listWords(x.stillUnanswered!)} still unanswered${x.recoverableIfAnsweredNow?.months.length ? `; if answered now, ${listWords(x.recoverableIfAnsweredNow.months.map((m) => fmtMonth(m, true)))} would still be counted (${x.recoverableIfAnsweredNow.credits.toLocaleString('en-US')} credits), so ${x.goneForGood!.toLocaleString('en-US')} are gone for good` : ''}${'soFarThisMonth' in x && x.soFarThisMonth ? `; ${x.soFarThisMonth}` : ''}` : `the survey answered since${x.laterMonthsCountedAfterALateSurvey ? `, and ${plural(x.laterMonthsCountedAfterALateSurvey.length, 'later month')} counted after the late survey` : ''}`}`;
+      const each = (x: (typeof byPerson)[number]) => `${x.name}: ${plural(x.monthCount, 'month')} (${x.months.map((m) => fmtMonth(m, true)).join(', ')}), ${x.credits.toLocaleString('en-US')} credits ${x.surveyStillUnansweredToday ? 'not counted so far' : 'not counted'}, ${x.surveyStillUnansweredToday ? `${listWords(x.stillUnanswered!)} still unanswered${x.recoverableIfAnsweredNow?.months.length ? `; if answered now, ${listWords(x.recoverableIfAnsweredNow.months.map((m) => fmtMonth(m, true)))} would still be counted (${x.recoverableIfAnsweredNow.credits.toLocaleString('en-US')} credits), so ${x.goneForGood!.toLocaleString('en-US')} are gone for good` : ''}${x.stillHeldUpIfUnanswered?.length ? `; answering would also stop it holding up ${listWords(x.stillHeldUpIfUnanswered.map((m) => fmtMonth(m, true)))}` : ''}${'soFarThisMonth' in x && x.soFarThisMonth ? `; ${x.soFarThisMonth}` : ''}` : `the survey answered since${x.laterMonthsCountedAfterALateSurvey ? `, and ${plural(x.laterMonthsCountedAfterALateSurvey.length, 'later month')} counted after the late survey` : ''}`}`;
       const anyRecoverable = byPerson.some((x) => x.recoverableIfAnsweredNow?.months.length);
       return {
         creditsNotEarnedOnlyBecauseOfASurvey: {
@@ -308,10 +323,14 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     ? { columns: ['Month', 'Program', 'State', 'Credits', 'Why'], rows: one.byProgramme.flatMap((b) => ('months' in b ? b.months : []).map((m) => [fmtMonth(m.month, true), b.programme, m.state, m.credits, m.why ?? 'Earned'] as (string | number | null)[])) }
     : {
       columns: ['Person', 'Credits', 'Program', 'Available', 'Held', 'Approved', 'Usable until', 'Waiting'],
-      rows: rows.map((r) => [
-        `${r.name}${r.dropped ? ' (dropped)' : ''}`, r.creditsOn ? 'On' : r.everOn ? 'Off' : 'Never on', r.program?.name ?? null,
-        r.available, r.held, r.used, r.expiresOn ? fmtDay(r.expiresOn) : null, r.pendingRequests,
-      ] as (string | number | null)[]),
+      // Round 30 (r30q22): someone with credits in more than one programme gets one row per programme, each with its own
+      // figures and the day those credits stop being usable, never one programme's name beside another's date.
+      rows: rows.flatMap((r) => {
+        const label = `${r.name}${r.dropped ? ' (dropped)' : ''}`; const on = r.creditsOn ? 'On' : r.everOn ? 'Off' : 'Never on';
+        const bs = detailOf(r).ledger.buckets.filter((b) => !programme || b.programId === programme.id);
+        if (bs.length > 1) return bs.map((b, i) => [label, on, b.programName, b.available, b.held, b.used, b.expiresOn ? fmtDay(b.expiresOn) : null, i === 0 ? r.pendingRequests : null] as (string | number | null)[]);
+        return [[label, on, r.program?.name ?? null, r.available, r.held, r.used, r.expiresOn ? fmtDay(r.expiresOn) : null, r.pendingRequests] as (string | number | null)[]];
+      }),
     };
   const whoWords: Record<CreditWho, string> = { all: 'Everyone with a program or Dream Credits record', credits_on: 'People with credits on', credits_off: 'People whose credits were turned off', never_on: 'People never in Dream Credits', dropped: 'People who dropped' };
   const caveatsPerson = [
@@ -336,7 +355,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
       table, chart: null,
       method: {
         data: 'Balances, months, requests and changes made by hand, from the same records and rules as the Dream Credits pages.',
-        filters: [realmLine(ctx), ...(oneName ? [`Dreamer: ${oneName}`, ...(who !== 'all' ? [whoWords[who]] : [])] : [whoWords[who]]), ...(programme ? [`Program: ${programme.name}`] : [])],
+        filters: [realmLine(ctx), ...(coachName ? [`Caseload of ${coachName} now`] : []), ...(oneName ? [`Dreamer: ${oneName}`, ...(who !== 'all' ? [whoWords[who]] : [])] : [whoWords[who]]), ...(programme ? [`Program: ${programme.name}`] : [])],
         people: one ? one.name : `${plural(rows.length, 'person', 'people')}, including people whose credits are off and people who dropped, labelled as such.`,
         dates: `As of ${fmtDay(today)}. Months follow US Eastern time.`,
         notes: [
