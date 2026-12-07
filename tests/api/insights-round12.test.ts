@@ -130,7 +130,8 @@ test('person_overview: a check-in that rated no CARE area is said, with what eac
   assert.equal(row(out, 'Self check-ins'), '2 shared, 0 in the last 30 days; latest 5 Oct 2026 (no ratings; dream progress (Run a 10k 10%)); rated no CARE area: 5 Oct 2026');
   // Own activity: the check-in of 5 Oct, and the last named survey answered (Fixture: after, 11 May).
   assert.deepEqual(r.ownActivityInTheApp.lastSurveyAnswered, { title: 'Fixture: after', on: '2026-05-11' });
-  assert.equal(row(out, 'Own activity in the app'), 'check-in on 5 Oct 2026; last survey answered: Fixture: after (11 May 2026)');
+  // Round 29 (r29q22): the last action they added themselves is their own activity too.
+  assert.equal(row(out, 'Own activity in the app'), 'check-in on 5 Oct 2026; last survey answered: Fixture: after (11 May 2026); last action they added: R12 Volunteer at the food bank (1 Nov 2026)');
   plainForPerson(out);
 });
 

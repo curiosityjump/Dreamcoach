@@ -128,11 +128,12 @@ before(() => {
 after(() => db.close());
 
 test('r22q05: a ready headline with the wait and how the KPI moved; whose caseload nobody else joined', () => {
-  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01' });
+  // Round 29 (r29q06): the headline is given only for a question that sets the KPI beside the app (sets_beside_the_app).
+  const out = run(ctx, 'kpi_values', { kpi_id: ids.days, from: '2026-09-01', sets_beside_the_app: true });
   const fo = m(out).firstOneOnOnesInTheApp;
   // R22 Newcomer joined 3 Oct, first one-on-one 15 Oct: 12 days, the only first one-on-one in October. 12, 10, 9, 8 falls
   // at every value (lower is better); 8 is above the target of 7.
-  assert.equal(fo.headline, 'R22 Newcomer waited 12 days after joining for a first one-on-one (Oct 2026). Days to first session has fallen at every value (12 days, 10 days, 9 days, 8 days; lower is better), still above the target of 7 days.');
+  assert.equal(fo.headline, 'R22 Newcomer had a first one-on-one 12 days after joining (Oct 2026). Days to first session has fallen at every value (12 days, 10 days, 9 days, 8 days; lower is better), still above the target of 7 days.');
   assert.equal(fo.noneJoinedAfterInWords, 'Nobody else has joined Ben Diaz’s caseload since 3 Oct 2026 (the caseload as it is now).');
   assert.match(fo.words, /^Open with headline .* never compare the first one-on-one with the logged values at all, in any words \(“lower than”, “higher than”, “less than”, “more than”/);
   assert.match(fo.words, /Name a logged value by the day it was logged \(“the 12 logged on 1 Sep”\), never by a month name/);

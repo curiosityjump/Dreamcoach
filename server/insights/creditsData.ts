@@ -152,7 +152,9 @@ export function mostStillEarnable(months: LedgerMonth[], fromMonths: number, rec
 export const soFarInWords = (month: string, t: { oneOnOnes: number; groupSessionsOrEvents: number; surveysStillUnanswered: string[] }) =>
   `so far in ${month}: ${t.oneOnOnes ? plural(t.oneOnOnes, 'one-on-one') : 'no one-on-one'}, ${t.groupSessionsOrEvents ? plural(t.groupSessionsOrEvents, 'group session or event', 'group sessions or events') : 'no group session or event'}${t.surveysStillUnanswered.length ? `, and ${listWords(t.surveysStillUnanswered)} still unanswered` : ''}`;
 
-function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: number | null, withMonths: boolean) {
+/** A survey someone was sent and has not answered, and whether it counts for Dream Credits (round 29, r29q14). */
+interface Unanswered { title: string; open: boolean; counts: boolean }
+function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: number | null, withMonths: boolean, unanswered: Unanswered[] = []) {
   const buckets = d.ledger.buckets.filter((b) => programId == null || b.programId === programId);
   const enrollments = d.enrollments.filter((e) => programId == null || e.programId === programId);
   const requests = d.requests;
@@ -161,7 +163,9 @@ function personForModel(r: CreditPersonRow, d: CreditPersonDetail, programId: nu
     name: r.name, dreamerId: r.dreamerId,
     creditStanding: standing.words,
     // Round 27 (r27q21): credits off means an unanswered survey that counts for Dream Credits has cost them nothing.
-    ...(!r.creditsOn && !r.dropped ? { surveysAndCredits: `Credits are ${r.everOn ? 'turned off' : 'not on'} for ${r.name}, so no unanswered survey has cost them any Dream Credits${r.everOn ? ' since then' : ''}. When surveys are part of the question, say so plainly.` } : {}),
+    // Round 29 (r29q14): only for someone who has an unanswered survey, naming it; never for someone who answered them all.
+    ...(!r.creditsOn && !r.dropped && unanswered.length ? { surveysAndCredits: `${r.name} has not answered ${listWords(unanswered.map((u) => u.title))}, but credits ${r.everOn ? 'are turned off' : 'were never on'} for them, so ${unanswered.length === 1 ? 'it has' : 'they have'} cost them no Dream Credits${r.everOn ? ' since then' : ''}. When surveys are part of the question, say so plainly, naming the survey.` } : {}),
+    ...(unanswered.length ? { surveysNotAnswered: unanswered.map((u) => ({ title: u.title, ...(u.open ? { stillOpen: true } : {}), countsForDreamCredits: u.counts })) } : {}),
     ...(r.dropped ? { dropped: true, droppedWords: `Dropped from ${r.program?.name ?? 'their programme'}${r.dropReason ? ` (${DROP_REASON_LABEL[r.dropReason]})` : ''}` } : {}),
     programmeHistory: enrollments.map((e) => ({
       programme: e.programName, status: e.status === 'enrolled' ? 'in the programme' : e.status, startedOn: e.startedOn, ...(e.endedOn ? { endedOn: e.endedOn } : {}),
@@ -221,7 +225,13 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
   const inScope = rows;
   rows = rows.filter((r) => matches(r, who));
   const withMonths = rows.length <= MONTHS_FOR_UP_TO;
-  const people = rows.map((r) => personForModel(r, detailOf(r), programme?.id ?? null, withMonths));
+  // Each person's sent surveys still unanswered, and whether each counts for Dream Credits (round 29, r29q14).
+  const countsForCredits = (settings: string | null) => { let on = false; try { on = !!JSON.parse(settings || '{}').countsForCredits; } catch { /* not counted */ } return on || !!creditCountPeriodsOf(settings)?.length; };
+  const unansweredOf = new Map<number, Unanswered[]>();
+  for (const x of ctx.db.prepare(`SELECT r.user_id AS userId, s.title, s.status, s.settings FROM survey_recipients r JOIN surveys s ON s.id = r.survey_id WHERE r.submitted_at IS NULL AND s.status <> 'draft' AND s.is_demo = ? ORDER BY s.sent_at, s.id`).all(ctx.viewer.isDemo ? 1 : 0) as { userId: number; title: string; status: string; settings: string | null }[]) {
+    unansweredOf.set(x.userId, [...(unansweredOf.get(x.userId) ?? []), { title: x.title, open: x.status === 'open', counts: countsForCredits(x.settings) }]);
+  }
+  const people = rows.map((r) => personForModel(r, detailOf(r), programme?.id ?? null, withMonths, unansweredOf.get(r.userId) ?? []));
 
   // Figures across everyone listed, worked out here so a total is the server's, never the model's sum.
   const sum = (f: (p: (typeof people)[number]) => number) => people.reduce((s, p) => s + f(p), 0);
@@ -239,6 +249,15 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     returnedRequests: rows.flatMap((r) => detailOf(r).requests.filter((q) => q.status === 'returned').map((q) => ({ name: r.name, amount: q.amount, requestedOn: etDay(q.createdAt), returnedOn: q.decidedAt ? etDay(q.decidedAt) : null }))),
     expiringUrgent: urgent.map((r) => ({ name: r.name, usableUntil: r.expiresOn })), expiringSoon: soon.map((r) => ({ name: r.name, usableUntil: r.expiresOn })),
     surveysHoldingUpCredits: blocked.map((r) => ({ name: r.name, surveys: detailOf(r).ledger.blockingSurveys.map((s) => s.title) })),
+    ...(() => {
+      // Round 29 (r29q14): every unanswered survey that costs no Dream Credits, by person and why, so "is anyone missing
+      // out" can rule each one out by name without lumping in people who answered everything.
+      const list = rows.flatMap((r) => (unansweredOf.get(r.userId) ?? []).flatMap((u) => {
+        const why = r.dropped ? 'they have left the programme' : !u.counts ? 'this survey does not count for Dream Credits' : !r.creditsOn ? (r.everOn ? 'their credits are turned off' : 'credits were never on for them') : null;
+        return why ? [{ name: r.name, survey: u.title, ...(u.open ? { stillOpen: true } : {}), why }] : [];
+      }));
+      return list.length ? { unansweredSurveysThatCostNoCredits: { list, words: `Unanswered surveys that cost no Dream Credits: ${list.map((x) => `${x.name}, ${x.survey}${x.stillOpen ? ' (still open)' : ''}: ${x.why}`).join('; ')}. For “is anyone missing out”, rule these out by name and survey; never say someone has an unanswered survey unless they are listed here or under surveysHoldingUpCredits.` } } : {};
+    })(),
     ...(() => {
       // Round 27 (r27q13): for anyone whose survey is still unanswered, what the month in progress has so far, in the same line.
       const monthNow = fmtMonth(monthOfInstant(now), true);

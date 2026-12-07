@@ -108,7 +108,7 @@ test('groups_overview gives each waiting applicant’s note as their own words, 
   const d = plainForPerson(out);
   assert.ok(d.caveats.includes('Wilhelmina Deltoro and Zed Alphason wrote a note with their applications. Ask the data reads each note as the applicant’s own words, with the day they applied; letting anyone in stays the facilitator’s decision.'), d.caveats.join(' | '));
   // Round 26 (r26q16): declined applications are counted and named, as the group page lists them; never their notes.
-  assert.match(d.method.data, /The note each person still waiting wrote with their application is read as their own words, with the day they applied\. Declined applications are counted and named, as the group page lists them; their notes are not shown here\./);
+  assert.match(d.method.data, /The note each person wrote with their application \(people still waiting, and members who applied and were let in\) is read as their own words, with the day they applied; a member who wrote none is shown as applying without a note\. Declined applications are counted and named, as the group page lists them; their notes are not shown here\./);
   for (const s of ['NC-ZED-NOTE', 'NC-LONG-NOTE']) assert.ok(!JSON.stringify(out.display).includes(s), s);
 });
 

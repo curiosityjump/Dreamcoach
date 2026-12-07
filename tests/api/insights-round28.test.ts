@@ -144,12 +144,13 @@ test('r28q08: one figure-check sentence for a since-the-review answer, and doubt
   const since = m(run(ctx, 'kpi_reviews', { review_id: ids.review, asks_about_change_since: true })).reviews[0];
   // After the review (13 Nov 10:30): Ana ran 1 one-on-one (Xan, 25 Nov); she logged 7, 6 and 7. Notes within 24h is not
   // something the app records, so it is not checked.
-  assert.equal(since.figureCheckSentence.sentence, 'The app records 1 one-on-one run by Ana Cruz from 14 Nov 2026 to today, beside the 7, 6 and 7 logged for “R28 sessions per week”; the other one is not checked against the app here; both are Ana Cruz’s own logged figures, which may count sessions not recorded in Dream Coach.');
+  // Round 29 (r29q08): no clause about the KPI the app has nothing to set beside.
+  assert.equal(since.figureCheckSentence.sentence, 'The app records 1 one-on-one run by Ana Cruz since 14 Nov 2026, beside the 7, 6 and 7 Ana Cruz logged for “R28 sessions per week”, which may count sessions not recorded in Dream Coach.');
   assert.match(since.figureCheckSentence.words, /is the only remark about checking the self-logged values/);
   assert.match(since.appCheckSinceReviewMeans, /give it only inside figureCheckSentence/);
   // A plain look-up has no such sentence.
   assert.equal(m(run(ctx, 'kpi_reviews', { review_id: ids.review })).reviews[0].figureCheckSentence, undefined);
-  assert.equal(figureCheckSentence('Vee', [{ kpi: 'Notes', logged: [90], appCheck: null }]).sentence, 'The KPI is not checked against the app here; it is Vee’s own logged figure.');
+  assert.equal(figureCheckSentence('Vee', [{ kpi: 'Notes', logged: [90], appCheck: null }]).sentence, 'It is Vee’s own logged figure.');
   // The answer check: two doubt sentences, or one in the closing paragraph, on a question that does not ask about trust.
   const piled = 'Two of three commitments are not ticked done.\n\nThe app records 0 one-on-ones beside her logged 7, 6 and 7; her logged values may count sessions not recorded in Dream Coach. The app’s own figure for November is 4 of her 5.\n\nWhat is still open: two commitments.';
   assert.deepEqual(doubtPileUpCheck(piled, 'Since her review, what has Maya done?'), ['The app records 0 one-on-ones beside her logged 7, 6 and 7; her logged values may count sessions not recorded in Dream Coach.', 'The app’s own figure for November is 4 of her 5.']);

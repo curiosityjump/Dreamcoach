@@ -166,17 +166,18 @@ test('r27q07: possible shares only for a question about trusting the figures; an
 
 test('r27q09 and r27q10: project_tasks says what the board has no field for and when each task was added; ideas still listed were not moved', () => {
   const t = m(run(ctx, 'project_tasks', { project_id: ids.project, state: 'all' }));
-  assert.deepEqual(t.tasks.map((x: any) => [x.title, x.addedOn, x.addedBy]), [['R27 shadow a session', '2026-11-07', 'Dana Fixture']]);
+  // Round 29 (r29q11): a task the Director asking added is theirs: “you”.
+  assert.deepEqual(t.tasks.map((x: any) => [x.title, x.addedOn, x.addedBy]), [['R27 shadow a session', '2026-11-07', 'you (Dana Fixture)']]);
   assert.deepEqual(t.boardHasNoFieldFor, ['an event’s date', 'a venue’s name or address', 'whether a booking is confirmed (only checklist steps ticked or not)']);
   assert.match(t.taskWordsMean, /say plainly that the board has no field for an event’s date or for a venue’s name or address \(boardHasNoFieldFor\)/);
   assert.match(t.taskWordsMean, /for each part \(the date, the place\) that none of them names, say so separately/);
   const out = run(ctx, 'team_ideas', { project_id: ids.project });
   const i = m(out);
   assert.deepEqual(i.ideas.map((x: any) => [x.title.text, x.addedBy, x.addedOn]), [['R27 shadowing idea', 'Ben Diaz', '2026-11-22']]);
-  assert.match(i.ideaToTaskMeans, /^Moving an idea onto a project turns it into a task and takes it off this list/);
-  assert.match(i.ideaToTaskMeans, /answer from this list: the 1 idea listed is still on it, so it has not been moved onto a project\. Do not link ideas to tasks by their titles/);
+  assert.match(i.ideaToTaskMeans, /^Moving an idea onto a project turns it into a task, dated the day it is moved and credited to whoever had the idea, and takes the idea off this list/);
+  assert.match(i.ideaToTaskMeans, /answer from this list: the 1 idea listed is still on it, so it has not been moved onto a project\. An idea still on this list has not become a task, so no task came from it/);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('Moving an idea onto a project turns it into a task and takes it off this list, so none of the ideas listed here has been moved onto a project yet. A task does not record whether it began as an idea.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('Moving an idea onto a project turns it into a task, dated the day it is moved and credited to whoever had the idea, and takes the idea off this list, so none of the ideas listed here has become a task yet.'), d.caveats.join(' | '));
 });
 
 test('r27q11: group_session_feedback’s method note says names are left out for anonymous polls', () => {
@@ -215,7 +216,9 @@ test('r27q13, r27q21 and r27q22: the most still earnable, so far this month, and
   assert.equal(soFarInWords('Dec 2026', { oneOnOnes: 2, groupSessionsOrEvents: 1, surveysStillUnanswered: [] }), 'so far in Dec 2026: 2 one-on-ones, 1 group session or event');
   // Yara (the fixture): in the programme with credits never on.
   const y = m(run(ctx, 'dream_credits', { dreamer_id: f.d[1] })).people[0];
-  assert.equal(y.surveysAndCredits, 'Credits are not on for Yara Betancourt, so no unanswered survey has cost them any Dream Credits. When surveys are part of the question, say so plainly.');
+  // Round 29 (r29q14): Yara has answered every survey she was sent, so no line about unanswered surveys at all.
+  assert.equal(y.surveysAndCredits, undefined);
+  assert.equal(y.surveysNotAnswered, undefined);
   // Zed has credits on: no such line, and a most-still-earnable figure for his programme.
   const z = m(run(ctx, 'dream_credits', { dreamer_id: f.d[0] })).people[0];
   assert.equal(z.surveysAndCredits, undefined);

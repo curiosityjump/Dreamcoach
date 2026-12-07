@@ -166,10 +166,10 @@ const TOOLS = [
     def: {
       name: 'kpi_values',
       description: 'Every logged value of ONE Dream Team KPI with dates, target, mean, lowest and highest, whether each value met the target, how many did (againstTarget, with the misses), and which values were recorded in a KPI review rather than by the owner, when the KPI was set up and first logged, and what the KPI counts (its description, whatItCounts), and the note the owner wrote beside each of their own values (ownersOwnWordsWrittenWithIt). For how the team’s KPIs are doing (several KPIs, or on/off target), use kpi_overview instead: it returns them all in one look-up.',
-      input_schema: { type: 'object', required: ['kpi_id'], properties: { kpi_id: { type: 'integer', description: 'A KPI id from the catalog.' }, from: daySchema('First day'), to: daySchema('Last day'), since_review_id: { type: 'integer', description: 'A completed KPI review id from the catalog (anyone’s review, e.g. one whose commitment names this KPI): adds sinceTheReview, the last value before the review was completed and every value after it, split at the time it was completed, not its day.' } } },
+      input_schema: { type: 'object', required: ['kpi_id'], properties: { kpi_id: { type: 'integer', description: 'A KPI id from the catalog.' }, from: daySchema('First day'), to: daySchema('Last day'), since_review_id: { type: 'integer', description: 'A completed KPI review id from the catalog (anyone’s review, e.g. one whose commitment names this KPI): adds sinceTheReview, the last value before the review was completed and every value after it, split at the time it was completed, not its day.' }, sets_beside_the_app: { type: 'boolean', description: 'True only when the question sets this KPI beside what the app itself records (first one-on-ones actually held, sessions in the app) or asks whether its values hold up. Leave it out for how a KPI moved or a comparison of people’s KPIs.' } } },
     },
-    schema: z.object({ kpi_id: id, from: day, to: day, since_review_id: id.nullish() }),
-    run: (ctx, x) => a.kpiValues(ctx, { kpiId: x.kpi_id, from: x.from, to: x.to, sinceReviewId: x.since_review_id }),
+    schema: z.object({ kpi_id: id, from: day, to: day, since_review_id: id.nullish(), sets_beside_the_app: z.boolean().nullish() }),
+    run: (ctx, x) => a.kpiValues(ctx, { kpiId: x.kpi_id, from: x.from, to: x.to, sinceReviewId: x.since_review_id, setsBesideTheApp: x.sets_beside_the_app }),
   }),
   tool({
     shows: true,
