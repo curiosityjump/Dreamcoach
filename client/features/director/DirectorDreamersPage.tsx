@@ -50,7 +50,7 @@ const STATUS_WORD: Record<DreamerStatus, string> = { active: 'active', paused: '
 
 const LIST_PATH = '/director/dreamers';
 
-/** Search, filters and sort. In the URL, so Back from a dreamer (or a coach's caseload link) opens this list as it was. */
+/** Search, filters and sort. In the URL, so Back from a dreamer (or the link from a coach's page) opens this list as it was. */
 interface ListView { q: string; coach: string; org: string; status: StatusFilter; sort: { key: SortKey; dir: SortDir } }
 
 /** A value the menus don't offer reads as the default. */
@@ -367,7 +367,7 @@ export function DirectorDreamersPage() {
 
   // The list answers at once from its own state and mirrors it into the URL (replacing the entry, so typing
   // adds no history). The URL drives the list only when it changes from outside: a link (the nav, a coach's
-  // caseload), Back or Forward — never on the list's own writes, which render later as a transition.
+  // dreamers), Back or Forward — never on the list's own writes, which render later as a transition.
   const [view, setView] = useState(() => readView(params));
   const urlSearch = params.toString();
   useEffect(() => {

@@ -52,7 +52,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 
 | Requirement | How it works | Verified by |
 |---|---|---|
-| Dashboard of assigned dreamers, caseload at a glance | `/coach` via `GET /coach/dashboard` | Manual |
+| Dashboard of assigned dreamers, your dreamers at a glance | `/coach` via `GET /coach/dashboard` | Manual |
 | Per-dreamer: dreams, progress, CARE trends, commitment/satisfaction, actions, session history, shared reflections, engagement facts | `/dreamers/:id` tabs | Manual; E2E 6 visits every tab |
 | Never sees private entries | Scope with `includePrivate=false` | API + E2E 6 |
 | Live one-on-one tool modelled on the spreadsheet, months side by side | `SessionGridView` in `/dreamers/:id/session/:sid` | E2E 1 (typed values persist), manual screenshots |
@@ -75,7 +75,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Director can run sessions | Same workspace; director is `isCoachFor` everyone | API test "director can run a session for any dreamer" |
 | Sound metrics, no misleading rankings | Definitions in UI ("How these are calculated") and DECISIONS.md #17; caveat text | Design review |
 | No private data in reporting | Aggregates from filtered reads | API test (director totals identical before/after private writes), E2E 9 |
-| Metrics that mean what they say | Engaged and Participation over active dreamers; sessions credited to who ran them, outcomes to the current caseload; last self activity names check-in vs reflection; unassigned dreamers surfaced; UTC months everywhere | API tests in `metrics.test.ts` (paused dreamers, engagement sources, crediting, last activity, unassigned, UTC months) |
+| Metrics that mean what they say | Engaged and Participation over active dreamers; sessions credited to who ran them, outcomes to the dreamers assigned now; last self activity names check-in vs reflection; unassigned dreamers surfaced; UTC months everywhere | API tests in `metrics.test.ts` (paused dreamers, engagement sources, crediting, last activity, unassigned, UTC months) |
 
 ## Ask the data
 
@@ -110,7 +110,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Check | Verified by |
 |---|---|
 | Dreamer cannot reach staff endpoints (403) or other dreamers (404) | API test |
-| Coach cannot see other caseloads (404, indistinguishable from missing) or director endpoints (403) | API test |
+| Coach cannot see other coaches’ dreamers (404, indistinguishable from missing) or director endpoints (403) | API test |
 | Director can see everyone | API test |
 | Dreamer cannot edit session metadata or record session ratings | API test |
 | Value edits restricted to the entry's source owner; privacy restricted to the dreamer | API test |
@@ -119,7 +119,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 
 | Requirement | Present in seed |
 |---|---|
-| Several coaches with different caseloads | 3 coaches (5 / 3 / 2) + Director (1) |
+| Several coaches with different numbers of dreamers | 3 coaches (5 / 3 / 2) + Director (1) |
 | Dreamers with different engagement | high / moderate / light / paused / new |
 | Four focus dreams per dreamer, plus extra Dream Journal dreams | 44 focus dreams + 21 extras (65 on a fresh seed) |
 | Multiple months of coaching history | 9 monthly sessions for most dreamers (~87 sessions) |

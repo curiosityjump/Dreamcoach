@@ -159,7 +159,7 @@ function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory 
         <DreamChips dream={dream} privacy />
         <div className="dd-head-text">
           <h1 className="dd-head-title" data-testid="dream-title">{dream.title || 'Untitled dream'}</h1>
-          <p className={`dd-head-desc${dream.description ? '' : ' muted'}`} data-testid="dream-why">{dream.description || 'Add a line about why this matters to you.'}</p>
+          <p className={`dd-head-desc${dream.description ? '' : ' muted'}`} data-testid="dream-why">{dream.description || 'Describe the experience of living this dream.'}</p>
           <p className="dd-head-timeline muted small" data-testid="dream-timeline-line"><b>{timeline}</b>{!dream.targetMonth && <> · {TIMEFRAME_META[dream.timeframe].hint}</>}</p>
           <div className="row-wrap dd-head-actions">
             <Button variant="secondary" size="sm" onClick={() => dreamActions.open({ kind: 'edit', dream })} data-testid="dream-edit-inline"><IconEdit /> Edit</Button>

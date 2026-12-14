@@ -47,10 +47,10 @@ const noPrivate = (out: unknown) => { for (const t of PRIVATE_TEXT) assert.ok(!J
  * one-on-one is 5 May and his last group session 1 May):
  *  - Programme events in the fixture's programme: Zed attended a workshop "R23 Budgeting" on 17 Sep and an Inspiration
  *    Session "R23 Family dreams" on 10 Nov; a third event on 20 Dec (after today) lists him too and must not count.
- *  - "R23 Energy" on Ben's caseload, joined 5 Jan. One-on-ones with Ben on 4 Oct and 29 Nov. Energy 6 (4 Oct, in that
+ *  - "R23 Energy" coached by Ben, joined 5 Jan. One-on-ones with Ben on 4 Oct and 29 Nov. Energy 6 (4 Oct, in that
  *    one-on-one), 7 (30 Oct), 6 (29 Nov, in that one-on-one); a note on the 29 Nov rating written on 30 Nov; a journal
  *    entry on 1 Dec. Satisfaction 5 (1 Sep) and 6 (1 Nov).
- *  - "R23 Newcomer" on Ben's caseload, joined 3 Oct, first one-on-one 16 Oct (13 days). Ben's KPI "Days to first
+ *  - "R23 Newcomer" coached by Ben, joined 3 Oct, first one-on-one 16 Oct (13 days). Ben's KPI "Days to first
  *    session" (monthly, lower is better, target 7): 12 on 3 Sep, 10 on 4 Oct, 9 on 3 Nov, 8 on 1 Dec.
  *  - Projects: "R23 project" with an urgent task "R23 guest speaker" (Ana, deadline 2 Dec, in nobody's top 3), a high
  *    task "R23 room" (Ben, in Ben's top 3 at #1) and a normal task with a passed target.

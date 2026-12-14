@@ -87,11 +87,11 @@ export function RateWithN({ rate, n }: { rate: number; n: number }) {
   );
 }
 
-/** The stat tiles for one coach's caseload (also used for the director's own group on the coach page). */
+/** The stat tiles for one coach's dreamers (also used for the director's own group on the coach page). */
 export function summaryStatGroups(s: CoachSummary): { label: string; items: StatItem[] }[] {
   return [
     {
-      label: 'Caseload & participation',
+      label: 'Dreamers & participation',
       items: [
         { key: 'dreamers', label: 'Dreamers', value: s.activeDreamers, sub: s.dreamers === 0 ? 'no dreamers assigned' : s.dreamers === s.activeDreamers ? 'all active' : `active of ${s.dreamers} in total` },
         { key: 'sessions', label: 'Sessions run, last 30 days', value: s.sessionsLast30d, sub: `${s.sessionsTotal} in the program · counted for the coach who ran them` },
@@ -100,9 +100,9 @@ export function summaryStatGroups(s: CoachSummary): { label: string; items: Stat
       ],
     },
     {
-      label: 'Caseload outcomes',
+      label: 'Outcomes for their dreamers',
       items: [
-        { key: 'achieved', label: 'Dreams achieved', value: s.dreamsAchieved, sub: 'in this caseload' },
+        { key: 'achieved', label: 'Dreams achieved', value: s.dreamsAchieved, sub: 'among these dreamers' },
         { key: 'dream-progress', label: 'Average dream progress', value: pct(s.avgDreamProgress), sub: 'each focus dream’s latest value, from sessions and self check-ins' },
         { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(s.avgCommitment)} <span className="dir-slash">/</span> {num(s.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
         { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={s.careChange} size="lg" />, sub: s.careChange ? `average across ${plural(s.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
@@ -114,12 +114,12 @@ export function summaryStatGroups(s: CoachSummary): { label: string; items: Stat
 
 /* ---------- Caveat + definitions ---------- */
 
-/** The visible caveat under every director table. The default compares caseloads; a page about dreamers says its own. */
+/** The visible caveat under every director table. The default compares coaches' dreamers; a page about dreamers says its own. */
 export function ComparisonCaveat({ children }: { children?: ReactNode }) {
   return (
     <div className="callout callout-muted dir-caveat" data-testid="director-caveat">
       <IconInfo />
-      <span>{children ?? 'Caseloads differ in size, start dates, and starting points. These figures are context for conversations with coaches, not a ranking.'}</span>
+      <span>{children ?? 'Coaches have different numbers of dreamers, start dates and starting points. These figures are context for conversations with coaches, not a ranking.'}</span>
     </div>
   );
 }
@@ -129,7 +129,7 @@ export interface Definition { term: string; def: string }
 /** The team and coach figures; a page with other columns passes its own definitions. */
 const DEFINITIONS: Definition[] = [
   { term: 'Sessions run', def: 'Completed coaching sessions, counted for the coach who ran them, even if the dreamer has since moved to another coach.' },
-  { term: 'Caseload figures', def: 'Everything else on a coach’s row or page describes their current caseload: the dreamers assigned to them today, with each dreamer’s whole history.' },
+  { term: 'Figures for a coach’s dreamers', def: 'Everything else on a coach’s row or page describes the dreamers assigned to them today, with each dreamer’s whole history.' },
   { term: 'Seen in the last 45 days', def: 'Share of active dreamers who had a completed coaching session, with any coach, in the last 45 days.' },
   { term: 'Active between sessions', def: 'Active dreamers with at least one self check-in or reflection in the last 30 days, out of all active dreamers. Paused dreamers are left out of both participation and engagement.' },
   { term: 'CARE change', def: 'For each dreamer with two or more completed sessions that rated all four CARE areas: the latest session’s CARE average minus the first session’s. Shown as the average, with the number of dreamers counted beside it.' },

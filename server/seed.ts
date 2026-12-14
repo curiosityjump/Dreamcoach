@@ -1054,15 +1054,16 @@ export function resetAndSeed(db: DB): SeedSummary {
       const dreamIds: number[] = [];
       const key = spec.email.split('@')[0]!;
       seeded.push({ key, userId, dreamerId, joined });
-      // The four dreams of the programme are the dreamer's focus dreams: one with a month about seven months out,
-      // one for the end of the programme, one 3–5 years away and one for a lifetime.
+      // The four dreams of the programme are the dreamer's focus dreams (the most there can be): one with a month
+      // about seven months out, one "During the program", one 3–5 years away and one for a lifetime. Every list shows
+      // them shortest term first, so the program dream leads.
       spec.dreams.forEach((d, i) => {
         const r = db
           .prepare(
             `INSERT INTO dreams (dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, created_by, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, 'active', 1, 0, ?, NULL, ?, ?)`,
           )
-          .run(dreamerId, d.title, d.description, i === 2 ? 'years_3_5' : i === 3 ? 'years_5_plus' : null, i === 0 ? monthsAhead(7) : i === 1 ? yearMonth(programEnd) : null, FOCUS_AREAS[key]?.[i] ?? null, i + 1, at(addDays(joined, 3)), at(addDays(joined, 3)));
+          .run(dreamerId, d.title, d.description, i === 1 ? 'during_program' : i === 2 ? 'years_3_5' : i === 3 ? 'years_5_plus' : null, i === 0 ? monthsAhead(7) : null, FOCUS_AREAS[key]?.[i] ?? null, i + 1, at(addDays(joined, 3)), at(addDays(joined, 3)));
         dreamIds.push(Number(r.lastInsertRowid));
         counts.dreams++;
       });

@@ -1,12 +1,12 @@
 /**
- * One coach (/director/coaches/:coachId): who they are, how their caseload is
- * doing, month trends for their dreamers, and the caseload itself with a row
+ * One coach (/director/coaches/:coachId): who they are, how their dreamers are
+ * doing, month trends for their dreamers, and the dreamers themselves with a row
  * per dreamer that opens the dreamer's staff page. Figures are context for a
  * conversation with the coach, never a ranking.
  */
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import type { CaseloadEntry, CoachSummary } from '@shared/types';
+import type { DreamerEntry, CoachSummary } from '@shared/types';
 import { useCoachDetail } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -25,7 +25,7 @@ import { DirectorTrendGrid } from './DirectorCharts';
 function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boolean }) {
   const { coach } = summary;
   const isDirector = coach.role === 'director';
-  const hasCaseload = summary.dreamers > 0;
+  const hasCoachedDreamers = summary.dreamers > 0;
   // Starts a Dream Team KPI review with this person, or opens the one already under way.
   const review = useStartReviewAndOpen();
   const live = useKpiReviews(coach.id, !isSelf).data?.find((r) => r.status === 'live');
@@ -37,7 +37,7 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
       <div className="dir-coach-head-main">
         <Avatar initials={coach.initials} size="lg" tone={isDirector ? 'plum' : 'gold'} />
         <div className="dir-coach-head-text">
-          <div className="eyebrow">{isDirector ? (hasCaseload ? 'Director · coaching directly' : 'Director') : 'Dream Coach'}</div>
+          <div className="eyebrow">{isDirector ? (hasCoachedDreamers ? 'Director · coaching directly' : 'Director') : 'Dream Coach'}</div>
           <h1 className="dir-coach-name">
             {coach.name}
             {isSelf && <Chip className="chip-muted">You</Chip>}
@@ -49,13 +49,13 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
         </div>
       </div>
       <div className="dir-coach-head-actions">
-        {/* With nobody assigned there is no caseload to filter by; the empty caseload card links to All dreamers instead. */}
-        {hasCaseload && <Link to={`/director/dreamers?coach=${coach.id}`} className="btn btn-secondary" data-testid="director-coach-dreamers-link"><IconUsers /> Caseload in All dreamers</Link>}
+        {/* With nobody assigned there are no dreamers to filter by; the empty card links to All dreamers instead. */}
+        {hasCoachedDreamers && <Link to={`/director/dreamers?coach=${coach.id}`} className="btn btn-secondary" data-testid="director-coach-dreamers-link"><IconUsers /> Their dreamers in All dreamers</Link>}
         <Link to={isSelf ? kpisPath : kpiPersonPath(coach.id)} className="btn btn-secondary" data-testid="director-coach-kpis-link"><IconTarget /> {isSelf ? 'My KPIs' : 'KPIs'}</Link>
         {!isSelf && (live
           ? <Link to={kpiReviewPath(live.id)} className="btn btn-secondary" data-testid="director-coach-open-review"><IconPlay /> Open the review <span className="kp-live"><span className="kp-live-dot" /> Under way</span></Link>
           : <Button variant="secondary" loading={review.pending} onClick={() => setAskReview(true)} data-testid="director-coach-start-review"><IconPlay /> Start KPI review</Button>)}
-        {isSelf && hasCaseload && <Link to="/coach" className="btn btn-primary" data-testid="director-coach-my-coaching"><IconGrid /> My coaching</Link>}
+        {isSelf && hasCoachedDreamers && <Link to="/coach" className="btn btn-primary" data-testid="director-coach-my-coaching"><IconGrid /> My coaching</Link>}
       </div>
       <ConfirmDialog
         open={askReview}
@@ -71,13 +71,13 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
   );
 }
 
-/* ---------- Caseload ---------- */
+/* ---------- Their dreamers ---------- */
 
-function CaseloadTable({ rows }: { rows: CaseloadEntry[] }) {
+function CoachedDreamersTable({ rows }: { rows: DreamerEntry[] }) {
   const nav = useNavigate();
   return (
     <TableScroll>
-      <table className="table dir-table dir-caseload-table" data-testid="director-caseload-table">
+      <table className="table dir-table dir-coach-dreamers-table" data-testid="director-coach-dreamers-table">
         <thead>
           <tr>
             <th scope="col">Dreamer</th>
@@ -97,7 +97,7 @@ function CaseloadTable({ rows }: { rows: CaseloadEntry[] }) {
               tabIndex={0}
               onClick={() => nav(staffDreamerPath(e.dreamer.id))}
               onKeyDown={(ev) => { if (ev.key === 'Enter') nav(staffDreamerPath(e.dreamer.id)); }}
-              data-testid="director-caseload-row"
+              data-testid="director-coach-dreamers-row"
               data-dreamer-id={e.dreamer.id}
             >
               <td><PersonCell initials={e.dreamer.initials} name={e.dreamer.name} about={e.dreamer.about} status={e.dreamer.status} /></td>
@@ -115,17 +115,17 @@ function CaseloadTable({ rows }: { rows: CaseloadEntry[] }) {
   );
 }
 
-function CaseloadCards({ rows }: { rows: CaseloadEntry[] }) {
+function CoachedDreamersCards({ rows }: { rows: DreamerEntry[] }) {
   const nav = useNavigate();
   return (
-    <div className="dir-cards" data-testid="director-caseload-cards">
+    <div className="dir-cards" data-testid="director-coach-dreamers-cards">
       {rows.map((e) => (
         <Card
           key={e.dreamer.id}
           className="dir-card dir-card-compact"
           pad="sm"
           onClick={() => nav(staffDreamerPath(e.dreamer.id))}
-          data-testid="director-caseload-card"
+          data-testid="director-coach-dreamers-card"
           data-dreamer-id={e.dreamer.id}
         >
           <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -185,7 +185,7 @@ export function DirectorCoachPage() {
   const detail = useCoachDetail(coachId);
 
   if (coachId == null) return <NotFound />;
-  if (detail.isPending) return <div className="page page-wide"><LoadingPage label="Opening the caseload…" /></div>;
+  if (detail.isPending) return <div className="page page-wide"><LoadingPage label="Opening their dreamers…" /></div>;
   if (detail.isError) {
     if (detail.error instanceof ApiRequestError && detail.error.status === 404) return <NotFound />;
     return (
@@ -200,7 +200,7 @@ export function DirectorCoachPage() {
     );
   }
 
-  const { summary, caseload, months } = detail.data;
+  const { summary, dreamers, months } = detail.data;
   const isSelf = auth?.user.id === summary.coach.id;
   const first = summary.coach.name.split(' ')[0] ?? summary.coach.name;
 
@@ -218,7 +218,7 @@ export function DirectorCoachPage() {
           {summary.dreamers > 0 ? (
             <>
               <h2 id="dir-coach-trends-heading">Trends for {first}’s dreamers</h2>
-              <span className="dir-section-sub">Month by month across this caseload. Coaching sessions and self check-ins stay side by side so both kinds of activity are visible.</span>
+              <span className="dir-section-sub">Month by month across these dreamers. Coaching sessions and self check-ins stay side by side so both kinds of activity are visible.</span>
             </>
           ) : (
             <>
@@ -227,16 +227,16 @@ export function DirectorCoachPage() {
             </>
           )}
         </div>
-        <DirectorTrendGrid months={months} scope="caseload" sessionsBy={first} caseloadSize={summary.dreamers} testPrefix="director-coach" />
+        <DirectorTrendGrid months={months} scope="coach" sessionsBy={first} coachedCount={summary.dreamers} testPrefix="director-coach" />
       </section>
 
-      <section className="dir-section" aria-labelledby="dir-coach-caseload-heading">
+      <section className="dir-section" aria-labelledby="dir-coach-dreamers-heading">
         <div className="dir-section-head">
-          <h2 id="dir-coach-caseload-heading">Caseload</h2>
-          <span className="dir-section-sub">{caseload.length ? `${plural(caseload.length, 'dreamer')} · open a dreamer to see their dreams, sessions and history.` : ''}</span>
+          <h2 id="dir-coach-dreamers-heading">{first}’s dreamers</h2>
+          <span className="dir-section-sub">{dreamers.length ? `${plural(dreamers.length, 'dreamer')} · open a dreamer to see their dreams, sessions and history.` : ''}</span>
         </div>
         <Card pad={false} className="dir-table-card">
-          {caseload.length === 0 ? (
+          {dreamers.length === 0 ? (
             <EmptyState
               icon={<IconUsers />}
               title={isSelf ? 'You have no dreamers assigned' : summary.sessionsTotal > 0 ? `${first} has no dreamers assigned` : `${first} has no dreamers yet`}
@@ -246,12 +246,12 @@ export function DirectorCoachPage() {
             </EmptyState>
           ) : (
             <>
-              <CaseloadTable rows={caseload} />
-              <CaseloadCards rows={caseload} />
+              <CoachedDreamersTable rows={dreamers} />
+              <CoachedDreamersCards rows={dreamers} />
             </>
           )}
           <div className="dir-table-foot">
-            {caseload.length > 0 && <CareKey />}
+            {dreamers.length > 0 && <CareKey />}
             <ComparisonCaveat />
             <HowCalculated />
           </div>

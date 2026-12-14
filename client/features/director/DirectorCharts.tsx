@@ -198,10 +198,10 @@ function NoMonths() {
   );
 }
 
-/** A caseload trend when the coach has nobody assigned today: the months exist, but there is no one to follow. */
-function NoCaseload({ who }: { who: string }) {
+/** A trend for a coach's dreamers when the coach has nobody assigned today: the months exist, but there is no one to follow. */
+function NoDreamersYet({ who }: { who: string }) {
   return (
-    <EmptyState icon={<IconUsers />} title={`No dreamers in ${who}’s caseload right now`}>
+    <EmptyState icon={<IconUsers />} title={`No dreamers assigned to ${who} right now`}>
       This chart follows the dreamers assigned to {who} today.
     </EmptyState>
   );
@@ -428,28 +428,28 @@ export const DREAMS_DEF = 'Dream progress recorded in coaching sessions, average
 /* ---------- All four together (coach page) ---------- */
 
 /**
- * `sessionsBy` names the coach on a caseload: their bars are the sessions they ran, the rest follows their dreamers.
- * With `caseloadSize` 0 those other cards say the caseload is empty rather than that nothing was recorded.
+ * `sessionsBy` names the coach on a coach's page: their bars are the sessions they ran, the rest follows their dreamers.
+ * With `coachedCount` 0 those other cards say nobody is assigned rather than that nothing was recorded.
  */
-export function DirectorTrendGrid({ months, scope, sessionsBy, caseloadSize, testPrefix }: { months: MonthPoint[]; scope: string; sessionsBy?: string; caseloadSize?: number; testPrefix: string }) {
+export function DirectorTrendGrid({ months, scope, sessionsBy, coachedCount, testPrefix }: { months: MonthPoint[]; scope: string; sessionsBy?: string; coachedCount?: number; testPrefix: string }) {
   const rows = monthRows(months);
-  const noCaseload = scope !== 'team' && caseloadSize === 0 ? <NoCaseload who={sessionsBy ?? 'this coach'} /> : null;
+  const noCoachedDreamers = scope !== 'team' && coachedCount === 0 ? <NoDreamersYet who={sessionsBy ?? 'this coach'} /> : null;
   const sessionsDefinition = scope === 'team'
     ? 'Completed coaching sessions and self check-ins recorded each month across the team.'
-    : `Completed coaching sessions ${sessionsBy ?? 'this coach'} ran, and self check-ins by dreamers in this caseload, each month.`;
+    : `Completed coaching sessions ${sessionsBy ?? 'this coach'} ran, and self check-ins by dreamers assigned to them, each month.`;
   return (
     <div className="grid grid-2 dir-trend-grid">
       <TrendCard title="Sessions & self check-ins" definition={sessionsDefinition} rows={rows} testId={`${testPrefix}-chart-sessions`}>
         <SessionsChart rows={rows} />
       </TrendCard>
       <TrendCard title="CARE ratings by month" definition={CARE_DEF} rows={rows} testId={`${testPrefix}-chart-care`}>
-        {noCaseload ?? <CareLinesChart rows={rows} />}
+        {noCoachedDreamers ?? <CareLinesChart rows={rows} />}
       </TrendCard>
       <TrendCard title="Dream progress by month" definition={DREAMS_DEF} rows={rows} testId={`${testPrefix}-chart-dreams`}>
-        {noCaseload ?? <DreamProgressChart rows={rows} />}
+        {noCoachedDreamers ?? <DreamProgressChart rows={rows} />}
       </TrendCard>
       <TrendCard title="Actions created vs completed" definition="Actions created and completed each month." rows={rows} testId={`${testPrefix}-chart-actions`}>
-        {noCaseload ?? <ActionsChart rows={rows} />}
+        {noCoachedDreamers ?? <ActionsChart rows={rows} />}
       </TrendCard>
     </div>
   );

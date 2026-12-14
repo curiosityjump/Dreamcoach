@@ -204,7 +204,7 @@ export function updatePerson(
     if (current.includes('admin') && !views.includes('admin')) db.prepare('UPDATE auth_sessions SET elevated_until = NULL WHERE user_id = ?').run(userId);
     if (views.includes('dreamer')) ensureDreamerProfile(db, userId, viewer.isDemo);
     if (patch.coachUserId !== undefined) db.prepare('UPDATE dreamers SET coach_user_id = ? WHERE user_id = ?').run(patch.coachUserId, userId);
-    // Someone who can no longer coach keeps no caseload.
+    // Someone who can no longer coach keeps no dreamers assigned.
     if (!views.includes('coach') && !views.includes('director')) db.prepare('UPDATE dreamers SET coach_user_id = NULL WHERE coach_user_id = ?').run(userId);
     if (patch.orgIds) {
       const wanted = [...new Set(patch.orgIds)];

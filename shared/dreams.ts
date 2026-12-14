@@ -1,10 +1,12 @@
 /** Dream Journal: timeframes, statuses and life areas shared by the server and the client. */
 
-export const DREAM_HORIZONS = ['within_year', 'years_1_3', 'years_3_5', 'years_5_plus'] as const;
+/** Rough timeframes, shortest first. 'during_program' is "before the dreamer's program ends" (no month). */
+export const DREAM_HORIZONS = ['during_program', 'within_year', 'years_1_3', 'years_3_5', 'years_5_plus'] as const;
 export type DreamHorizon = (typeof DREAM_HORIZONS)[number];
 export const DREAM_TIMEFRAMES = [...DREAM_HORIZONS, 'someday'] as const;
 export type DreamTimeframe = (typeof DREAM_TIMEFRAMES)[number];
 export const TIMEFRAME_META: Record<DreamTimeframe, { label: string; hint: string }> = {
+  during_program: { label: 'During the program', hint: 'Something you hope to be living while you are in the program.' },
   within_year: { label: 'Within a year', hint: 'Something you hope to be living in the next 12 months.' },
   years_1_3: { label: '1–3 years', hint: 'A dream for the next few years.' },
   years_3_5: { label: '3–5 years', hint: 'A larger dream that needs time to build.' },
@@ -34,8 +36,11 @@ export const AREA_META: Record<DreamArea, { label: string }> = {
   giving: { label: 'Giving back & purpose' },
 };
 
-/** How many dreams a dreamer can work on with their coach at once. */
-export const MAX_FOCUS_DREAMS = 6;
+/**
+ * How many dreams a dreamer can work on with their coach at once. Dreamers who had more before the limit came down
+ * keep them; another can only be added while they have fewer than this.
+ */
+export const MAX_FOCUS_DREAMS = 4;
 
 export const isDreamHorizon = (v: unknown): v is DreamHorizon => typeof v === 'string' && (DREAM_HORIZONS as readonly string[]).includes(v);
 export const isDreamArea = (v: unknown): v is DreamArea => typeof v === 'string' && (DREAM_AREAS as readonly string[]).includes(v);
@@ -60,10 +65,21 @@ export function timeframeOf(horizon: DreamHorizon | null, targetMonth: string | 
   return horizon ?? 'someday';
 }
 
-/** Rank for "sort by timeline": timeframe order, then target month (dreams without a month after those with one). */
+/**
+ * Rank for "sort by timeline", the default order of dreams everywhere: shortest term first (During the program,
+ * within a year, 1–3, 3–5, 5+ years, Someday); within a timeframe, the earlier target month first and dreams with
+ * no month after those with one. The server orders every list of dreams the same way (DREAM_ORDER in server/db.ts).
+ */
 export function timelineSortKey(d: { timeframe: DreamTimeframe; targetMonth: string | null }): string {
   return `${DREAM_TIMEFRAMES.indexOf(d.timeframe)}|${d.targetMonth ?? '9999-99'}`;
 }
+
+/** Comparator for the timeline order; ties keep the order they came in (Array.prototype.sort is stable). */
+export const byTimeline = (a: { timeframe: DreamTimeframe; targetMonth: string | null }, b: { timeframe: DreamTimeframe; targetMonth: string | null }): number =>
+  timelineSortKey(a).localeCompare(timelineSortKey(b));
+
+/** A copy of a list of dreams in the timeline order. */
+export const sortByTimeline = <T extends { timeframe: DreamTimeframe; targetMonth: string | null }>(dreams: readonly T[]): T[] => [...dreams].sort(byTimeline);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 'YYYY-MM' → "Jun 2027". */

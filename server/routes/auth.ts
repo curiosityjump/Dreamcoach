@@ -172,11 +172,11 @@ authRouter.get('/demo-accounts', (req, res) => {
   const rows = req.db
     .prepare(
       `SELECT u.id, u.email, u.name, u.role, c.name AS coach_name,
-              (SELECT COUNT(*) FROM dreamers d2 WHERE d2.coach_user_id = u.id) AS caseload
+              (SELECT COUNT(*) FROM dreamers d2 WHERE d2.coach_user_id = u.id) AS dreamer_count
        FROM users u LEFT JOIN dreamers d ON d.user_id = u.id LEFT JOIN users c ON c.id = d.coach_user_id
        WHERE u.is_demo = 1
        ORDER BY CASE u.role WHEN 'director' THEN 0 WHEN 'coach' THEN 1 ELSE 2 END, u.name`,
     )
-    .all() as { id: number; email: string; name: string; role: string; coach_name: string | null; caseload: number }[];
-  res.json(rows.map((r) => ({ ...toUser(r), coachName: r.coach_name, caseload: r.caseload })));
+    .all() as { id: number; email: string; name: string; role: string; coach_name: string | null; dreamer_count: number }[];
+  res.json(rows.map((r) => ({ ...toUser(r), coachName: r.coach_name, dreamerCount: r.dreamer_count })));
 });

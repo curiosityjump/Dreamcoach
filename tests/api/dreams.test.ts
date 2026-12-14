@@ -14,7 +14,7 @@ import { openDatabase } from '../../server/db.ts';
 import { createApp } from '../../server/app.ts';
 import { hashPassword } from '../../server/auth.ts';
 import { ensureDreamerProfile } from '../../server/admin.ts';
-import { MAX_FOCUS_DREAMS, isTargetMonth, timeframeOf, timelineLabel, timelineSortKey } from '../../shared/dreams.ts';
+import { MAX_FOCUS_DREAMS, isTargetMonth, sortByTimeline, timeframeOf, timelineLabel, timelineSortKey } from '../../shared/dreams.ts';
 
 let s: TestServer;
 before(async () => { s = await startServer(); });
@@ -58,6 +58,10 @@ test('timeframes are derived from a target month or a rough horizon', () => {
   ] as const;
   assert.deepEqual([...keys].sort((a, b) => timelineSortKey(a).localeCompare(timelineSortKey(b))).map((k) => `${k.timeframe}:${k.targetMonth}`),
     ['within_year:2027-01', 'within_year:2027-06', 'within_year:null', 'years_1_3:2028-02', 'someday:null']);
+  // "During the program" is the shortest timeframe: first in every list.
+  assert.equal(timeframeOf('during_program', null, now), 'during_program');
+  assert.equal(timelineLabel({ horizon: 'during_program', targetMonth: null }, now), 'During the program');
+  assert.deepEqual(sortByTimeline([...keys, { timeframe: 'during_program', targetMonth: null }]).map((k) => k.timeframe), ['during_program', 'within_year', 'within_year', 'within_year', 'years_1_3', 'someday']);
 
   for (const ok of ['2000-01', '2027-12', '2150-06']) assert.ok(isTargetMonth(ok), ok);
   for (const bad of ['2027-13', '2027-00', '1999-12', '2151-01', '2027-6', '2027-06-01', '', null, 202706]) assert.ok(!isTargetMonth(bad), String(bad));
@@ -191,6 +195,55 @@ test('a database from before the Dream Journal migrates at startup without losin
   }
 });
 
+test('a database from before "During the program" migrates: the horizon check gains it, every dream, id and link kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-during-'));
+  const file = path.join(dir, 'old.db');
+  const t = (d: number) => new Date(Date.UTC(2026, 0, d, 12)).toISOString();
+  const prevSkip = process.env.DC_SKIP_MIGRATION_BACKUP;
+  delete process.env.DC_SKIP_MIGRATION_BACKUP;
+  try {
+    const old = new Database(file);
+    old.exec(fs.readFileSync(new URL('./fixtures/schema-before-dream-credits.sql', import.meta.url), 'utf8'));
+    assert.throws(() => old.exec(`INSERT INTO dreams (dreamer_id, title, horizon, created_at, updated_at) VALUES (1, 'x', 'during_program', 'a', 'a')`), /CHECK|FOREIGN/);
+    old.prepare(`INSERT INTO programs (id, name, slot_labels, slot_guidance, starts_on, ends_on) VALUES (1, 'Dream Program', '[]', '[]', '2026-01-01', '2026-10-31')`).run();
+    old.prepare(`INSERT INTO users (id, email, password_hash, name, role, views, is_demo) VALUES (1, 'coach@example.org', 'x', 'Cora Coach', 'coach', '["coach"]', 0), (2, 'ana@example.org', 'x', 'Ana', 'dreamer', '["dreamer"]', 0)`).run();
+    old.prepare(`INSERT INTO dreamers (id, user_id, coach_user_id, program_id, joined_on) VALUES (7, 2, 1, 1, '2026-01-02')`).run();
+    const dream = old.prepare('INSERT INTO dreams (id, dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, created_by, created_at, updated_at) VALUES (?, 7, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, ?, ?)');
+    dream.run(901, 'Run a 10K', 'Legs that carry me.', 'within_year', null, 'health', 'active', 1, 0, 1, t(2), t(3));
+    dream.run(902, 'See Patagonia', '', null, '2031-05', 'adventure', 'on_hold', 0, 0, 2, t(4), t(5));
+    dream.run(903, 'A quiet one', 'Mine alone.', 'years_5_plus', null, null, 'active', 0, 1, 3, t(6), t(6));
+    old.prepare(`INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, recorded_by, is_private, created_at, updated_at) VALUES (1001, 7, 901, 40, ?, 'self', 2, 0, ?, ?)`).run(t(7), t(7), t(7));
+    old.prepare(`INSERT INTO actions (id, dreamer_id, title, status, dream_id, is_private, created_by, created_at, updated_at) VALUES (1101, 7, 'Buy shoes', 'active', 901, 0, 2, ?, ?)`).run(t(8), t(8));
+    const dump = (db: Database.Database) => ['dreams', 'dream_progress', 'actions'].map((name) => db.prepare(`SELECT * FROM ${name} ORDER BY id`).all());
+    const before = dump(old);
+    old.close();
+
+    const db = openDatabase(file);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('old.db.before-during-program-') && f.endsWith('.bak')).length, 1, 'a full copy is kept first');
+    assert.deepEqual(dump(db), before, 'every dream and the rows under it are unchanged');
+    assert.match((db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'dreams'`).get() as { sql: string }).sql, /'during_program'/);
+    assert.ok(!db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'dreams_new'`).get());
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(db.pragma('foreign_keys', { simple: true }), 1);
+    // The new horizon is allowed; an unknown one still is not; the guards and links still hold.
+    db.prepare(`INSERT INTO dreams (id, dreamer_id, title, horizon, created_at, updated_at) VALUES (904, 7, 'Twelve books', 'during_program', ?, ?)`).run(t(9), t(9));
+    assert.throws(() => db.prepare(`INSERT INTO dreams (dreamer_id, title, horizon, created_at, updated_at) VALUES (7, 'x', 'next_week', ?, ?)`).run(t(9), t(9)), /CHECK/);
+    assert.throws(() => db.prepare(`INSERT INTO actions (id, dreamer_id, title, dream_id, is_private, created_by, created_at, updated_at) VALUES (1102, 7, 'x', 903, 0, 2, ?, ?)`).run(t(9), t(9)), /shared row under a private dream/);
+    assert.throws(() => db.prepare('UPDATE dreams SET is_private = 1 WHERE id = 901').run(), /shared row under a private dream/);
+    assert.throws(() => db.prepare('DELETE FROM dreams WHERE id = 901').run(), /FOREIGN KEY/);
+    const after = dump(db);
+    db.close();
+    // Starting again changes nothing and writes no second copy.
+    const again = openDatabase(file);
+    assert.deepEqual(dump(again), after);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.before-during-program-')).length, 1);
+    again.close();
+  } finally {
+    if (prevSkip === undefined) delete process.env.DC_SKIP_MIGRATION_BACKUP; else process.env.DC_SKIP_MIGRATION_BACKUP = prevSkip;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /* ---------- create and edit ---------- */
 
 test('a dreamer adds as many dreams as they like; nothing is overwritten', async () => {
@@ -282,35 +335,63 @@ test('"recently updated" follows edits, progress and entries in the dream’s jo
   assert.equal(edited.lastActivityAt, edited.updatedAt);
 });
 
+test('every list of dreams comes shortest term first: During the program, then by month within a timeframe, Someday last', async () => {
+  const tamsin = await as('tamsin@dreamcoach.demo');
+  const add = async (title: string, timeline: Record<string, string>) => (await tamsin.post('/dreamers/me/dreams', { title, ...timeline })).body;
+  await add('T someday', {});
+  await add('T five plus', { horizon: 'years_5_plus' });
+  await add('T year, no month', { horizon: 'within_year' });
+  await add('T in three months', { targetMonth: monthsAhead(3) });
+  await add('T in two years', { targetMonth: monthsAhead(24) });
+  await add('T one to three', { horizon: 'years_1_3' });
+  await add('T in one month', { targetMonth: monthsAhead(1) });
+  await add('T program', { horizon: 'during_program' });
+  const mine = (await tamsin.get('/dreamers/me/dreams')).body.filter((d: any) => d.title.startsWith('T '));
+  assert.deepEqual(mine.map((d: any) => d.title), ['T program', 'T in one month', 'T in three months', 'T year, no month', 'T in two years', 'T one to three', 'T five plus', 'T someday']);
+  const all = (await tamsin.get('/dreamers/me/dreams')).body;
+  assert.deepEqual(all.map((d: any) => d.id), sortByTimeline(all).map((d: any) => d.id), 'the server order is the client order');
+  // Staff, the session grid and the export read the same order.
+  const maya = await as('maya@dreamcoach.demo');
+  assert.deepEqual((await maya.get(`/dreamers/${tamsin.dreamerId}/dreams`)).body.map((d: any) => d.id), all.map((d: any) => d.id));
+  const grid = (await maya.get(`/dreamers/${tamsin.dreamerId}/grid`)).body;
+  assert.deepEqual(grid.dreams.map((d: any) => d.id), all.filter((d: any) => d.isFocus).map((d: any) => d.id));
+  assert.equal(grid.dreams[0].timeframe, 'during_program', 'the program dream leads the session');
+});
+
 /* ---------- focus ---------- */
 
-test('focus dreams: up to six, shared and active only', async () => {
+test('focus dreams: up to four, shared and active only', async () => {
   const hana = await as('hana@dreamcoach.demo');
   const focusCount = async () => (await hana.get('/dreamers/me/dreams')).body.filter((d: any) => d.isFocus).length;
-  assert.equal(await focusCount(), 4, 'the four dreams of the programme start as the focus dreams');
+  assert.equal(MAX_FOCUS_DREAMS, 4);
+  assert.equal(await focusCount(), 4, 'the four dreams of the programme start as the focus dreams, the most there can be');
   const fifth = await hana.post('/dreamers/me/dreams', { title: 'Focus five', isFocus: true });
-  const sixth = await hana.post('/dreamers/me/dreams', { title: 'Focus six', isFocus: true });
-  assert.deepEqual([fifth.status, fifth.body.isFocus, sixth.status, sixth.body.isFocus], [201, true, 201, true]);
-  assert.equal(await focusCount(), MAX_FOCUS_DREAMS);
-  const seventh = await hana.post('/dreamers/me/dreams', { title: 'Focus seven', isFocus: true });
-  assert.deepEqual([seventh.status, seventh.body.code], [409, 'focus_full']);
-  assert.match(seventh.body.error, /up to 6 focus dreams/);
-  assert.ok(!(await hana.get('/dreamers/me/dreams')).body.some((d: any) => d.title === 'Focus seven'), 'a refused dream is not saved');
+  assert.deepEqual([fifth.status, fifth.body.code], [409, 'focus_full']);
+  assert.match(fifth.body.error, /up to 4 focus dreams/);
+  assert.ok(!(await hana.get('/dreamers/me/dreams')).body.some((d: any) => d.title === 'Focus five'), 'a refused dream is not saved');
   const other = (await hana.post('/dreamers/me/dreams', { title: 'Not in focus' })).body;
   const full = await hana.patch(`/dreamers/me/dreams/${other.id}`, { isFocus: true });
   assert.deepEqual([full.status, full.body.code], [409, 'focus_full']);
   // Re-sending focus on a dream already in focus is fine at the limit.
-  assert.equal((await hana.patch(`/dreamers/me/dreams/${fifth.body.id}`, { isFocus: true })).status, 200);
+  const inFocus = (await hana.get('/dreamers/me/dreams')).body.filter((d: any) => d.isFocus);
+  assert.equal((await hana.patch(`/dreamers/me/dreams/${inFocus[0].id}`, { isFocus: true })).status, 200);
+  // Taking one out makes room for one more, and no more.
+  assert.equal((await hana.patch(`/dreamers/me/dreams/${inFocus[3].id}`, { isFocus: false })).body.isFocus, false);
+  const fourth = await hana.post('/dreamers/me/dreams', { title: 'Focus four', isFocus: true });
+  assert.deepEqual([fourth.status, fourth.body.isFocus], [201, true]);
+  assert.equal(await focusCount(), MAX_FOCUS_DREAMS);
+  assert.equal((await hana.post('/dreamers/me/dreams', { title: 'Focus five again', isFocus: true })).status, 409);
   // On hold and let go take a dream out of focus, and make room.
-  const held = (await hana.patch(`/dreamers/me/dreams/${fifth.body.id}`, { status: 'on_hold' })).body;
+  const held = (await hana.patch(`/dreamers/me/dreams/${fourth.body.id}`, { status: 'on_hold' })).body;
   assert.deepEqual([held.status, held.isFocus], ['on_hold', false]);
   assert.equal((await hana.patch(`/dreamers/me/dreams/${other.id}`, { isFocus: true })).body.isFocus, true);
-  const gone = (await hana.patch(`/dreamers/me/dreams/${sixth.body.id}`, { status: 'let_go' })).body;
+  const gone = (await hana.patch(`/dreamers/me/dreams/${other.id}`, { status: 'let_go' })).body;
   assert.deepEqual([gone.status, gone.isFocus], ['let_go', false]);
+  const fifthBody = fourth.body;
   // A dream that is on hold cannot be put in focus until it is active again.
-  const notActive = await hana.patch(`/dreamers/me/dreams/${fifth.body.id}`, { isFocus: true });
+  const notActive = await hana.patch(`/dreamers/me/dreams/${fifthBody.id}`, { isFocus: true });
   assert.deepEqual([notActive.status, notActive.body.code], [409, 'not_active']);
-  const back = (await hana.patch(`/dreamers/me/dreams/${fifth.body.id}`, { status: 'active', isFocus: true })).body;
+  const back = (await hana.patch(`/dreamers/me/dreams/${fifthBody.id}`, { status: 'active', isFocus: true })).body;
   assert.deepEqual([back.status, back.isFocus], ['active', true]);
   // Only me and focus do not go together.
   await unlock(hana);
@@ -320,6 +401,27 @@ test('focus dreams: up to six, shared and active only', async () => {
   const onPrivate = await hana.patch(`/dreamers/me/dreams/${mine.id}`, { isFocus: true });
   assert.deepEqual([onPrivate.status, onPrivate.body.code], [409, 'dream_private']);
   assert.match(onPrivate.body.error, /needs to be shared/);
+});
+
+test('a dreamer who had five or six focus dreams before the limit came down to four keeps them; another waits until fewer than four', async () => {
+  const victor = await as('victor@dreamcoach.demo');
+  const extra = [];
+  for (const title of ['Older focus five', 'Older focus six']) extra.push((await victor.post('/dreamers/me/dreams', { title })).body);
+  // Written straight into the database, as an older release allowed.
+  s.db.prepare(`UPDATE dreams SET is_focus = 1 WHERE id IN (${extra.map((d) => d.id).join(',')})`).run();
+  const focus = async () => (await victor.get('/dreamers/me/dreams')).body.filter((d: any) => d.isFocus);
+  assert.equal((await focus()).length, 6, 'nothing is taken out of focus on its own');
+  const more = await victor.post('/dreamers/me/dreams', { title: 'One more', isFocus: true });
+  assert.deepEqual([more.status, more.body.code], [409, 'focus_full']);
+  assert.equal(more.body.error, 'There are 6 focus dreams; up to 4 from now on. Take one out of focus to add another.');
+  // Re-saving a dream that is already in focus still works.
+  assert.equal((await victor.patch(`/dreamers/me/dreams/${extra[0].id}`, { isFocus: true, title: 'Older focus five, renamed' })).status, 200);
+  // Taking dreams out of focus works one at a time; another can be added once there are fewer than four.
+  for (const d of (await focus()).slice(0, 2)) assert.equal((await victor.patch(`/dreamers/me/dreams/${d.id}`, { isFocus: false })).status, 200);
+  assert.equal((await victor.post('/dreamers/me/dreams', { title: 'Still waiting', isFocus: true })).status, 409);
+  assert.equal((await victor.patch(`/dreamers/me/dreams/${(await focus())[0].id}`, { isFocus: false })).status, 200);
+  assert.deepEqual((await victor.post('/dreamers/me/dreams', { title: 'Room again', isFocus: true })).body.isFocus, true);
+  assert.equal((await focus()).length, 4);
 });
 
 /* ---------- status ---------- */
@@ -393,6 +495,11 @@ test('staff add and edit shared dreams; other coaches and the other realm get 40
   const director = await as('director@dreamcoach.demo');
   const id = grace.dreamerId;
 
+  // Grace has four focus dreams, the most there can be: her coach makes room first.
+  const graceFocus = (await priya.get(`/dreamers/${id}/dreams`)).body.filter((d: any) => d.isFocus);
+  assert.equal(graceFocus.length, 4);
+  assert.equal((await priya.post(`/dreamers/${id}/dreams`, { title: 'No room yet', isFocus: true })).body.code, 'focus_full');
+  assert.equal((await priya.patch(`/dreamers/${id}/dreams/${graceFocus[3].id}`, { isFocus: false })).body.isFocus, false, 'staff can take a dream out of focus');
   const made = await priya.post(`/dreamers/${id}/dreams`, { title: 'Added in a first session', horizon: 'within_year', isFocus: true });
   assert.equal(made.status, 201);
   assert.deepEqual([made.body.createdBy.name, made.body.createdBy.role, made.body.isFocus, made.body.isPrivate], ['Priya Raman', 'coach', true, false]);
@@ -554,10 +661,14 @@ test('dream progress averages are over focus dreams; every shared dream counts w
   assert.equal((await row()).snapshot.dreams.filter((d: any) => d.achievedAt).length, achieved0 + 1);
   assert.equal((await totals()).dreamsAchieved, totals0.dreamsAchieved + 1);
   assert.equal((await row()).dreamAverage, row0.dreamAverage);
-  // Putting it in focus brings it into the average.
-  await sam.patch(`/dreamers/me/dreams/${extra.id}`, { isFocus: true });
+  // Putting it in focus (in place of one of the four) brings it into the average.
+  const samFocus = (await sam.get('/dreamers/me/dreams')).body.filter((d: any) => d.isFocus);
+  assert.equal((await sam.patch(`/dreamers/me/dreams/${extra.id}`, { isFocus: true })).body.code, 'focus_full', 'four is the most');
+  await sam.patch(`/dreamers/me/dreams/${samFocus[3].id}`, { isFocus: false });
+  assert.equal((await sam.patch(`/dreamers/me/dreams/${extra.id}`, { isFocus: true })).body.isFocus, true);
   const focusValues = (await row()).snapshot.dreams.filter((d: any) => d.isFocus && d.progress != null).map((d: any) => d.progress);
-  assert.equal(focusValues.length, 5);
+  assert.equal(focusValues.length, 4);
+  assert.ok((await row()).snapshot.dreams.some((d: any) => d.id === extra.id && d.isFocus));
   assert.equal((await row()).dreamAverage, Math.round((focusValues.reduce((a: number, b: number) => a + b, 0) / focusValues.length) * 10) / 10);
 });
 
@@ -569,11 +680,16 @@ test('the dreams export lists every shared dream with its timeline, status and f
   const dreams = sets.find((d: any) => d.key === 'dreams');
   assert.deepEqual(dreams.columns.map((c: any) => c.key), ['dreamer', 'email', 'orgs', 'title', 'description', 'timeline', 'target_month', 'life_area', 'status', 'focus', 'progress', 'progress_at', 'achieved_at', 'created_at']);
   assert.ok(!sets.find((d: any) => d.key === 'progress').columns.some((c: any) => c.key === 'slot'));
-  assert.deepEqual(sets.find((d: any) => d.key === 'sessions').columns.filter((c: any) => c.key.startsWith('dream_')).map((c: any) => c.label), [1, 2, 3, 4, 5, 6].map((n) => `Focus dream ${n} %`));
+  assert.deepEqual(sets.find((d: any) => d.key === 'sessions').columns.filter((c: any) => c.key.startsWith('dream_')).map((c: any) => c.label), [1, 2, 3, 4].map((n) => `Focus dream ${n} %`));
   const csv = ((await (await loginAsAdmin(s.base, 'director@dreamcoach.demo')).get('/admin/data/exports/dreams.csv?columns=dreamer,title,timeline,life_area,status,focus')).body as string).replace('﻿', '').split('\r\n');
   assert.ok(csv.includes('Marcus Bell,Coach my daughter’s softball team for a season,Within a year,Family & relationships,Living it,no'));
   assert.ok(csv.includes('Alicia Moreno,Become a landlord,5+ years or lifetime,Money & home,Let go,no'));
   assert.ok(csv.includes('Alicia Moreno,Foster a rescue dog,Someday,Family & relationships,Active,no'));
+  assert.ok(csv.includes('Alicia Moreno,Read twelve books during the program,During the program,Learning & growth,Active,yes'));
+  // Each dreamer's dreams come shortest term first: During the program, then the dated ones, …, Someday last.
+  const alicias = csv.filter((l) => l.startsWith('Alicia Moreno,')).map((l) => l.split(',')[2]);
+  assert.equal(alicias[0], 'During the program');
+  assert.equal(alicias[alicias.length - 1], 'Someday');
   assert.ok(csv.some((line) => /^Alicia Moreno,Run the Riverfront Half Marathon,By [A-Z][a-z]{2} \d{4},Health & energy,Active,yes$/.test(line)), csv.find((l) => l.includes('Riverfront')));
   assert.ok(!csv.some((line) => line.includes('Start my own events business')), 'an Only-me dream is never exported');
 });
@@ -589,7 +705,7 @@ test('demo data: dreams beyond the focus four, and Only-me dreams hold nothing s
   assert.equal(shown.length, hidden.length + 1);
   assert.deepEqual(shown.filter((d: any) => d.isPrivate).map((d: any) => d.title), ['Start my own events business']);
   // Enough variety for sorting, filtering and grouping to do something.
-  assert.deepEqual([...new Set(shown.map((d: any) => d.timeframe))].sort(), ['someday', 'within_year', 'years_1_3', 'years_3_5', 'years_5_plus']);
+  assert.deepEqual([...new Set(shown.map((d: any) => d.timeframe))].sort(), ['during_program', 'someday', 'within_year', 'years_1_3', 'years_3_5', 'years_5_plus']);
   assert.deepEqual([...new Set(shown.map((d: any) => d.status))].sort(), ['active', 'let_go', 'on_hold']);
   assert.ok(new Set(shown.map((d: any) => d.lifeArea)).size >= 5);
   assert.ok(shown.every((d: any) => d.lifeArea), 'every seeded dream has a life area');

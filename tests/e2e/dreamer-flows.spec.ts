@@ -211,10 +211,10 @@ test('coach: start a session from the dashboard, then delete it while empty', as
   await login(page, 'priya@dreamcoach.demo');
   await expect(page.getByTestId('coach-stats')).toBeVisible();
   const before = await api(ctx, 'get', '/coach/dashboard');
-  const target = before.caseload.find((c: any) => !c.snapshot.openSession);
-  const row = page.getByTestId('caseload-row').filter({ hasText: target.dreamer.name }).first();
-  const card = page.getByTestId('caseload-card').filter({ hasText: target.dreamer.name }).first();
-  const start = (await row.isVisible().catch(() => false)) ? row.getByTestId('caseload-start-session') : card.getByTestId('caseload-start-session');
+  const target = before.dreamers.find((c: any) => !c.snapshot.openSession);
+  const row = page.getByTestId('your-dreamers-row').filter({ hasText: target.dreamer.name }).first();
+  const card = page.getByTestId('your-dreamers-card').filter({ hasText: target.dreamer.name }).first();
+  const start = (await row.isVisible().catch(() => false)) ? row.getByTestId('your-dreamers-start-session') : card.getByTestId('your-dreamers-start-session');
   await start.click();
   await expect(page).toHaveURL(/\/session\/\d+$/);
   await expect(page.getByTestId('session-status')).toContainText(/in progress/i);
@@ -222,6 +222,6 @@ test('coach: start a session from the dashboard, then delete it while empty', as
   await page.getByRole('dialog').getByRole('button', { name: 'Delete session' }).click();
   await expect(page).toHaveURL(new RegExp(`/dreamers/${target.dreamer.id}`));
   const after = await api(ctx, 'get', '/coach/dashboard');
-  expect(after.caseload.find((c: any) => c.dreamer.id === target.dreamer.id).snapshot.openSession).toBeNull();
+  expect(after.dreamers.find((c: any) => c.dreamer.id === target.dreamer.id).snapshot.openSession).toBeNull();
   await ctx.close();
 });

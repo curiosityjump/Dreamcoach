@@ -48,7 +48,7 @@ export function StaffDreamsTab({ id, dreamerName }: { id: number; dreamerName: s
   return (
     <div className="stack cv-stack dd-staff" data-testid="staff-dreams">
       <div className="spread dd-staff-head">
-        <p className="muted small dd-staff-lead">Every dream {name} shares. Focus dreams are the ones you work on together in sessions ({focusCount} of {MAX_FOCUS_DREAMS}).</p>
+        <p className="muted small dd-staff-lead">Every dream {name} shares. Focus dreams are the ones you work on together in sessions ({focusCount > MAX_FOCUS_DREAMS ? `${focusCount} in focus; up to ${MAX_FOCUS_DREAMS} from now on` : `${focusCount} of ${MAX_FOCUS_DREAMS}`}).</p>
         <div className="row-wrap">
           {list.length > 0 && <Button variant="secondary" size="sm" onClick={() => actions.open({ kind: 'focus' })} data-testid="staff-focus-open"><IconStar /> Choose focus dreams</Button>}
           <Button variant="primary" size="sm" onClick={() => actions.open({ kind: 'add' })} data-testid="dream-add"><IconPlus /> Add a dream</Button>

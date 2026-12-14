@@ -155,7 +155,8 @@ test('imports: preview saves nothing; people, session history, actions and tasks
   assert.deepEqual(byTitle.rows.map((r: any) => r.status), ['ok', 'ok', 'error', 'error']);
   assert.deepEqual(
     (await ana.get('/dreamers/me/dreams')).body.map((d: any) => [d.title, d.description, d.timeframe, d.targetMonth, d.lifeArea, d.isFocus, d.createdBy?.name]),
-    [['Open a bakery', '', 'someday', null, null, true, 'Jordan Ellis'], ['Learn to swim', 'Lengths, not doggy paddle.', 'years_1_3', null, 'health', true, 'Jordan Ellis'], ['See the Alps', '', 'years_3_5', alps, null, false, 'Jordan Ellis']],
+    // Shortest term first: the order of every list of dreams, and of the focus numbers.
+    [['Learn to swim', 'Lengths, not doggy paddle.', 'years_1_3', null, 'health', true, 'Jordan Ellis'], ['See the Alps', '', 'years_3_5', alps, null, false, 'Jordan Ellis'], ['Open a bakery', '', 'someday', null, null, true, 'Jordan Ellis']],
   );
   const sess = (await plat.post('/admin/data/imports/sessions', { dryRun: false, rows: [
     { email: 'ana@example.org', date: '2026-01-10', contribution: '5', alignment: '6', relationships: '7', energy: '4', commitment: '8', satisfaction: '6', dream_1: '10%', dream_2: '0', notes: 'First session.' },
@@ -171,10 +172,12 @@ test('imports: preview saves nothing; people, session history, actions and tasks
   assert.equal(grid.sessions.length, 2);
   assert.equal(grid.sessions[0].ratings.energy, 4);
   assert.equal(grid.sessions[0].coach.name, 'Maya Thompson');
+  // Focus dream 1 is now the shortest-term focus dream (Learn to swim), 2 the next (Open a bakery).
   const dreams = (await ana.get('/dreamers/me/dreams')).body;
-  assert.equal(dreams[0].title, 'Open a bakery');
+  assert.equal(dreams[0].title, 'Learn to swim');
   assert.equal(dreams[0].progress, 100);
   assert.ok(dreams[0].achievedAt);
+  assert.equal(dreams.find((d: any) => d.title === 'Open a bakery').progress, 0);
   // Actions and tasks.
   assert.equal((await plat.post('/admin/data/imports/actions', { dryRun: false, rows: [{ email: 'ana@example.org', title: 'Visit three bakeries', dream_slot: '1' }, { email: 'ana@example.org', title: 'x', status: 'someday' }] })).body.ok, 1);
   assert.ok((await ana.get('/dreamers/me/actions?status=active')).body.some((a: any) => a.title === 'Visit three bakeries' && !a.isPrivate));

@@ -23,7 +23,7 @@ const coachPath = (id: number) => `/director/coaches/${id}`;
 function totalsGroups(t: DirectorOverview['totals'], coaches: CoachSummary[]): { label: string; items: StatItem[] }[] {
   // The Director is listed among the coaches when they coach dreamers or have run sessions.
   const director = coaches.find((c) => c.coach.role === 'director');
-  const coachesSub = !director ? 'on the Dream Team' : director.dreamers > 0 ? 'including the Director’s own caseload' : 'including the Director, for the sessions they ran';
+  const coachesSub = !director ? 'on the Dream Team' : director.dreamers > 0 ? 'including the Director’s own dreamers' : 'including the Director, for the sessions they ran';
   return [
     {
       label: 'Team & participation',
@@ -92,7 +92,7 @@ function CoachName({ c }: { c: CoachSummary }) {
         <span className="dir-person-name">
           {/* The keyboard's way into a coach: rows and cards also open on a click anywhere, but take no focus of their own. */}
           <Link to={coachPath(c.coach.id)} className="dir-person-link" onClick={(e) => e.stopPropagation()}>{c.coach.name}</Link>
-          {c.coach.role === 'director' && <Chip className="chip-muted" title="The Director’s own caseload">Director</Chip>}
+          {c.coach.role === 'director' && <Chip className="chip-muted" title="The Director coaches dreamers too">Director</Chip>}
         </span>
         <span className="dir-person-about">{plural(c.sessionsTotal, 'session')} run</span>
       </span>
@@ -281,7 +281,7 @@ export function DirectorOverviewPage() {
       <section className="dir-section dir-anchor" id="dir-coaches" aria-labelledby="dir-coaches-heading">
         <div className="dir-section-head">
           <h2 id="dir-coaches-heading">Coaches</h2>
-          <span className="dir-section-sub">Sessions are counted for the coach who ran them. Every other figure describes the coach’s current caseload.</span>
+          <span className="dir-section-sub">Sessions are counted for the coach who ran them. Every other figure describes the dreamers assigned to the coach now.</span>
           <Link to="/director/dreamers" className="dir-link" data-testid="director-all-dreamers-link-2">All dreamers <IconArrowRight /></Link>
         </div>
         {totals.unassignedDreamers > 0 && (

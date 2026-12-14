@@ -224,7 +224,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
     oneName = u.name;
     rows = rows.filter((r) => r.userId === u.id);
   }
-  // Round 30 (r30q22): one coach's caseload now, so a question about their dreamers gets a table of just those people.
+  // Round 30 (r30q22): one coach's dreamers now, so a question about their dreamers gets a table of just those people.
   let coachName: string | null = null;
   if (args.coachId != null) {
     const c = ctx.db.prepare('SELECT name FROM users WHERE id = ? AND is_demo = ?').get(args.coachId, ctx.viewer.isDemo ? 1 : 0) as { name: string } | undefined;
@@ -355,7 +355,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
       table, chart: null,
       method: {
         data: 'Balances, months, requests and changes made by hand, from the same records and rules as the Dream Credits pages.',
-        filters: [realmLine(ctx), ...(coachName ? [`Caseload of ${coachName} now`] : []), ...(oneName ? [`Dreamer: ${oneName}`, ...(who !== 'all' ? [whoWords[who]] : [])] : [whoWords[who]]), ...(programme ? [`Program: ${programme.name}`] : [])],
+        filters: [realmLine(ctx), ...(coachName ? [`Dreamers of ${coachName} now`] : []), ...(oneName ? [`Dreamer: ${oneName}`, ...(who !== 'all' ? [whoWords[who]] : [])] : [whoWords[who]]), ...(programme ? [`Program: ${programme.name}`] : [])],
         people: one ? one.name : `${plural(rows.length, 'person', 'people')}, including people whose credits are off and people who dropped, labelled as such.`,
         dates: `As of ${fmtDay(today)}. Months follow US Eastern time.`,
         notes: [

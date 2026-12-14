@@ -104,10 +104,10 @@ before(() => {
 after(() => db.close());
 
 test('r28q03: coverage over several months says "at least one in this period", never "none went without one"', () => {
-  // Ben's caseload: Wilhelmina (6 Oct) and Vee (10 Nov) both had a one-on-one from 1 Oct to 30 Nov: 2 of 2.
+  // Ben's dreamers: Wilhelmina (6 Oct) and Vee (10 Nov) both had a one-on-one from 1 Oct to 30 Nov: 2 of 2.
   const out = run(ctx, 'coach_activity', { coach_id: f.coach2, from: '2026-10-01', to: '2026-11-30' });
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('From 1 Oct 2026 to 30 Nov 2026, 2 of the 2 people active in the programme now and on a caseload had a one-on-one; every one of them had at least one in this period (this is over the whole period, not month by month: a person can have gone a whole calendar month without one).'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('From 1 Oct 2026 to 30 Nov 2026, 2 of the 2 people active in the programme now and with a coach had a one-on-one; every one of them had at least one in this period (this is over the whole period, not month by month: a person can have gone a whole calendar month without one).'), d.caveats.join(' | '));
   assert.ok(!JSON.stringify(out).includes('none went without one'));
   // One calendar month: no note about months.
   const nov = plainForPerson(run(ctx, 'coach_activity', { coach_id: f.coach2, from: '2026-11-01', to: '2026-11-30' }));

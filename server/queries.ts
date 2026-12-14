@@ -410,9 +410,9 @@ export function listProgress(db: DB, scope: Scope, opts: { dreamId?: number; ses
   if (opts.dreamId != null) { where.push('x.dream_id = ?'); params.push(opts.dreamId); }
   if (opts.sessionId != null) { where.push('x.session_id = ?'); params.push(opts.sessionId); }
   if (opts.checkInId != null) { where.push('x.check_in_id = ?'); params.push(opts.checkInId); }
-  // Same-moment entries (one session or check-in) keep dream order, since ids carry no order.
+  // Same-moment entries (one session or check-in) keep dream order (the timeline, DREAM_ORDER), since ids carry no order.
   const rows = db
-    .prepare(`${PROGRESS_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.occurred_at ASC, (SELECT d.sort_order FROM dreams d WHERE d.id = x.dream_id), x.created_at ASC, x.id ASC`)
+    .prepare(`${PROGRESS_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.occurred_at ASC, (SELECT r.rank FROM (SELECT d.id, ROW_NUMBER() OVER (ORDER BY ${DREAM_ORDER('d')}) AS rank FROM dreams d WHERE d.dreamer_id = x.dreamer_id) r WHERE r.id = x.dream_id), x.created_at ASC, x.id ASC`)
     .all(...params) as ProgressRow[];
   return rows.map(mapProgress);
 }

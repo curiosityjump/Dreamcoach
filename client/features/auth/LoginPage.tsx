@@ -8,7 +8,7 @@ import { PasswordField } from './PasswordField';
 import type { User } from '@shared/types';
 import { homeFor } from '@/app/routes';
 
-interface DemoAccount extends User { coachName: string | null; caseload: number }
+interface DemoAccount extends User { coachName: string | null; dreamerCount: number }
 
 /**
  * One sign-in form for everyone. `/login` shows it on its own; `/demo` adds the sample accounts
@@ -56,7 +56,7 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
 
   const groups: { role: User['role']; title: string; blurb: string }[] = [
     { role: 'dreamer', title: 'Dreamers', blurb: 'A personal space for dreams, actions, reflections, and progress.' },
-    { role: 'coach', title: 'Dream Coaches', blurb: 'Caseload at a glance and a live one-on-one workspace.' },
+    { role: 'coach', title: 'Dream Coaches', blurb: 'Your dreamers at a glance and a live one-on-one workspace.' },
     { role: 'director', title: 'Director', blurb: 'The whole Dream Team: coaches, dreamers, surveys and outcomes. This account also has the Admin view, for orgs, people and data.' },
   ];
 
@@ -120,7 +120,7 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
                       <Avatar initials={a.initials} size="sm" tone={a.role === 'director' ? 'plum' : a.role === 'coach' ? 'gold' : undefined} />
                       <span className="grow">
                         <span className="login-account-name">{a.name}</span>
-                        <span className="login-account-sub">{a.role === 'dreamer' ? `Coached by ${a.coachName ?? '—'}` : a.role === 'coach' ? `${a.caseload} dreamers` : `Director · ${a.caseload} dreamer${a.caseload === 1 ? '' : 's'} coached directly`}</span>
+                        <span className="login-account-sub">{a.role === 'dreamer' ? `Coached by ${a.coachName ?? '—'}` : a.role === 'coach' ? `${a.dreamerCount} dreamers` : `Director · ${a.dreamerCount} dreamer${a.dreamerCount === 1 ? '' : 's'} coached directly`}</span>
                       </span>
                     </button>
                   ))}

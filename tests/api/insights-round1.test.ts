@@ -3,7 +3,7 @@
  * Every expected figure below is worked out by hand from tests/api/insights-fixture.ts plus the additions in `before`
  * (see the comments there). The clock is fixed at 1 Jul 2026 20:00 UTC.
  *  - coach_activity: "not seen in N days" by calendar day (today included), with the day each person was last seen;
- *    paused dreamers on a caseload; dreamers seen by someone other than their current coach, by name; a group session
+ *    paused dreamers with a coach; dreamers seen by someone other than their current coach, by name; a group session
  *    that is live now is not counted as run; a Director who coaches is said to be the Director;
  *  - kpi_overview: the KPI pages' own trend (since the previous value) beside the change since the first value, and
  *    values not logged yet this period; kpi_reviews: each KPI's value now beside the review's record, and who has had no review;
@@ -77,8 +77,8 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   assert.deepEqual([r.period.from, r.period.to], ['2026-04-03', '2026-07-01']);
   assert.match(r.notSeenMeans, /from 2026-06-02 to 2026-07-01/);
   const ana = row(r, 'Ana Cruz');
-  // Ana ran one completed one-on-one in the period (Zed, 5 May; 1 Jun is still in progress). Caseload: Yara and Zed.
-  assert.deepEqual([ana.oneOnOnesRun, ana.dreamersSeenNames, ana.caseloadNow, ana.activeOnCaseloadNow], [1, ['Zed Alphason'], 2, 2]);
+  // Ana ran one completed one-on-one in the period (Zed, 5 May; 1 Jun is still in progress). Her dreamers: Yara and Zed.
+  assert.deepEqual([ana.oneOnOnesRun, ana.dreamersSeenNames, ana.dreamersCoachedNow, ana.activeAmongTheirDreamersNow], [1, ['Zed Alphason'], 2, 2]);
   // Yara's last one-on-one was 1 Jun at 22:00 (with Ben): exactly 30 days ago, the day before the window, whatever the
   // time of day (a rolling 30 × 24 hours would have counted it as seen). Zed: 5 May, 57 days ago.
   assert.deepEqual(ana.activeNotSeenInDays, { days: 30, count: 2, people: [
@@ -89,17 +89,17 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   // Group sessions: "Finish line" (1 May: 3 let in, ratings 9, 7, 8) has ended; "Live one" is live and not counted.
   assert.deepEqual([ana.groupSessionsFacilitated, ana.groupAttendees, ana.averageAttendancePerGroupSession, ana.groupWrapUpRatings, ana.averageGroupWrapUpRating], [1, 3, 3, 3, 8]);
   assert.deepEqual(ana.groupSessionsLiveNow, [{ group: 'Dream Accelerator: Fixture cohort', title: 'Live one', startedOn: '2026-07-01', letInSoFar: 0 }]);
-  // Ben ran two: Yara (Ana's caseload) and Wilhelmina. Vee is paused: on the caseload, not active.
+  // Ben ran two: Yara (Ana's dreamers) and Wilhelmina. Vee is paused: assigned to the coach, not active.
   const ben = row(r, 'Ben Diaz');
-  assert.deepEqual([ben.oneOnOnesRun, ben.dreamersSeenNames, ben.dreamersSeenNotOnCaseloadNow, ben.seenNotOnCaseloadNow], [2, ['Wilhelmina Deltoro', 'Yara Betancourt'], 1, [{ name: 'Yara Betancourt', currentCoach: 'Ana Cruz' }]]);
-  assert.deepEqual([ben.caseloadNow, ben.activeOnCaseloadNow, ben.notActiveOnCaseload, ben.activeNotSeenInDays.count], [2, 1, [{ name: 'Vee Epsilonas', status: 'paused', lastSessionOn: null, noOneOnOneInThoseDays: true }], 0]);
+  assert.deepEqual([ben.oneOnOnesRun, ben.dreamersSeenNames, ben.dreamersSeenNotCoachedByThemNow, ben.seenNotCoachedByThemNow], [2, ['Wilhelmina Deltoro', 'Yara Betancourt'], 1, [{ name: 'Yara Betancourt', currentCoach: 'Ana Cruz' }]]);
+  assert.deepEqual([ben.dreamersCoachedNow, ben.activeAmongTheirDreamersNow, ben.notActiveAmongTheirDreamers, ben.activeNotSeenInDays.count], [2, 1, [{ name: 'Vee Epsilonas', status: 'paused', lastSessionOn: null, noOneOnOneInThoseDays: true }], 0]);
   // Dana is the Director and coaches Xan, who has never had a one-on-one.
   const dana = row(r, 'Dana Fixture');
-  assert.deepEqual([dana.role, dana.caseloadNow, dana.activeNotSeenInDays.people], ['Director', 1, [{ name: 'Xan Gammage', lastSessionOn: null, daysSince: null, answeredASurveySince: { on: '2026-02-03', survey: 'Fixture: before' } }]]); // round 12: his last named survey answer (no one-on-one ever)
+  assert.deepEqual([dana.role, dana.dreamersCoachedNow, dana.activeNotSeenInDays.people], ['Director', 1, [{ name: 'Xan Gammage', lastSessionOn: null, daysSince: null, answeredASurveySince: { on: '2026-02-03', survey: 'Fixture: before' } }]]); // round 12: his last named survey answer (no one-on-one ever)
   assert.match(r.coachChanges, /Ben Diaz saw Yara Betancourt \(coached by Ana Cruz now\)/);
   const caveats = out.display!.caveats.join(' | ');
   assert.match(caveats, /Dana Fixture is the Director, not a staff coach, and also coaches 1 dreamer\./);
-  assert.match(caveats, /Ben Diaz has 2 on their caseload, 1 active \(Vee Epsilonas is paused\)/);
+  assert.match(caveats, /Ben Diaz coaches 2, 1 active \(Vee Epsilonas is paused\)/);
   assert.match(caveats, /live now are not counted as run.*“Live one” \(Ana Cruz, started 1 Jul 2026, 0 people let in so far\)/);
   assert.match(caveats, /exactly 30 days ago \(1 Jun 2026\), just outside the window: Yara Betancourt/);
   assert.match(out.display!.method.people, /from 2 Jun 2026 to 1 Jul 2026 \(30 calendar days, today included\)/);
@@ -117,7 +117,7 @@ test('coach activity: calendar-day "not seen", paused dreamers, coach changes by
   // A period with no coach change says so plainly (Ana ran Zed's 5 May session; nobody else ran any).
   const quiet = m(run(ctx, 'coach_activity', { from: '2026-04-01', to: '2026-05-31' }));
   assert.match(quiet.coachChanges, /^One-on-ones only: in this period \(1 Apr 2026 to 31 May 2026\) every dreamer had their one-on-ones with the coach they have now/);
-  assert.ok(quiet.coaches.every((c: any) => c.dreamersSeenNotOnCaseloadNow === 0));
+  assert.ok(quiet.coaches.every((c: any) => c.dreamersSeenNotCoachedByThemNow === 0));
 });
 
 test('KPI overview: the pages’ own trend beside the change since the first value, and values not logged this period', () => {
@@ -195,10 +195,10 @@ test('groups: who came and which members were not there; every rating; choice po
   assert.ok(r.sessions.some((s: any) => s.sessionId === live && s.status === 'live'));
 });
 
-test('team workload says each person’s caseload, and the words for the next seven days', () => {
+test('team workload says how many dreamers each person coaches, and the words for the next seven days', () => {
   const w = m(run(ctx, 'team_workload', {}));
   // Ana: Zed and Yara. Ben: Wilhelmina and Vee. Dana: Xan.
-  assert.deepEqual(w.people.filter((p: any) => p.personId != null).map((p: any) => [p.name, p.caseloadNow]), [['Ana Cruz', 2], ['Ben Diaz', 2], ['Dana Fixture', 1]]);
+  assert.deepEqual(w.people.filter((p: any) => p.personId != null).map((p: any) => [p.name, p.dreamersCoachedNow]), [['Ana Cruz', 2], ['Ben Diaz', 2], ['Dana Fixture', 1]]);
   assert.deepEqual([w.next7Days.from, w.next7Days.to], ['2026-07-01', '2026-07-07']);
   assert.match(w.next7Days.words, /not “this week”/);
 });
@@ -260,7 +260,7 @@ test('one person’s own path: person_measure_history and cohort.dreamer_id', ()
 });
 
 test('the answer check knows the catalog’s own counts (not its ids), and the prompt asks for the right words', () => {
-  assert.deepEqual(catalogFigures({ surveys: [{ id: 11, responses: 9, questions: [{ id: 4 }] }], team: [{ id: 19, caseload: 3 }], people: [{ dreamerId: 21 }] }), [9, 3]);
+  assert.deepEqual(catalogFigures({ surveys: [{ id: 11, responses: 9, questions: [{ id: 4 }] }], team: [{ id: 19, dreamerCount: 3 }], people: [{ dreamerId: 21 }] }), [9, 3]);
   assert.deepEqual(unsupportedNumbers('9 of the 11 people answered; 21 did not.', 'q', ['{}'], [9]), [11, 21]);
   for (const words of [/never call a target "due"/, /Never assume anyone's gender/, /"in the next 7 days"/, /Before you say the data cannot show something/, /person_measure_history/, /eachPersonsOwnChange/, /Groups of five or fewer people are all small/, /when the Director appears as a coach, say they are the Director/, /value and status now \("now"\)/, /membersNotThere/, /Name every KPI that is off target/]) {
     assert.match(SYSTEM_PROMPT, words);

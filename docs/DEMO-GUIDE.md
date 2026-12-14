@@ -13,7 +13,7 @@ to fill the form.
 | Who | Account | Why they're interesting |
 |---|---|---|
 | Jordan Ellis — Director | director@dreamcoach.demo | Oversees 3 coaches and 11 dreamers; personally coaches Sam Whitaker |
-| Maya Thompson — Coach | maya@dreamcoach.demo | Largest caseload (5): Alicia, Marcus, Tamsin, Owen, Lena |
+| Maya Thompson — Coach | maya@dreamcoach.demo | Coaches the most dreamers (5): Alicia, Marcus, Tamsin, Owen, Lena |
 | Daniel Okafor — Coach | daniel@dreamcoach.demo | 3 dreamers incl. Victor (dropped: left the company) and Darnell |
 | Priya Raman — Coach | priya@dreamcoach.demo | 2 dreamers: Grace, Theo |
 | Alicia Moreno — Dreamer | alicia@dreamcoach.demo | Highly engaged: weekly self check-ins, journal, private entries |
@@ -78,7 +78,7 @@ to fill the form.
 
 ## Tour 2 — the coach (sign in as Maya)
 
-1. **My dreamers** — the caseload at a glance: last session, last self activity,
+1. **My dreamers** — your dreamers at a glance: last session, last self activity,
    CARE average with the four values, dream progress, active actions.
 2. Open **Alicia Moreno** — Overview (dreams, the wheel for her latest session against the one before, latest
    ratings, facts about engagement, recent shared activity), **Sessions** (the
@@ -109,13 +109,13 @@ to fill the form.
    the team, month-by-month trends, and the coaches table. Read the caveat: these
    are context, not rankings; *How these are calculated* spells out each metric —
    sessions are credited to the coach who ran them, every other per-coach figure
-   describes their current caseload.
-2. Click a coach → caseload and trends for that coach. Click a dreamer → the same
+   describes the dreamers assigned to them now.
+2. Click a coach → their dreamers and trends for that coach. Click a dreamer → the same
    dreamer view the coach has.
 3. **All dreamers** — search, filter by coach or status, sort; reassign a dreamer to
    another coach (their past sessions stay credited to whoever ran them) or mark
    them paused from the row menu, and watch the coach pages and metrics follow.
-4. **My coaching** — Jordan's own caseload (Sam Whitaker) with the same live
+4. **My coaching** — the dreamers Jordan coaches (Sam Whitaker) with the same live
    workspace coaches use.
 
 ## Tour 4 — a group session (two browser windows)
@@ -276,13 +276,15 @@ This exact journey runs automatically in `npm run test:e2e`.
 
 Sign in as `alicia@dreamcoach.demo` and open **Dream Journal** (phone: **Dreams**).
 
-1. The list holds every dream she keeps, grouped by timeframe. **Add a dream** never replaces one: add
-   "Walk the Camino", choose **Pick a month**, and it appears as a new card.
+1. The list holds every dream she keeps, grouped by timeframe and shortest term first: **During the program**
+   ("Read twelve books during the program") leads and **Someday** comes last, as in every list of dreams.
+   **Add a dream** never replaces one: add "Walk the Camino", fill in **Describe the experience of living this
+   dream**, choose **Pick a month**, and it appears as a new card.
 2. **Sort by** Progress, **Group by** Status, then filter **Status → On hold**: the list changes at once, and
    the choice is still there after a reload (remembered on this device). On a phone the filters sit behind
    the **Filters** button.
-3. **Focus dreams (4/6)** shows which dreams she works on with her coach; these are the dream rows of a
-   coaching session.
+3. **Focus dreams (4/4)** shows which dreams she works on with her coach (four at most); these are the dream
+   rows of a coaching session, shortest term first.
 4. Press **Show private**: one more dream appears with an **Only me** chip ("Start my own events
    business"). Her coach and the Director never see it or anything in it. **More → Share with my coach**
    brings it into their view; **More → Make Only me** takes any dream out again.
@@ -290,7 +292,8 @@ Sign in as `alicia@dreamcoach.demo` and open **Dream Journal** (phone: **Dreams*
    milestone dated last week, then use the Milestones filter.
 6. **More → I'm living this dream** marks a dream as lived (a 100% update with a date).
 7. As `maya@dreamcoach.demo`, open Alicia → **Dreams**: the same list without the Only-me dream. Add a
-   dream together, **Put in focus**, and it becomes a row in the session grid.
+   dream together, take one out of focus in **Choose focus dreams** to make room, **Put in focus**, and it
+   becomes a row in the session grid.
 
 A database that already held demo data before the Dream Journal shows only the four focus dreams until the
 demo data is reset.

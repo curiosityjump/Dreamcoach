@@ -797,9 +797,11 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
   const picked = all.filter(inRange);
   const shown = picked.slice(0, MAX_DREAM_ROWS);
   const outsideRange = ranged ? all.filter((x) => !inRange(x)) : [];
-  // "Within a year" first: of the dreams with no month, those are the ones that could fall in a month window.
-  const noMonth = outsideRange.filter((x) => !x.t.targetMonth).sort((a, b) => Number(b.d.horizon === 'within_year') - Number(a.d.horizon === 'within_year'));
-  const withinYear = noMonth.filter((x) => x.d.horizon === 'within_year');
+  // "During the program" and "Within a year" first: of the dreams with no month, those are the ones that could fall
+  // in a month window.
+  const near = (x: { d: { horizon: string | null } }) => x.d.horizon === 'during_program' || x.d.horizon === 'within_year';
+  const noMonth = outsideRange.filter((x) => !x.t.targetMonth).sort((a, b) => Number(near(b)) - Number(near(a)));
+  const withinYear = noMonth.filter(near);
   // A paused dreamer is said beside their name, as the Dreamers page shows it ("active" in a row is the dream's status).
   const statusStmt = ctx.db.prepare('SELECT status FROM dreamers WHERE id = ?');
   const dreamerStatus = new Map(cohort.people.map((p) => [p.dreamerId, (statusStmt.get(p.dreamerId) as { status: string } | undefined)?.status ?? 'active']));
@@ -815,7 +817,7 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
     ...(!cohort.people.length ? ['Nobody matches these filters.'] : []),
     ...(ranged && !picked.length && cohort.people.length ? [`No shared dream has a ${rangeWords}.`] : []),
     ...(ranged && noMonth.length ? [`${plural(noMonth.length, 'dream')} ${noMonth.length === 1 ? 'has' : 'have'} no target month (a rough timeframe or “Someday”), so ${noMonth.length === 1 ? 'it cannot be placed' : 'they cannot be placed'} in these months: ${noMonth.slice(0, 20).map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.t.timeframe})`).join('; ')}${noMonth.length > 20 ? '; …' : ''}.`] : []),
-    ...(ranged && withinYear.length ? [`Dreams with the timeframe “Within a year” and no month chosen could fall in these months or not; the data cannot place them: ${withinYear.slice(0, 20).map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.d.status === 'achieved' ? 'achieved' : x.d.progress != null ? `${x.d.progress}%` : 'no progress shared'})`).join('; ')}.`] : []),
+    ...(ranged && withinYear.length ? [`Dreams with the timeframe “During the program” (before the dreamer’s program ends) or “Within a year” and no month chosen could fall in these months or not; the data cannot place them: ${withinYear.slice(0, 20).map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.t.timeframe}; ${x.d.status === 'achieved' ? 'achieved' : x.d.progress != null ? `${x.d.progress}%` : 'no progress shared'})`).join('; ')}.`] : []),
     ...(notActive.length ? [`Not active as dreamers now: ${notActive.map((p) => `${p.name} (${dreamerStatus.get(p.dreamerId)})`).join(', ')}. A dream’s status (active, achieved, on hold) is the dream’s, not the person’s.`] : []),
     ...(passed.length ? [`Target month passed (a hope the dreamer set, not a deadline: never call it overdue or late): ${passed.map((x) => `${x.p.name}’s “${clean(x.d.title)}” (${x.t.target})`).join('; ')}.`] : []),
     ...(peopleWithNone.length ? [`No shared dream${args.focusOnly ? ' worked on with their coach' : ''}: ${peopleWithNone.map((p) => p.name).join(', ')}.`] : []),
@@ -835,7 +837,7 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
         timeline: x.t,
       })),
       ...(peopleWithNone.length ? { peopleWithNoSharedDream: peopleWithNone.map((p) => p.name) } : {}),
-      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached. lifeArea is the life area the dreamer chose for the dream (Work & career, Learning & growth…): when you group dreams yourself (“job dreams”), say how you chose them (by lifeArea, or by what the titles say) and which dreams that leaves in or out. When you group them by lifeArea, every dream in that area is in dreamsByLifeArea: list each one, or give the count and name the ones you leave out and why; never split one life area across two headings.',
+      words: 'Give each dream with its dreamer, target month (or timeframe) and latest progress with its date. dreamStatus is the dream’s status, not the person’s: say “still in progress” for an active dream, and name a dreamer who is paused (dreamerStatus) beside their name. Dreams with “During the program” (before the dreamer’s program ends) or “Within a year” and no month cannot be placed in a month range: mention them when they might fall in it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null. Never predict whether a dream will be reached. lifeArea is the life area the dreamer chose for the dream (Work & career, Learning & growth…): when you group dreams yourself (“job dreams”), say how you chose them (by lifeArea, or by what the titles say) and which dreams that leaves in or out. When you group them by lifeArea, every dream in that area is in dreamsByLifeArea: list each one, or give the count and name the ones you leave out and why; never split one life area across two headings.',
       dreamsByLifeArea: [...new Set(shown.map((x) => (x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'none chosen')))].map((area) => {
         const inArea = shown.filter((x) => (x.d.lifeArea ? AREA_META[x.d.lifeArea].label : 'none chosen') === area);
         return { lifeArea: area, dreams: inArea.length, list: inArea.map((x) => `${x.p.name}: ${clean(x.d.title)} (${x.d.status}${x.d.progress != null ? `, ${x.d.progress}%` : ''})`) };
@@ -851,7 +853,7 @@ export function dreamTimelines(ctx: Ctx, args: DreamTimelinesArgs): ToolOutput {
         filters: [...cohort.filters, ...(args.focusOnly ? ['Focus dreams only'] : []), ...(ranged ? [`Only dreams with a ${rangeWords}`] : [])],
         people: `${plural(new Set(picked.map((x) => x.p.dreamerId)).size, 'person', 'people')} with a dream listed, of ${cohort.people.length} in this group.`,
         dates: `Target months as set on the dream pages; “passed” is against this month (${monthWords(today.slice(0, 7))}).`,
-        notes: ['A rough timeframe (“Within a year”, “1–3 years”) has no month, so it is not placed in a month range.'],
+        notes: ['A rough timeframe (“During the program”, “Within a year”, “1–3 years”) has no month, so it is not placed in a month range.'],
       },
       caveats,
     },

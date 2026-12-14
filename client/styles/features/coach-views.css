@@ -26,7 +26,7 @@
    Coach dashboard
    ========================================================================== */
 .cv-stats { margin-bottom: 20px; }
-/* A tile that narrows the caseload is a button: same look, plus a line saying what a tap does. */
+/* A tile that narrows the list of dreamers is a button: same look, plus a line saying what a tap does. */
 .cv-stat-btn { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
 .cv-stat-btn > span { display: block; }
 .cv-stat-btn:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
@@ -53,15 +53,15 @@
 .cv-attn-none { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 0.875rem; color: var(--ink-2); }
 .cv-attn-none svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--success); }
 
-.cv-caseload .card-head { align-items: center; }
-.cv-caseload .card-head-actions { gap: 8px 12px; }
+.cv-dreamers .card-head { align-items: center; }
+.cv-dreamers .card-head-actions { gap: 8px 12px; }
 .cv-sort { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
 .cv-sort select { width: auto; min-width: 0; min-height: 34px; padding: 4px 28px 4px 10px; font-size: 0.8125rem; }
 .cv-view-toggle { display: none; }
 .cv-focus-note { margin-bottom: 12px; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-hover); font-size: 0.875rem; }
 .cv-care-key { margin: 12px 0 0; }
 @media (max-width: 640px) {
-  .cv-caseload .card-head-actions { flex: 1 1 100%; }
+  .cv-dreamers .card-head-actions { flex: 1 1 100%; }
   .cv-sort { flex: 1 1 200px; }
   .cv-sort select { flex: 1; }
 }

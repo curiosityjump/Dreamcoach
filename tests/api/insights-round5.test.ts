@@ -36,13 +36,13 @@ const m = (r: { forModel: unknown }) => r.forModel as any;
 
 /**
  * Added to the base fixture (Ana Cruz coaches Zed, Yara, Xan; Ben Diaz coaches Wilhelmina, Vee; Dana is the Director).
- *  - Three dreamers on Ben's caseload with self-rated CARE (all four areas at one moment each):
+ *  - Three dreamers coached by Ben with self-rated CARE (all four areas at one moment each):
  *    Pia Quarter 5, 6, 6, 6 = 5.75 (1 Mar) → 8, 8, 8, 8 = 8.00 (1 Jun): +2.25;
  *    Quin Paused 6, 6, 6, 5 = 5.75 (1 Mar) → 7, 7, 6, 7 = 6.75 (1 Jun): +1.00; Quin is paused, last one-on-one (Ben) 20 May;
  *    Rory Whole 6, 6, 6, 6 = 6.00 (1 Mar) → 7, 7, 7, 7 = 7.00 (1 Jun): +1.00.
  *    Ben's three: start 17.5 / 3 = 5.833 (5.83), end 21.75 / 3 = 7.25, change 7.25 − 5.83 = +1.42 (two decimals: at one,
  *    5.8 → 7.3 is +1.5 but the change rounds to +1.4). Without Quin (paused): start 5.875 (5.88), end 7.50, +1.63 (the exact mean change 1.625, rounded once).
- *    Ana's caseload has one person with CARE (Zed: 6.00 on 5 Mar, 8.00 on 5 May): +2.00, the highest, from one person.
+ *    Ana's dreamers has one person with CARE (Zed: 6.00 on 5 Mar, 8.00 on 5 May): +2.00, the highest, from one person.
  *  - Wilhelmina (Ben's dreamer) was let in to the group's "Finish line" (1 May, facilitated by Ana), with no rating.
  *  - A live session of the group started 1 Jul 18:00 with nobody let in.
  *  - Vee was also sent "Fixture: before" and did not answer: she missed 2 of 2; Southside fell short on both surveys.
@@ -103,7 +103,7 @@ test('coach_activity: a paused person is checked against the same line, with the
   const ben = m(out).coaches.find((c: any) => c.name === 'Ben Diaz');
   // 1 Jul 2026 back 35 calendar days, today included: 28 May to 1 Jul. Quin's last one-on-one, 20 May, is 42 days ago.
   assert.deepEqual(ben.notActiveAndOverTheLine, [{ name: 'Quin Paused', status: 'paused', lastOneOnOneOn: '2026-05-20', daysSince: 42 }]);
-  assert.deepEqual(ben.notActiveOnCaseload.find((n: any) => n.name === 'Quin Paused'), { name: 'Quin Paused', status: 'paused', lastSessionOn: '2026-05-20', daysSince: 42, noOneOnOneInThoseDays: true });
+  assert.deepEqual(ben.notActiveAmongTheirDreamers.find((n: any) => n.name === 'Quin Paused'), { name: 'Quin Paused', status: 'paused', lastSessionOn: '2026-05-20', daysSince: 42, noOneOnOneInThoseDays: true });
   assert.match(out.display!.caveats.join(' | '), /Quin Paused’s last one-on-one was 20 May 2026, 42 days ago, over the 35-day line/);
   // What "more than N days" means on the line, and that everyone on each side is named.
   assert.match(m(out).notSeenMeans, /a one-on-one exactly 35 days ago \(2026-05-27\) is outside these days.*on the line, not over it/);
@@ -114,14 +114,14 @@ test('coach_activity: other coaches’ dreamers in group sessions are said apart
   const out = run(ctx, 'coach_activity', { from: '2026-04-15', to: '2026-05-31' });
   const ana = m(out).coaches.find((c: any) => c.name === 'Ana Cruz');
   // "Finish line" (1 May): Zed, Yara and Xan are Ana's; Wilhelmina is Ben's.
-  assert.deepEqual(ana.groupAttendeesNotOnCaseload, [{ group: 'Dream Accelerator: Fixture cohort', session: 'Finish line', on: '2026-05-01', letIn: 4, attendance: '4 of 5 members (Ben Diaz not there)', dreamers: [{ name: 'Wilhelmina Deltoro', coachNow: 'Ben Diaz' }] }]);
-  assert.equal(m(out).coaches.find((c: any) => c.name === 'Ben Diaz').groupAttendeesNotOnCaseload, undefined);
+  assert.deepEqual(ana.groupAttendeesNotCoachedByThem, [{ group: 'Dream Accelerator: Fixture cohort', session: 'Finish line', on: '2026-05-01', letIn: 4, attendance: '4 of 5 members (Ben Diaz not there)', dreamers: [{ name: 'Wilhelmina Deltoro', coachNow: 'Ben Diaz' }] }]);
+  assert.equal(m(out).coaches.find((c: any) => c.name === 'Ben Diaz').groupAttendeesNotCoachedByThem, undefined);
   // One-on-ones in the period (Zed 5 May with Ana, Quin 20 May with Ben) were all with the coach they have now, and the
   // sentence says it is about one-on-ones only, not a blanket "every dreamer seen".
   assert.match(m(out).coachChanges, /^One-on-ones only: in this period \(15 Apr 2026 to 31 May 2026\) every dreamer had their one-on-ones with the coach they have now: none of the 2 one-on-ones/);
-  // Round 6: the shown words say how many came in all and that only those from other caseloads are named; the
+  // Round 6: the shown words say how many came in all and that only those coached by others are named; the
   // instruction to the model ("not cover; say it separately") is in the model-only notes, not in the shown caveat.
-  assert.equal(m(out).groupSessionsWithOtherCoachesDreamers, 'Group sessions are separate from one-on-ones: in this period Ana Cruz facilitated Dream Accelerator: Fixture cohort, “Finish line” (1 May 2026, 4 of 5 members (Ben Diaz not there)), which included a dreamer from other caseloads: Wilhelmina Deltoro (coached by Ben Diaz). Only the dreamers from other caseloads are named here, not everyone who came.');
+  assert.equal(m(out).groupSessionsWithOtherCoachesDreamers, 'Group sessions are separate from one-on-ones: in this period Ana Cruz facilitated Dream Accelerator: Fixture cohort, “Finish line” (1 May 2026, 4 of 5 members (Ben Diaz not there)), which included a dreamer coached by others: Wilhelmina Deltoro (coached by Ben Diaz). Only the dreamers coached by others are named here, not everyone who came.');
   assert.match(out.display!.caveats.join(' | '), /Group sessions are separate from one-on-ones/);
   assert.doesNotMatch(out.display!.caveats.join(' | '), /say it separately/);
   assert.match(m(out).seeingDreamersOffTheirList, /not cover or a change of coach/);
@@ -205,7 +205,7 @@ test('measure_change: two decimals for every row when one would not add up; leav
   assert.deepEqual([m(active).peopleWithBothValues, m(active).meanChange], [2, 1.63]);
   assert.match(m(active).caveats.join(' '), /Left out because they are not active now: Quin Paused \(paused\)/);
   // Satisfaction stays at one decimal where it adds up (the existing results do not change).
-  // Ana's caseload: Zed 4 → 9, Yara 5 → 5, Xan 6 → 4: 5 → 6, +1.
+  // Ana's dreamers: Zed 4 → 9, Yara 5 → 5, Xan 6 → 4: 5 → 6, +1.
   const sat = m(run(ctx, 'measure_change', { measure: 'satisfaction', cohort: { coach_id: f.coach1 }, period: { kind: 'first_to_last' } }));
   assert.deepEqual([sat.meanAtStart, sat.meanAtEnd, sat.meanChange, sat.precision], [5, 6, 1, undefined]);
   assert.equal(runTool(ctx, 'measure_change', { measure: 'care_average', cohort: { exclude_dreamer_ids: [999_999] }, period: { kind: 'first_to_last' } }).ok, false, 'an unknown id is refused');

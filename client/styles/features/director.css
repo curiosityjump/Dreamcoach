@@ -98,7 +98,7 @@
 .dir-tip-swatch { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .dir-tip-foot { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.18); opacity: 0.85; }
 
-/* ---------- Tables (coaches, dreamers, caseload) ---------- */
+/* ---------- Tables (coaches, dreamers, a coach's dreamers) ---------- */
 .dir-table-card { overflow: hidden; }
 /* Positioned so visually hidden header text stays inside the scroller instead of widening the page. */
 .dir-table-wrap { overflow-x: auto; position: relative; }
@@ -279,7 +279,7 @@
 /* Room for a role and tenure on two lines; the Change header's second line wraps rather than widening its column. */
 .dir-dreamers-table td:first-child { min-width: 200px; }
 .dir-dreamers-table th.num .dir-th-label { max-width: 8em; }
-.dir-dreamers-table .dir-dreams, .dir-caseload-table .dir-dreams { min-width: 112px; }
+.dir-dreamers-table .dir-dreams, .dir-coach-dreamers-table .dir-dreams { min-width: 112px; }
 .dir-dreamers-table .dir-care-avg { font-size: 1.125rem; }
 .dir-sticky-col { width: 48px; }
 /* Just above the cards breakpoint a table can be a little wider than its card. Rather than slide a

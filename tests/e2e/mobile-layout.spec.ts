@@ -274,12 +274,12 @@ test('dreamer on a phone: every page fits, the bar marks where you are, and the 
   await fresh.context().close();
 });
 
-test('coach on a phone: caseload, a dreamer, the session workspace, groups, projects and KPIs fit', async ({ browser }) => {
+test('coach on a phone: their dreamers, a dreamer, the session workspace, groups, projects and KPIs fit', async ({ browser }) => {
   test.setTimeout(180_000);
   const page = await signedIn(browser, 'maya');
   const ctx = page.context();
-  const dash = await api<{ caseload: { dreamer: { id: number; name: string } }[] }>(ctx, 'get', '/coach/dashboard');
-  const dreamer = dash.caseload.find((r) => r.dreamer.name.startsWith('Alicia'))!.dreamer.id;
+  const dash = await api<{ dreamers: { dreamer: { id: number; name: string } }[] }>(ctx, 'get', '/coach/dashboard');
+  const dreamer = dash.dreamers.find((r) => r.dreamer.name.startsWith('Alicia'))!.dreamer.id;
   const sessions = await api<{ id: number; status: string }[]>(ctx, 'get', `/dreamers/${dreamer}/sessions`);
   let open = sessions.find((s) => s.status !== 'completed');
   const created = !open;

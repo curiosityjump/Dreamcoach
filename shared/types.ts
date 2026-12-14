@@ -107,7 +107,7 @@ export interface Dream {
   id: number;
   dreamerId: number;
   title: string;
-  /** Why it matters / what it looks like when it is real. */
+  /** "Describe the experience of living this dream": what it looks and feels like when it is real. */
   description: string;
   /** The rough timeframe the dreamer chose, when they did not pick a month. */
   horizon: DreamHorizon | null;
@@ -377,7 +377,7 @@ export interface DreamHistory {
 
 /* ---------- Coach ---------- */
 
-export interface CaseloadEntry {
+export interface DreamerEntry {
   dreamer: DreamerProfile;
   snapshot: Snapshot;
   /** Average of the four latest CARE ratings (visible), or null. */
@@ -390,20 +390,21 @@ export interface CaseloadEntry {
 
 export interface CoachDashboard {
   coach: User;
-  caseload: CaseloadEntry[];
-  /** Orgs the coach's whole caseload spans (for filtering); empty when dreamers have no org. */
+  /** The dreamers assigned to this coach now. */
+  dreamers: DreamerEntry[];
+  /** Orgs the coach's dreamers span (for filtering); empty when dreamers have no org. */
   orgs: (OrgRef & { dreamers: number })[];
   stats: {
-    /** Everyone in the caseload, paused and completed dreamers included. */
+    /** Everyone assigned to the coach, paused and completed dreamers included. */
     dreamers: number;
     activeDreamers: number;
     /** Completed sessions this coach ran (whoever the dreamer is assigned to now). */
     sessionsThisMonth: number;
     sessionsLast30d: number;
-    /** Active dreamers in the caseload with a completed session (by anyone) in the last 45 days. */
+    /** Active dreamers of this coach with a completed session (by anyone) in the last 45 days. */
     dreamersSeenLast45d: number;
     selfCheckInsLast30d: number;
-    /** In-progress sessions with dreamers in the caseload. */
+    /** In-progress sessions with this coach's dreamers. */
     openSessions: number;
   };
 }
@@ -412,7 +413,7 @@ export interface CoachDashboard {
 
 /**
  * One coach's figures (or the whole team's). Session counts are coaching activity, credited to the
- * person who ran each session. Everything else describes the coach's current caseload.
+ * person who ran each session. Everything else describes the dreamers assigned to the coach now.
  */
 export interface CoachSummary {
   coach: User;
@@ -478,14 +479,15 @@ export interface DirectorOverview {
   months: MonthPoint[];
 }
 
-export interface DirectorDreamerRow extends CaseloadEntry {
+export interface DirectorDreamerRow extends DreamerEntry {
   careChange: number | null;
   sessionsCompleted: number;
 }
 
 export interface CoachDetail {
   summary: CoachSummary;
-  caseload: CaseloadEntry[];
+  /** The dreamers assigned to this coach now. */
+  dreamers: DreamerEntry[];
   months: MonthPoint[];
 }
 

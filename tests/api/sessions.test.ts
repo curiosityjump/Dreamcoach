@@ -15,7 +15,7 @@ test('a coach runs a full session and the dreamer sees it; values upsert, not du
   const coach = new Client(s.base);
   await coach.login('daniel@dreamcoach.demo');
   const dash = await coach.get('/coach/dashboard');
-  const entry = dash.body.caseload.find((c: any) => c.dreamer.name === 'Hana Sato');
+  const entry = dash.body.dreamers.find((c: any) => c.dreamer.name === 'Hana Sato');
   const id = entry.dreamer.id;
   const beforeSessions = (await coach.get(`/dreamers/${id}/sessions`)).body.length;
 
@@ -82,7 +82,7 @@ test('a coach runs a full session and the dreamer sees it; values upsert, not du
 test('a session counts the actions chosen in it, and how many of those are now completed', async () => {
   const coach = new Client(s.base);
   await coach.login('priya@dreamcoach.demo');
-  const entry = (await coach.get('/coach/dashboard')).body.caseload.find((c: any) => !c.snapshot.openSession);
+  const entry = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => !c.snapshot.openSession);
   const id = entry.dreamer.id;
   const sid = (await coach.post(`/dreamers/${id}/sessions`, {})).body.id;
   const chosen: any[] = [];
@@ -124,7 +124,7 @@ test('an empty in-progress session can be deleted; a completed one cannot', asyn
   const coach = new Client(s.base);
   await coach.login('priya@dreamcoach.demo');
   const dash = await coach.get('/coach/dashboard');
-  const id = dash.body.caseload[0].dreamer.id;
+  const id = dash.body.dreamers[0].dreamer.id;
   const started = await coach.post(`/dreamers/${id}/sessions`, {});
   assert.equal((await coach.del(`/dreamers/${id}/sessions/${started.body.id}`)).status, 200);
   const sessions = await coach.get(`/dreamers/${id}/sessions`);
@@ -199,7 +199,7 @@ test('staff session payloads keep a fixed cell order: a private note on a sessio
   for (const x of targets) await dreamer.patch(`/dreamers/me/ratings/${ratings.find((e: any) => e.sessionId === x.id).id}`, { note: null });
 });
 
-test('director can run a session for any dreamer; coach cannot for another caseload', async () => {
+test('director can run a session for any dreamer; coach cannot for another coach’s dreamer', async () => {
   const director = new Client(s.base);
   await director.login('director@dreamcoach.demo');
   const rows = await director.get('/director/dreamers');
@@ -250,7 +250,7 @@ test('sharing an older private 100% marks the dream achieved, dated by that entr
 test('a dream achieved in a session is dated with it when the session’s date changes', async () => {
   const coach = new Client(s.base);
   await coach.login('maya@dreamcoach.demo');
-  const marcus = (await coach.get('/coach/dashboard')).body.caseload.find((c: any) => c.dreamer.name === 'Marcus Bell').dreamer.id;
+  const marcus = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => c.dreamer.name === 'Marcus Bell').dreamer.id;
   const dreams = async () => (await coach.get(`/dreamers/${marcus}/dreams`)).body as any[];
   const achieved = (await dreams()).find((d) => d.achievedAt);
   const session = (await coach.get(`/dreamers/${marcus}/sessions`)).body.find((x: any) => x.occurredAt === achieved.achievedAt);
@@ -381,7 +381,7 @@ test('dreamers add, edit and remove their own notes on session-recorded entries;
 test('one open session per dreamer: reopening waits for the open one; completing again keeps the original end', async () => {
   const coach = new Client(s.base);
   await coach.login('daniel@dreamcoach.demo');
-  const id = (await coach.get('/coach/dashboard')).body.caseload.find((c: any) => c.dreamer.name === 'Darnell Price').dreamer.id;
+  const id = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => c.dreamer.name === 'Darnell Price').dreamer.id;
   const last = (await coach.get(`/dreamers/${id}/sessions`)).body.filter((x: any) => x.status === 'completed').slice(-1)[0];
   const open = (await coach.post(`/dreamers/${id}/sessions`, {})).body;
   const refused = await coach.patch(`/dreamers/${id}/sessions/${last.id}`, { status: 'in_progress' });
@@ -405,7 +405,7 @@ test('a session is credited to the coach who completes it', async () => {
   await daniel.login('daniel@dreamcoach.demo');
   const priya = new Client(s.base);
   const priyaUser = (await priya.login('priya@dreamcoach.demo')).user;
-  const hana = (await daniel.get('/coach/dashboard')).body.caseload.find((c: any) => c.dreamer.name === 'Hana Sato').dreamer;
+  const hana = (await daniel.get('/coach/dashboard')).body.dreamers.find((c: any) => c.dreamer.name === 'Hana Sato').dreamer;
   const credit = async (name: string) => (await director.get('/director/overview')).body.coaches.find((c: any) => c.coach.name === name).sessionsTotal;
   const before = { daniel: await credit('Daniel Okafor'), priya: await credit('Priya Raman') };
 

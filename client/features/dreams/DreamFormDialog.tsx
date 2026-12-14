@@ -1,5 +1,5 @@
 /**
- * Add a dream, or edit one: title, why it matters, timeline, life area, focus, and (when the dreamer adds one) who
+ * Add a dream, or edit one: title, the experience of living it, timeline, life area, focus, and (when the dreamer adds one) who
  * can see it. Staff use the same dialog without the sharing choice: a dream they add is always shared.
  */
 import { useState } from 'react';
@@ -57,7 +57,7 @@ export function DreamFormDialog({ dreamerRef, mode, dream, prefill, dreams, onCl
     description: dream?.description ?? prefill?.description ?? '',
     timeline: timelineValueOf({ horizon: dream?.horizon ?? prefill?.horizon ?? null, targetMonth: dream?.targetMonth ?? prefill?.targetMonth ?? null }),
     lifeArea: (dream?.lifeArea ?? prefill?.lifeArea ?? null) as DreamArea | null,
-    isFocus: dream ? dream.isFocus : (prefill?.isFocus ?? (mode === 'dreamer' && focusCount < 4)) && focusCount < MAX_FOCUS_DREAMS,
+    isFocus: dream ? dream.isFocus : (prefill?.isFocus ?? mode === 'dreamer') && focusCount < MAX_FOCUS_DREAMS,
   };
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
@@ -82,7 +82,8 @@ export function DreamFormDialog({ dreamerRef, mode, dream, prefill, dreams, onCl
   const focusFull = focusCount >= MAX_FOCUS_DREAMS && !start.isFocus;
   const focusBlocked = onlyMe ? 'A focus dream is one you work on with your coach, so it needs to be shared.'
     : inactive ? 'Make this dream active again before putting it in focus.'
-    : focusFull ? `${mode === 'dreamer' ? 'You already have' : 'There are already'} ${MAX_FOCUS_DREAMS} focus dreams. Take one out of focus first.` : null;
+    : focusFull ? focusCount > MAX_FOCUS_DREAMS ? `${mode === 'dreamer' ? 'You have' : 'There are'} ${focusCount} focus dreams; up to ${MAX_FOCUS_DREAMS} from now on. Take one out of focus first.`
+      : `${mode === 'dreamer' ? 'You already have' : 'There are already'} ${MAX_FOCUS_DREAMS} focus dreams. Take one out of focus first.` : null;
   const different = editing && dream.progress != null && looksLikeNewDream(dream.title, clean);
 
   const save = async () => {
@@ -129,7 +130,7 @@ export function DreamFormDialog({ dreamerRef, mode, dream, prefill, dreams, onCl
                 </div>
               </div>
             )}
-            <Field label="Why it matters" htmlFor="dd-form-why" hint="What will it look or feel like when it’s real?">
+            <Field label="Describe the experience of living this dream" htmlFor="dd-form-why" hint="Where are you, who is with you, what does a day of it look and feel like?">
               <TextArea id="dd-form-why" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={4000} rows={3} data-testid="dream-form-why" />
             </Field>
             <DreamTimelineField value={timeline} onChange={setTimeline} />

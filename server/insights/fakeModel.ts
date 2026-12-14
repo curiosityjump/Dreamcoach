@@ -107,7 +107,7 @@ function teamPlan(ql: string, cat: Catalog, group: Catalog['groups'][number] | u
   }
   if (/response rate|how many (?:people )?(?:answered|responded)|who answered the survey/.test(ql)) return [callTool('survey_response_rates', {})];
   if (/\bgroups?\b|circle|accelerator/.test(ql) && /attend|sessions held|members|wrap-?up|how (?:are|is) (?:the|our) groups?/.test(ql)) return [callTool('groups_overview', group ? { group_id: group.id } : {})];
-  if (/\bcoach(?:es)?\b/.test(ql) && /\bran\b|\brun\b|\bmost\b|caseload|activity|not seen|haven.t seen|busiest|facilitat|how is|how are/.test(ql) && !/dreamers\b.*\b(?:average|progress|satisf|commitment|care)\b/.test(ql)) {
+  if (/\bcoach(?:es)?\b/.test(ql) && /\bran\b|\brun\b|\bmost\b|how many dreamers|activity|not seen|haven.t seen|busiest|facilitat|how is|how are/.test(ql) && !/dreamers\b.*\b(?:average|progress|satisf|commitment|care)\b/.test(ql)) {
     const coach = who && cat.coaches.some((c) => c.id === who.id) ? who : undefined;
     return [callTool('coach_activity', { ...(coach ? { coach_id: coach.id } : {}), ...(from ? { from } : {}) })];
   }
@@ -120,10 +120,10 @@ function describeTeam(d: any): string | null {
     case 'coach_activity': {
       const cs = d.coaches as any[];
       if (!cs.length) return 'There are no coaches to report on.';
-      if (cs.length === 1) { const c = cs[0]; return `${c.name} ran ${c.oneOnOnesRun} one-on-ones with ${c.dreamersSeen} dreamers between ${d.period.from} and ${d.period.to}, and has ${c.caseloadNow} dreamers on their caseload now.`; }
+      if (cs.length === 1) { const c = cs[0]; return `${c.name} ran ${c.oneOnOnesRun} one-on-ones with ${c.dreamersSeen} dreamers between ${d.period.from} and ${d.period.to}, and has ${c.dreamersCoachedNow} dreamers coached by them now.`; }
       const top = Math.max(...cs.map((c) => c.oneOnOnesRun));
       const most = cs.filter((c) => c.oneOnOnesRun === top).map((c) => c.name);
-      return `Between ${d.period.from} and ${d.period.to}, ${list(most)} ran the most one-on-ones, ${top}, counted by who ran each session rather than by current caseload. ${cs.map((c) => `${c.name} ran ${c.oneOnOnesRun}`).join(', ')}. Caseloads differ, so read this as context for a conversation, not a ranking.`;
+      return `Between ${d.period.from} and ${d.period.to}, ${list(most)} ran the most one-on-ones, ${top}, counted by who ran each session rather than by current coach. ${cs.map((c) => `${c.name} ran ${c.oneOnOnesRun}`).join(', ')}. Coaches have different numbers of dreamers, so read this as context for a conversation, not a ranking.`;
     }
     case 'kpi_overview': return d.kpiCount ? `Of ${d.kpiCount} KPIs, ${d.summary.onTarget} are on target and ${d.summary.offTarget} are off target${d.summary.noTarget ? `; ${d.summary.noTarget} have no target` : ''}${d.summary.noValueYet ? ` and ${d.summary.noValueYet} have no value yet` : ''}. ${d.byPerson.map((p: any) => `${p.person}: ${p.onTarget} of ${p.kpis} on target`).join('; ')}.` : 'No KPIs match that.';
     case 'kpi_reviews': {

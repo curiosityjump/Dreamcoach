@@ -77,7 +77,7 @@ export function DreamMenu({ dream, actions, focusCount, label = 'More' }: { drea
         <button type="button" className="menu-item" onClick={() => void actions.setFocus(dream, !dream.isFocus)} data-testid="dream-menu-focus"><IconStar /> {dream.isFocus ? 'Take out of focus' : 'Put in focus'}</button>
       )}
       {!dream.isPrivate && !inactive && !dream.isFocus && focusCount >= MAX_FOCUS_DREAMS && (
-        <div className="dd-menu-note muted tiny">{MAX_FOCUS_DREAMS} dreams are in focus already. Take one out to put this one in.</div>
+        <div className="dd-menu-note muted tiny">{focusCount > MAX_FOCUS_DREAMS ? `${focusCount} dreams are in focus; up to ${MAX_FOCUS_DREAMS} from now on.` : `${MAX_FOCUS_DREAMS} dreams are in focus already.`} Take one out to put this one in.</div>
       )}
       {mode === 'dreamer' && !achieved && !inactive && (
         <button type="button" className="menu-item" onClick={() => open({ kind: 'living', dream })} data-testid="dream-menu-living"><IconSparkle /> I’m living this dream</button>

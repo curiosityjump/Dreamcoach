@@ -172,13 +172,13 @@ why, and what was traded off.
     - Sessions (total, 30d, monthly trend) are credited to the coach who *ran*
       them — whoever completed the session — so reassigning a dreamer doesn't move
       their history to a new coach.
-      Every other per-coach figure describes the coach's *current* caseload.
+      Every other per-coach figure describes the dreamers assigned to the coach *now*.
     - A session's "N actions chosen · M completed" counts the actions chosen in
       that session and how many of those are now done.
     - "Last self activity" names what it was (check-in or reflection), and the
       column sorts by what it shows. A dreamer's own note on a session value
       counts as a reflection here and in "Engaged", dated when it was written.
-    A visible caveat states caseloads differ and these are not rankings.
+    A visible caveat states that coaches have different numbers of dreamers and these are not rankings.
 
 ## Technical
 
@@ -189,7 +189,7 @@ why, and what was traded off.
 
 19. **Authorization in one place.** `resolveScope` is the only way to reach dreamer
     data; routes cannot forget to check. Unauthorized dreamers return 404, not
-    403, so coaches cannot enumerate other caseloads.
+    403, so coaches cannot enumerate other coaches' dreamers.
 
 20. **Passwords with scrypt; sessions as opaque tokens in httpOnly cookies.** No
     JWTs (nothing to leak in client storage), no third-party auth. Adequate for a
@@ -233,7 +233,7 @@ why, and what was traded off.
     is also a dreamer does not see their own private entries from the Director view.
 
 27. **People belong to orgs through memberships; dreamers barely notice.** A dreamer sees their org
-    name only in the account menu. Coaches get an org filter when their caseload spans more than
+    name only in the account menu. Coaches get an org filter when their dreamers span more than
     one org. Directors filter metrics, dreamers, people and survey results by org.
 
 28. **Invite links carry the org, the views and optionally a coach.** Editing a link changes what the
@@ -314,7 +314,7 @@ why, and what was traded off.
 
 41. **The Dream Journal replaces the four dream slots.** A dreamer keeps an open-ended list of
     dreams and adds one whenever it comes to them; nothing is overwritten to make room. Each dream
-    has a title, why it matters, a timeline (a target month, a rough timeframe, or "Someday"), an
+    has a title, why it matters (since #173 "Describe the experience of living this dream"), a timeline (a target month, a rough timeframe, or "Someday"), an
     optional life area, a status and its own running journal of progress updates, notes and
     milestones. The old slots became rough timeframes (6–12 month and Program dream: within a
     year; 3–5 year dream: 3–5 years; Lifetime dream: 5+ years or lifetime) and no dates were
@@ -419,10 +419,10 @@ why, and what was traded off.
     coach's own session numbers, notes and actions for it out of the coach's record until it is
     shared again (the confirm dialog now says so).
 59. **What staff see with any number of dreams.** The coaching session grid, Present view and the
-    dreamer's Home show the focus dreams (up to six); the staff Dreams tab lists every shared
+    dreamer's Home show the focus dreams (up to six; four since #173); the staff Dreams tab lists every shared
     dream with the same sort, filter and group controls; Director numbers count shared, active
     dreams and never an Only-me one. Imports and exports address focus dreams by number
-    (1 to 6) or any dream by title.
+    (1 to 6; 1 to 4 since #173) or any dream by title.
 60. **Names: "Dream Journal" and "Reflections".** The list of dreams is the Dream Journal
     (`/dreams`; "Dreams" on the phone bar). The older page that lists every reflection and note
     keeps its address (`/journal`) and is called Reflections ("Reflect" on the phone bar), so
@@ -784,16 +784,17 @@ The owner asked: "Can the data ai answer questions about coaches, kpi's etc? I'd
     an id from the other realm does not exist. Every read goes through the same code as the
     Director's own screens (`queries.ts` with `staffScope`, `kpis.ts`, `team.ts`, `groups.ts`,
     `admin.ts`, and `metrics.coachSummary`, the coach page's own figures). The catalog now lists the
-    team (with caseload sizes), KPI owners and direction, the latest 20 reviews and the projects, so
+    team (with number of dreamerss), KPI owners and direction, the latest 20 reviews and the projects, so
     the model can find ids without a look-up. The cap of 8 look-ups (#78) is unchanged: the
     overview tools mean the owner's sample questions take one look-up each (tested).
-108. **"By coach" says which: current caseload, or who ran the session.** A dreamer can move between
+108. **"By coach" says which: current coach, or who ran the session.** A dreamer can move between
     coaches, so "Ana's dreamers" is ambiguous. Measures and counts take `coach_basis`:
-    `caseload` (the default, as before: the coach's dreamers now, every value of theirs) or
+    `assigned` (the default, as before: the coach's dreamers now, every value of theirs; renamed
+    from its older name in #173) or
     `sessions_run` (the dreamers the coach ran completed one-on-ones with, and only the values
     recorded in those sessions). Every result says which in its filters and to the model.
-    `coach_activity` always credits a one-on-one to whoever ran it, and also shows the caseload as it
-    is now, those on it not seen in N days (30 by default), and the dreamers seen who are no longer
+    `coach_activity` always credits a one-on-one to whoever ran it, and also shows the dreamers assigned now,
+    those of them not seen in N days (30 by default), and the dreamers seen who are no longer
     on it. One-on-ones carry no dreamer rating of the coach, so the only rating credited to a coach
     is the group wrap-up rating for sessions they facilitated, and the result says so. Group ratings
     have no one-on-one to come from, so `sessions_run` refuses them and points to `coach_activity`.
@@ -915,7 +916,7 @@ want to be reliant on third party tools."
     be rebuilt as SQL views and kept in step by hand, and one mistake would show a Director something a dreamer
     marked private. They are also extra services to run, secure and update, and they know none of the domain rules
     the analyses already encode (paired change for the same people, a group's start and finish, "by coach" by
-    caseload or by sessions run, calm words for dates). Explore is about 1,400 lines of the project’s own code (styles included) on top
+    current coach or by sessions run, calm words for dates). Explore is about 1,400 lines of the project’s own code (styles included) on top
     of the analyses that already exist.
 118. **No new dependencies.** The owner wants everything to be the project's own code: no new npm packages,
     services or CDN scripts. Explore's sortable table (`client/components/SortableTable.tsx`, sorting in
@@ -1332,3 +1333,43 @@ form tells them "Only <facilitator> and the Director see this") and (B) team tas
      - *What a person reads.* The result cards and Explore say in plain words that these notes and comments are read
        as the writers' own words; the words themselves go only to the AI (`forModel`), which quotes them in its
        answer. The Director reads them in full on the group and task pages, where they sit in context.
+
+## After testing a coaching session: dreams
+
+The owner tested a coaching session and asked for, among other things: four focus dreams, not six; dreams sorted
+from shortest term to longest in every view; "During the program" as a dream timeline; "Describe the experience of
+living this dream" in place of "Why it matters"; and never the word for a coach's list of dreamers that the app
+used to show.
+
+173. **Four focus dreams, shortest term first, "During the program", and plain words for a coach's dreamers.**
+     - *Four focus dreams.* `MAX_FOCUS_DREAMS` is 4 everywhere: the server (409 `focus_full`), the focus dialog, the
+       dream menu and form, the Dream Journal button and the imports and exports (focus dream numbers 1 to 4). A
+       dreamer who had five or six before is never taken out of focus by the app: they keep them, the counts read
+       calmly ("5 in focus; up to 4 from now on. Take one out to add another."; the server says "There are 5 focus
+       dreams; up to 4 from now on. Take one out of focus to add another."), and another can be put in focus only
+       once they have fewer than four. The sessions export has columns for focus dreams 1 to 4 only; a 5th or 6th
+       focus dream kept from before is in "Dream progress history". The demo dreamers have four each.
+     - *"During the program"* is a new rough timeframe (`horizon = 'during_program'`), the shortest: before the
+       dreamer's program ends, with no month. The `dreams.horizon` CHECK gains it through a table rebuild at
+       startup (a `.before-during-program-<time>.bak` copy first, foreign keys off, create / copy / drop / rename
+       in one transaction, row count and links into dreams compared; the Only-me guard triggers are dropped and
+       created again). Every id and value stays as it was. Imports accept "during the program"; Ask the data
+       treats it like "Within a year" when a month range is asked about (it has no month, so it may or may not
+       fall in it). In the demo, each dreamer's program dream ("Read twelve books during the program") uses it.
+     - *Shortest term first, everywhere.* The default order of dreams is the timeline: During the program, within
+       a year, 1–3, 3–5, 5+ years, Someday; within a timeframe the earlier target month first and dreams with no
+       month after, then the order they were added. A target month counts as the timeframe it falls in from this
+       month. The server orders every list this way (`DREAM_ORDER`), so the Dream Journal, the staff Dreams tab,
+       Home, the session grid and "Dreams at a glance", Present, dream pickers, the credits form, exports and
+       Ask the data all read the same order; the client uses `sortByTimeline` where it re-sorts (the focus
+       dialog, Home without focus dreams). Where people can choose another sort (the Dream Journal), they still
+       can; the default is the timeline. *Consequence:* "focus dream 1" in imports and exports is the
+       shortest-term focus dream, as the session grid lists them, and it can change when a dream's timeline does.
+     - *"Describe the experience of living this dream"* is the label of the dream's description (the column stays
+       `description`), on the form, the empty card and dream page, and the dreams import and export headers.
+     - *Plain words for a coach’s dreamers.* The coach dashboard's list is "Your dreamers", a coach's page shows "<Name>’s dreamers",
+       the stat groups are "Dreamers & participation" and "Outcomes for their dreamers", and Ask the data and
+       Explore say "dreamers coached now", "assigned to the coach now", "coached by …", "with a coach". The
+       `coach_basis` value that means "the coach's dreamers now" is `assigned` (it was the old word), the API
+       field of the coach dashboard and a coach's page is `dreamers`, and the demo sign-in list gives
+       `dreamerCount`. No identifier with the old word is kept.

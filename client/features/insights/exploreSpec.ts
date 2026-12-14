@@ -103,7 +103,7 @@ export const ANALYSES: AnalysisSpec[] = [
       { kind: 'measure', key: 'measure', label: 'Measure', required: true },
       { kind: 'choice', key: 'by', label: 'Side by side', required: true, options: [{ value: 'org', label: 'Orgs' }, { value: 'group', label: 'Groups' }, { value: 'coach', label: 'Coaches' }] },
       { kind: 'choice', key: 'mode', label: 'Show', options: [{ value: 'latest', label: 'Latest values' }, { value: 'change_first_to_last', label: 'Change, first to latest' }] },
-      { kind: 'select', key: 'coach_basis', label: 'A coach’s dreamers are', any: 'Those on their caseload now', options: [{ value: 'sessions_run', label: 'Those they ran one-on-ones with' }], when: (i) => i.by === 'coach' },
+      { kind: 'select', key: 'coach_basis', label: 'A coach’s dreamers are', any: 'Those assigned to them now', options: [{ value: 'sessions_run', label: 'Those they ran one-on-ones with' }], when: (i) => i.by === 'coach' },
       { kind: 'check', key: 'active_only', label: 'Only dreamers active now' },
       { kind: 'multi', key: 'exclude_dreamer_ids', label: 'Leave out', options: people, max: 20 },
       { kind: 'date', key: 'joined_on_or_after', label: 'Joined on or after' },
@@ -130,7 +130,7 @@ export const ANALYSES: AnalysisSpec[] = [
   },
   {
     tool: 'coach_activity', topic: 'Coaching', name: 'What each coach did',
-    about: 'One-on-ones run, dreamers seen, caseload, who has not been seen lately, and group sessions.',
+    about: 'One-on-ones run, dreamers seen, dreamers coached now, who has not been seen lately, and group sessions.',
     defaults: {},
     fields: [
       { kind: 'select', key: 'coach_id', label: 'Coach', options: team, numeric: true, any: 'Every coach' },
@@ -237,7 +237,7 @@ export const ANALYSES: AnalysisSpec[] = [
     fields: [
       { kind: 'select', key: 'who', label: 'Who', any: 'Everyone with a program record', options: [{ value: 'credits_on', label: 'Credits on' }, { value: 'credits_off', label: 'Credits turned off' }, { value: 'never_on', label: 'Never in Dream Credits' }, { value: 'dropped', label: 'Dropped' }] },
       { kind: 'select', key: 'dreamer_id', label: 'One dreamer', options: people, numeric: true, any: 'Everyone', hint: 'One person shows every month with why it did or did not earn.' },
-      { kind: 'select', key: 'coach_id', label: 'One coach’s caseload', options: coaches, numeric: true, any: 'Every coach' },
+      { kind: 'select', key: 'coach_id', label: 'One coach’s dreamers', options: coaches, numeric: true, any: 'Every coach' },
     ],
   },
   {

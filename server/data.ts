@@ -48,6 +48,8 @@ function dreamerScope(v: Viewer, f: ExportFilters, dateCol: string | null): { sq
 }
 const col = (key: string, label: string): DataColumn => ({ key, label });
 const FOCUS_NUMBERS = Array.from({ length: MAX_FOCUS_DREAMS }, (_, i) => i + 1);
+/** A dreamer who already has the most focus dreams (or more, from before the limit was 4). */
+const FOCUS_FULL = (n: number) => (n > MAX_FOCUS_DREAMS ? `This dreamer has ${n} focus dreams; up to ${MAX_FOCUS_DREAMS} from now on.` : `This dreamer already has ${MAX_FOCUS_DREAMS} focus dreams.`);
 /** A dreamer's focus dreams in canonical order: "focus dream 1" is the first. Focus dreams are always shared. */
 function focusDreamIds(db: DB, dreamerId: number): number[] {
   return (db.prepare(`SELECT id FROM dreams WHERE dreamer_id = ? AND is_focus = 1 AND is_private = 0 ORDER BY ${DREAM_ORDER()}`).all(dreamerId) as { id: number }[]).map((r) => r.id);
@@ -79,7 +81,7 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'dreams', label: 'Dreams', description: 'Every shared dream with its timeline, status and current shared progress.', filters: ['org'],
-    columns: [...WHO, col('title', 'Title'), col('description', 'Why it matters'), col('timeline', 'Timeline'), col('target_month', 'Target month'), col('life_area', 'Life area'), col('status', 'Status'), col('focus', 'Focus dream'),
+    columns: [...WHO, col('title', 'Title'), col('description', 'Describe the experience of living this dream'), col('timeline', 'Timeline'), col('target_month', 'Target month'), col('life_area', 'Life area'), col('status', 'Status'), col('focus', 'Focus dream'),
       col('progress', 'Progress %'), col('progress_at', 'Progress updated'), col('achieved_at', 'Living it since'), col('created_at', 'Added')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, null);
@@ -150,12 +152,13 @@ const DATASETS: Dataset[] = [
       const rows = db.prepare(`SELECT x.id, x.dreamer_id AS dreamer_id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, c.name AS coach, x.occurred_at, x.status, x.focus, x.notes
         FROM coaching_sessions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users c ON c.id = x.coach_user_id WHERE ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as (Row & { id: number; dreamer_id: number })[];
       const rat = db.prepare('SELECT category, value FROM ratings WHERE session_id = ? AND is_private = 0');
-      // dream_1 … dream_6 are the dreamer's focus dreams as they stand now; values recorded for a dream that
-      // is no longer in focus are in "Dream progress history".
+      // dream_1 … dream_4 are the dreamer's first four focus dreams as they stand now, in timeline order; values
+      // recorded for any other dream (out of focus, or a 5th or 6th focus dream kept from before the limit was 4)
+      // are in "Dream progress history".
       const prog = db.prepare('SELECT p.dream_id, p.value FROM dream_progress p WHERE p.session_id = ? AND p.is_private = 0');
       const focusOf = new Map<number, number[]>();
       const focus = (dreamerId: number) => {
-        if (!focusOf.has(dreamerId)) focusOf.set(dreamerId, focusDreamIds(db, dreamerId));
+        if (!focusOf.has(dreamerId)) focusOf.set(dreamerId, focusDreamIds(db, dreamerId).slice(0, MAX_FOCUS_DREAMS));
         return focusOf.get(dreamerId)!;
       };
       return rows.map((r) => ({
@@ -287,7 +290,7 @@ function parseTimeframe(text: string): DreamHorizon | 'someday' | undefined {
   const t = plain(text);
   if (t === 'someday') return 'someday';
   const hit = DREAM_HORIZONS.find((h) => h === t || plain(TIMEFRAME_META[h].label) === t) ?? (['5+ years', 'lifetime', '5+ years / lifetime'].includes(t) ? 'years_5_plus' : undefined);
-  if (!hit) throw new Error(`“${text}” is not a timeframe (use within a year, 1–3 years, 3–5 years, 5+ years or someday).`);
+  if (!hit) throw new Error(`“${text}” is not a timeframe (use during the program, within a year, 1–3 years, 3–5 years, 5+ years or someday).`);
   return hit;
 }
 /** A life area by its label or key; undefined when the cell is empty. */
@@ -373,10 +376,10 @@ const IMPORTERS: Importer[] = [
   {
     key: 'dreams', label: 'Dreams', description: 'Add dreams to a dreamer’s Dream Journal, or update ones they already have.',
     columns: [
-      { key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Title', required: true }, { key: 'description', label: 'Why it matters' },
-      { key: 'timeframe', label: 'Timeframe', hint: 'within a year, 1–3 years, 3–5 years, 5+ years or someday' }, { key: 'target_month', label: 'Target month', hint: 'YYYY-MM, instead of a timeframe' },
+      { key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Title', required: true }, { key: 'description', label: 'Describe the experience of living this dream' },
+      { key: 'timeframe', label: 'Timeframe', hint: 'during the program, within a year, 1–3 years, 3–5 years, 5+ years or someday' }, { key: 'target_month', label: 'Target month', hint: 'YYYY-MM, instead of a timeframe' },
       { key: 'life_area', label: 'Life area', hint: DREAM_AREAS.map((a) => AREA_META[a].label).join('; ') }, { key: 'focus', label: 'Focus dream', hint: 'yes or no' },
-      { key: 'slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})`, hint: 'Updates that focus dream. Leave empty to match by title, or to add a new dream.' },
+      { key: 'slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})`, hint: 'Updates that focus dream (numbered shortest term first, as sessions list them). Leave empty to match by title, or to add a new dream.' },
     ],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
@@ -401,7 +404,7 @@ const IMPORTERS: Importer[] = [
         const isFocus = wantFocus === undefined ? existing.is_focus : wantFocus ? 1 : 0;
         if (isFocus && !existing.is_focus) {
           if (existing.status !== 'active') throw new Error('This dream is on hold or let go, so it cannot be a focus dream.');
-          if (focus.length >= MAX_FOCUS_DREAMS) throw new Error(`This dreamer already has ${MAX_FOCUS_DREAMS} focus dreams.`);
+          if (focus.length >= MAX_FOCUS_DREAMS) throw new Error(FOCUS_FULL(focus.length));
         }
         ctx.db.prepare(
           `UPDATE dreams SET title = ?, description = CASE WHEN ? = 1 THEN ? ELSE description END, horizon = CASE WHEN ? = 1 THEN ? ELSE horizon END,
@@ -410,7 +413,7 @@ const IMPORTERS: Importer[] = [
         return slot != null ? `Focus dream ${slot} updated.` : 'Dream updated.';
       }
       const isFocus = slot != null || wantFocus === true;
-      if (isFocus && focus.length >= MAX_FOCUS_DREAMS) throw new Error(`This dreamer already has ${MAX_FOCUS_DREAMS} focus dreams.`);
+      if (isFocus && focus.length >= MAX_FOCUS_DREAMS) throw new Error(FOCUS_FULL(focus.length));
       ctx.db.prepare(
         `INSERT INTO dreams (id, dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM dreams WHERE dreamer_id = ?), ?, ?, ?)`,

@@ -56,19 +56,19 @@ test('role boundaries: dreamer cannot reach staff endpoints or other dreamers', 
   assert.equal((await c.get(`/dreamers/${me.body.dreamer.id}/overview`)).status, 200, 'own numeric id works too');
 });
 
-test('role boundaries: coach only sees own caseload; director sees all', async () => {
+test('role boundaries: coach only sees their own dreamers; director sees all', async () => {
   const coach = new Client(s.base);
   await coach.login('priya@dreamcoach.demo');
   const dash = await coach.get('/coach/dashboard');
   assert.equal(dash.status, 200);
-  const mine = new Set(dash.body.caseload.map((c: any) => c.dreamer.id));
+  const mine = new Set(dash.body.dreamers.map((c: any) => c.dreamer.id));
   assert.equal(mine.size, 2);
   const director = new Client(s.base);
   await director.login('director@dreamcoach.demo');
   const all = await director.get('/director/dreamers');
   assert.equal(all.body.length, 11);
   const notMine = all.body.map((r: any) => r.dreamer.id).find((id: number) => !mine.has(id));
-  assert.equal((await coach.get(`/dreamers/${notMine}/overview`)).status, 404, 'other caseloads look non-existent to a coach');
+  assert.equal((await coach.get(`/dreamers/${notMine}/overview`)).status, 404, 'other coaches’ dreamers look non-existent to a coach');
   assert.equal((await coach.get('/director/overview')).status, 403);
   assert.equal((await director.get(`/dreamers/${notMine}/overview`)).status, 200);
   assert.equal((await director.get('/director/overview')).status, 200);

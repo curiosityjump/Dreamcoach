@@ -1,13 +1,13 @@
 /**
  * "Ask the data", evaluation round 8: KPI counts across several people from one look-up (and a check on the counts an
- * answer states), a status change since a review given as part of the counts, workload with caseloads, a group whose one
+ * answer states), a status change since a review given as part of the counts, workload with how many dreamers each coaches, a group whose one
  * session is live, members who have not joined told apart from people waiting, the plan each session came from and the
  * Director's plan library, "every row is small", people the filters drop who are in no row, recent joiners named with
  * the figure without them, dream target months, and who in a group shared nothing. Every expected figure below is worked
  * out by hand from tests/api/insights-fixture.ts plus the additions in `before`. The clock is fixed at Friday 4 Dec 2026
  * 12:00 UTC.
  *  - kpi_overview owner_ids, and askData's KPI count check (r8q05);
- *  - team_workload caseloads (r8q09);
+ *  - team_workload: how many dreamers each person coaches (r8q09);
  *  - groupInfo / group_session_feedback for a single live session, waiting vs not joined, plans (r8q11, r8q12);
  *  - list_session_plans (r8q12);
  *  - compare_cohorts: filtered-out people in no row, recent joiners with a value (r8q17, r8q22);
@@ -148,16 +148,16 @@ test('the answer check: a KPI count no result states is sent back once, and note
   assert.ok(kept.notes.includes('Check the KPI counts against the tables: the answer says “three are on target”, but the tables give 4 KPIs of 2 people together: 2 on target, 1 off target, 1 with no target. The tables are the record.'), kept.notes.join(' | '));
 });
 
-test('team_workload: each person’s caseload beside their tasks, and what “done in period” counts (r8q09)', () => {
+test('team_workload: how many dreamers each person coaches beside their tasks, and what “done in period” counts (r8q09)', () => {
   const out = run(ctx, 'team_workload', {});
   const r = m(out);
   const row = (name: string) => r.people.find((p: any) => p.name === name);
   // Ana: Zed, Yara, Xan. Ben: Wilhelmina, Vee, Uma. Dana: none. Sol has no coach.
-  assert.deepEqual([row('Ana Cruz').caseloadNow, row('Ben Diaz').caseloadNow, row('Dana Fixture').caseloadNow], [3, 3, 0]);
-  assert.equal(out.display!.table.columns.at(-1), 'Caseload now');
+  assert.deepEqual([row('Ana Cruz').dreamersCoachedNow, row('Ben Diaz').dreamersCoachedNow, row('Dana Fixture').dreamersCoachedNow], [3, 3, 0]);
+  assert.equal(out.display!.table.columns.at(-1), 'Dreamers now');
   assert.deepEqual(out.display!.table.rows.find((x) => x[0] === 'Ben Diaz')!.at(-1), 3);
   assert.equal(out.display!.table.rows.find((x) => x[0] === 'No one assigned')!.at(-1), null);
-  assert.match(r.caseloadNowMeans, /never say caseloads are not shown or not available/);
+  assert.match(r.dreamersCoachedNowMeans, /never say the number of dreamers is not shown or not available/);
   assert.match(r.doneInPeriodMeans, /never that they marked them done themselves/);
   assert.match(r.comparingPeople, /do not answer yes or no/);
 });
@@ -219,7 +219,7 @@ test('compare_cohorts: people the filters drop who are in no row, and a recent j
   assert.ok(cav.includes('Joined in the last 90 days, so their latest value reflects a short time in the programme: Uma Recent (Northside Fixture; joined 3 Oct 2026, 2 on 20 Nov 2026); Northside Fixture without them: 6.5 (4 people). When one value pulls a small row’s average, name the person and this context; the data does not show that it is the reason.'), cav.join(' | '));
   assert.ok(cav.includes('No value yet because they joined recently: Sol Nocoach (joined 3 Dec 2026; no coach yet).'), cav.join(' | '));
 
-  // By coach, joined before 1 Sep: Uma leaves Ben's row; Sol is on no caseload, so in no row, and is named too.
+  // By coach, joined before 1 Sep: Uma leaves Ben's row; Sol is with no coach, so in no row, and is named too.
   const f2 = run(ctx, 'compare_cohorts', { measure: 'satisfaction', by: 'coach', mode: 'change_first_to_last', joined_before: '2026-09-01' });
   assert.deepEqual(m(f2).leftOutByFiltersOutsideEveryRow, [{ name: 'Sol Nocoach', why: 'joined 3 Dec 2026; no coach now' }]);
   assert.ok(f2.display!.caveats.includes('Left out by the filters: from Ben Diaz’s row, Uma Recent (joined 3 Oct 2026); also outside the filters, and in no row anyway: Sol Nocoach (joined 3 Dec 2026; no coach now).'), f2.display!.caveats.join(' | '));
@@ -292,7 +292,7 @@ test('the prompt carries the round 8 rules', () => {
     'kpi_overview with owner_ids',
     'never as a further group beside them',
     'do not answer yes or no and do not confirm the question\'s words',
-    'never say caseloads are not shown',
+    'never say the number of dreamers is not shown',
     'never that they marked them done',
     'never that they are "waiting"',
     'list_session_plans',

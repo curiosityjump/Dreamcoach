@@ -42,8 +42,16 @@ test('add a dream without overwriting any, with a target month; the new card get
   await page.goto('/dreams');
   await expect(page.getByTestId('dream-card').first()).toBeVisible();
   const before = await page.getByTestId('dream-card-link').allTextContents();
+  // Shortest term first by default: the program dream leads, Someday comes last.
+  await expect(page.getByTestId('dream-sort')).toHaveValue('timeline');
+  const headings = await page.getByTestId('dream-group-heading').allTextContents();
+  expect(headings[0]).toMatch(/^During the program/);
+  expect(headings[headings.length - 1]).toMatch(/^Someday/);
+  expect(before[0]).toBe('Read twelve books during the program');
 
   await page.getByTestId('dream-add').click();
+  await expect(page.getByText('Describe the experience of living this dream')).toBeVisible();
+  await expect(page.getByTestId('dream-timeline-during_program')).toBeAttached();
   await page.getByTestId('dream-form-title').fill('Walk the Camino with my sister');
   await page.getByTestId('dream-form-why').fill('Five weeks of walking and talking.');
   await page.getByTestId('dream-timeline-month').check({ force: true });
@@ -230,13 +238,22 @@ test('“I’m living this dream” dated yesterday shows the Living it chip, an
 test('coach: add a dream on the Dreams tab, put it in focus, record a value in the session, take it out of focus', async ({ browser }) => {
   const coach = await signedIn(browser, 'maya');
   const dash = await api(coach.context(), 'get', '/coach/dashboard');
-  const dreamerId = dash.caseload.find((c: any) => !c.dreamer.name.startsWith('Alicia')).dreamer.id as number;
+  const dreamerId = dash.dreamers.find((c: any) => !c.dreamer.name.startsWith('Alicia')).dreamer.id as number;
   await coach.goto(`/dreamers/${dreamerId}/dreams`);
   await coach.getByTestId('dream-add').click();
   await expect(coach.getByTestId('dream-form-private')).toHaveCount(0);
   await coach.getByTestId('dream-form-title').fill('Lead a team of my own');
   await coach.getByTestId('dream-form-save').click();
   const mine = card(coach, 'Lead a team of my own');
+  // Four focus dreams is the most: the dialog says so, and one comes out to make room.
+  await coach.getByTestId('staff-focus-open').click();
+  await expect(coach.getByTestId('focus-count')).toHaveText('4 of 4 in focus. Take one out to add another.');
+  await expect(coach.locator('[data-testid="focus-row"]', { hasText: 'Lead a team of my own' }).getByTestId('focus-check')).toBeDisabled();
+  const madeRoom = coach.locator('[data-testid="focus-row"]').filter({ has: coach.locator('[data-testid="focus-check"]:checked') }).last();
+  const madeRoomId = Number(await madeRoom.getAttribute('data-dream-id'));
+  await madeRoom.getByTestId('focus-check').uncheck();
+  await expect(coach.getByTestId('focus-count')).toHaveText('3 of 4 in focus');
+  await coach.getByTestId('focus-done').click();
   await mine.getByTestId('dream-focus-toggle').click();
   await expect(mine.getByTestId('dream-chip-focus')).toBeVisible();
 
@@ -260,7 +277,8 @@ test('coach: add a dream on the Dreams tab, put it in focus, record a value in t
   await coach.locator('[data-testid="focus-row"]', { hasText: 'Lead a team of my own' }).getByTestId('focus-check').uncheck();
   await coach.getByTestId('focus-done').click();
   await expect(row.getByTestId('grid-not-in-focus')).toBeVisible();
-  // Leave no open session behind for the specs that follow.
+  // Leave no open session behind for the specs that follow, and the focus dreams as they were.
+  await api(coach.context(), 'patch', `/dreamers/${dreamerId}/dreams/${madeRoomId}`, { isFocus: true });
   if (!existing) {
     await api(coach.context(), 'put', `/dreamers/${dreamerId}/sessions/${open.id}/progress`, { dreamId: dream.id, value: null });
     await api(coach.context(), 'delete', `/dreamers/${dreamerId}/sessions/${open.id}`);

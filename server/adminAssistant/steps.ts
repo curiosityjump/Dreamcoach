@@ -51,7 +51,7 @@ export function summarize(s: StoredStep, idx: Idx): string {
     case 'archive_org': return `Archive the org “${s.orgName}” (its invite links stop working).`;
     case 'create_account': return `Create an account for ${s.name} (${s.email}) with the ${list(s.views)} view${plural(s.views)}${s.orgName ? `, in ${s.orgName}` : ', in no org'}${s.coachName ? `, coached by ${s.coachName}` : ''}, with a new random password (password ${idx.password}).`;
     case 'change_views': return `Change ${s.personName}’s views:${s.add.length ? ` add ${list(s.add)}` : ''}${s.add.length && s.remove.length ? ';' : ''}${s.remove.length ? ` remove ${list(s.remove)}` : ''}.`;
-    case 'assign_coach': return s.coachId ? `Make ${s.coachName} the coach of ${s.personName}.` : `Take ${s.personName} off their coach’s caseload (no coach).`;
+    case 'assign_coach': return s.coachId ? `Make ${s.coachName} the coach of ${s.personName}.` : `Take ${s.personName} away from their coach (no coach).`;
     case 'reset_password': return `Set a new random password for ${s.personName} (password ${idx.password}). This signs them out everywhere.`;
     case 'create_invite_link': return `Create an invite link for ${s.orgName} that gives the ${list(s.views)} view${plural(s.views)}${s.label ? `, labelled “${s.label}”` : ''}${s.coachName ? `, with ${s.coachName} as coach` : ''} (invite link ${idx.inviteLink}).`;
     case 'pause_invite_link': return `Pause the invite link “${s.linkName}”.`;

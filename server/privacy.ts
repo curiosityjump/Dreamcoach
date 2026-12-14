@@ -61,7 +61,7 @@ export function resolveScope(req: Request, res: Response, idParam: string): Scop
   const isAssignedCoach = viewer.user.role === 'coach' && row.coach_user_id === viewer.user.id;
   const isDirector = viewer.user.role === 'director';
   if (!isOwner && !isAssignedCoach && !isDirector) {
-    // Same response as a missing dreamer so a coach cannot probe other caseloads.
+    // Same response as a missing dreamer so a coach cannot probe other coaches' dreamers.
     res.status(404).json({ error: 'Dreamer not found.', code: 'not_found' });
     return null;
   }

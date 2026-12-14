@@ -44,7 +44,7 @@ const plainForPerson = (out: { display: any }) => {
  * 1 Mar, 5 on 1 Apr, 7 on 1 May):
  *  - Ana's KPI gets 4 on 4 Nov (own), 5 recorded by Dana in a KPI review of Ana (11 Nov 15:00, completed 16:00), then
  *    6 on 11 Nov 21:00 and 8 on 18 Nov (own).
- *  - "R18 Newcomer" joins Ben's caseload on 3 Oct, first one-on-one (run by Ben) 15 Oct: 12 days. Ben's KPI "Days to
+ *  - "R18 Newcomer" joins as one of Ben's dreamers on 3 Oct, first one-on-one (run by Ben) 15 Oct: 12 days. Ben's KPI "Days to
  *    first session" (monthly, target 7, down, set up 28 Aug): 12 on 1 Sep, 10 on 2 Oct, 9 on 1 Nov, 8 on 29 Nov.
  *  - "R18 project": an open task with Ana dated 10 Dec; unassigned: 17 Dec target, 2 Mar 2027 deadline.
  *  - "R18 circle": Zed a member since 10 Jun; one ended session, 20 Jun, Zed let in. The Fixture cohort's members are
@@ -71,7 +71,7 @@ before(() => {
   entry(f.kpi, 6, at('2026-11-11', '21:00:00'), ana);
   entry(f.kpi, 8, at('2026-11-18'), ana);
 
-  // A newcomer on Ben's caseload, and Ben's "Days to first session".
+  // A newcomer coached by Ben, and Ben's "Days to first session".
   const nu = Number(db.prepare(`INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES ('r18.newcomer@fixture.test', 'x', 'R18 Newcomer', 'dreamer', ?, '["dreamer"]', 0)`).run(at('2026-10-03')).lastInsertRowid);
   ids.newcomer = Number(db.prepare(`INSERT INTO dreamers (user_id, coach_user_id, program_id, status, joined_on, about) VALUES (?, ?, (SELECT program_id FROM dreamers LIMIT 1), 'active', '2026-10-03', '')`).run(nu, ben).lastInsertRowid);
   db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, '', '', ?, ?)`).run(ids.newcomer, ben, at('2026-10-15'), at('2026-10-15', '16:00:00'), at('2026-10-15'), at('2026-10-15'));
@@ -125,7 +125,7 @@ test('r18q05: the app’s first one-on-one is set beside the logged values that 
   const d = plainForPerson(out);
   assert.ok(d.caveats.includes('R18 Newcomer’s first one-on-one, 12 days after joining, is the only one in the app in Oct 2026, a different figure from the value logged after it that may cover that month (9 days on 1 Nov 2026); one person’s figure can neither confirm nor rule out a figure logged for the month, and what a logged value counts is not recorded.'), d.caveats.join(' | '));
   assert.ok(d.caveats.includes('The 10 days logged on 2 Oct 2026 was logged before R18 Newcomer joined on 3 Oct 2026, so it cannot include R18 Newcomer.'), d.caveats.join(' | '));
-  assert.ok(d.caveats.includes('The app’s figures cover only dreamers on Ben Diaz’s caseload now; the logged values are self-logged and are not checked by the app.'));
+  assert.ok(d.caveats.includes('The app’s figures cover only dreamers coached by Ben Diaz now; the logged values are self-logged and are not checked by the app.'));
   assert.match(m(out).firstOneOnOnesInTheApp.words, /give no reason for a difference/);
 
   // Looked up again from 1 Aug (before the KPI was set up on 28 Aug): the same four rows, over wider dates. Only that

@@ -1,5 +1,5 @@
 /**
- * "Ask the data" about the Dream Team: coaches' activity (by who ran the session vs current caseload), KPIs against
+ * "Ask the data" about the Dream Team: coaches' activity (by who ran the session vs current coach), KPIs against
  * target, KPI reviews, team projects (with the viewer's own "today"), groups and survey response rates. Every expected
  * figure below is worked out by hand from the purpose-built additions in buildTeamFixture (see the comments there), on
  * top of tests/api/insights-fixture.ts. Also: realms never mix, ids from the other realm do not exist, private review
@@ -119,30 +119,30 @@ const run = (c: a.Ctx, name: string, input: unknown) => { const r = runTool(c, n
 const coachRow = (out: any, name: string) => out.coaches.find((c: any) => c.name === name);
 const inTz = (offset: number): a.Ctx => ({ db, viewer: { ...real, tzOffsetMin: offset }, now: NOW });
 
-test('coach activity: one-on-ones credited to whoever ran them, the caseload as it is now, groups and actions', () => {
+test('coach activity: one-on-ones credited to whoever ran them, who coaches whom as it is now, groups and actions', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-04-01', to: '2026-06-30' });
   const m = out.forModel as any;
   assert.deepEqual([m.period.from, m.period.to], ['2026-04-01', '2026-06-30']);
   // Ana: 5 May with Zed, 10 Apr with Xan (who has since moved to Ben). 20 Mar and the open 1 Jun session are outside or not done.
   const anaRow = coachRow(m, 'Ana Cruz');
-  assert.deepEqual([anaRow.oneOnOnesRun, anaRow.dreamersSeen, anaRow.dreamersSeenNotOnCaseloadNow, anaRow.caseloadNow, anaRow.activeOnCaseloadNow, anaRow.sessionsInProgressNow], [2, 2, 1, 2, 2, 1]);
+  assert.deepEqual([anaRow.oneOnOnesRun, anaRow.dreamersSeen, anaRow.dreamersSeenNotCoachedByThemNow, anaRow.dreamersCoachedNow, anaRow.activeAmongTheirDreamersNow, anaRow.sessionsInProgressNow], [2, 2, 1, 2, 2, 1]);
   // No one-on-one in the last 30 calendar days (2 Jun to 1 Jul, today included): Zed (5 May, 57 days ago) and Yara (21 Mar, 102 days ago).
   assert.deepEqual(anaRow.activeNotSeenInDays, { days: 30, count: 2, people: [{ name: 'Yara Betancourt', lastSessionOn: '2026-03-21', daysSince: 102, answeredASurveySince: { on: '2026-05-11', survey: 'Fixture: after' } }, { name: 'Zed Alphason', lastSessionOn: '2026-05-05', daysSince: 57, answeredASurveySince: { on: '2026-05-11', survey: 'Fixture: after' } }] }); // round 12: both answered “Fixture: after” on 11 May
   // Ana facilitates the Accelerator: Midpoint (1 Apr, nobody) and Finish line (1 May: 3 people, ratings 9, 7, 8).
   assert.deepEqual([anaRow.groupSessionsFacilitated, anaRow.groupAttendees, anaRow.averageAttendancePerGroupSession, anaRow.groupWrapUpRatings, anaRow.averageGroupWrapUpRating], [2, 3, 1.5, 3, 8]);
   // One shared action chosen in her session with Xan; the private one is never read.
   assert.deepEqual([anaRow.actionsSetInTheirSessions, anaRow.ofThoseCompletedSoFar], [1, 0]);
-  // Ben: Xan on 15 Jun, Wilhelmina on 20 May and 20 Jun. Caseload now: Xan, Wilhelmina, Vee; only Vee unseen.
+  // Ben: Xan on 15 Jun, Wilhelmina on 20 May and 20 Jun. His dreamers now: Xan, Wilhelmina, Vee; only Vee unseen.
   const benRow = coachRow(m, 'Ben Diaz');
-  assert.deepEqual([benRow.oneOnOnesRun, benRow.dreamersSeen, benRow.dreamersSeenNotOnCaseloadNow, benRow.caseloadNow, benRow.activeNotSeenInDays.count, benRow.activeNotSeenInDays.people.map((p: any) => p.name)], [3, 2, 0, 3, 1, ['Vee Epsilonas']]);
-  assert.deepEqual(anaRow.seenNotOnCaseloadNow, [{ name: 'Xan Gammage', currentCoach: 'Ben Diaz' }]);
+  assert.deepEqual([benRow.oneOnOnesRun, benRow.dreamersSeen, benRow.dreamersSeenNotCoachedByThemNow, benRow.dreamersCoachedNow, benRow.activeNotSeenInDays.count, benRow.activeNotSeenInDays.people.map((p: any) => p.name)], [3, 2, 0, 3, 1, ['Vee Epsilonas']]);
+  assert.deepEqual(anaRow.seenNotCoachedByThemNow, [{ name: 'Xan Gammage', currentCoach: 'Ben Diaz' }]);
   assert.deepEqual([benRow.groupSessionsFacilitated, benRow.averageGroupWrapUpRating, benRow.actionsSetInTheirSessions, benRow.ofThoseCompletedSoFar], [0, null, 1, 1]);
   // The coach page's own figures come along, from the same code as the page.
   assert.equal(anaRow.asOnTheirCoachPageToday.sessionsRunAllTime, 4, 'Ana ran four completed sessions in all (20 Mar, 21 Mar, 10 Apr, 5 May)');
   assert.equal(benRow.asOnTheirCoachPageToday.sessionsRunAllTime, 3);
   // The display: one row per coach, and the fairness and attribution caveats.
   assert.deepEqual(out.display!.table.rows.find((r) => r[0] === 'Ana Cruz'), ['Ana Cruz', 2, 2, 2, '2: Yara Betancourt (last one-on-one 21 Mar 2026), Zed Alphason (last one-on-one 5 May 2026)', 2, 3, 8, 1,
-    // Round 9: of the 1 action set in her sessions, 0 done so far; coach-page follow-through: her caseload now (Zed, Yara)
+    // Round 9: of the 1 action set in her sessions, 0 done so far; coach-page follow-through: her dreamers now (Zed, Yara)
     // has 2 shared actions set more than 30 days ago (Zed's, both completed), so 100% of 2; no one-on-one in the coach
     // page's last 30 days (it counts from the real clock, long after these sessions).
     '0 of 1', '100% of 2', 0]);
@@ -159,29 +159,29 @@ test('coach activity: one-on-ones credited to whoever ran them, the caseload as 
   assert.equal(runTool(ctx, 'coach_activity', { coach_id: f.d[0] }).ok, false, 'a dreamer is not a coach');
 });
 
-test('a measure "by coach": current caseload, or who ran the session, and the result says which', () => {
-  // Caseload: Ana now has Zed (latest 9) and Yara (5; the private 10 is never read).
-  const caseload = model(a.summarizeMeasure(ctx, { measure: 'satisfaction', cohort: { coachId: f.coach1 } }));
-  assert.deepEqual([caseload.peopleInCohort, caseload.peopleWithAValue, caseload.mean], [2, 2, 7]);
-  assert.match(caseload.byCoach, /current caseload/);
+test('a measure "by coach": current coach, or who ran the session, and the result says which', () => {
+  // Her dreamers: Ana now has Zed (latest 9) and Yara (5; the private 10 is never read).
+  const coached = model(a.summarizeMeasure(ctx, { measure: 'satisfaction', cohort: { coachId: f.coach1 } }));
+  assert.deepEqual([coached.peopleInCohort, coached.peopleWithAValue, coached.mean], [2, 2, 7]);
+  assert.match(coached.byCoach, /current coach/);
   // Who ran the session: Zed, Yara and Xan had one-on-ones with Ana; only the 3 recorded in her session with Xan counts.
   const ran = a.summarizeMeasure(ctx, { measure: 'satisfaction', cohort: { coachId: f.coach1, coachBasis: 'sessions_run' } });
   assert.deepEqual([model(ran).peopleInCohort, model(ran).peopleWithAValue, model(ran).mean], [3, 1, 3]);
   assert.match(model(ran).byCoach, /who ran the session/);
   assert.match(ran.display!.method.filters.join(' | '), /Coach: Ana Cruz, by who ran the session/);
   // Compare coaches both ways.
-  const byCaseload = model(a.compareCohorts(ctx, { measure: 'satisfaction', by: 'coach' }));
-  assert.deepEqual(byCaseload.rows.map((r: any) => [r.name, r.peopleInCohort, r.peopleWithAValue, r.mean]), [['Ana Cruz', 2, 2, 7], ['Ben Diaz', 3, 2, 6.5]]);
-  assert.equal(byCaseload.byCoach, 'by current caseload');
+  const byDreamersCoached = model(a.compareCohorts(ctx, { measure: 'satisfaction', by: 'coach' }));
+  assert.deepEqual(byDreamersCoached.rows.map((r: any) => [r.name, r.peopleInCohort, r.peopleWithAValue, r.mean]), [['Ana Cruz', 2, 2, 7], ['Ben Diaz', 3, 2, 6.5]]);
+  assert.equal(byDreamersCoached.byCoach, 'by current coach');
   const byRan = a.compareCohorts(ctx, { measure: 'satisfaction', by: 'coach', coachBasis: 'sessions_run' });
   // Ben ran sessions with Xan (8) and Wilhelmina (5).
   assert.deepEqual(model(byRan).rows.map((r: any) => [r.name, r.peopleInCohort, r.peopleWithAValue, r.mean]), [['Ana Cruz', 3, 1, 3], ['Ben Diaz', 2, 2, 6.5]]);
   assert.equal(model(byRan).byCoach, 'by who ran the session');
   assert.match(byRan.display!.caveats.join(' '), /A dreamer seen by two coaches is in both rows/);
-  // Counting sessions: by who ran them (4 for Ana) or for the caseload's dreamers whoever ran them (Zed and Yara: 3).
+  // Counting sessions: by who ran them (4 for Ana) or for her dreamers whoever ran them (Zed and Yara: 3).
   assert.equal(model(a.countActivity(ctx, { kind: 'coaching_sessions', cohort: { coachId: f.coach1, coachBasis: 'sessions_run' } })).total, 4);
   assert.equal(model(a.countActivity(ctx, { kind: 'coaching_sessions', cohort: { coachId: f.coach1 } })).total, 3);
-  assert.equal(model(a.countActivity(ctx, { kind: 'coaching_sessions', cohort: { coachId: f.coach2 } })).total, 4, 'Ben’s caseload: Xan twice (Ana and Ben), Wilhelmina twice');
+  assert.equal(model(a.countActivity(ctx, { kind: 'coaching_sessions', cohort: { coachId: f.coach2 } })).total, 4, 'Ben’s dreamers: Xan twice (Ana and Ben), Wilhelmina twice');
   // The tool takes the option; group ratings have no one-on-one to come from.
   assert.equal(model(run(ctx, 'summarize_measure', { measure: 'satisfaction', cohort: { coach_id: f.coach1, coach_basis: 'sessions_run' } })).mean, 3);
   const bad = runTool(ctx, 'summarize_measure', { measure: 'group_session_rating', cohort: { coach_id: f.coach1, coach_basis: 'sessions_run' } });
@@ -331,7 +331,7 @@ test('groups and survey response rates', () => {
 
 test('the catalog lists the team, KPIs with owners, recent reviews and projects, so the model can find ids', () => {
   const cat = a.catalog(ctx);
-  assert.deepEqual(cat.team.map((m) => [m.name, m.roles, m.caseload]), [['Ana Cruz', ['coach'], 2], ['Ben Diaz', ['coach'], 3], ['Dana Fixture', ['director'], 0]]);
+  assert.deepEqual(cat.team.map((m) => [m.name, m.roles, m.dreamerCount]), [['Ana Cruz', ['coach'], 2], ['Ben Diaz', ['coach'], 3], ['Dana Fixture', ['director'], 0]]);
   assert.deepEqual(cat.team.map((m) => m.id), [f.coach1, f.coach2, f.director]);
   assert.ok(cat.kpis.some((k) => k.name === 'Days to first session' && k.ownerId === f.coach2 && k.betterWhen === 'lower'));
   assert.deepEqual(cat.kpiReviews.map((r) => [r.id, r.person, r.status]), [[x.reviewBen, 'Ben Diaz', 'live'], [x.reviewNew, 'Ana Cruz', 'completed'], [x.reviewOld, 'Ana Cruz', 'completed']]);
@@ -390,7 +390,7 @@ test('realms never mix and scope never comes from the arguments: ids from the ot
 test('the rule-based stand-in sends the owner’s five questions to one look-up each, well inside the cap', async () => {
   const cases: [string, string, (r: any) => void][] = [
     ['Which coach ran the most coaching sessions in the last three months?', 'coach_activity', (r) => {
-      assert.match(r.answer, /Ben Diaz ran the most one-on-ones, 3, counted by who ran each session rather than by current caseload/);
+      assert.match(r.answer, /Ben Diaz ran the most one-on-ones, 3, counted by who ran each session rather than by current coach/);
       assert.match(r.modelText, /coach_activity \{"from":"2026-04-01"\}/);
     }],
     ['How are the team’s KPIs tracking against target?', 'kpi_overview', (r) => assert.match(r.answer, /^Of 5 KPIs, 2 are on target and 1 are off target/)],

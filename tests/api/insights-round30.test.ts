@@ -9,7 +9,7 @@
  *    that names what each KPI is compared with, "off target going into the review" (r30q07);
  *  - team_top3: the Director asking is "you", with tasks no one has and passed dates in nobody's top 3 (r30q10);
  *  - dream_credits: the months an unanswered survey still holds up, approved totals with their days (r30q13), one row
- *    per programme and one coach's caseload (r30q22);
+ *    per programme and one coach's dreamers (r30q22);
  *  - shared_writing: "no entries on their dreamer page", and someone who left given with the day (r30q19);
  *  - the prompt rules for all of the above, and r30q18's series wording and r30q24's "gone quiet" premise.
  */
@@ -43,11 +43,11 @@ const plainForPerson = (out: { display: any }) => {
 /**
  * Added to the base fixture (Ana Cruz coaches Zed, Yara, Xan; Ben Diaz coaches Wilhelmina and Vee; Dana Fixture is the
  * Director asking; Zed has credits on in "Dream Program"):
- *  - R30 Leaver (Ana's caseload, joined 3 Apr 2026, dropped): left Dream Program on 12 Nov 2026, left the company; one
- *    one-on-one with Ana on 15 Oct. R30 Paused (Ana's caseload, paused, no leaving record).
+ *  - R30 Leaver (Ana's dreamers, joined 3 Apr 2026, dropped): left Dream Program on 12 Nov 2026, left the company; one
+ *    one-on-one with Ana on 15 Oct. R30 Paused (Ana's dreamers, paused, no leaving record).
  *  - Org "R30 Circle": R30 Writer (wrote an entry on 20 Nov), R30 Leaver and R30 Quiet (no entries).
  *  - Ben's monthly "R30 Days to first session" (lower is better, target 7): 12 (1 Sep), 10 (2 Oct), 9 (1 Nov), 8 (1 Dec).
- *    R30 Newcomer joined Ben's caseload on 3 Oct, first one-on-one 16 Oct (13 days).
+ *    R30 Newcomer joined as one of Ben's dreamers on 3 Oct, first one-on-one 16 Oct (13 days).
  *  - Ana's KPIs reviewed by Dana on Fri 13 Nov (completed 10:30), nothing recorded in the review for either:
  *    "R30 notes within 24h" (%, target 90): 92 (2 Nov), then 95 (20 Nov), 90 (27 Nov), 92 (4 Dec): the same at the latest
  *    value, after values that moved. "R30 check-ins" (%, target 80): 74 (3 Nov), then 83 (1 Dec): better, and on target
@@ -229,7 +229,7 @@ test('r30q13: the months an unanswered survey still holds up; approved totals wi
   assert.match(SYSTEM_PROMPT, /Give an approved total with the day each part was approved \(approvedRequests/);
 });
 
-test('r30q22: one row per programme, each with its own usable-until day; one coach’s caseload', () => {
+test('r30q22: one row per programme, each with its own usable-until day; one coach’s dreamers', () => {
   const all = plainForPerson(run(ctx, 'dream_credits', {}));
   const zedRows = all.table.rows.filter((r) => r[0] === 'Zed Alphason');
   assert.equal(zedRows.length, 2);
@@ -237,12 +237,12 @@ test('r30q22: one row per programme, each with its own usable-until day; one coa
   assert.deepEqual([zedRows[0]![2], zedRows[0]![6]], ['R30 earlier programme', '31 Dec 2026']);
   assert.equal(zedRows[1]![2], 'Dream Program');
   assert.notEqual(zedRows[1]![6], '31 Dec 2026');
-  // Ben's caseload now: Wilhelmina, Vee and R30 Newcomer; of them only Vee has a programme record.
+  // Ben's dreamers now: Wilhelmina, Vee and R30 Newcomer; of them only Vee has a programme record.
   const ben = plainForPerson(run(ctx, 'dream_credits', { coach_id: f.coach2 }));
   assert.deepEqual(ben.table.rows.map((r) => r[0]), ['Vee Epsilonas']);
-  assert.ok(ben.method.filters.includes('Caseload of Ben Diaz now'));
+  assert.ok(ben.method.filters.includes('Dreamers of Ben Diaz now'));
   assert.equal(runTool(ctx, 'dream_credits', { coach_id: 999999 }).ok, false);
-  assert.match(SYSTEM_PROMPT, /pass dream_credits coach_id so only their caseload is listed/);
+  assert.match(SYSTEM_PROMPT, /pass dream_credits coach_id so only their dreamers are listed/);
 });
 
 test('r30q19: "no entries on their dreamer page", and someone who left by then is given with the day they left', () => {

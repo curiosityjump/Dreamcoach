@@ -82,7 +82,7 @@ export function DreamsPage() {
         title="Your dreams"
         lead="Every dream you’d love to live, big or small. Add as many as you like, whenever one comes to you."
         actions={<>
-          {list.some((d) => !d.isPrivate) && <Button variant="secondary" onClick={() => actions.open({ kind: 'focus' })} data-testid="dream-focus-open"><IconStar /> Focus dreams <span className="muted tnum">({focusCount}/{MAX_FOCUS_DREAMS})</span></Button>}
+          {list.some((d) => !d.isPrivate) && <Button variant="secondary" onClick={() => actions.open({ kind: 'focus' })} data-testid="dream-focus-open"><IconStar /> Focus dreams <span className="muted tnum">({focusCount > MAX_FOCUS_DREAMS ? focusCount : `${focusCount}/${MAX_FOCUS_DREAMS}`})</span></Button>}
           <span className="dd-add-top">{addButton('dream-add')}</span>
         </>}
       />

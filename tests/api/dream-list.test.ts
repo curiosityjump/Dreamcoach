@@ -29,6 +29,17 @@ test('default view: grouped by timeframe in order, let-go dreams left out, soone
   assert.deepEqual(groups[0]!.dreams.map((d) => d.title), ['Alps hike', 'Cello lessons']); // a month sorts before a rough timeframe
 });
 
+test('"During the program" is the shortest timeframe: its own group, first, and first in the timeline sort', () => {
+  const withProgram = [...dreams, dream({ title: 'Zine every month of the program', timeframe: 'during_program', horizon: 'during_program' })];
+  const groups = applyView(withProgram, DEFAULT_VIEW, '', all);
+  assert.deepEqual(groups.map((g) => g.label), ['During the program', 'Within a year', '1–3 years', 'Someday']);
+  assert.equal(applyView(withProgram, { ...DEFAULT_VIEW, group: 'none' }, '', all)[0]!.dreams[0]!.title, 'Zine every month of the program');
+  assert.deepEqual(applyView(withProgram, { ...DEFAULT_VIEW, timeframe: 'during_program' }, '', all).flatMap((g) => g.dreams.map((d) => d.title)), ['Zine every month of the program']);
+  assert.equal(parseView({ timeframe: 'during_program' }).timeframe, 'during_program');
+  assert.deepEqual(activeFilters({ ...DEFAULT_VIEW, timeframe: 'during_program' }, all).map((f) => f.label), ['During the program']);
+  assert.equal(DEFAULT_VIEW.sort, 'timeline', 'shortest term first by default');
+});
+
 test('every sort', () => {
   assert.deepEqual(titles({ sort: 'az' }), ['Alps hike', 'banana bread stall', 'Cello lessons', 'Diary of my own', 'Estate agent']);
   assert.deepEqual(titles({ sort: 'progress' }), ['Diary of my own', 'Alps hike', 'banana bread stall', 'Estate agent', 'Cello lessons']);

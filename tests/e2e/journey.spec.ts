@@ -53,7 +53,7 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   await expect(page).toHaveURL(/\/coach/);
 
   const dash = await api(ctx, 'get', '/coach/dashboard');
-  dreamerId = dash.caseload.find((c: any) => c.dreamer.name === 'Alicia Moreno').dreamer.id;
+  dreamerId = dash.dreamers.find((c: any) => c.dreamer.name === 'Alicia Moreno').dreamer.id;
   const dreams = await api(ctx, 'get', `/dreamers/${dreamerId}/dreams`);
   // The session grid's dream rows are the focus dreams.
   dreamIds = dreams.filter((d: any) => d.isFocus).map((d: any) => d.id);

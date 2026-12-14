@@ -53,8 +53,8 @@ test('paused dreamers are left out of participation and engagement on coach and 
 test('engagement counts the dreamer’s own entries, not what a coach writes in a session', async () => {
   const director = await staff('director@dreamcoach.demo');
   const coach = await staff('maya@dreamcoach.demo');
-  const caseload = (await coach.get('/coach/dashboard')).body.caseload;
-  const quiet = caseload.find((c: any) => c.dreamer.status === 'active' && !c.snapshot.openSession) ?? caseload[0];
+  const dreamers = (await coach.get('/coach/dashboard')).body.dreamers;
+  const quiet = dreamers.find((c: any) => c.dreamer.status === 'active' && !c.snapshot.openSession) ?? dreamers[0];
   const engaged = async () => (await director.get('/director/overview')).body.coaches.find((c: any) => c.coach.name === 'Maya Thompson').engagedBetweenSessions30d;
   const reflections = async () => (await coach.get(`/dreamers/${quiet.dreamer.id}/overview`)).body.snapshot.journalEntries30d;
   const before = { engaged: await engaged(), reflections: await reflections() };
@@ -67,7 +67,7 @@ test('engagement counts the dreamer’s own entries, not what a coach writes in 
   await coach.del(`/dreamers/${quiet.dreamer.id}/sessions/${sid}`);
 });
 
-test('sessions are credited to whoever ran them; caseload outcomes follow the dreamer', async () => {
+test('sessions are credited to whoever ran them; outcomes of a coach’s dreamers follow the dreamer', async () => {
   const director = await staff('director@dreamcoach.demo');
   const overview = async () => (await director.get('/director/overview')).body;
   const byName = (o: any, name: string) => o.coaches.find((c: any) => c.coach.name === name);
@@ -77,7 +77,7 @@ test('sessions are credited to whoever ran them; caseload outcomes follow the dr
   const maya = byName(before, 'Maya Thompson');
   const priya = byName(before, 'Priya Raman');
 
-  // Reassigning a dreamer moves them (and their outcomes) to the new caseload, not the sessions Maya ran.
+  // Reassigning a dreamer moves them (and their outcomes) to the new coach, not the sessions Maya ran.
   assert.equal((await director.patch(`/director/dreamers/${moved.dreamer.id}`, { coachUserId: priya.coach.id })).status, 200);
   const afterMove = await overview();
   assert.equal(byName(afterMove, 'Maya Thompson').sessionsTotal, maya.sessionsTotal);
@@ -86,7 +86,7 @@ test('sessions are credited to whoever ran them; caseload outcomes follow the dr
   assert.equal(byName(afterMove, 'Maya Thompson').dreamers, maya.dreamers - 1);
   assert.equal(byName(afterMove, 'Priya Raman').dreamers, priya.dreamers + 1);
   const priyaDetail = (await director.get(`/director/coaches/${priya.coach.id}`)).body;
-  assert.ok(priyaDetail.caseload.some((c: any) => c.dreamer.id === moved.dreamer.id), 'the dreamer is in the new caseload');
+  assert.ok(priyaDetail.dreamers.some((c: any) => c.dreamer.id === moved.dreamer.id), 'the dreamer is with the new coach');
   assert.equal(priyaDetail.months.reduce((n: number, m: any) => n + m.sessions, 0), priyaDetail.summary.sessionsTotal, 'the month trend counts the same sessions');
   const priyaDash = (await (await staff('priya@dreamcoach.demo')).get('/coach/dashboard')).body;
   assert.equal(priyaDash.stats.sessionsLast30d, priya.sessionsLast30d);
@@ -118,7 +118,7 @@ test('last self check-in is the newest check-in; last self activity says when a 
   const auth = await dreamer.login('hana@dreamcoach.demo');
   const id = auth.dreamerId;
   const snap = async () => (await coach.get(`/dreamers/${id}/overview`)).body.snapshot;
-  const entry = async () => (await coach.get('/coach/dashboard')).body.caseload.find((c: any) => c.dreamer.id === id);
+  const entry = async () => (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => c.dreamer.id === id);
 
   const ci = await dreamer.post('/dreamers/me/check-ins', { occurredAt: minutesAgo(3), ratings: [{ category: 'relationships', value: 7 }] });
   assert.equal(ci.status, 201);
@@ -246,7 +246,7 @@ test('“sessions this month” uses the same UTC months as the trend charts, wh
   try {
     const coach = await staff('priya@dreamcoach.demo');
     const director = await staff('director@dreamcoach.demo');
-    const id = (await coach.get('/coach/dashboard')).body.caseload.find((c: any) => !c.snapshot.openSession).dreamer.id;
+    const id = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => !c.snapshot.openSession).dreamer.id;
     // Early on the 1st (UTC), which is still the previous month in Los Angeles.
     const sid = (await coach.post(`/dreamers/${id}/sessions`, { occurredAt: new Date(monthStart + 60000).toISOString() })).body.id;
     await coach.patch(`/dreamers/${id}/sessions/${sid}`, { status: 'completed' });

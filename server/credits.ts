@@ -8,7 +8,7 @@
  * - coaches see nothing: no coach or StaffDreamer payload reads anything from here.
  * Policy and reasoning: docs/DECISIONS.md "Dream Credits".
  */
-import type { DB } from './db.ts';
+import { DREAM_ORDER, type DB } from './db.ts';
 import { HAS_VIEW, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { creditCountPeriodsOf, creditsOnFor, ensureDreamerProfile, mySurveys, PROGRAM_SLOT_GUIDANCE, PROGRAM_SLOT_LABELS } from './admin.ts';
@@ -292,7 +292,7 @@ export function pendingCreditRequestCount(db: DB, viewer: Viewer): number {
 /** Their own dreams for the request form (Only-me dreams only while private entries are showing). */
 function ownDreams(db: DB, viewer: Viewer): { id: number; title: string; isPrivate: boolean }[] {
   if (!viewer.dreamerId) return [];
-  return (db.prepare(`SELECT id, title, is_private FROM dreams WHERE dreamer_id = ? AND (is_private = 0 OR ?) ORDER BY sort_order, created_at, id`)
+  return (db.prepare(`SELECT id, title, is_private FROM dreams WHERE dreamer_id = ? AND (is_private = 0 OR ?) ORDER BY ${DREAM_ORDER()}`)
     .all(viewer.dreamerId, viewer.privateUnlocked ? 1 : 0) as { id: number; title: string; is_private: number }[])
     .map((d) => ({ id: d.id, title: d.title, isPrivate: !!d.is_private }));
 }

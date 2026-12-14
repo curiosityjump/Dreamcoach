@@ -96,6 +96,7 @@ function resolveTimeline(input: { targetMonth?: string | null; horizon?: string 
 
 function assertFocusRoom(db: DB, scope: Scope) {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM dreams WHERE dreamer_id = ? AND is_focus = 1').get(scope.dreamerId) as { n: number };
+  if (n > MAX_FOCUS_DREAMS) throw new HttpError(409, `There are ${n} focus dreams; up to ${MAX_FOCUS_DREAMS} from now on. Take one out of focus to add another.`, 'focus_full');
   if (n >= MAX_FOCUS_DREAMS) throw new HttpError(409, `You can have up to ${MAX_FOCUS_DREAMS} focus dreams. Take one out of focus first.`, 'focus_full');
 }
 

@@ -19,7 +19,7 @@ import { IconArrowRight, IconCalendar, IconCheck, IconChevronRight, IconCircleGr
 import { ActionComposer, ActionList, type ActionComposerHandle } from '@/features/shared/ActionItems';
 import { TimelineFeed } from '@/features/shared/Timeline';
 import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
-import { timelineLabel } from '@shared/dreams';
+import { sortByTimeline, timelineLabel } from '@shared/dreams';
 import type { CoachingSession, Dream, DreamerOverview, LatestRating, Snapshot } from '@shared/types';
 import { dayKey, firstName, fmtDate, fmtDateLong, plural, relativeTime } from '@/lib/format';
 import { sessionBaseline } from '@/lib/sessionDelta';
@@ -199,9 +199,10 @@ function CardSkeleton() {
 
 function DreamsCard({ dreams }: { dreams: Dream[] }) {
   const sessions = useSessions('me').data ?? [];
-  // The dreams worked on with the coach; with none in focus, the four active dreams touched most recently.
+  // The dreams worked on with the coach; with none in focus, the four active dreams touched most recently. Shortest
+  // term first either way.
   const focus = dreams.filter((d) => d.isFocus);
-  const shown = focus.length ? focus : dreams.filter((d) => d.status === 'active').sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, 4);
+  const shown = focus.length ? focus : sortByTimeline(dreams.filter((d) => d.status === 'active').sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, 4));
   return (
     <Card data-testid="home-dreams">
       <CardHead title={focus.length ? 'Your focus dreams' : 'Your dreams'} sub={focus.length ? 'The dreams you’re working on with your coach' : 'Where you’re heading, and how far you’ve come'} actions={<Link to="/dreams" className="btn btn-ghost btn-sm" data-testid="home-dreams-all">Open Dream Journal ({dreams.length})</Link>} />

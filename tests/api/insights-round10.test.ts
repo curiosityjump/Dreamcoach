@@ -7,7 +7,7 @@
  *  - person_overview: actions completed in the last 30 days and the oldest open action (r10q03);
  *  - kpi_overview: a value logged at the start of its period is never "the final figure" of that period; a previous value
  *    from the start of its period is compared by date; who recorded review values (r10q04, r10q23);
- *  - team_workload: every open task by project and every dreamer on each caseload, side by side; the effort caveat
+ *  - team_workload: every open task by project and every dreamer of each coach, side by side; the effort caveat
  *    covers dreamers and sessions too (r10q09);
  *  - groups_overview: no membership history, members not active now, a small group (r10q12);
  *  - compare_surveys with an org the surveys were not sent to: "not sent", never the whole survey's totals (r10q14);
@@ -196,20 +196,20 @@ test('kpi_overview: who recorded values in a KPI review (r10q04)', () => {
   db.prepare('DELETE FROM kpis WHERE id = ?').run(k2);
 });
 
-test('team_workload: every open task by project and every dreamer on each caseload, side by side (r10q09)', () => {
+test('team_workload: every open task by project and every dreamer of each coach, side by side (r10q09)', () => {
   const out = run(ctx, 'team_workload', {});
   const r = m(out);
   const ana = r.people.find((p: any) => p.name === 'Ana Cruz');
-  assert.deepEqual(ana.caseloadNames, [{ name: 'Xan Gammage', status: 'active' }, { name: 'Yara Betancourt', status: 'paused' }, { name: 'Zed Alphason', status: 'active' }]);
+  assert.deepEqual(ana.namesOfTheirDreamers, [{ name: 'Xan Gammage', status: 'active' }, { name: 'Yara Betancourt', status: 'paused' }, { name: 'Zed Alphason', status: 'active' }]);
   assert.match(r.comparingPeople, /list every open task for each person from openTasks, grouped by project/);
   assert.match(r.comparingPeople, /do not show effort or hours, and that the records cannot say who has more on their plate/);
   const cols = out.display!.table.columns;
-  assert.deepEqual(cols.slice(-3), ['Open tasks', 'Dreamers on caseload', 'Caseload now']);
+  assert.deepEqual(cols.slice(-3), ['Open tasks', 'Dreamers coached', 'Dreamers now']);
   const anaRow = out.display!.table.rows.find((x) => x[0] === 'Ana Cruz')!;
   // Dates ahead, soonest first: 10 Dec, then 20 Dec.
   assert.equal(anaRow[cols.indexOf('Open tasks')], 'R10 alpha: Task one (To do; Target 10 Dec 2026) · R10 beta: Task two (To do; Deadline 20 Dec 2026; top 3: Ana Cruz #1)');
-  assert.equal(anaRow[cols.indexOf('Dreamers on caseload')], 'Xan Gammage, Yara Betancourt (paused), Zed Alphason');
-  assert.ok(out.display!.caveats.includes('Counts of tasks, dreamers or sessions do not show effort or hours: dreamers on a caseload need different amounts of time, and these records cannot show who has more on their plate.'));
+  assert.equal(anaRow[cols.indexOf('Dreamers coached')], 'Xan Gammage, Yara Betancourt (paused), Zed Alphason');
+  assert.ok(out.display!.caveats.includes('Counts of tasks, dreamers or sessions do not show effort or hours: dreamers need different amounts of time, and these records cannot show who has more on their plate.'));
   assert.match(SYSTEM_PROMPT, /When asked to put people's projects, tasks or dreamers side by side, give the full lists/);
 });
 
@@ -293,14 +293,14 @@ test('shared_writing: a note on progress recorded in a one-on-one says both days
 });
 
 test('count_activity: who checked in, on which days, and who did not (r10q23)', () => {
-  // Ben's caseload: Wilhelmina, Vee and the three R10 Alpha dreamers. Since 30 Nov only Vee checked in, twice on 1 Dec.
+  // Ben's dreamers: Wilhelmina, Vee and the three R10 Alpha dreamers. Since 30 Nov only Vee checked in, twice on 1 Dec.
   const out = run(ctx, 'count_activity', { kind: 'self_check_ins', cohort: { coach_id: f.coach2 }, from: '2026-11-30' });
   const r = m(out);
   assert.equal(r.total, 2);
   assert.deepEqual(r.byPerson, [{ name: 'Vee Epsilonas', count: 2, days: ['2026-12-01', '2026-12-01'] }]);
   assert.deepEqual(r.peopleWithNone, ['R10 Alpha P1', 'R10 Alpha P2', 'R10 Alpha P3', 'Wilhelmina Deltoro']);
   assert.deepEqual(out.display!.method.notes, ['By person: Vee Epsilonas 2 (1 Dec 2026, 1 Dec 2026).', 'None in this period: R10 Alpha P1, R10 Alpha P2, R10 Alpha P3, Wilhelmina Deltoro.']);
-  // Ana's caseload, all dates: Zed's 5 Mar check-in and Xan's 1 Apr one. Yara's check-in has only private entries, so
+  // Ana's dreamers, all dates: Zed's 5 Mar check-in and Xan's 1 Apr one. Yara's check-in has only private entries, so
   // for staff it does not exist and she is among those with none.
   const ana = m(run(ctx, 'count_activity', { kind: 'self_check_ins', cohort: { coach_id: f.coach1 } }));
   assert.deepEqual(ana.byPerson, [{ name: 'Xan Gammage', count: 1, days: ['2026-04-01'] }, { name: 'Zed Alphason', count: 1, days: ['2026-03-05'] }]);

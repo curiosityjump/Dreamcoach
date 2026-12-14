@@ -10,8 +10,8 @@ const DREAMS_COLUMNS = `
   id INTEGER PRIMARY KEY,                 -- new dreams: randomId() (they can be private); older ones keep theirs
   dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
   title TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',   -- "why it matters"
-  horizon TEXT CHECK (horizon IS NULL OR horizon IN ('within_year','years_1_3','years_3_5','years_5_plus')),
+  description TEXT NOT NULL DEFAULT '',   -- "Describe the experience of living this dream"
+  horizon TEXT CHECK (horizon IS NULL OR horizon IN ('during_program','within_year','years_1_3','years_3_5','years_5_plus')),
   target_month TEXT CHECK (target_month IS NULL OR target_month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
   life_area TEXT,                         -- validated by the API against shared/dreams.ts
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','on_hold','let_go')),
@@ -46,8 +46,20 @@ const DREAMERS_COLUMN_NAMES = 'id, user_id, coach_user_id, program_id, status, j
 export const ACHIEVED_AT_SQL = `(SELECT MIN(p.occurred_at) FROM dream_progress p
   WHERE p.dream_id = dreams.id AND p.value >= 100 AND (p.is_private = 0 OR dreams.is_private = 1))`;
 
-/** Canonical order of a dreamer's dreams (pass the table alias). */
-export const DREAM_ORDER = (alias = 'dreams') => `${alias}.sort_order, ${alias}.created_at, ${alias}.id`;
+/**
+ * Canonical order of a dreamer's dreams (pass the table alias): the timeline, shortest term first, as
+ * timelineSortKey in shared/dreams.ts. A target month counts as the timeframe it falls in from this month (UTC):
+ * up to 12 months away (or past) within a year, up to 36 1–3 years, up to 60 3–5 years, beyond 5+. Within a timeframe
+ * the earlier month comes first and dreams with no month after; then the order they were added.
+ */
+export const DREAM_ORDER = (a = 'dreams') => {
+  const monthsAway = `((CAST(substr(${a}.target_month, 1, 4) AS INTEGER) - CAST(strftime('%Y', 'now') AS INTEGER)) * 12
+    + CAST(substr(${a}.target_month, 6, 2) AS INTEGER) - CAST(strftime('%m', 'now') AS INTEGER))`;
+  return `CASE WHEN ${a}.target_month IS NOT NULL THEN
+      CASE WHEN ${monthsAway} <= 12 THEN 1 WHEN ${monthsAway} <= 36 THEN 2 WHEN ${monthsAway} <= 60 THEN 3 ELSE 4 END
+    ELSE CASE ${a}.horizon WHEN 'during_program' THEN 0 WHEN 'within_year' THEN 1 WHEN 'years_1_3' THEN 2 WHEN 'years_3_5' THEN 3 WHEN 'years_5_plus' THEN 4 ELSE 5 END END,
+    COALESCE(${a}.target_month, '9999-99'), ${a}.sort_order, ${a}.created_at, ${a}.id`;
+};
 
 /**
  * Defence in depth for Only-me dreams: a shared row can never sit under one, whatever code path wrote it, and a
@@ -749,6 +761,37 @@ export function openDatabase(file: string): DB {
         const after = (db.prepare('SELECT COUNT(*) AS n FROM dreams').get() as { n: number }).n;
         if (after !== before) throw new Error('Dream Journal migration: dream count changed');
         if (brokenLinks() > brokenBefore) throw new Error('Dream Journal migration: foreign key check failed');
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  // "During the program" (owner decision #173): the horizon CHECK on dreams gains 'during_program', which needs a
+  // table rebuild (same steps as above: a backup copy first, foreign keys off, create new / copy / drop old / rename
+  // in one transaction, row count and links into dreams compared with before). Every row and id stays as it was. The
+  // guard triggers read dreams, so they are dropped first and created again below (GUARD_TRIGGERS).
+  const dreamsSql = (db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'dreams'`).get() as { sql: string } | undefined)?.sql ?? '';
+  if (!dreamsSql.includes("'during_program'")) {
+    backupBefore(db, file, 'during-program', 'During the program migration');
+    db.pragma('foreign_keys = OFF');
+    try {
+      const brokenLinks = () => (db.prepare('PRAGMA foreign_key_check').all() as { parent: string }[]).filter((v) => v.parent === 'dreams').length;
+      db.transaction(() => {
+        const before = (db.prepare('SELECT COUNT(*) AS n FROM dreams').get() as { n: number }).n;
+        const brokenBefore = brokenLinks();
+        const names = 'id, dreamer_id, title, description, horizon, target_month, life_area, status, is_focus, is_private, sort_order, achieved_at, created_by, created_at, updated_at';
+        for (const t of ['progress', 'action', 'journal']) db.exec(`DROP TRIGGER IF EXISTS trg_${t}_private_dream_ins; DROP TRIGGER IF EXISTS trg_${t}_private_dream_upd;`);
+        db.exec(`
+          DROP TRIGGER IF EXISTS trg_dream_private_guard;
+          DROP TABLE IF EXISTS dreams_new;
+          CREATE TABLE dreams_new (${DREAMS_COLUMNS});
+          INSERT INTO dreams_new (${names}) SELECT ${names} FROM dreams;
+          DROP TABLE dreams;
+          ALTER TABLE dreams_new RENAME TO dreams;
+        `);
+        const after = (db.prepare('SELECT COUNT(*) AS n FROM dreams').get() as { n: number }).n;
+        if (after !== before) throw new Error('During the program migration: dream count changed');
+        if (brokenLinks() > brokenBefore) throw new Error('During the program migration: foreign key check failed');
       })();
     } finally {
       db.pragma('foreign_keys = ON');

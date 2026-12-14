@@ -5,7 +5,7 @@
  *    gone longest without seeing their coach on each reading (r16q02);
  *  - the "not an earlier intake" sentence is for drop-out and retention answers only (r16q02, r16q03);
  *  - kpi_values: a value logged in the first days of its period names the period before, for the app's own figure (r16q05);
- *    "days to first session" is checked against who joined the owner's caseload and their first one-on-one (r16q08);
+ *    "days to first session" is checked against who joined as one of the owner's dreamers and their first one-on-one (r16q08);
  *  - project_tasks: unassigned open tasks outside a dated window (r16q10);
  *  - team_workload: no other duties to explain a smaller count; checklist steps are steps of a task (r16q11);
  *  - groups_overview: open to applications; a session left open for hours (r16q13);
@@ -108,7 +108,7 @@ after(() => db.close());
 
 test('coach_activity: the last group session run by their own coach, and who has gone longest on each reading (r16q02)', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-11-01', to: '2026-12-04', not_seen_since: '2026-11-01' });
-  const e = m(out).lastOneOnOneOfEveryoneOnACaseload;
+  const e = m(out).lastOneOnOneOfEveryoneWithACoach;
   // To 4 Dec: Wilhelmina 2 Oct = 63 (paused), Zed 5 Oct = 60, Yara 8 Oct = 57, Xan 10 Nov = 24, Vee 19 Nov = 15.
   const row = (n: string) => e.people.find((x: any) => x.name === n);
   // Zed was let in to Ana's (his coach's) "R16 Session" on 14 Oct: 17 + 30 + 4 = 51 days. Yara and Xan last met Ana in a
@@ -127,8 +127,8 @@ test('coach_activity: the last group session run by their own coach, and who has
   assert.deepEqual(s.longestAmongActiveOnly, [{ name: 'Yara Betancourt', status: 'active', lastSawTheirCoachOn: '2026-10-08', daysSince: 57, at: 'one-on-one' }]);
   assert.match(s.words, /give both readings, each in its own sentence/);
   assert.ok(out.display!.caveats.includes('Seen by their own coach in a group session after their last one-on-one: Zed Alphason (last one-on-one 5 Oct 2026; Dream Accelerator: Fixture cohort, “R16 Session”, run by Ana Cruz, 14 Oct 2026). “Last one-on-one” here does not count group sessions.'), out.display!.caveats.join(' | '));
-  // One coach (Ben): no one on his caseload saw him in a group, so no second reading is given.
-  assert.equal(m(run(ctx, 'coach_activity', { coach_id: f.coach2, from: '2026-11-01' })).lastOneOnOneOfEveryoneOnACaseload.longestSinceSeeingTheirCoachCountingGroupSessions, undefined);
+  // One coach (Ben): no one coached by him saw him in a group, so no second reading is given.
+  assert.equal(m(run(ctx, 'coach_activity', { coach_id: f.coach2, from: '2026-11-01' })).lastOneOnOneOfEveryoneWithACoach.longestSinceSeeingTheirCoachCountingGroupSessions, undefined);
   assert.match(SYSTEM_PROMPT, /For "without seeing their coach" \(or "with their coach"\), give each person's last one-on-one and, where the result has one, their last group session run by their own coach/);
   assert.match(SYSTEM_PROMPT, /bring in check-ins or survey answers only when the question asks about the dreamer's own activity/);
   plainForPerson(out);
@@ -153,18 +153,18 @@ test('kpi_values: a value logged early in its period names the period before for
   assert.match(SYSTEM_PROMPT, /also give the app's own figure for that earlier period \(kpi_values' appFigureForThePeriodBefore gives its dates/);
 });
 
-test('kpi_values: “days to first session” beside who joined the caseload and their first one-on-one (r16q08)', () => {
+test('kpi_values: “days to first session” beside who joined as one of their dreamers and their first one-on-one (r16q08)', () => {
   assert.equal(a.kpiAppRecords('Days to first session', 'Average days from a dreamer joining to their first session with me.')!.recordedInTheApp, 'first one-on-ones');
   assert.equal(a.kpiAppRecords('Sessions held per week', 'One-on-one coaching sessions completed in the week.')!.recordedInTheApp, 'one-on-ones');
   const out = run(ctx, 'kpi_values', { kpi_id: ids.first, sets_beside_the_app: true });
   const fo = m(out).firstOneOnOnesInTheApp;
-  // The first value (1 Nov) counts toward November; the period before starts 1 Oct. Ben's caseload: Wilhelmina joined
+  // The first value (1 Nov) counts toward November; the period before starts 1 Oct. Ben's dreamers: Wilhelmina joined
   // 5 Jan (before), Vee joined 3 Oct, first one-on-one 15 Oct (Ben): 12 days.
   assert.equal(fo.since, '2026-10-01');
   assert.deepEqual(fo.joinedSince, [{ name: 'Vee Epsilonas', status: 'active', joinedOn: '2026-10-03', firstOneOnOneOn: '2026-10-15', firstOneOnOneRunBy: 'Ben Diaz', daysToFirstOneOnOne: 12 }]);
   assert.equal(fo.noneJoinedAfter, '2026-10-03');
   assert.equal(fo.noneJoinedSince, undefined);
-  assert.ok(out.display!.caveats.includes('In the app, for Ben Diaz’s caseload now: joined since 1 Oct 2026: Vee Epsilonas joined 3 Oct 2026, first one-on-one 15 Oct 2026 (12 days). Nobody has joined the caseload since 3 Oct 2026 (Vee Epsilonas, the newest), so the app has no later first one-on-one to set beside a logged value.'), out.display!.caveats.join(' | '));
+  assert.ok(out.display!.caveats.includes('In the app, for Ben Diaz’s dreamers now: joined since 1 Oct 2026: Vee Epsilonas joined 3 Oct 2026, first one-on-one 15 Oct 2026 (12 days). Nobody has joined as one of their dreamers since 3 Oct 2026 (Vee Epsilonas, the newest), so the app has no later first one-on-one to set beside a logged value.'), out.display!.caveats.join(' | '));
   // From 1 Nov (round 21): the first value, 1 Nov, was logged in the first days of November and may be October's
   // figure, so joins are read from 1 Oct too: Vee (joined 3 Oct) is named, not "nobody joined".
   const nov = m(run(ctx, 'kpi_values', { kpi_id: ids.first, from: '2026-11-01', sets_beside_the_app: true })).firstOneOnOnesInTheApp;
@@ -269,7 +269,7 @@ test('person_measure_history: shared words written beside a value, never private
 test('count_activity: the figure without paused people on the “counting sessions” basis too (r16q21)', () => {
   const out = run(ctx, 'count_activity', { kind: 'self_check_ins', cohort: { coach_id: f.coach2 }, from: '2026-11-01', to: '2026-11-30' });
   const r = m(out);
-  // Ben's caseload: Wilhelmina (paused) and Vee. No self check-ins in November: 0 of 2; without Wilhelmina, 0 of 1.
+  // Ben's dreamers: Wilhelmina (paused) and Vee. No self check-ins in November: 0 of 2; without Wilhelmina, 0 of 1.
   // Counting sessions: Vee's one-on-one on 19 Nov, so 1 of 2 (50%); without Wilhelmina, 1 of 1 (100%).
   assert.deepEqual([r.shareWithAtLeastOne.people, r.shareWithAtLeastOne.of], [0, 2]);
   assert.deepEqual([r.alsoCountingSessions.people, r.alsoCountingSessions.of, r.alsoCountingSessions.percent], [1, 2, 50]);

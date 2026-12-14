@@ -7,7 +7,7 @@ import { nowIso } from '../db.ts';
 export const coachRouter = Router();
 coachRouter.use(requireRole('coach', 'director'));
 
-/** The signed-in coach's (or director's own) caseload. */
+/** The signed-in coach's (or director's own) dreamers. */
 coachRouter.get('/dashboard', (req, res) => {
   res.json(m.coachDashboard(req.db, req.viewer!, req.viewer!.user.id, req.query.orgId ? Number(req.query.orgId) : null));
 });

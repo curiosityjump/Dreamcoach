@@ -60,10 +60,10 @@ Coach and Dreamer views on or off, and assign dreamers to coaches; the rest is s
 gives it, on its next start, to the earliest Director.
 
 Every dreamer has a **Dream Journal**: an open list of dreams that can be sorted, filtered and
-grouped (the choice is remembered on each device). A dream has a title, why it matters, a timeline
-(a target month, a rough timeframe, or "Someday"), an optional life area, a status (active, on
+grouped (the choice is remembered on each device). A dream has a title, a description of the experience of living it, a timeline
+(a target month, a rough timeframe such as "During the program", or "Someday"), an optional life area, a status (active, on
 hold, let go, living it), a progress percentage with history, and its own stream of notes, progress
-updates and milestones. Up to six **focus dreams** are the ones worked on in coaching sessions. A
+updates and milestones. Up to four **focus dreams** are the ones worked on in coaching sessions. A
 whole dream, or any single entry, can be **Only me**. The page that lists every reflection is
 called **Reflections**.
 
@@ -142,7 +142,7 @@ helps, and "How this was worked out": the data, filters, people count, dates and
   session ratings), so questions about what people wrote work too. Answers to group session polls
   go with names, as the session page shows them to a Director, even when the poll is anonymous.
 - It also answers questions about the Dream Team: coaches' one-on-ones (credited to whoever ran
-  them), caseloads and who has not been seen lately, group sessions and ratings; every KPI against
+  them), the dreamers each coaches and who has not been seen lately, group sessions and ratings; every KPI against
   its target, and what came out of a KPI review (values, comments, shared notes, commitments);
   team projects (missed deadlines, passed targets, workload per person, top 3s, ideas for later),
   using the Director's own time zone; groups; and survey response rates. Details: DECISIONS #107 to #111.

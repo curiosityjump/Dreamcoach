@@ -177,10 +177,10 @@ test('coach_activity: follow-through with what it is a share of, and both action
   const r = m(out);
   const ana = r.coaches.find((c: any) => c.name === 'Ana Cruz');
   const page = coachSummary(db, ctx.viewer, f.coach1)!;
-  assert.ok(page.followThrough, 'Ana’s caseload has shared actions older than 30 days');
+  assert.ok(page.followThrough, 'Ana’s dreamers has shared actions older than 30 days');
   assert.deepEqual(Object.keys(ana.asOnTheirCoachPageToday.followThrough), ['percent', 'ofActions', 'basis']);
   assert.deepEqual([ana.asOnTheirCoachPageToday.followThrough.percent, ana.asOnTheirCoachPageToday.followThrough.ofActions], [page.followThrough!.rate, page.followThrough!.n]);
-  assert.match(ana.asOnTheirCoachPageToday.followThrough.basis, /^of the shared actions \(private ones are never read\) of the dreamers on their caseload now that were set more than 30 days ago/);
+  assert.match(ana.asOnTheirCoachPageToday.followThrough.basis, /^of the shared actions \(private ones are never read\) of the dreamers coached by them now that were set more than 30 days ago/);
   const cols = out.display!.table.columns;
   assert.deepEqual(cols.slice(-4), ['Actions set in sessions', 'Of those, done so far', 'Follow-through (coach page)', 'One-on-ones, last 30 days']);
   const anaRow = out.display!.table.rows.find((x) => x[0] === 'Ana Cruz')!;
@@ -342,7 +342,7 @@ test('dream_timelines: a paused dreamer named as paused, and “Within a year”
   assert.deepEqual(out.display!.table.rows.map((x) => [x[0], x[1], x[5]]), [['Zed Alphason', 'Open a bakery', '86% (8 Sep 2026)'], ['Pat Paused (paused)', 'Climb a hill', 'None shared']]);
   const cav = out.display!.caveats;
   assert.ok(cav.includes('2 dreams have no target month (a rough timeframe or “Someday”), so they cannot be placed in these months: Zed Alphason’s “Learn the cello” (Within a year); Zed Alphason’s “Run a 10k” (Someday).'), cav.join(' | '));
-  assert.ok(cav.includes('Dreams with the timeframe “Within a year” and no month chosen could fall in these months or not; the data cannot place them: Zed Alphason’s “Learn the cello” (90%).'), cav.join(' | '));
+  assert.ok(cav.includes('Dreams with the timeframe “During the program” (before the dreamer’s program ends) or “Within a year” and no month chosen could fall in these months or not; the data cannot place them: Zed Alphason’s “Learn the cello” (Within a year; 90%).'), cav.join(' | '));
   assert.ok(cav.includes('Not active as dreamers now: Pat Paused (paused). A dream’s status (active, achieved, on hold) is the dream’s, not the person’s.'), cav.join(' | '));
   assert.match(r.words, /say “still in progress” for an active dream/);
 });

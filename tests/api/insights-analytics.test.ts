@@ -77,7 +77,7 @@ test('a measure for a cohort: each person’s latest shared value', () => {
   // As of 20 April: 6, 5, 6, 8.
   const april = model(a.summarizeMeasure(ctx, { measure: 'satisfaction', asOf: '2026-04-20' }));
   assert.deepEqual([april.peopleWithAValue, april.mean, april.median, april.min, april.max], [4, 6.3, 6, 5, 8]);
-  // One coach's caseload: 9, 5, 4.
+  // One coach's dreamerCount: 9, 5, 4.
   const ana = model(a.summarizeMeasure(ctx, { measure: 'satisfaction', cohort: { coachId: f.coach1 } }));
   assert.deepEqual([ana.peopleInCohort, ana.mean, ana.median], [3, 6, 5]);
   // Org and coach together: Ben's dreamers in Northside = one person, flagged as a small group.

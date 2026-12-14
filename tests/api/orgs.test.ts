@@ -90,7 +90,7 @@ test('orgs, invite links and sign-up: dreamer link, coach link, reroute, deactiv
   const d2 = new Client(s.base);
   await d2.post(`/auth/invite/${dreamerLink.token}/accept`, { name: 'Sol Reyes', email: 'sol@example.org', password: 'a-good-password' });
   const dash = (await coach.get('/coach/dashboard')).body;
-  assert.deepEqual(dash.caseload.map((c: any) => c.dreamer.name), ['Sol Reyes'], 'the link assigned the new dreamer to its coach');
+  assert.deepEqual(dash.dreamers.map((c: any) => c.dreamer.name), ['Sol Reyes'], 'the link assigned the new dreamer to its coach');
   assert.deepEqual(dash.orgs.map((o: any) => o.name), ['Union at 16th']);
 
   // Reroute to another org, then deactivate.
@@ -174,7 +174,7 @@ test('org filter narrows director metrics; sample data spans three orgs', async 
   const dash = (await maya.get('/coach/dashboard')).body;
   assert.deepEqual(dash.orgs.map((o: any) => [o.name, o.dreamers]), [['Home Office', 2], ['Oakwood Commons', 3]]);
   const home = (await maya.get(`/coach/dashboard?orgId=${dash.orgs[0].id}`)).body;
-  assert.deepEqual(home.caseload.map((c: any) => c.dreamer.name), ['Lena Hoffmann', 'Owen Fitzgerald']);
+  assert.deepEqual(home.dreamers.map((c: any) => c.dreamer.name), ['Lena Hoffmann', 'Owen Fitzgerald']);
   assert.equal(home.stats.dreamers, 2);
 });
 

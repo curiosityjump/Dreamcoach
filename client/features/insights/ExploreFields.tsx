@@ -124,7 +124,7 @@ function Cohort({ field, input, cat, onChange }: Props) {
         {sel('dreamer_id', 'One dreamer', people(cat), 'Everyone')}
         {at('coach_id') != null && (
           <Labelled id={`${base}-basis`} label="A coach’s dreamers are">
-            <Select id={`${base}-basis`} value={at('coach_basis')} options={[{ value: 'sessions_run', label: 'Those they ran one-on-ones with' }]} any="Those on their caseload now" onChange={set('coach_basis')} />
+            <Select id={`${base}-basis`} value={at('coach_basis')} options={[{ value: 'sessions_run', label: 'Those they ran one-on-ones with' }]} any="Those assigned to them now" onChange={set('coach_basis')} />
           </Labelled>
         )}
         <div className="explore-field explore-field-wide"><Tick label="Only dreamers active now" checked={!!at('active_only')} onChange={(v) => set('active_only')(v || undefined)} /></div>

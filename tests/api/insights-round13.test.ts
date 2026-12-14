@@ -183,7 +183,7 @@ test('one_on_one_gaps: everyone in one look-up, past their own usual gap, paused
   assert.ok(out.display!.caveats.includes('No one-on-one yet: Xan Gammage (joined 5 Jan 2026).'));
   assert.deepEqual(r.furthestPastTheirMedian.map((x: any) => x.name), ['R13 Paused', 'R13 Regular']);
   assert.deepEqual(out.display!.table.rows[0], ['R13 Paused', 'paused', 'Ana Cruz', '6 Oct 2026', 59, 31, '66 days (1 Aug 2026 to 6 Oct 2026)', 28, 'reflection 20 Oct 2026']);
-  // One coach's caseload.
+  // One coach's dreamers.
   assert.deepEqual(m(run(ctx, 'one_on_one_gaps', { coach_id: f.coach2 })).people.map((x: any) => x.name).sort(), ['Vee Epsilonas', 'Wilhelmina Deltoro']);
   assert.match(SYSTEM_PROMPT, /one_on_one_gaps gives all of this for everyone, paused people included, in one look-up: use it, not coach_activity/);
   assert.match(SYSTEM_PROMPT, /Do not bring up one missed group session unprompted/);

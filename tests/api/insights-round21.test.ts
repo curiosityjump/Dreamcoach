@@ -2,7 +2,7 @@
  * "Ask the data", evaluation round 21. Every expected figure below is worked out by hand from tests/api/insights-fixture.ts
  * plus the additions in `before`. The clock is fixed at Friday 4 Dec 2026 12:00 UTC (the Director's own day, offset 0).
  *  - coach_activity with not_seen_since: the window is named by its first day, a last one-on-one the day before it is
- *    "the day before the window", not "exactly 29 days ago", and the count over everyone on a caseload is given (r21q02);
+ *    "the day before the window", not "exactly 29 days ago", and the count over everyone with a coach is given (r21q02);
  *  - the KPI freshness check reads "4 of 5 were logged this week" as 4, never 5 (r21q04);
  *  - kpi_values "Days to first session": a value logged before the dreamer joined is named, later values with nothing to
  *    check are listed without the one already compared, joins are read from the month before, and each value against
@@ -43,9 +43,9 @@ const plainForPerson = (out: { display: any }) => {
 
 /**
  * Added to the base fixture (Ana Cruz coaches Zed, Yara, Xan; Ben Diaz coaches Wilhelmina and Vee, joined 5 Jan):
- *  - On Ana's caseload: "R21 Edge" (last one-on-one 5 Nov, 29 days ago), "R21 Seen" (10 Nov) and "R21 Paused" (paused,
+ *  - On Ana's dreamers: "R21 Edge" (last one-on-one 5 Nov, 29 days ago), "R21 Seen" (10 Nov) and "R21 Paused" (paused,
  *    last one-on-one 6 Oct). All joined 5 Jan, in no org.
- *  - On Ben's caseload: "R21 Newcomer", joined 3 Oct, first one-on-one 15 Oct (12 days). Ben's KPI "Days to first
+ *  - On Ben's dreamers: "R21 Newcomer", joined 3 Oct, first one-on-one 15 Oct (12 days). Ben's KPI "Days to first
  *    session" (monthly, lower is better, target 7): 12 on 1 Sep, 10 on 2 Oct, 9 on 1 Nov, 8 on 29 Nov.
  *  - Ana's weekly KPI "R21 calls" (target 5): 5, 6, 4, 6 logged on Wednesdays 11, 18, 25 Nov and 2 Dec.
  *  - "R21 circle" (Ana): members Zed, Yara, Xan, Vee, let in 1 Oct; one ended session "R21 Circle 1" on 18 Nov 18:00 with
@@ -131,12 +131,12 @@ test('r21q02: a since-window is named by its first day; the day before it is not
   assert.ok(d.caveats.includes('Some dreamers listed as not seen since 6 Nov 2026 had their last one-on-one on 5 Nov 2026, the day before the window starts: R21 Edge.'), d.caveats.join(' | '));
   // R21 Paused (6 Oct, 59 days ago) is before the window, said by its first day.
   assert.ok(d.caveats.some((c: string) => c.includes('R21 Paused’s last one-on-one was 6 Oct 2026, 59 days ago, before the window starting 6 Nov 2026')), d.caveats.join(' | '));
-  // Everyone on a caseload: Ana 6 (Zed, Yara, Xan, R21 Edge, R21 Seen, R21 Paused), Ben 3 (Wilhelmina, Vee, R21
+  // Everyone with a coach: Ana 6 (Zed, Yara, Xan, R21 Edge, R21 Seen, R21 Paused), Ben 3 (Wilhelmina, Vee, R21
   // Newcomer) = 9. A one-on-one since 6 Nov: R21 Seen only (10 Nov). 8 had none, R21 Paused among them.
-  const c = o.lastOneOnOneOfEveryoneOnACaseload.countOverEveryoneOnACaseload;
-  assert.deepEqual([c.from, c.to, c.onACaseload, c.hadAOneOnOne, c.hadNone, c.notActiveAmongThoseWithNone], ['2026-11-06', '2026-12-04', 9, 1, 8, ['R21 Paused (paused)']]);
-  assert.match(c.words, /^1 of the 9 people on a caseload \(paused people included\) had a one-on-one from 6 Nov 2026 to 4 Dec 2026; 8 had none, one of them not active now \(R21 Paused \(paused\)\)\./);
-  assert.match(d.method.people, /Everyone on a caseload, paused people included: 1 of 9 had a one-on-one in that window, 8 had none\.$/);
+  const c = o.lastOneOnOneOfEveryoneWithACoach.countOverEveryoneWithACoach;
+  assert.deepEqual([c.from, c.to, c.withACoach, c.hadAOneOnOne, c.hadNone, c.notActiveAmongThoseWithNone], ['2026-11-06', '2026-12-04', 9, 1, 8, ['R21 Paused (paused)']]);
+  assert.match(c.words, /^1 of the 9 people with a coach \(paused people included\) had a one-on-one from 6 Nov 2026 to 4 Dec 2026; 8 had none, one of them not active now \(R21 Paused \(paused\)\)\./);
+  assert.match(d.method.people, /Everyone with a coach, paused people included: 1 of 9 had a one-on-one in that window, 8 had none\.$/);
   // The one-on-one the day before the period: 29 days ago, so "on the line" only for a question about 29 days.
   assert.deepEqual([o.lastOneOnOneBeforePeriod.on, o.lastOneOnOneBeforePeriod.daysAgo, o.lastOneOnOneBeforePeriod.justBeforeTheWindow], ['2026-11-05', 29, true]);
   assert.match(o.lastOneOnOneBeforePeriod.justBeforeTheWindowMeans, /only when the question asked about exactly 29 days; when the span asked about is shorter than that \(“the last four weeks” is 28 days/);
@@ -147,7 +147,7 @@ test('r21q02: a since-window is named by its first day; the day before it is not
   const edge2 = days.coaches.find((x: any) => x.name === 'Ana Cruz').activeNotSeenInDays.people.find((p: any) => p.name === 'R21 Edge');
   assert.deepEqual([edge2.justOutsideTheWindow, edge2.theDayBeforeTheWindowStarted], [true, undefined]);
   assert.match(SYSTEM_PROMPT, /a last one-on-one the day before it \(theDayBeforeTheWindowStarted\) is "the day before the window started", never "right on the line"/);
-  assert.match(SYSTEM_PROMPT, /copied from lastOneOnOneOfEveryoneOnACaseload\.countOverEveryoneOnACaseload/);
+  assert.match(SYSTEM_PROMPT, /copied from lastOneOnOneOfEveryoneWithACoach\.countOverEveryoneWithACoach/);
   assert.match(SYSTEM_PROMPT, /only when the question's start was loose \("the last month", "lately", "the last three months"\); for an exact window/);
 });
 

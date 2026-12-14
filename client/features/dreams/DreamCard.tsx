@@ -39,7 +39,7 @@ export function DreamCard({ dream, actions, focusCount, sessions = [], refreshin
         {mode === 'dreamer' && <HiddenPrivateLine keys={[`dream:${dream.id}`]} testId="dream-card-hidden" />}
         {dream.description
           ? <p className="dd-card-desc">{dream.description}</p>
-          : <p className="dd-card-desc muted">{mode === 'dreamer' ? 'Add a line about why this matters to you.' : 'No description yet.'}</p>}
+          : <p className="dd-card-desc muted">{mode === 'dreamer' ? 'Describe the experience of living this dream.' : 'No description yet.'}</p>}
         {refreshing ? (
           <div className="dd-progress stack" aria-busy><Skeleton h={30} w={90} /><Skeleton h={12} /><Skeleton h={12} w="60%" /></div>
         ) : (

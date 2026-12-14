@@ -38,10 +38,10 @@ const m = (r: { forModel: unknown }) => r.forModel as any;
  * Added to the base fixture (Ana Cruz coaches Zed, Yara, Xan; Ben Diaz coaches Wilhelmina, Vee; Dana is the Director;
  * completed one-on-ones, all run by Ana: Zed 20 Mar and 5 May, Yara 21 Mar; Zed's 1 Jun one is still in progress).
  *  - Una Newcomer: a dreamer with no coach, active, joined 1 Jul 2026.
- *  - Tia Thirdson and Uri Upton: two more dreamers on Ben's caseload, active, never seen.
+ *  - Tia Thirdson and Uri Upton: two more dreamers coached by Ben, active, never seen.
  *  - Ben ran one-on-ones with Wilhelmina on 10 Jun and with Vee on 11 Jun (alphabetically Vee comes first).
  *  - Yara shared a reflection on 20 Jun 2026.
- *  - Satisfaction, first to latest, by caseload: Ana: Zed 4 → 9, Yara 5 → 6 (a new 6 on 1 Jun), Xan 6 → 4: start
+ *  - Satisfaction, first to latest, by current coach: Ana: Zed 4 → 9, Yara 5 → 6 (a new 6 on 1 Jun), Xan 6 → 4: start
  *    15 / 3 = 5.00, end 19 / 3 = 6.33, change 4 / 3 = +1.33. Ben: Wilhelmina 8 → 9 (new 9 on 1 Jun), Vee 5 → 7, Tia 6 → 7,
  *    Uri 7 → 8 (all new, 1 Mar and 1 Jun): start 26 / 4 = 6.50, end 31 / 4 = 7.75, change 5 / 4 = +1.25. At one decimal both
  *    changes are +1.3 (and each row subtracts: 6.3 − 5.0, 7.8 − 6.5), at two they differ.
@@ -98,10 +98,10 @@ before(() => {
 test('coach_activity: dreamers with no coach, who was seen in the window, one-on-ones by dreamer and day (r4q01, r4q02, r4q22)', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-06-01', to: '2026-07-01' });
   const r = m(out);
-  // Una has no coach: on no caseload. 7 dreamers are on one (Ana 3, Ben 4).
+  // Una has no coach: with no coach. 7 dreamers are on one (Ana 3, Ben 4).
   assert.deepEqual(r.dreamersWithNoCoachNow, [{ name: 'Una Newcomer', status: 'active', joinedOn: '2026-07-01' }]);
-  assert.deepEqual([r.teamTotalsForThePeriod.dreamersOnACaseload, r.teamTotalsForThePeriod.dreamersWithNoCoach, r.teamTotalsForThePeriod.oneOnOnesRun], [7, 1, 2]);
-  assert.ok(out.display!.caveats.includes('1 dreamer has no coach yet, so is on no caseload: Una Newcomer (active, joined 1 Jul 2026).'));
+  assert.deepEqual([r.teamTotalsForThePeriod.dreamersWithACoach, r.teamTotalsForThePeriod.dreamersWithNoCoach, r.teamTotalsForThePeriod.oneOnOnesRun], [7, 1, 2]);
+  assert.ok(out.display!.caveats.includes('1 dreamer has no coach yet, so is with no coach: Una Newcomer (active, joined 1 Jul 2026).'));
   assert.deepEqual(out.display!.table.rows.find((x) => String(x[0]).startsWith('No coach yet')), ['No coach yet: Una Newcomer', null, null, 1, null, null, null, null, null, null, null, null]);
 
   const ben = r.coaches.find((c: any) => c.name === 'Ben Diaz');

@@ -74,11 +74,12 @@ one `npm start`, no external services.
     sessions attended and program events attended. Month logic is US Eastern (`shared/zone.ts`).
     `server/credits.ts` loads one person's rows (their realm follows from them) and runs it; every screen, the
     sign-in state and Ask the data call that one function.
-- **dreams** — the Dream Journal: any number per dreamer. Title, why it matters
-  (`description`), a timeline (`target_month` 'YYYY-MM' or a rough `horizon`; neither means
+- **dreams** — the Dream Journal: any number per dreamer. Title, the experience of living it
+  (`description`, asked as "Describe the experience of living this dream"), a timeline (`target_month` 'YYYY-MM' or a rough `horizon`; neither means
   "Someday"; the timeframe shown is derived, see `shared/dreams.ts`), optional `life_area`,
-  `status` (`active | on_hold | let_go`), `is_focus` (up to six: the dreams worked on in
-  coaching), `is_private` ("Only me"), `sort_order` (canonical order, never sent to clients),
+  `status` (`active | on_hold | let_go`), `is_focus` (up to four: the dreams worked on in
+  coaching), `is_private` ("Only me"), `sort_order` (the order they were added, a tie-break after the
+  timeline in `DREAM_ORDER`; never sent to clients),
   `created_by`. `achieved_at` is derived from *shared* progress reaching 100% (any progress, on
   an Only-me dream) and shows as status "achieved". Dreams from before the Dream Journal keep
   their small ids; new ones get random ids. Databases with the old four-slot table are rebuilt
@@ -134,7 +135,7 @@ includePrivate = isOwner && viewer.session.private_unlocked_until > now
 
 - `/api/dreamers/:id/...` accepts `me` or a numeric id. A dreamer may only resolve
   their own id; a coach only dreamers assigned to them; the Director any dreamer.
-  Everything else is a 404 (identical to "does not exist", so caseloads cannot be
+  Everything else is a 404 (identical to "does not exist", so coaches’ dreamers cannot be
   probed).
 - Every SQL read in `queries.ts` carries `(x.is_private = 0 OR ? = 1)` with
   `includePrivate` as the parameter. Attached notes additionally require their
@@ -269,12 +270,12 @@ question ──> ask.ts ──────────────────�
 ```
 
 - `teamData.ts` answers questions about the Dream Team in one look-up each: `coach_activity`
-  (one-on-ones by who ran them, caseload now, not seen in N days, group sessions, actions, and the
+  (one-on-ones by who ran them, dreamers coached now, not seen in N days, group sessions, actions, and the
   coach page's own figures from `metrics.coachSummary`), `kpi_overview`, `kpi_reviews` (as the review
   page shows them, never private notes), `projects_overview`, `project_tasks`, `team_workload`,
   `team_top3`, `team_ideas` (through `team.ts`, with "today" from the `x-dc-tz-offset` header),
   `groups_overview` and `survey_response_rates`. Measures and counts "by coach" take `coach_basis`
-  (`caseload` or `sessions_run`) and say which (DECISIONS #107 to #111). `groups_overview` passes on the
+  (`assigned` or `sessions_run`) and say which (DECISIONS #107 to #111). `groups_overview` passes on the
   note each person still waiting to join wrote with their application, and `person_overview` the notes
   of that one person's applications (declined ones included); `project_tasks` passes on each listed
   task's description and latest comments (who wrote each, and when). All of it goes in `{ text }` fields as

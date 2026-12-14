@@ -47,7 +47,7 @@ const find = (v: any, key: string): any => {
 
 /**
  * Added to the base fixture (Ana Cruz coaches Zed, Yara, Xan; Ben Diaz coaches Wilhelmina and Vee, joined 5 Jan):
- *  - "R20 Newcomer" on Ben's caseload, joined 3 Oct, first one-on-one with Ben on 15 Oct (12 days). Ben's KPI "Days to
+ *  - "R20 Newcomer" coached by Ben, joined 3 Oct, first one-on-one with Ben on 15 Oct (12 days). Ben's KPI "Days to
  *    first session" (monthly, lower is better, target 7): 12 on 1 Sep, 10 on 2 Oct, 9 on 1 Nov, 8 on 29 Nov.
  *  - "R20 project": "R20 book the room" (a description and one comment by Ana on 30 Nov 2026, neither of them read)
  *    and "R20 no comments".
@@ -282,7 +282,7 @@ test('askData: a join question answered without the join-basis start and end is 
 
 test('r20q24 and r20q03: the prompt carries the drop-out and coach-contact rules', () => {
   assert.match(SYSTEM_PROMPT, /Do not add a summary, heading or closing paragraph that singles out who is furthest past their usual gap or longest unseen/);
-  assert.match(SYSTEM_PROMPT, /open with the count over everyone on a caseload, paused people included/);
+  assert.match(SYSTEM_PROMPT, /open with the count over everyone with a coach, paused people included/);
   assert.match(SYSTEM_PROMPT, /not even as a side note on one person/);
   assert.match(SYSTEM_PROMPT, /on Friday 4 Dec, "the last six weeks" runs from Friday 23 Oct to 4 Dec/);
 });

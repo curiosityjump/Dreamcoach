@@ -121,20 +121,20 @@ test('r24q03: coach_activity counts whose dreamers came to each facilitator’s 
   const r = m(out);
   const ben = r.coaches.find((c: any) => c.name === 'Ben Diaz').whoseDreamersCameToTheirGroupSessions;
   // R24 circle, 2 sessions: Wilhelmina (Ben's), Zed (Ana's), Ana Cruz (a coach, not a dreamer); then Wilhelmina, Zed,
-  // Yara. Different people: 4, of whom 1 on Ben's caseload, 2 on other caseloads, 1 not a dreamer. Attendances: 3 + 3 = 6,
+  // Yara. Different people: 4, of whom 1 coached by Ben, 2 with other coaches, 1 not a dreamer. Attendances: 3 + 3 = 6,
   // 2 of them Wilhelmina's.
-  assert.deepEqual(ben.byGroup.map((g: any) => [g.group, g.sessions, g.differentPeople, g.onTheirOwnCaseload, g.onOtherCaseloadsOrNone, g.notDreamers, g.attendances, g.attendancesByTheirOwnDreamers]),
+  assert.deepEqual(ben.byGroup.map((g: any) => [g.group, g.sessions, g.differentPeople, g.amongTheirOwnDreamers, g.withAnotherCoachOrNone, g.notDreamers, g.attendances, g.attendancesByTheirOwnDreamers]),
     [['R24 circle', 2, 4, 1, 2, 1, 6, 2]]);
-  assert.deepEqual([ben.allTheirGroups.theirOwnDreamers, ben.allTheirGroups.fromOtherCaseloads], [['Wilhelmina Deltoro'], ['Yara Betancourt', 'Zed Alphason']]);
+  assert.deepEqual([ben.allTheirGroups.theirOwnDreamers, ben.allTheirGroups.fromOtherCoaches], [['Wilhelmina Deltoro'], ['Yara Betancourt', 'Zed Alphason']]);
   // Ana: R24 accelerator, 1 session: Xan (hers) and Wilhelmina (Ben's): 1 of 2, 1 of 2 attendances.
   const ana = r.coaches.find((c: any) => c.name === 'Ana Cruz').whoseDreamersCameToTheirGroupSessions;
-  assert.deepEqual([ana.allTheirGroups.differentPeople, ana.allTheirGroups.onTheirOwnCaseload, ana.allTheirGroups.attendances, ana.allTheirGroups.attendancesByTheirOwnDreamers], [2, 1, 2, 1]);
+  assert.deepEqual([ana.allTheirGroups.differentPeople, ana.allTheirGroups.amongTheirOwnDreamers, ana.allTheirGroups.attendances, ana.allTheirGroups.attendancesByTheirOwnDreamers], [2, 1, 2, 1]);
   // Across both facilitators: 2 + 1 = 3 of 6 + 2 = 8 attendances by the facilitator's own dreamers.
   assert.deepEqual([r.whoseDreamersCameOverAllGroupSessions.attendances, r.whoseDreamersCameOverAllGroupSessions.attendancesByTheFacilitatorsOwnDreamers], [8, 3]);
   assert.match(r.whoseDreamersCameMeans, /Never say “most”, “mostly”, “the majority”, “a few” or “all but”/);
   const d = plainForPerson(out);
-  assert.ok(d.caveats.includes('Whose dreamers came to the group sessions Ben Diaz facilitated in this period (caseloads as they are now): R24 circle (2 sessions): 1 of the 4 different people who came is on Ben Diaz’s own caseload (Wilhelmina Deltoro), 2 on other caseloads (Yara Betancourt, Zed Alphason), and 1 not a dreamer (Ana Cruz); 2 of 6 attendances were by Ben Diaz’s own dreamers.'), d.caveats.join(' | '));
-  assert.ok(d.caveats.includes('Over every group session that ended in this period, 3 of the 8 attendances were by people on the facilitator’s own caseload (Ana Cruz: 1 of 2; Ben Diaz: 2 of 6).'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('Whose dreamers came to the group sessions Ben Diaz facilitated in this period (who coaches whom as it is now): R24 circle (2 sessions): 1 of the 4 different people who came is coached by Ben Diaz (Wilhelmina Deltoro), 2 with other coaches (Yara Betancourt, Zed Alphason), and 1 not a dreamer (Ana Cruz); 2 of 6 attendances were by Ben Diaz’s own dreamers.'), d.caveats.join(' | '));
+  assert.ok(d.caveats.includes('Over every group session that ended in this period, 3 of the 8 attendances were by people coached by the facilitator (Ana Cruz: 1 of 2; Ben Diaz: 2 of 6).'), d.caveats.join(' | '));
   assert.match(SYSTEM_PROMPT, /never say "most", "mostly", "the majority", "nearly all", "a few" or "all but" about a group of people/);
 });
 

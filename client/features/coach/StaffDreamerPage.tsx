@@ -673,7 +673,7 @@ function NotFound({ backTo, backLabel }: { backTo: string; backLabel: string }) 
   return (
     <div className="page page-narrow" data-testid="staff-not-found">
       <EmptyState icon={<IconCompass />} title="We couldn’t find that dreamer" action={<Link to={backTo} className="btn btn-primary">{backLabel}</Link>}>
-        They may not be on your caseload, or the link may be out of date.
+        They may be coached by someone else, or the link may be out of date.
       </EmptyState>
     </div>
   );
@@ -686,14 +686,14 @@ export function StaffDreamerPage() {
   const tab: Tab = (TABS as readonly string[]).includes(params.tab ?? '') ? (params.tab as Tab) : 'overview';
   const { auth } = useAuth();
   const isDirector = auth?.user.role === 'director';
-  // A 404 (unknown dreamer, or one outside this coach's caseload) is final — don't retry it.
+  // A 404 (unknown dreamer, or one this coach does not coach) is final — don't retry it.
   const overview = useOverview(id, { enabled: valid, retry: (count, err) => !is404(err) && count < 2 });
   // The Director's own dreamers lead back to their coaching list, everyone else's to All dreamers.
-  const ownCaseload = !isDirector || (overview.data != null && overview.data.dreamer.coach?.userId === auth?.user.id);
+  const ownDreamers = !isDirector || (overview.data != null && overview.data.dreamer.coach?.userId === auth?.user.id);
   // Coming from All dreamers, go back to the list as it was left (search, filters, sort).
   const listState = useLocation().state as DreamerListState | null;
-  const backTo = ownCaseload ? '/coach' : listState?.backTo?.startsWith('/director/dreamers') ? listState.backTo : '/director/dreamers';
-  const backLabel = !isDirector ? 'My dreamers' : ownCaseload ? 'My coaching' : 'All dreamers';
+  const backTo = ownDreamers ? '/coach' : listState?.backTo?.startsWith('/director/dreamers') ? listState.backTo : '/director/dreamers';
+  const backLabel = !isDirector ? 'My dreamers' : ownDreamers ? 'My coaching' : 'All dreamers';
 
   if (!valid || (overview.isError && is404(overview.error))) return <NotFound backTo={backTo} backLabel={backLabel} />;
   if (overview.isPending) return <div className="page page-wide"><LoadingPage label="Loading dreamer…" /></div>;

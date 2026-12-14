@@ -176,7 +176,7 @@ test('person_overview: a live group session in three states, and where the group
 });
 
 test('coach_activity and the catalog: survey answers as own activity; the programme and no earlier cohort (r12q24)', () => {
-  // Ben's caseload: Wilhelmina (last one-on-one 15 Oct, 50 days) and Vee (20 Oct, 45 days), R12 One and R12 Two (none).
+  // Ben's dreamers: Wilhelmina (last one-on-one 15 Oct, 50 days) and Vee (20 Oct, 45 days), R12 One and R12 Two (none).
   // Wilhelmina answered no survey after 15 Oct, so nothing is added for her.
   const ben = m(run(ctx, 'coach_activity', { coach_id: f.coach2 })).coaches[0];
   const w = ben.activeNotSeenInDays.people.find((p: any) => p.name === 'Wilhelmina Deltoro');

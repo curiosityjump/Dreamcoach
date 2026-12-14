@@ -50,7 +50,7 @@ const plainForPerson = (out: { display: any }) => {
  *  - Xan's Alignment: 3 (1 Apr, one-on-one), 5 (1 May, own check-in), 7 (1 Jun, one-on-one), 6 (1 Jul, one-on-one),
  *    5 (1 Aug, own check-in).
  *  - The Fixture cohort's members are marked as let in on 25 Apr.
- *  - Ben's caseload in 4 Nov to 4 Dec: Vee answered "R19 survey" on 14 Nov and applied to "R19 circle" on 30 Nov
+ *  - Ben's dreamers in 4 Nov to 4 Dec: Vee answered "R19 survey" on 14 Nov and applied to "R19 circle" on 30 Nov
  *    (waiting); "R19 Newcomer" joined on 3 Dec; Wilhelmina has nothing.
  */
 before(() => {
@@ -61,7 +61,7 @@ before(() => {
   const [ana, ben, dana] = [f.coach1, f.coach2, f.director];
   const director = viewerFor(db, dana);
 
-  // Ben's caseload and his "Days to first session".
+  // Ben's dreamers and his "Days to first session".
   db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, '', '', ?, ?)`).run(f.d[3], ben, at('2026-01-20'), at('2026-01-20', '16:00:00'), at('2026-01-20'), at('2026-01-20'));
   const entry = (kpi: number, v: number, iso: string, by: number, note = '', review: number | null = null) => db.prepare(`INSERT INTO kpi_entries (kpi_id, value, note, occurred_at, source, review_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(kpi, v, note, iso, review ? 'review' : 'self', review, by, iso);
@@ -110,7 +110,7 @@ before(() => {
   // The Fixture cohort, let in on 25 Apr.
   db.prepare(`UPDATE group_members SET decided_at = ? WHERE group_id = ? AND status = 'member'`).run(at('2026-04-25', '09:00:00'), f.group);
 
-  // Ben's caseload in November.
+  // Ben's dreamers in November.
   const survey = Number(db.prepare(`INSERT INTO surveys (title, description, status, anonymous, is_demo, created_by, created_at, updated_at, sent_at, closed_at) VALUES ('R19 survey', '', 'closed', 0, 0, ?, ?, ?, ?, ?)`).run(dana, at('2026-11-10'), at('2026-11-10'), at('2026-11-10'), at('2026-11-30')).lastInsertRowid);
   db.prepare('INSERT INTO survey_recipients (survey_id, user_id, org_id, sent_at, submitted_at) VALUES (?, ?, ?, ?, ?)').run(survey, f.users[4], f.org2, at('2026-11-10'), at('2026-11-14'));
   ids.circle = mk('R19 circle');
@@ -123,24 +123,24 @@ after(() => db.close());
 test('r19q05: several people joined on the latest date, so nobody is “the newest”; their first one-on-ones all listed', () => {
   const out = run(ctx, 'kpi_values', { kpi_id: ids.days, sets_beside_the_app: true });
   const o = m(out).firstOneOnOnesInTheApp;
-  // The period starts with the month before the first value (1 Sep): 1 Aug. Ben's caseload: Vee and Wilhelmina, both
+  // The period starts with the month before the first value (1 Sep): 1 Aug. Ben's dreamers: Vee and Wilhelmina, both
   // joined 5 Jan (R19 Newcomer, 3 Dec, joined after it and is the one latest joiner: see below).
   assert.equal(o.since, '2026-08-01');
-  assert.deepEqual(o.latestJoining, { on: '2026-12-03', joinedThatDay: ['R19 Newcomer'], newestOnTheCaseload: 'R19 Newcomer' });
+  assert.deepEqual(o.latestJoining, { on: '2026-12-03', joinedThatDay: ['R19 Newcomer'], newestAmongTheirDreamers: 'R19 Newcomer' });
   // Without the newcomer (looked at as of before he joined): a tie on 5 Jan.
   db.prepare(`UPDATE dreamers SET coach_user_id = ? WHERE joined_on = '2026-12-03' AND coach_user_id = ?`).run(f.coach1, f.coach2);
   try {
     const tied = run(ctx, 'kpi_values', { kpi_id: ids.days, sets_beside_the_app: true });
     const t = m(tied).firstOneOnOnesInTheApp;
     assert.deepEqual(t.latestJoining, { on: '2026-01-05', joinedThatDay: ['Vee Epsilonas', 'Wilhelmina Deltoro'], noSingleNewest: '2 people joined on 2026-01-05, the latest joining date: none of them is “the newest”' });
-    assert.equal(t.newestOnTheCaseload, undefined);
+    assert.equal(t.newestAmongTheirDreamers, undefined);
     assert.equal(t.noneJoinedAfter, '2026-01-05');
     // Wilhelmina's first one-on-one: 20 Jan, 15 days after joining; Vee has none.
     assert.deepEqual(t.firstOneOnOnesOutsideThePeriod.map((x: any) => [x.name, x.firstOneOnOneOn, x.daysToFirstOneOnOne]), [['Vee Epsilonas', null, null], ['Wilhelmina Deltoro', '2026-01-20', 15]]);
     const d = plainForPerson(tied);
-    assert.ok(d.caveats.includes('In the app, for Ben Diaz’s caseload now: nobody joined since 1 Aug 2026. Nobody has joined the caseload since 5 Jan 2026 (2 people joined that day, none of them later than the others: Vee Epsilonas and Wilhelmina Deltoro), so the app has no later first one-on-one to set beside a logged value. Their first one-on-ones, all before this period: Vee Epsilonas none yet (joined 5 Jan 2026); Wilhelmina Deltoro 20 Jan 2026 (15 days after joining 5 Jan 2026).'), d.caveats.join(' | '));
+    assert.ok(d.caveats.includes('In the app, for Ben Diaz’s dreamers now: nobody joined since 1 Aug 2026. Nobody has joined as one of their dreamers since 5 Jan 2026 (2 people joined that day, none of them later than the others: Vee Epsilonas and Wilhelmina Deltoro), so the app has no later first one-on-one to set beside a logged value. Their first one-on-ones, all before this period: Vee Epsilonas none yet (joined 5 Jan 2026); Wilhelmina Deltoro 20 Jan 2026 (15 days after joining 5 Jan 2026).'), d.caveats.join(' | '));
     assert.ok(!d.caveats.some((c: string) => /the newest/.test(c)));
-    assert.match(t.words, /Call one person “the newest” only when latestJoining has newestOnTheCaseload/);
+    assert.match(t.words, /Call one person “the newest” only when latestJoining has newestAmongTheirDreamers/);
   } finally {
     db.prepare(`UPDATE dreamers SET coach_user_id = ? WHERE joined_on = '2026-12-03' AND coach_user_id = ?`).run(f.coach2, f.coach1);
   }

@@ -4,7 +4,7 @@
  *  - the answer checks: a closing "I haven't checked them against..." and three doubt sentences in a row are sent back;
  *    values called the owner's own when one was recorded in a KPI review are sent back (r29q05, r29q08);
  *  - kpi_values: the first-one-on-one headline only for a question that sets the KPI beside the app; no "waited"; a
- *    dropped dreamer on the caseload is labelled (r29q06);
+ *    dropped dreamer assigned to the coach is labelled (r29q06);
  *  - kpi_reviews: one shorter figure-check sentence; a KPI with no value in the review is compared with the value before
  *    (r29q08);
  *  - team_ideas: a similar task added before the idea is said to be separate; project_tasks shows the asker as "You" (r29q11);
@@ -48,19 +48,19 @@ const plainForPerson = (out: { display: any }) => {
  *    Dana's review of Fri 13 Nov (completed 10:30), 7 (20 Nov), 6 (27 Nov), 7 (4 Dec): 5 of the 6 at or above 6. Ana's
  *    monthly "R29 notes within 24h" (%, target 90): 92 (2 Nov). The review covers both; only the first has a value in it.
  *  - Ben's monthly "R29 Days to first session" (lower is better, target 7): 12 (1 Sep), 10 (2 Oct), 9 (1 Nov), 8 (29 Nov).
- *    On Ben's caseload: R29 Newcomer, joined 3 Oct, first one-on-one 15 Oct (12 days); R29 Gone, joined 3 Oct, dropped
+ *    On Ben's dreamers: R29 Newcomer, joined 3 Oct, first one-on-one 15 Oct (12 days); R29 Gone, joined 3 Oct, dropped
  *    (left the programme on 12 Nov, left the company), no one-on-one.
  *  - Project "R29 onboarding": tasks added by Dana "R29 Shadowing schedule for week one" (7 Nov, with Ben), "R29 Confirm
  *    shadowing pairs" (8 Nov, with Ben), "R29 Create accounts for new coaches" (9 Nov, with Dana). Ben's idea "R29 Peer
  *    shadowing between coaches each quarter" (22 Nov) on that project, still on the list.
  *  - Group "R29 spring" (Ben, open to applications), no sessions and no members.
- *  - R29 Owen (Ana's caseload, in the programme, credits never on) was sent "R29 start" (closed, sent 1 Oct; it does not
+ *  - R29 Owen (Ana's dreamers, in the programme, credits never on) was sent "R29 start" (closed, sent 1 Oct; it does not
  *    count for Dream Credits) and did not answer.
  *  - Survey "R29 check-in" (open, sent 13 Nov): Zed answered on 14 Nov; R29 Gone has not.
  *  - Orgs "R29 Oak" (Relationships 9, 7, 6 and 7, the last from R29 O4, who is paused) and "R29 Home" (6, 6, 7, 5), all on
  *    20 Nov: Oak 29/4 = 7.25, 7.33 without R29 O4 (22/3); Home 24/4 = 6.00. Northside's only Relationships value is
  *    Zed's 8 (5 May).
- *  - R29 Sam (Ana's caseload): a one-on-one with Ana on 4 Nov 15:00-16:00 in which Ana set "R29 Walk after lunch"; Sam
+ *  - R29 Sam (Ana's dreamers): a one-on-one with Ana on 4 Nov 15:00-16:00 in which Ana set "R29 Walk after lunch"; Sam
  *    added "R29 Ten quiet minutes" himself on 28 Nov.
  */
 before(() => {
@@ -91,7 +91,7 @@ before(() => {
   entry(ids.sessions, ana, '2026-11-20', 7); entry(ids.sessions, ana, '2026-11-27', 6); entry(ids.sessions, ana, '2026-12-04', 7);
   entry(ids.notes, ana, '2026-11-02', 92);
 
-  // Ben's days to first session, and his caseload's newest dreamers.
+  // Ben's days to first session, and the newest of his dreamers.
   ids.days = kpi(ben, 'R29 Days to first session', '', 'days', 'down', 7, 'monthly', '2026-08-28');
   for (const [day, v] of [['2026-09-01', 12], ['2026-10-02', 10], ['2026-11-01', 9], ['2026-11-29', 8]] as const) entry(ids.days, ben, day, v);
   ids.newcomer = newDreamer('R29 Newcomer', ben, '2026-10-03');

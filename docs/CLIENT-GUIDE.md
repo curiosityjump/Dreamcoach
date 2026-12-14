@@ -136,7 +136,9 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   `client/features/dreams/` (`dreamList.ts` is the pure sort/filter/group logic; `DreamMenu.tsx` holds the
   More menu, `useDreamActions` and `<DreamDialogs>`, which a page renders once). The staff Dreams tab
   (`StaffDreamsTab`) reuses the same list and never mentions privacy. Labels and timeframe helpers come
-  from `shared/dreams.ts`. The old `/journal` page is now called **Reflections**.
+  from `shared/dreams.ts`, including `sortByTimeline`: every list of dreams (and the server, `DREAM_ORDER`)
+  defaults to shortest term first, During the program to Someday. At most four focus dreams
+  (`MAX_FOCUS_DREAMS`). The old `/journal` page is now called **Reflections**.
 - `ActionsPage` — Active / Completed / Set aside tabs; add, edit, complete, reopen,
   archive/restore, privacy per action, link to dream or CARE category; filters.
 - `CarePage` — interactive Wheel of Life (click a quadrant → rate), latest values
@@ -154,7 +156,7 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   coach notes and focus; `/sessions/:sessionId` opens one.
 
 **Coach** (`features/coach`, numeric id)
-- `CoachDashboardPage` — stats row, caseload cards/table (last session, last
+- `CoachDashboardPage` — stats row, “Your dreamers” cards/table (last session, last
   self activity, CARE avg, dream avg, active actions, open session), start/continue
   session.
 - `StaffDreamerPage` — tabs: Overview (dreams, wheel vs previous, latest ratings,
@@ -170,11 +172,11 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   dream progress bars with deltas, trend lines, commitment/satisfaction.
 
 **Director** (`features/director`)
-- `DirectorOverviewPage` — totals, coaches table (caseload, sessions, participation,
+- `DirectorOverviewPage` — totals, coaches table (dreamers, sessions, participation,
   CARE change with n, engagement), program-wide month trends, caveat text about
   comparisons.
 - `DirectorDreamersPage` — searchable/sortable table of all dreamers → dreamer page.
-- `DirectorCoachPage` — one coach: summary, caseload, trends.
+- `DirectorCoachPage` — one coach: summary, their dreamers, trends.
 
 ## Drafts and private entries (dreamer pages)
 

@@ -27,12 +27,12 @@ Privacy: any entry can be private; private entries are visible only to the
 dreamer, absent everywhere else with no trace. Hide Private is instant; Show
 Private requires the password again.
 
-Coach: caseload dashboard; per-dreamer views; live one-on-one workspace modeled on
+Coach: a dashboard of their dreamers; per-dreamer views; live one-on-one workspace modeled on
 the existing spreadsheet (months side by side) following the sequence: CARE
 ratings → dream progress → review previous actions → commitment → new focus and
 actions → satisfaction. Session entries update the shared record; self check-ins
 stay distinguishable.
 
-Director: team overview (coaches, caseloads, participation, activity, outcomes,
+Director: team overview (coaches, the dreamers each coaches, participation, activity, outcomes,
 trends), all dreamers, drill-down, also runs sessions. Sound metrics, no misleading
 rankings; private data never included.

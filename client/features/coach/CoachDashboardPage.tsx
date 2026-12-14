@@ -1,5 +1,5 @@
 /**
- * Coach dashboard (/coach): the signed-in coach's caseload at a glance. The
+ * Coach dashboard (/coach): the signed-in coach's dreamers at a glance. The
  * director sees the dreamers they coach directly here too.
  *
  * Engagement is phrased as facts (dates, counts) — never as judgments. The server
@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
-import type { CaseloadEntry, DreamerStatus } from '@shared/types';
+import type { DreamerEntry, DreamerStatus } from '@shared/types';
 import { useCoachDashboard, useStartSession } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -43,16 +43,16 @@ const DAY = 86_400_000;
 const SEEN_DAYS = 45;
 const QUIET_DAYS = 30;
 const daysSince = (iso: string | null | undefined) => (iso ? Math.floor((Date.now() - Date.parse(iso)) / DAY) : null);
-const isActive = (e: CaseloadEntry) => e.dreamer.status === 'active';
+const isActive = (e: DreamerEntry) => e.dreamer.status === 'active';
 /** Active, and no completed session in the last 45 days (the same window as the "Seen" tile). */
-const notSeen = (e: CaseloadEntry) => isActive(e) && (daysSince(e.snapshot.lastSession?.occurredAt) ?? Infinity) > SEEN_DAYS;
+const notSeen = (e: DreamerEntry) => isActive(e) && (daysSince(e.snapshot.lastSession?.occurredAt) ?? Infinity) > SEEN_DAYS;
 /** Active, and no shared check-in or reflection of their own in the last 30 days. */
-const quiet = (e: CaseloadEntry) => isActive(e) && (daysSince(e.snapshot.lastSelfActivity?.at) ?? Infinity) > QUIET_DAYS;
-const hasOpen = (e: CaseloadEntry) => e.snapshot.openSession != null;
+const quiet = (e: DreamerEntry) => isActive(e) && (daysSince(e.snapshot.lastSelfActivity?.at) ?? Infinity) > QUIET_DAYS;
+const hasOpen = (e: DreamerEntry) => e.snapshot.openSession != null;
 
-/** The caseload can be narrowed to one of these from the tiles. */
+/** The list of dreamers can be narrowed to one of these from the tiles. */
 type Focus = 'all' | 'unseen' | 'quiet' | 'open';
-const FOCUS_TEST: Record<Focus, (e: CaseloadEntry) => boolean> = { all: () => true, unseen: notSeen, quiet, open: hasOpen };
+const FOCUS_TEST: Record<Focus, (e: DreamerEntry) => boolean> = { all: () => true, unseen: notSeen, quiet, open: hasOpen };
 const FOCUS_LABEL: Record<Exclude<Focus, 'all'>, string> = {
   unseen: `no session in the last ${SEEN_DAYS} days`,
   quiet: `no check-in or reflection in the last ${QUIET_DAYS} days`,
@@ -60,7 +60,7 @@ const FOCUS_LABEL: Record<Exclude<Focus, 'all'>, string> = {
 };
 
 /** The facts that put a dreamer on the list, worded as facts. */
-function attentionReasons(e: CaseloadEntry): string[] {
+function attentionReasons(e: DreamerEntry): string[] {
   const out: string[] = [];
   const { openSession, lastSession, lastSelfActivity } = e.snapshot;
   if (openSession) out.push(`Session in progress since ${fmtDate(openSession.occurredAt)}`);
@@ -69,16 +69,16 @@ function attentionReasons(e: CaseloadEntry): string[] {
   return out;
 }
 
-function NeedsAttention({ caseload }: { caseload: CaseloadEntry[] }) {
+function NeedsAttention({ dreamers }: { dreamers: DreamerEntry[] }) {
   const items = useMemo(() => {
     // Sessions left open first, then whoever has waited longest for a session.
-    const rank = (e: CaseloadEntry) => (hasOpen(e) ? 0 : notSeen(e) ? 1 : 2);
-    return caseload
+    const rank = (e: DreamerEntry) => (hasOpen(e) ? 0 : notSeen(e) ? 1 : 2);
+    return dreamers
       .map((e) => ({ e, reasons: attentionReasons(e) }))
       .filter((x) => x.reasons.length > 0)
       .sort((a, b) => rank(a.e) - rank(b.e) || time(a.e.snapshot.lastSession?.occurredAt) - time(b.e.snapshot.lastSession?.occurredAt));
-  }, [caseload]);
-  if (caseload.length === 0) return null;
+  }, [dreamers]);
+  if (dreamers.length === 0) return null;
   return (
     <Card className="cv-attn" pad="sm" data-testid="needs-attention">
       <CardHead title="Needs attention" sub={items.length ? `A session left open, no session in ${SEEN_DAYS} days, or no check-in in ${QUIET_DAYS}` : undefined} />
@@ -105,7 +105,7 @@ function NeedsAttention({ caseload }: { caseload: CaseloadEntry[] }) {
   );
 }
 
-/** A stat tile that narrows the caseload when it has someone to show; a plain tile otherwise. */
+/** A stat tile that narrows the list of dreamers when it has someone to show; a plain tile otherwise. */
 function FocusStat({ label, value, sub, count, cta, focus, current, onFocus }: { label: string; value: ReactNode; sub: string; count: number; cta: string; focus: Focus; current: Focus; onFocus: (f: Focus) => void }) {
   if (count === 0 && current !== focus) return <Stat label={label} value={value} sub={sub} />;
   const on = current === focus;
@@ -119,7 +119,7 @@ function FocusStat({ label, value, sub, count, cta, focus, current, onFocus }: {
   );
 }
 
-function sortCaseload(list: CaseloadEntry[], key: SortKey, dir: SortDir): CaseloadEntry[] {
+function sortDreamers(list: DreamerEntry[], key: SortKey, dir: SortDir): DreamerEntry[] {
   const sign = dir === 'asc' ? 1 : -1;
   return [...list].sort((a, b) => {
     let d = 0;
@@ -138,7 +138,7 @@ export function StatusChip({ status }: { status: DreamerStatus }) {
   return <Chip className={status === 'completed' ? 'chip-success' : 'chip-muted'} data-testid="dreamer-status">{label}</Chip>;
 }
 
-function LastSessionCell({ entry }: { entry: CaseloadEntry }) {
+function LastSessionCell({ entry }: { entry: DreamerEntry }) {
   const last = entry.snapshot.lastSession;
   const open = entry.snapshot.openSession;
   if (!last && !open) return <span className="muted">No sessions yet</span>;
@@ -154,7 +154,7 @@ function LastSessionCell({ entry }: { entry: CaseloadEntry }) {
   );
 }
 
-function LastSelfCell({ entry }: { entry: CaseloadEntry }) {
+function LastSelfCell({ entry }: { entry: DreamerEntry }) {
   const last = entry.snapshot.lastSelfActivity;
   if (!last) return <span className="muted">—</span>;
   return (
@@ -165,7 +165,7 @@ function LastSelfCell({ entry }: { entry: CaseloadEntry }) {
   );
 }
 
-function CareCell({ entry }: { entry: CaseloadEntry }) {
+function CareCell({ entry }: { entry: DreamerEntry }) {
   const latest = entry.snapshot.latest;
   const has = CARE_CATEGORIES.some((c) => latest[c] != null);
   if (!has) return <span className="muted">—</span>;
@@ -183,7 +183,7 @@ function CareCell({ entry }: { entry: CaseloadEntry }) {
   );
 }
 
-function DreamsCell({ entry }: { entry: CaseloadEntry }) {
+function DreamsCell({ entry }: { entry: DreamerEntry }) {
   const achieved = entry.snapshot.dreams.filter((d) => d.achievedAt).length;
   return (
     <span className="cv-dreams">
@@ -197,7 +197,7 @@ function DreamsCell({ entry }: { entry: CaseloadEntry }) {
 }
 
 /** Open / Start session / Continue session. One instance per dreamer so each has its own mutation. */
-function RowActions({ entry, size = 'sm' }: { entry: CaseloadEntry; size?: 'sm' | 'md' }) {
+function RowActions({ entry, size = 'sm' }: { entry: DreamerEntry; size?: 'sm' | 'md' }) {
   const nav = useNavigate();
   const { toast } = useToast();
   const id = entry.dreamer.id;
@@ -213,11 +213,11 @@ function RowActions({ entry, size = 'sm' }: { entry: CaseloadEntry; size?: 'sm' 
   };
   return (
     <span className="cv-row-actions" onClick={stop}>
-      <Link to={staffDreamerPath(id)} className={size === 'sm' ? 'cv-open-link' : 'btn btn-secondary'} onClick={stop} aria-label={`Open ${entry.dreamer.name}`} data-testid="caseload-open">Open</Link>
+      <Link to={staffDreamerPath(id)} className={size === 'sm' ? 'cv-open-link' : 'btn btn-secondary'} onClick={stop} aria-label={`Open ${entry.dreamer.name}`} data-testid="your-dreamers-open">Open</Link>
       {open ? (
-        <Link to={sessionPath(id, open.id)} className={`btn btn-primary${size === 'sm' ? ' btn-sm' : ''}`} onClick={stop} aria-label={`Continue session with ${entry.dreamer.name}`} data-testid="caseload-continue-session"><IconPlay /> Continue session</Link>
+        <Link to={sessionPath(id, open.id)} className={`btn btn-primary${size === 'sm' ? ' btn-sm' : ''}`} onClick={stop} aria-label={`Continue session with ${entry.dreamer.name}`} data-testid="your-dreamers-continue-session"><IconPlay /> Continue session</Link>
       ) : (
-        <Button variant="primary" size={size} onClick={onStart} loading={start.isPending} aria-label={`Start session with ${entry.dreamer.name}`} data-testid="caseload-start-session"><IconPlay /> Start session</Button>
+        <Button variant="primary" size={size} onClick={onStart} loading={start.isPending} aria-label={`Start session with ${entry.dreamer.name}`} data-testid="your-dreamers-start-session"><IconPlay /> Start session</Button>
       )}
     </span>
   );
@@ -228,7 +228,7 @@ function RowActions({ entry, size = 'sm' }: { entry: CaseloadEntry; size?: 'sm' 
 function SortHeader({ k, sort, onSort, children, className = '' }: { k: SortKey; sort: { key: SortKey; dir: SortDir }; onSort: (k: SortKey) => void; children: ReactNode; className?: string }) {
   const active = sort.key === k;
   return (
-    <th scope="col" className={`sortable ${className}`} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} data-testid={`caseload-sort-${k}`}>
+    <th scope="col" className={`sortable ${className}`} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} data-testid={`your-dreamers-sort-${k}`}>
       <button type="button" className="cv-th cv-sort-btn" onClick={() => onSort(k)}>
         {children}{active && <IconChevronDown className={`cv-sort-icon${sort.dir === 'asc' ? ' is-asc' : ''}`} />}
       </button>
@@ -236,11 +236,11 @@ function SortHeader({ k, sort, onSort, children, className = '' }: { k: SortKey;
   );
 }
 
-function CaseloadTable({ rows, sort, onSort }: { rows: CaseloadEntry[]; sort: { key: SortKey; dir: SortDir }; onSort: (k: SortKey) => void }) {
+function CoachedDreamersTable({ rows, sort, onSort }: { rows: DreamerEntry[]; sort: { key: SortKey; dir: SortDir }; onSort: (k: SortKey) => void }) {
   const nav = useNavigate();
   return (
     <div className="table-wrap cv-table-wrap">
-      <table className="table cv-table" data-testid="caseload-table">
+      <table className="table cv-table" data-testid="your-dreamers-table">
         <thead>
           <tr>
             <SortHeader k="name" sort={sort} onSort={onSort}>Dreamer</SortHeader>
@@ -260,7 +260,7 @@ function CaseloadTable({ rows, sort, onSort }: { rows: CaseloadEntry[]; sort: { 
               key={e.dreamer.id}
               className="clickable cv-row"
               onClick={() => nav(staffDreamerPath(e.dreamer.id))}
-              data-testid="caseload-row"
+              data-testid="your-dreamers-row"
               data-dreamer-id={e.dreamer.id}
             >
               <td>
@@ -288,12 +288,12 @@ function CaseloadTable({ rows, sort, onSort }: { rows: CaseloadEntry[]; sort: { 
 
 /* ---------- Cards (phones) ---------- */
 
-function CaseloadCards({ rows }: { rows: CaseloadEntry[] }) {
+function CoachedDreamersCards({ rows }: { rows: DreamerEntry[] }) {
   const nav = useNavigate();
   return (
-    <div className="cv-cards" data-testid="caseload-cards">
+    <div className="cv-cards" data-testid="your-dreamers-cards">
       {rows.map((e) => (
-        <Card key={e.dreamer.id} className="cv-card" pad="sm" data-testid="caseload-card" data-dreamer-id={e.dreamer.id} onClick={() => nav(staffDreamerPath(e.dreamer.id))}>
+        <Card key={e.dreamer.id} className="cv-card" pad="sm" data-testid="your-dreamers-card" data-dreamer-id={e.dreamer.id} onClick={() => nav(staffDreamerPath(e.dreamer.id))}>
           <div className="cv-person">
             <Avatar initials={e.dreamer.initials} />
             <span className="cv-person-text grow">
@@ -318,9 +318,9 @@ function CaseloadCards({ rows }: { rows: CaseloadEntry[] }) {
 
 /* ---------- One line per dreamer (phones) ---------- */
 
-function CaseloadCompact({ rows }: { rows: CaseloadEntry[] }) {
+function CoachedDreamersCompact({ rows }: { rows: DreamerEntry[] }) {
   return (
-    <ul className="cv-rows" data-testid="caseload-compact">
+    <ul className="cv-rows" data-testid="your-dreamers-compact">
       {rows.map((e) => {
         const { lastSession: last, openSession: open } = e.snapshot;
         const facts = [
@@ -329,7 +329,7 @@ function CaseloadCompact({ rows }: { rows: CaseloadEntry[] }) {
           e.dreamAverage != null ? `Dreams ${pct(e.dreamAverage)}` : null,
         ].filter(Boolean).join(' · ');
         return (
-          <li key={e.dreamer.id} className="cv-rowc" data-testid="caseload-compact-row" data-dreamer-id={e.dreamer.id}>
+          <li key={e.dreamer.id} className="cv-rowc" data-testid="your-dreamers-compact-row" data-dreamer-id={e.dreamer.id}>
             <Link to={staffDreamerPath(e.dreamer.id)} className="cv-rowc-main">
               <Avatar initials={e.dreamer.initials} />
               <span className="cv-rowc-text">
@@ -338,7 +338,7 @@ function CaseloadCompact({ rows }: { rows: CaseloadEntry[] }) {
               </span>
               {!open && <IconArrowRight className="cv-card-arrow" />}
             </Link>
-            {open && <Link to={sessionPath(e.dreamer.id, open.id)} className="btn btn-primary btn-sm" aria-label={`Continue session with ${e.dreamer.name}`} data-testid="caseload-compact-continue"><IconPlay /> Continue</Link>}
+            {open && <Link to={sessionPath(e.dreamer.id, open.id)} className="btn btn-primary btn-sm" aria-label={`Continue session with ${e.dreamer.name}`} data-testid="your-dreamers-compact-continue"><IconPlay /> Continue</Link>}
           </li>
         );
       })}
@@ -347,7 +347,7 @@ function CaseloadCompact({ rows }: { rows: CaseloadEntry[] }) {
 }
 
 type CardView = 'compact' | 'detailed';
-const VIEW_KEY = 'dc.caseload.view';
+const VIEW_KEY = 'dc.yourDreamers.view';
 const readView = (): CardView => { try { return window.localStorage.getItem(VIEW_KEY) === 'detailed' ? 'detailed' : 'compact'; } catch { return 'compact'; } };
 /** Phones have no sortable headers and one dreamer per screen, so the list opens with whoever has waited longest. */
 const initialSort = (): { key: SortKey; dir: SortDir } =>
@@ -368,11 +368,11 @@ export function CoachDashboardPage() {
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }));
 
-  const rows = useMemo(() => (dash.data ? sortCaseload(dash.data.caseload.filter(FOCUS_TEST[focus]), sort.key, sort.dir) : []), [dash.data, sort, focus]);
-  const total = dash.data?.caseload.length ?? 0;
+  const rows = useMemo(() => (dash.data ? sortDreamers(dash.data.dreamers.filter(FOCUS_TEST[focus]), sort.key, sort.dir) : []), [dash.data, sort, focus]);
+  const total = dash.data?.dreamers.length ?? 0;
   const setFocus = (f: Focus) => {
     setFocusState(f);
-    const n = (dash.data?.caseload ?? []).filter(FOCUS_TEST[f]).length;
+    const n = (dash.data?.dreamers ?? []).filter(FOCUS_TEST[f]).length;
     announce(f === 'all' ? `Showing all ${plural(total, 'dreamer')}.` : `Showing ${n} of ${plural(total, 'dreamer')}: ${FOCUS_LABEL[f]}.`);
   };
   // A narrowed list that empties (the session was completed, another org was picked) goes back to everyone.
@@ -388,7 +388,7 @@ export function CoachDashboardPage() {
     );
   }
 
-  const { stats, caseload } = dash.data;
+  const { stats, dreamers } = dash.data;
   const lead = isDirector
     ? 'The dreamers you coach directly — where each one is, and where to pick up.'
     : 'Where each dreamer is right now, and where to pick up next.';
@@ -406,23 +406,23 @@ export function CoachDashboardPage() {
         </div>
       )}
 
-      <NeedsAttention caseload={caseload} />
+      <NeedsAttention dreamers={dreamers} />
 
       <div className="stat-row cv-stats" data-testid="coach-stats">
         <Stat label="Dreamers" value={stats.dreamers} sub={stats.dreamers === 0 ? 'no dreamers assigned' : stats.activeDreamers === stats.dreamers ? 'all active' : `${stats.activeDreamers} active`} />
         <Stat label="Sessions, last 30 days" value={stats.sessionsLast30d} sub={`${stats.sessionsThisMonth} so far this month`} />
-        <FocusStat label={`Seen in the last ${SEEN_DAYS} days`} value={`${stats.dreamersSeenLast45d} of ${stats.activeDreamers}`} sub="completed a session" count={caseload.filter(notSeen).length} cta={`Show the ${caseload.filter(notSeen).length} not seen`} focus="unseen" current={focus} onFocus={setFocus} />
-        <FocusStat label="Self check-ins" value={stats.selfCheckInsLast30d} sub="last 30 days, across your dreamers" count={caseload.filter(quiet).length} cta={`Show the ${caseload.filter(quiet).length} with none`} focus="quiet" current={focus} onFocus={setFocus} />
-        <FocusStat label="Sessions in progress" value={stats.openSessions} sub={stats.openSessions === 0 ? 'nothing left open' : 'ready to continue'} count={caseload.filter(hasOpen).length} cta="Show them" focus="open" current={focus} onFocus={setFocus} />
+        <FocusStat label={`Seen in the last ${SEEN_DAYS} days`} value={`${stats.dreamersSeenLast45d} of ${stats.activeDreamers}`} sub="completed a session" count={dreamers.filter(notSeen).length} cta={`Show the ${dreamers.filter(notSeen).length} not seen`} focus="unseen" current={focus} onFocus={setFocus} />
+        <FocusStat label="Self check-ins" value={stats.selfCheckInsLast30d} sub="last 30 days, across your dreamers" count={dreamers.filter(quiet).length} cta={`Show the ${dreamers.filter(quiet).length} with none`} focus="quiet" current={focus} onFocus={setFocus} />
+        <FocusStat label="Sessions in progress" value={stats.openSessions} sub={stats.openSessions === 0 ? 'nothing left open' : 'ready to continue'} count={dreamers.filter(hasOpen).length} cta="Show them" focus="open" current={focus} onFocus={setFocus} />
       </div>
 
-      <Card className="cv-caseload">
+      <Card className="cv-dreamers">
         <CardHead
-          title="Caseload"
-          sub={caseload.length ? `${plural(caseload.length, 'dreamer')} · open a dreamer to see their dreams, sessions and history` : undefined}
-          actions={caseload.length > 1 ? (
+          title="Your dreamers"
+          sub={dreamers.length ? `${plural(dreamers.length, 'dreamer')} · open a dreamer to see their dreams, sessions and history` : undefined}
+          actions={dreamers.length > 1 ? (
             <>
-              <span className="cv-view-toggle" data-testid="caseload-view">
+              <span className="cv-view-toggle" data-testid="your-dreamers-view">
                 <Segmented value={view} onChange={setView} ariaLabel="How much to show for each dreamer" options={[{ value: 'compact', label: 'Compact' }, { value: 'detailed', label: 'Detailed' }]} />
               </span>
               <label className="cv-sort">
@@ -430,8 +430,8 @@ export function CoachDashboardPage() {
                 <select
                   value={`${sort.key}:${sort.dir}`}
                   onChange={(e) => { const [key, dir] = e.target.value.split(':') as [SortKey, SortDir]; setSort({ key, dir }); }}
-                  aria-label="Sort caseload"
-                  data-testid="caseload-sort-select"
+                  aria-label="Sort your dreamers"
+                  data-testid="your-dreamers-sort-select"
                 >
                   {SORT_OPTIONS.map((o) => <option key={`${o.key}:${o.dir}`} value={`${o.key}:${o.dir}`}>{o.label}</option>)}
                 </select>
@@ -440,12 +440,12 @@ export function CoachDashboardPage() {
           ) : undefined}
         />
         {focus !== 'all' && (
-          <div className="cv-focus-note split" data-testid="caseload-focus">
+          <div className="cv-focus-note split" data-testid="your-dreamers-focus">
             <span className="split-text">Showing {rows.length} of {total}: {FOCUS_LABEL[focus]}.</span>
-            <span className="split-actions"><Button variant="secondary" size="sm" onClick={() => setFocus('all')} data-testid="caseload-focus-clear">Show everyone</Button></span>
+            <span className="split-actions"><Button variant="secondary" size="sm" onClick={() => setFocus('all')} data-testid="your-dreamers-focus-clear">Show everyone</Button></span>
           </div>
         )}
-        {caseload.length === 0 ? (
+        {dreamers.length === 0 ? (
           <EmptyState icon={<IconUsers />} title="No dreamers yet" >
             {auth?.user.role === 'director'
               ? 'Assign yourself a dreamer from All dreamers and they will appear here, ready for a session.'
@@ -453,8 +453,8 @@ export function CoachDashboardPage() {
           </EmptyState>
         ) : (
           <div className={`cv-list cv-list-${view}`}>
-            <CaseloadTable rows={rows} sort={sort} onSort={onSort} />
-            {view === 'compact' ? <CaseloadCompact rows={rows} /> : <CaseloadCards rows={rows} />}
+            <CoachedDreamersTable rows={rows} sort={sort} onSort={onSort} />
+            {view === 'compact' ? <CoachedDreamersCompact rows={rows} /> : <CoachedDreamersCards rows={rows} />}
             <CareKey className="cv-care-key" />
           </div>
         )}

@@ -10,7 +10,7 @@ import { toUser, HAS_VIEW } from './auth.ts';
 import * as q from './queries.ts';
 import { JOURNAL_VISIBLE } from './queries.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
-import type { CaseloadEntry, CoachDashboard, CoachDetail, CoachSummary, DirectorDreamerRow, DirectorOverview, MonthPoint, User } from '../shared/types.ts';
+import type { DreamerEntry, CoachDashboard, CoachDetail, CoachSummary, DirectorDreamerRow, DirectorOverview, MonthPoint, User } from '../shared/types.ts';
 
 const DAY = 86400000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -18,7 +18,7 @@ const avg = (xs: number[]): number | null => (xs.length ? Math.round((xs.reduce(
 /** Start of the current month in UTC, matching the YYYY-MM month keys the trend charts bucket by. */
 const utcMonthStart = (ms: number) => { const d = new Date(ms); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString(); };
 
-function caseloadEntry(db: DB, viewer: Viewer, dreamerId: number): CaseloadEntry {
+function dreamerEntry(db: DB, viewer: Viewer, dreamerId: number): DreamerEntry {
   const scope = staffScope(viewer, dreamerId);
   const dreamer = q.getDreamerProfile(db, dreamerId)!;
   const snapshot = q.getSnapshot(db, scope);
@@ -53,22 +53,22 @@ function realmProgramId(db: DB, viewer: Viewer): number {
 export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgId: number | null = null): CoachDashboard {
   const coachRow = db.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(coachUserId) as { id: number; email: string; name: string; role: string };
   const ids = dreamerIds(db, viewer, { coachUserId, orgId });
-  // The orgs this coach's whole caseload spans, so the dashboard can offer them as a filter.
+  // The orgs this coach's dreamers span, so the dashboard can offer them as a filter.
   const orgs = db
     .prepare(
       `SELECT o.id, o.name, COUNT(*) AS dreamers FROM dreamers d JOIN org_members m ON m.user_id = d.user_id JOIN orgs o ON o.id = m.org_id
        WHERE d.coach_user_id = ? AND o.archived_at IS NULL GROUP BY o.id ORDER BY o.name`,
     )
     .all(coachUserId) as { id: number; name: string; dreamers: number }[];
-  const caseload = ids.map((id) => caseloadEntry(db, viewer, id));
-  caseload.sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name));
+  const dreamers = ids.map((id) => dreamerEntry(db, viewer, id));
+  dreamers.sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name));
   const now = Date.now();
   const monthStart = utcMonthStart(now);
   const d30 = iso(now - 30 * DAY);
   const d45 = iso(now - 45 * DAY);
   const inList = ids.length ? ids.map(() => '?').join(',') : 'NULL';
-  const activeIds = caseload.filter((c) => c.dreamer.status === 'active').map((c) => c.dreamer.id);
-  // Sessions are credited to whoever ran them; open sessions and "seen" cover the current caseload.
+  const activeIds = dreamers.filter((c) => c.dreamer.status === 'active').map((c) => c.dreamer.id);
+  // Sessions are credited to whoever ran them; open sessions and "seen" cover the dreamers assigned now.
   const ran = db
     .prepare(
       `SELECT SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) AS month,
@@ -83,10 +83,10 @@ export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgI
        FROM coaching_sessions WHERE dreamer_id IN (${inList})`,
     )
     .get(d45, ...activeIds, ...ids) as { open: number | null; seen45: number | null };
-  const selfCheckIns = caseload.reduce((n, c) => n + c.snapshot.selfCheckIns30d, 0);
+  const selfCheckIns = dreamers.reduce((n, c) => n + c.snapshot.selfCheckIns30d, 0);
   return {
     coach: toUser(coachRow),
-    caseload,
+    dreamers,
     orgs,
     stats: {
       dreamers: ids.length,
@@ -129,7 +129,7 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
   const active = statuses.find((s) => s.status === 'active')?.n ?? 0;
   const activeIds = (db.prepare(`SELECT id FROM dreamers WHERE id IN (${inList}) AND status = 'active'`).all(...ids) as { id: number }[]).map((r) => r.id);
   // Sessions are credited to the person who ran them (the team row counts every session). Everything
-  // else describes the current caseload; participation and engagement look at its active dreamers only.
+  // else describes the dreamers assigned now; participation and engagement look at its active dreamers only.
   const sess = db
     .prepare(
       `SELECT SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS total,
@@ -143,7 +143,7 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
        WHERE status = 'completed' AND occurred_at >= ? AND dreamer_id IN (${activeIds.length ? activeIds.map(() => '?').join(',') : 'NULL'})`,
     )
     .get(d45, ...activeIds) as { n: number };
-  const entries = ids.map((id) => caseloadEntry(db, viewer, id));
+  const entries = ids.map((id) => dreamerEntry(db, viewer, id));
   const engaged = entries.filter((e) => e.dreamer.status === 'active' && (e.snapshot.selfCheckIns30d > 0 || e.snapshot.journalEntries30d > 0)).length;
   const changes = ids.map((id) => careChangeFor(sessionCareSeries(db, viewer, id))).filter((v): v is number => v != null);
   const commitments = entries.map((e) => e.snapshot.latest.commitment?.value).filter((v): v is number => v != null);
@@ -303,7 +303,7 @@ export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = 
 export function directorDreamers(db: DB, viewer: Viewer, orgId: number | null = null): DirectorDreamerRow[] {
   return dreamerIds(db, viewer, { orgId })
     .map((id) => {
-      const entry = caseloadEntry(db, viewer, id);
+      const entry = dreamerEntry(db, viewer, id);
       return { ...entry, careChange: careChangeFor(sessionCareSeries(db, viewer, id)), sessionsCompleted: entry.snapshot.sessionsCompleted };
     })
     .sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name));
@@ -319,13 +319,13 @@ export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachD
   const program = q.getProgram(db, realmProgramId(db, viewer));
   return {
     summary: groupSummary(db, viewer, toUser(c), ids),
-    caseload: ids.map((id) => caseloadEntry(db, viewer, id)).sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name)),
+    dreamers: ids.map((id) => dreamerEntry(db, viewer, id)).sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name)),
     months: monthSeries(db, viewer, ids, program.startsOn, coachUserId),
   };
 }
 
 /**
- * The figures at the top of one coach's page (/director/coaches/:id), without the caseload rows and month trends:
+ * The figures at the top of one coach's page (/director/coaches/:id), without the rows of their dreamers and month trends:
  * the same groupSummary the page uses. Ask the data reads it so a coach's figures match their page exactly.
  */
 export function coachSummary(db: DB, viewer: Viewer, coachUserId: number): CoachSummary | null {

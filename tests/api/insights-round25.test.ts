@@ -94,19 +94,19 @@ after(() => db.close());
 test('r25q03: coach_activity counts coverage over the people active in the programme and sets apart someone who left part-way', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-11-01', to: '2026-11-30' });
   const r = m(out);
-  const cov = r.lastOneOnOneOfEveryoneOnACaseload.coverageInThisPeriod;
-  // Active on a caseload: Zed, Yara, Xan (Ana) and Vee (Ben) = 4. In November: Zed, Yara, Vee = 3; Xan none (never had one).
-  assert.deepEqual([cov.activeInTheProgrammeOnACaseload, cov.hadAOneOnOne, cov.hadNone], [4, 3, 1]);
+  const cov = r.lastOneOnOneOfEveryoneWithACoach.coverageInThisPeriod;
+  // Active with a coach: Zed, Yara, Xan (Ana) and Vee (Ben) = 4. In November: Zed, Yara, Vee = 3; Xan none (never had one).
+  assert.deepEqual([cov.activeInTheProgrammeWithACoach, cov.hadAOneOnOne, cov.hadNone], [4, 3, 1]);
   assert.deepEqual(cov.activeWithNone, [{ name: 'Xan Gammage', coach: 'Ana Cruz', lastOneOnOneOn: null, daysSince: null }]);
   // Wilhelmina left on 12 Nov, inside 1 to 30 Nov: not counted, with the day and reason.
   assert.deepEqual(cov.notCountedLeftDuringThePeriod, [{ name: 'Wilhelmina Deltoro', leftTheProgrammeOn: '2026-11-12', words: `12 Nov 2026 from ${programName}, left the company`, oneOnOnesInPeriod: 0 }]);
-  assert.equal(cov.words, `From 1 Nov 2026 to 30 Nov 2026, 3 of the 4 people active in the programme now and on a caseload had a one-on-one; 1 had none: Xan Gammage (Ana Cruz’s caseload; last one-on-one none yet). Not counted: Wilhelmina Deltoro left the programme on 12 Nov 2026 from ${programName}, left the company, part-way through this period.`);
+  assert.equal(cov.words, `From 1 Nov 2026 to 30 Nov 2026, 3 of the 4 people active in the programme now and with a coach had a one-on-one; 1 had none: Xan Gammage (coached by Ana Cruz; last one-on-one none yet). Not counted: Wilhelmina Deltoro left the programme on 12 Nov 2026 from ${programName}, left the company, part-way through this period.`);
   assert.match(cov.howToUse, /never in the list of people who had none or slipped through/);
   // The not-active caveat says she left, and her 15 Oct one-on-one (51 days before 5 Dec) is not called over a line.
   const ben = r.coaches.find((c: any) => c.name === 'Ben Diaz');
-  assert.deepEqual(ben.notActiveOnCaseload[0].leftTheProgramme, { endedOn: '2026-11-12', program: programName, reason: 'left the company', words: `12 Nov 2026 from ${programName}, left the company` });
-  const cav = out.display!.caveats.find((c) => c.startsWith('Not everyone on a caseload is active'))!;
-  assert.equal(cav, `Not everyone on a caseload is active: Ben Diaz has 2 on their caseload, 1 active (Wilhelmina Deltoro is dropped: left the programme on 12 Nov 2026 from ${programName}, left the company): Wilhelmina Deltoro’s last one-on-one was 15 Oct 2026, 51 days ago, before they left the programme.`);
+  assert.deepEqual(ben.notActiveAmongTheirDreamers[0].leftTheProgramme, { endedOn: '2026-11-12', program: programName, reason: 'left the company', words: `12 Nov 2026 from ${programName}, left the company` });
+  const cav = out.display!.caveats.find((c) => c.startsWith('Not every coach’s dreamers are all active'))!;
+  assert.equal(cav, `Not every coach’s dreamers are all active: Ben Diaz coaches 2, 1 active (Wilhelmina Deltoro is dropped: left the programme on 12 Nov 2026 from ${programName}, left the company): Wilhelmina Deltoro’s last one-on-one was 15 Oct 2026, 51 days ago, before they left the programme.`);
   assert.ok(!out.display!.caveats.some((c) => /Wilhelmina[^.]*-day line/.test(c)));
   assert.ok(out.display!.caveats.includes(cov.words));
   plainForPerson(out);

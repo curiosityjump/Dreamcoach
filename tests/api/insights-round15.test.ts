@@ -1,7 +1,7 @@
 /**
  * "Ask the data", evaluation round 15. Every expected figure below is worked out by hand from tests/api/insights-fixture.ts
  * plus the additions in `before`. The clock is fixed at Friday 4 Dec 2026 12:00 UTC (the Director's own day, offset 0).
- *  - coach_activity: everyone on a caseload with their last one-on-one, who has gone longest across everyone and among
+ *  - coach_activity: everyone with a coach with their last one-on-one, who has gone longest across everyone and among
  *    the active only, who had none in the period, and a "no session" line that starts on the question's own day (r15q03);
  *  - KPIs: the gap to target of every off-target KPI from its latest value, whatever period, either direction (r15q04);
  *    a self-logged KPI against the app's records: the app's count as a number, never joined with "so" (r15q05);
@@ -97,12 +97,12 @@ before(() => {
 });
 after(() => db.close());
 
-test('coach_activity: everyone on a caseload by their last one-on-one, longest across everyone and among the active (r15q03)', () => {
+test('coach_activity: everyone with a coach by their last one-on-one, longest across everyone and among the active (r15q03)', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-10-01', to: '2026-12-04', not_seen_since: '2026-10-01' });
   const r = m(out);
   // 1 Oct to 4 Dec, today included: 31 + 30 + 4 = 65 days.
   assert.deepEqual([r.notSeenDays, r.notSeenSince], [65, '2026-10-01']);
-  const e = r.lastOneOnOneOfEveryoneOnACaseload;
+  const e = r.lastOneOnOneOfEveryoneWithACoach;
   // Days since, to 4 Dec: Wilhelmina 2 Oct = 63 (paused), Zed 5 Oct = 60, Yara 8 Oct = 57, Xan 10 Nov = 24, Vee 19 Nov = 15.
   assert.deepEqual(e.people.map((x: any) => [x.name, x.status, x.lastOneOnOneOn, x.daysSince, x.oneOnOnesInPeriod]), [
     ['Wilhelmina Deltoro', 'paused', '2026-10-02', 63, 1],
@@ -116,10 +116,10 @@ test('coach_activity: everyone on a caseload by their last one-on-one, longest a
   assert.deepEqual(e.noOneOnOneInThisPeriod.people, []);
   assert.match(e.words, /say “among active dreamers” in the same sentence/);
   // November alone: Wilhelmina, Zed and Yara had none (their last ones were in early October).
-  const nov = m(run(ctx, 'coach_activity', { from: '2026-11-01', to: '2026-11-30' })).lastOneOnOneOfEveryoneOnACaseload.noOneOnOneInThisPeriod;
+  const nov = m(run(ctx, 'coach_activity', { from: '2026-11-01', to: '2026-11-30' })).lastOneOnOneOfEveryoneWithACoach.noOneOnOneInThisPeriod;
   assert.deepEqual(nov.people.map((x: any) => [x.name, x.lastOneOnOneOn]), [['Wilhelmina Deltoro', '2026-10-02'], ['Zed Alphason', '2026-10-05'], ['Yara Betancourt', '2026-10-08']]);
-  // One coach: only that caseload. A start after today is refused.
-  assert.deepEqual(m(run(ctx, 'coach_activity', { coach_id: f.coach2, from: '2026-10-01' })).lastOneOnOneOfEveryoneOnACaseload.people.map((x: any) => x.name), ['Wilhelmina Deltoro', 'Vee Epsilonas']);
+  // One coach: only those dreamers. A start after today is refused.
+  assert.deepEqual(m(run(ctx, 'coach_activity', { coach_id: f.coach2, from: '2026-10-01' })).lastOneOnOneOfEveryoneWithACoach.people.map((x: any) => x.name), ['Wilhelmina Deltoro', 'Vee Epsilonas']);
   assert.equal(runTool(ctx, 'coach_activity', { not_seen_since: '2026-12-05' }).ok, false);
   plainForPerson(out);
 });
@@ -195,7 +195,7 @@ test('person_shared_notes: writing outside the dates read is named; group sessio
 });
 
 test('count_activity: the only shares a small group can give (r15q21)', () => {
-  // Ben's caseload: Wilhelmina and Vee, 2 people: 0%, 50% or 100%.
+  // Ben's dreamers: Wilhelmina and Vee, 2 people: 0%, 50% or 100%.
   const r = m(run(ctx, 'count_activity', { kind: 'self_check_ins', cohort: { coach_id: f.coach2 }, from: '2026-11-01', to: '2026-11-30' }));
   assert.deepEqual([r.possibleSharesForThisGroup.people, r.possibleSharesForThisGroup.shares], [2, [0, 50, 100]]);
   // Ana's three: 0, 33.3, 66.7, 100.
