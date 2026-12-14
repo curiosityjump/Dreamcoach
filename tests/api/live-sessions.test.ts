@@ -354,7 +354,9 @@ test('polls: open and close, one changeable answer each, and who sees what', asy
   assert.deepEqual(err(await put(theo, 'p2', [])), [400, 'invalid', 'Choose at least one answer.']);
   assert.deepEqual(err(await put(theo, 'p2', 'x')), [400, 'invalid', 'Choose at least one answer.']);
   for (const v of [['x', 'nope'], ['x', 'x']]) assert.deepEqual(err(await put(theo, 'p2', v)), [400, 'invalid', 'Choose one of the answers.']);
-  for (const v of [11, -1, 2.5, '7', ['7']]) assert.deepEqual(err(await put(theo, 'p3', v)), [400, 'invalid', 'Choose a number from 0 to 10.']);
+  for (const v of [11, -1, 10.5, '7', ['7']]) assert.deepEqual(err(await put(theo, 'p3', v)), [400, 'invalid', 'Choose a number from 0 to 10.']);
+  // One decimal, like every rating (#178); a second one is refused, never rounded.
+  assert.deepEqual(err(await put(theo, 'p3', 2.55)), [400, 'invalid', 'Use at most one decimal, like 7.5.']);
   for (const v of ['   ', 4, []]) assert.deepEqual(err(await put(theo, 'p4', v)), [400, 'invalid', 'Write a few words first.']);
   assert.deepEqual(err(await put(theo, 'p4', 'x'.repeat(141))), [400, 'invalid', 'Keep it to 140 characters.']);
   assert.equal((await theo.put(`${url}/blocks/p1/answer`, {})).status, 400);
@@ -398,12 +400,13 @@ test('polls: open and close, one changeable answer each, and who sees what', asy
   await put(grace, 'p2', ['x']);
 
   // "never": only the facilitator, even after closing.
-  await put(theo, 'p3', 7); await put(grace, 'p3', 0);
+  await put(theo, 'p3', 7.5); await put(grace, 'p3', 0);
   assert.equal((await poll(theo, 'p3')).results, null);
   await priya.post(`${url}/blocks/p3/poll`, { action: 'close' });
-  assert.deepEqual([(await poll(theo, 'p3')).results, (await poll(theo, 'p3')).myAnswer], [null, 7]);
+  assert.deepEqual([(await poll(theo, 'p3')).results, (await poll(theo, 'p3')).myAnswer], [null, 7.5]);
   facPoll = await poll(priya, 'p3');
-  assert.deepEqual([facPoll.results.average, facPoll.results.distribution.length, facPoll.results.distribution[7], facPoll.results.distribution[0], facPoll.results.distribution[5]], [3.5, 11, { value: 7, count: 1, names: ['Theo Lindqvist'] }, { value: 0, count: 1, names: ['Grace Oyelaran'] }, { value: 5, count: 0, names: [] }]);
+  // 7.5 sits in the 7 column (7 to 7.9); the average keeps its decimal.
+  assert.deepEqual([facPoll.results.average, facPoll.results.distribution.length, facPoll.results.distribution[7], facPoll.results.distribution[0], facPoll.results.distribution[5]], [3.8, 11, { value: 7, count: 1, names: ['Theo Lindqvist'] }, { value: 0, count: 1, names: ['Grace Oyelaran'] }, { value: 5, count: 0, names: [] }]);
 
   // Short answers: the same word in any capitals counts once; without names nothing says who or in what order.
   await put(theo, 'p4', '  Hopeful ');

@@ -17,7 +17,8 @@ export interface ToolDef { name: string; description: string; input_schema: Reco
 
 const id = z.number().int().positive();
 const day = z.string().max(40).nullish();
-const basisZ = z.enum(['assigned', 'sessions_run']).nullish();
+// 'caseload' is what "assigned" was called before; links and saved settings made then still work.
+const basisZ = z.preprocess((v) => (v === 'caseload' ? 'assigned' : v), z.enum(['assigned', 'sessions_run']).nullish());
 const excludeZ = z.array(id).max(20).nullish();
 const cohortZ = z.object({ org_id: id.nullish(), group_id: id.nullish(), coach_id: id.nullish(), coach_basis: basisZ, dreamer_id: id.nullish(), exclude_dreamer_ids: excludeZ, active_only: z.boolean().nullish(), joined_on_or_after: day, joined_before: day }).nullish();
 const measureZ = z.string().max(60);

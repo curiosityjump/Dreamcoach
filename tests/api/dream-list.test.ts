@@ -40,6 +40,13 @@ test('"During the program" is the shortest timeframe: its own group, first, and 
   assert.equal(DEFAULT_VIEW.sort, 'timeline', 'shortest term first by default');
 });
 
+test('the timeline sort keeps the server’s order on a tie, as every other view lists dreams', () => {
+  const zebra = dream({ title: 'Zebra rescue volunteer', timeframe: 'years_1_3', horizon: 'years_1_3' });
+  const apple = dream({ title: 'Apple orchard', timeframe: 'years_1_3', horizon: 'years_1_3' });
+  // The server sends them in the order they were added (zebra first), not A to Z.
+  assert.deepEqual(applyView([zebra, apple], { ...DEFAULT_VIEW, group: 'none', status: 'all' }, '', all)[0]!.dreams.map((d) => d.title), ['Zebra rescue volunteer', 'Apple orchard']);
+});
+
 test('every sort', () => {
   assert.deepEqual(titles({ sort: 'az' }), ['Alps hike', 'banana bread stall', 'Cello lessons', 'Diary of my own', 'Estate agent']);
   assert.deepEqual(titles({ sort: 'progress' }), ['Diary of my own', 'Alps hike', 'banana bread stall', 'Estate agent', 'Cello lessons']);

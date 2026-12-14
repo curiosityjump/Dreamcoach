@@ -85,9 +85,11 @@ one `npm start`, no external services.
   their small ids; new ones get random ids. Databases with the old four-slot table are rebuilt
   once at startup (`openDatabase`), keeping every row.
 - **coaching_sessions** — one per one-on-one: coach (credited to whoever completes
-  it), status (`in_progress` → `completed`), `occurred_at`, running `notes` and
-  `focus` (visible to the dreamer), and `actions_reviewed` (the one session-flow
-  step that can't be inferred from data).
+  it), status (`in_progress` → `completed`), `occurred_at`, `focus` (visible to the
+  dreamer), `notes` (no longer written in the workspace since DECISIONS #177: kept,
+  read-only, as "Notes from before"; the API and import still accept it), and
+  `actions_reviewed` (the one session-flow step that can't be inferred from data).
+  What a session records in words now goes into intentions and their updates.
 - **check_ins** — a grouping record for a self check-in (several entries made
   together). Sessions and check-ins are the two *sources* of entries.
 - **ratings** — one row per rating: category (`contribution | alignment |
@@ -102,7 +104,17 @@ one `npm start`, no external services.
   own `is_private`. Optional dream/category tags. When staff remove an entry, its
   note is detached into a standalone entry rather than deleted with it.
 - **actions** — title, details, status (`active | completed | archived`), optional
-  dream or CARE category link, `is_private`, creator, originating session.
+  dream or CARE category link, `is_private`, creator, originating session, and an
+  optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
+  (YYYY-MM-DD, worked out in the browser), `timeline_time` (HH:MM, only with a picked
+  date) (DECISIONS #175).
+- **intentions** — the journey (DECISIONS #177): under exactly one of a dream or a
+  rating category, the words, `is_active` (+ / −), who named it and in which session
+  (nullable), `sort_order`, `is_private` / `hidden_with_dream` as for actions. Under an
+  Only-me dream an intention is Only me too, and is hidden with the dream when it is
+  made Only me; the guard triggers refuse a shared one there.
+- **intention_updates** — the "→" lines under an intention: words, who wrote them, the
+  session (nullable), when. No privacy flag: visible exactly when their intention is.
 - **auth_sessions** — opaque token (httpOnly cookie), idle expiry,
   `private_unlocked_until`.
 - **login_attempts** — failure counter and lockout per email / per unlock.

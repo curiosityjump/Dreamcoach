@@ -27,16 +27,26 @@ async function api<T = any>(ctx: BrowserContext, method: 'get' | 'post' | 'patch
 }
 
 /** The planned days of the rows in a list, in the order shown ('' for a row without a timeline). */
+/** Each row's planned day ('' for none), with "~" in front when that day has gone by (the row reads "Was planned for …"). */
 async function shownDays(page: Page, scope = page.getByTestId('action-list')) {
   return scope.getByTestId('action-item').evaluateAll((rows) =>
-    rows.map((r) => (r.querySelector('[data-testid="action-timeline"]') as HTMLElement | null)?.dataset.date ?? ''));
+    rows.map((r) => {
+      const el = r.querySelector('[data-testid="action-timeline"]') as HTMLElement | null;
+      return el ? `${el.classList.contains('is-passed') ? '~' : ''}${el.dataset.date}` : '';
+    }));
 }
 
+/** What is coming up first (soonest first), then days gone by (the most recent first), then rows without a timeline. */
 function expectTimelineOrder(days: string[]) {
   const firstUndated = days.indexOf('');
   const dated = firstUndated < 0 ? days : days.slice(0, firstUndated);
   expect(dated.length, 'some rows have a timeline').toBeGreaterThan(0);
-  expect([...dated].sort(), 'dated rows come soonest first').toEqual(dated);
+  const firstPassed = dated.findIndex((d) => d.startsWith('~'));
+  const upcoming = firstPassed < 0 ? dated : dated.slice(0, firstPassed);
+  const passed = firstPassed < 0 ? [] : dated.slice(firstPassed);
+  expect(passed.every((d) => d.startsWith('~')), 'days gone by come after what is coming up').toBe(true);
+  expect([...upcoming].sort(), 'what is coming up comes soonest first').toEqual(upcoming);
+  expect([...passed].sort().reverse(), 'days gone by, the most recent first').toEqual(passed);
   if (firstUndated >= 0) expect(days.slice(firstUndated).every((d) => d === ''), 'rows without a timeline come last').toBe(true);
 }
 
@@ -123,8 +133,23 @@ test('the dreamer sorts every action by timeline, and the coach can too', async 
   expect(at('TL Thursday morning')).toBeLessThan(at('Call the running club'));
   // A day that has gone by reads calmly.
   await expect(list.getByTestId('action-item').filter({ hasText: 'TL last Wednesday' }).getByTestId('action-timeline')).toHaveText('Was planned for Wed, Dec 9');
-  expect(at('TL last Wednesday')).toBeLessThan(at('TL Thursday morning'));
+  // What is coming up leads; a day gone by follows it, before the actions with no timeline.
+  expect(at('TL Thursday morning')).toBeLessThan(at('TL last Wednesday'));
+  expect(at('TL later in January')).toBeLessThan(at('TL last Wednesday'));
+  expect(at('TL last Wednesday')).toBeLessThan(at('TL whenever'));
   await expect(list.getByTestId('action-timeline').filter({ hasText: /overdue|\blate\b|missed/i })).toHaveCount(0);
+
+  // "Today" chosen on an earlier day is not today any more: in the edit form the chip isn't pressed, and one press
+  // moves the action to today rather than clearing it.
+  const stale = list.getByTestId('action-item').filter({ hasText: 'TL last Wednesday' });
+  await stale.getByTestId('action-menu').click();
+  await page.getByTestId('action-edit').click();
+  const staleForm = list.getByTestId('action-edit-form');
+  await expect(staleForm.getByTestId('action-when-today')).toHaveAttribute('aria-pressed', 'false');
+  await staleForm.getByTestId('action-when-today').click();
+  await expect(staleForm.getByTestId('action-when-today')).toHaveAttribute('aria-pressed', 'true');
+  await staleForm.getByTestId('action-edit-save').click();
+  await expect(stale.getByTestId('action-timeline')).toHaveText('Today');
 
   // The choice is remembered on this device.
   await page.reload();

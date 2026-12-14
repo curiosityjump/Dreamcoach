@@ -81,12 +81,13 @@ export function timelinePassed(t: ActionTimeline, today: string): boolean {
 
 /**
  * How a timeline reads on an action: "Today", "Today · 6:30 PM", "Tomorrow", "This weekend (Sat, Dec 19)",
- * "Tue, Dec 22 · 9:00 AM", and once it has gone by, "Was planned for Tue, Dec 8" (calmly, never as late).
+ * "Tue, Dec 22 · 9:00 AM", and once it has gone by, "Was planned for Tue, Dec 8" or "Was planned for Tue, Dec 8 ·
+ * 6:30 PM" (calmly, never as late; the time joins the day the same way in both).
  */
 export function actionTimelineLabel(t: ActionTimeline, today: string): string {
   const at = t.time ? ` · ${fmtClock(t.time)}` : '';
   if (timelinePassed(t, today)) {
-    return t.kind === 'weekend' ? `Was planned for the weekend of ${fmtTimelineDay(t.date, today)}` : `Was planned for ${fmtTimelineDay(t.date, today)}${t.time ? ` at ${fmtClock(t.time)}` : ''}`;
+    return t.kind === 'weekend' ? `Was planned for the weekend of ${fmtTimelineDay(t.date, today)}` : `Was planned for ${fmtTimelineDay(t.date, today)}${at}`;
   }
   if (t.kind === 'weekend') return `This weekend (${fmtTimelineDay(t.date, today)})`;
   if (t.date === today) return `Today${at}`;
@@ -95,17 +96,28 @@ export function actionTimelineLabel(t: ActionTimeline, today: string): string {
 }
 
 /**
- * "By timeline" order: dated actions soonest first; on one day, those with a time in time order, then the ones
- * with none; actions without a timeline last. Ties keep the order they came in (Array.prototype.sort is stable).
+ * "By timeline" order: what is coming up first (today onwards, soonest first; on one day, those with a time in time
+ * order, then the ones with none), then those whose day has gone by (the most recent first), then actions without a
+ * timeline. Without `today` every dated action counts as coming up. Ties keep the order they came in
+ * (Array.prototype.sort is stable).
  */
-export function compareByTimeline(a: ActionTimeline | null, b: ActionTimeline | null): number {
+export function compareByTimeline(a: ActionTimeline | null, b: ActionTimeline | null, today?: string): number {
   if (!a || !b) return a ? -1 : b ? 1 : 0;
+  if (today) {
+    const pa = timelinePassed(a, today), pb = timelinePassed(b, today);
+    if (pa !== pb) return pa ? 1 : -1;
+    if (pa) return a.date !== b.date ? (a.date > b.date ? -1 : 1) : sameDay(a, b);
+  }
   if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  return sameDay(a, b);
+}
+
+function sameDay(a: ActionTimeline, b: ActionTimeline): number {
   if (a.time && b.time) return a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
   return a.time ? -1 : b.time ? 1 : 0;
 }
 
 /** A copy of `items` in "By timeline" order. */
-export function sortByActionTimeline<T extends { timeline: ActionTimeline | null }>(items: readonly T[]): T[] {
-  return [...items].sort((x, y) => compareByTimeline(x.timeline, y.timeline));
+export function sortByActionTimeline<T extends { timeline: ActionTimeline | null }>(items: readonly T[], today?: string): T[] {
+  return [...items].sort((x, y) => compareByTimeline(x.timeline, y.timeline, today));
 }

@@ -374,3 +374,25 @@ test('the sample data is shared by every demo visitor: each sign-in has its own 
   assert.equal((await two.post('/insights/run', { tool: 'projects_overview', input: {} })).status, 200);
   db.prepare('DELETE FROM saved_views').run();
 });
+
+test('settings saved with the old word for "the coach’s dreamers now" keep working: rewritten at startup, and accepted in links', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { checkToolInput } = await import('../../server/insights/tools.ts');
+  // A link made before the rename still runs, read as "assigned".
+  assert.equal(checkToolInput('compare_cohorts', { measure: 'care_average', by: 'coach', coach_basis: 'caseload' }), null);
+  assert.match(checkToolInput('compare_cohorts', { measure: 'care_average', by: 'coach', coach_basis: 'nonsense' }) ?? '', /coach_basis/);
+  // A saved view holding the old value is rewritten when the database opens.
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-basis-')), 'old.db');
+  const old = openDatabase(file);
+  old.exec(`INSERT INTO users (id, email, name, role, password_hash, created_at) VALUES (1, 'd@x.test', 'D', 'director', 'x', '2026-01-01')`);
+  old.prepare('INSERT INTO saved_views (user_id, is_demo, visitor, name, tool, input, created_at, updated_at) VALUES (1, 0, \'\', ?, ?, ?, ?, ?)')
+    .run('By coach', 'compare_cohorts', JSON.stringify({ measure: 'care_average', by: 'coach', coach_basis: 'caseload' }), '2026-01-01', '2026-01-01');
+  old.close();
+  const again = openDatabase(file);
+  const input = JSON.parse((again.prepare('SELECT input FROM saved_views').get() as { input: string }).input);
+  assert.deepEqual(input, { measure: 'care_average', by: 'coach', coach_basis: 'assigned' });
+  assert.equal(checkToolInput('compare_cohorts', input), null);
+  again.close();
+});

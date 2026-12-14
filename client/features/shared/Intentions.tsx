@@ -35,9 +35,14 @@ function whereLabel(x: { sessionId: number | null; sessionNumber: number | null;
   return fmtDate(x.createdAt);
 }
 
+const INTENTION_TITLE_MAX = 300;
+const INTENTION_UPDATE_MAX = 2000;
+
 /** A one-line text box that adds on Enter and lets go on Escape. */
-function QuickAdd({ placeholder, label, onAdd, testId, autoFocus, onCancel, initial = '' }: {
+function QuickAdd({ placeholder, label, onAdd, testId, autoFocus, onCancel, initial = '', maxLength }: {
   placeholder: string; label: string; onAdd: (text: string) => Promise<boolean>; testId: string; autoFocus?: boolean; onCancel?: () => void; initial?: string;
+  /** What the server takes: an intention is a few words (300), an update a little more (2,000). */
+  maxLength: number;
 }) {
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -62,7 +67,7 @@ function QuickAdd({ placeholder, label, onAdd, testId, autoFocus, onCancel, init
       value={text}
       placeholder={placeholder}
       aria-label={label}
-      maxLength={2000}
+      maxLength={maxLength}
       autoFocus={autoFocus}
       disabled={busy}
       data-testid={testId}
@@ -111,7 +116,7 @@ export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, s
       {canWrite && (
         <div className="int-new">
           <span className="int-mark int-mark-new" aria-hidden>+</span>
-          <QuickAdd placeholder="New intention… Enter to add" label={`New intention for ${subjectLabel}`} onAdd={add} testId={`intention-new-${key}`} />
+          <QuickAdd placeholder="New intention… Enter to add" label={`New intention for ${subjectLabel}`} onAdd={add} testId={`intention-new-${key}`} maxLength={INTENTION_TITLE_MAX} />
         </div>
       )}
     </div>
@@ -163,7 +168,7 @@ function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite }: { dre
         )}
         <div className="int-body">
           {editing ? (
-            <QuickAdd placeholder="Intention" label="Change the intention" initial={it.title} autoFocus onAdd={rename} onCancel={() => setEditing(false)} testId="intention-edit-input" />
+            <QuickAdd placeholder="Intention" label="Change the intention" initial={it.title} autoFocus onAdd={rename} onCancel={() => setEditing(false)} testId="intention-edit-input" maxLength={INTENTION_TITLE_MAX} />
           ) : (
             <span className="int-title" data-testid="intention-title">{it.title}</span>
           )}
@@ -186,7 +191,7 @@ function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite }: { dre
             <li className="int-update int-update-new">
               <span className="int-arrow" aria-hidden>→</span>
               {adding ? (
-                <QuickAdd placeholder="What happened… Enter to add" label={`Update on ${it.title}`} autoFocus onAdd={add} onCancel={() => setAdding(false)} testId="intention-update-input" />
+                <QuickAdd placeholder="What happened… Enter to add" label={`Update on ${it.title}`} autoFocus onAdd={add} onCancel={() => setAdding(false)} testId="intention-update-input" maxLength={INTENTION_UPDATE_MAX} />
               ) : (
                 <button type="button" className="int-add-update" onClick={() => setAdding(true)} data-testid="intention-add-update">Add an update</button>
               )}
@@ -225,7 +230,7 @@ function UpdateItem({ dreamerRef, update: u, sessionId, canWrite }: { dreamerRef
       <span className="int-arrow" aria-hidden>→</span>
       <div className="int-body">
         {editing
-          ? <QuickAdd placeholder="Update" label="Change the update" initial={u.body} autoFocus onAdd={save} onCancel={() => setEditing(false)} testId="intention-update-edit-input" />
+          ? <QuickAdd placeholder="Update" label="Change the update" initial={u.body} autoFocus onAdd={save} onCancel={() => setEditing(false)} testId="intention-update-edit-input" maxLength={INTENTION_UPDATE_MAX} />
           : <span className="int-update-text" data-testid="intention-update-text">{u.body}</span>}
         <span className="int-meta muted tiny">{whereLabel(u, sessionId)}{u.sessionId != null ? ` · ${fmtDate(u.occurredAt)}` : ''} · {u.createdBy.id === me ? 'you' : firstName(u.createdBy.name)}</span>
       </div>

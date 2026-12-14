@@ -21,6 +21,28 @@ async function api<T = any>(ctx: BrowserContext, method: 'get' | 'post' | 'patch
   return (await r.json()) as T;
 }
 
+
+/** WCAG contrast ratio between an element's text colour and the first opaque background behind it. */
+async function textContrast(loc: import('@playwright/test').Locator): Promise<number> {
+  return loc.evaluate((el) => {
+    const rgb = (c: string) => (c.match(/[\d.]+/g) || []).map(Number);
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const fg = rgb(getComputedStyle(el).color);
+    let node: Element | null = el;
+    let bg = [255, 255, 255];
+    while (node) {
+      const c = rgb(getComputedStyle(node).backgroundColor);
+      if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) { bg = c.slice(0, 3); break; }
+      node = node.parentElement;
+    }
+    const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  });
+}
+
 test.describe.configure({ mode: 'serial' });
 
 const NEW_DREAM_INTENTION = `Ride along on a weekend route ${Date.now()}`;
@@ -76,9 +98,12 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
   const toggle = areaItem.getByTestId('intention-toggle');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(toggle).toHaveText('+');
+  // Both marks read clearly: the + that says "we check in on this next time" most of all.
+  expect(await textContrast(toggle)).toBeGreaterThanOrEqual(4.5);
   await toggle.click();
   await expect(areaItem).toHaveAttribute('data-active', 'false');
   await expect(toggle).toHaveText('−');
+  expect(await textContrast(toggle)).toBeGreaterThanOrEqual(4.5);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
   await expect(toggle).toHaveText('+');
@@ -107,6 +132,8 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
   // One click to just the numbers, remembered on this device; one more to show them again.
   const fold = page.getByTestId('grid-intentions-toggle');
   await expect(fold).toHaveText('Just the numbers');
+  // The toggle can be seen in its default state, not white text on the white card.
+  expect(await textContrast(fold)).toBeGreaterThanOrEqual(4.5);
   await fold.click();
   await expect(page.getByTestId(`intentions-dream-${dreamId}`)).toHaveCount(0);
   await expect(page.getByTestId('grid-progress-' + dreamId)).toBeVisible();
@@ -166,5 +193,35 @@ test('a session’s notes from before stay readable, folded away', async ({ brow
   await expect(page.getByTestId('session-old-notes-text')).toContainText(old.notes.split('\n')[0]);
   // A completed session's intentions are read-only until its values are opened for editing.
   await expect(page.getByTestId('intention-toggle')).toHaveCount(0);
+  await ctx.close();
+});
+
+test('an intention the dreamer names on a dream out of focus reaches the coach: a row in the session, and the journey on History', async ({ browser }) => {
+  const dreamerCtx = await browser.newContext();
+  const dreamerPage = await dreamerCtx.newPage();
+  await login(dreamerPage, 'victor@dreamcoach.demo');
+  const title = `See the northern lights ${Date.now()}`;
+  const quiet = await api(dreamerCtx, 'post', '/dreamers/me/dreams', { title });
+  expect(quiet.isFocus).toBe(false);
+  const words = 'Look at train fares to the coast';
+  await api(dreamerCtx, 'post', '/dreamers/me/intentions', { title: words, dreamId: quiet.id });
+  await dreamerCtx.close();
+
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await login(page, 'daniel@dreamcoach.demo');
+  const sid = (await api(ctx, 'post', `/dreamers/${dreamerId}/sessions`, {})).id;
+  await page.goto(`/dreamers/${dreamerId}/session/${sid}`);
+  const row = page.getByTestId(`intentions-dream-${quiet.id}`);
+  await expect(row.getByTestId('intention').filter({ hasText: words })).toBeVisible();
+  // The coach can mark it and add to it there, like any other.
+  await row.getByTestId('intention').filter({ hasText: words }).getByTestId('intention-toggle').click();
+  await expect(row.getByTestId('intention').filter({ hasText: words })).toHaveAttribute('data-active', 'false');
+  await api(ctx, 'patch', `/dreamers/${dreamerId}/sessions/${sid}`, { status: 'completed' });
+
+  await page.goto(`/dreamers/${dreamerId}/history?dream=${quiet.id}`);
+  const journey = page.getByTestId('history-dream-journey');
+  await expect(journey.getByTestId('intention').filter({ hasText: words })).toBeVisible();
+  await expect(journey.getByTestId('intention-toggle')).toHaveCount(0);
   await ctx.close();
 });

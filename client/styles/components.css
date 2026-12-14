@@ -540,11 +540,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .int-list { display: flex; flex-direction: column; gap: 6px; }
 .int-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .int-item.is-inactive > .int-row .int-title, .int-item.is-inactive .int-update-text { color: var(--muted); }
-.int-item.is-inactive > .int-row .int-mark { color: var(--muted-2); border-color: var(--border); background: transparent; }
+.int-item.is-inactive > .int-row .int-mark { color: var(--muted); border-color: var(--border); background: transparent; }
 .int-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .int-mark {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: 1px;
-  border-radius: var(--r-sm); border: 1px solid var(--accent-soft-2); background: var(--accent-soft); color: var(--accent-ink);
+  border-radius: var(--r-sm); border: 1px solid var(--accent-soft-2); background: var(--accent-soft); color: var(--accent-hover);
   font-weight: 700; font-size: 0.9375rem; line-height: 1; padding: 0;
 }
 button.int-mark { cursor: pointer; }

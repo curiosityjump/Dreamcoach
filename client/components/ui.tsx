@@ -181,7 +181,7 @@ export function RatingInput({
   onChange: (v: number | null) => void;
   /**
    * Dreamer ratings take one decimal (owner decision #174): a small box under the scale takes a value in
-   * between ("7.5"), and the scale fills up to it. Group session ratings stay whole numbers.
+   * between ("7.5"), and the scale fills up to it. Group session wrap-up ratings and scale polls take one too (#178).
    */
   decimals?: boolean;
   category?: RatingCategory;

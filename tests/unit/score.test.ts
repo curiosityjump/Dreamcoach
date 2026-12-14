@@ -46,6 +46,9 @@ test('typing into a score box keeps digits and one decimal', () => {
   assert.equal(cleanScoreTyping('7,5'), '7.5');
   assert.equal(cleanScoreTyping('7.55'), '7.5');
   assert.equal(cleanScoreTyping('7.5.3'), '7.5');
+  // The session grid keeps a second decimal digit so it can say why it isn't saved.
+  assert.equal(cleanScoreTyping('7.25', { keepExtraDigits: true }), '7.25');
+  assert.equal(cleanScoreTyping('7,2.5', { keepExtraDigits: true }), '7.25');
   assert.equal(cleanScoreTyping('.5'), '0.5');
   assert.equal(cleanScoreTyping('-7e2'), '72');
   assert.equal(cleanScoreTyping('63.5%'), '63.5');

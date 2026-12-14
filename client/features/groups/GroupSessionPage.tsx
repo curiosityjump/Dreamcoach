@@ -642,7 +642,7 @@ function RatingCard({ s, question, plain }: { s: GroupSessionRoom; question: str
   const form = (
     <form onSubmit={submit} className="gs-rate">
       <p id="gs-rate-q" className="gs-rate-q">{question || 'How valuable was today’s session for you?'}</p>
-      <RatingInput value={value} onChange={(v) => { setValue(v); setError(''); }} labelledBy="gs-rate-q" lowLabel="Not valuable" highLabel="Extremely valuable" />
+      <RatingInput value={value} onChange={(v) => { setValue(v); setError(''); }} labelledBy="gs-rate-q" lowLabel="Not valuable" highLabel="Extremely valuable" decimals />
       {error && <p className="error" role="alert">{error}</p>}
       <Field label="Anything you’d like to add? (optional)" htmlFor="gs-rate-comment" hint={`Shared with ${firstName(s.facilitator.name)} and the Director.`}>
         <TextArea id="gs-rate-comment" value={comment} rows={2} maxLength={1000} onChange={(e) => setComment(e.target.value)} data-testid="rating-comment" />

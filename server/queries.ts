@@ -544,9 +544,14 @@ export function getSession(db: DB, scope: Scope, sessionId: number): CoachingSes
 
 export function getGrid(db: DB, scope: Scope): SessionGrid {
   // Rows of the session grid: the focus dreams in order, then any other visible dream that still holds a value in
-  // one of these sessions, so a number never disappears from the grid when a dream leaves focus.
+  // one of these sessions or holds an intention the viewer may see, so neither a number nor a piece of the journey
+  // disappears from the session when a dream leaves focus or the dreamer names an intention on another dream (#177).
   const sessions = listSessions(db, scope);
   const withValue = new Set(sessions.flatMap((s) => Object.keys(s.progress).map(Number)));
+  const withIntentions = db
+    .prepare('SELECT DISTINCT dream_id FROM intentions WHERE dreamer_id = ? AND dream_id IS NOT NULL AND (is_private = 0 OR ? = 1)')
+    .all(scope.dreamerId, INC(scope)) as { dream_id: number }[];
+  for (const r of withIntentions) withValue.add(r.dream_id);
   const all = listDreams(db, scope);
   const dreams = [...all.filter((d) => d.isFocus), ...all.filter((d) => !d.isFocus && withValue.has(d.id))].map((d) => ({
     id: d.id, title: d.title, horizon: d.horizon, targetMonth: d.targetMonth, timeframe: d.timeframe, status: d.status, achievedAt: d.achievedAt, isFocus: d.isFocus,

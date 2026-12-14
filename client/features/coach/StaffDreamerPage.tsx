@@ -13,7 +13,7 @@ import { timelineLabel } from '@shared/dreams';
 import { DreamChips, DreamOptions } from '@/features/dreams/DreamChips';
 import { StaffDreamsTab } from '@/features/dreams/StaffDreamsTab';
 import { useIntentions } from '@/api/intentionHooks';
-import { NotesFromBefore, SessionJourney } from '@/features/shared/Intentions';
+import { IntentionList, NotesFromBefore, SessionJourney, intentionsFor } from '@/features/shared/Intentions';
 import { DreamButton } from '@/features/dreams/DreamEditor';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
 import type { ActionItem, CoachingSession, Dream, DreamerOverview, JournalEntry, ProgressEntry, RatingEntry, Snapshot } from '@shared/types';
@@ -529,6 +529,20 @@ function CareHistory({ id, dreams }: { id: number; dreams: Dream[] }) {
   );
 }
 
+/** The journey under this dream, read-only: every shared intention and its updates (DECISIONS #177). */
+function DreamJourneyRead({ id, dream }: { id: number; dream: Dream }) {
+  const intentions = useIntentions(id);
+  const list = intentionsFor(intentions.data ?? [], { dreamId: dream.id });
+  if (intentions.isPending) return <Skeleton h={22} />;
+  if (intentions.isError) return <ErrorCallout error={intentions.error} />;
+  return (
+    <section className="cv-journey" data-testid="history-dream-journey">
+      <h3 className="cv-list-head">The journey</h3>
+      <IntentionList dreamerRef={id} intentions={list} subject={{ dreamId: dream.id }} subjectLabel={dream.title} canWrite={false} emptyText="No intentions named for this dream yet." />
+    </section>
+  );
+}
+
 function DreamsHistory({ id, dreams, initialId }: { id: number; dreams: Dream[]; initialId: number | null }) {
   // Server order: focus dreams first.
   const sorted = dreams;
@@ -563,6 +577,7 @@ function DreamsHistory({ id, dreams, initialId }: { id: number; dreams: Dream[];
         </div>
         {dream.description && <p className="muted small cv-dream-desc">{dream.description}</p>}
       </div>
+      <DreamJourneyRead id={id} dream={dream} />
       {hist.isPending ? (
         <Skeleton h={240} />
       ) : hist.isError ? (

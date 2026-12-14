@@ -7,7 +7,7 @@
  * A day that has gone by reads "Was planned for …": calm, never late or overdue (DECISIONS #4, #175).
  */
 import { useId, useState } from 'react';
-import { actionTimelineLabel, fmtTimelineDay, localDay, quickTimeline, timelinePassed, type ActionTimeline } from '@shared/actionTimeline';
+import { actionTimelineLabel, fmtTimelineDay, localDay, quickTimeline, resolveTimelineDate, timelinePassed, type ActionTimeline } from '@shared/actionTimeline';
 import { Segmented } from '@/components/ui';
 import { IconCalendar, IconX } from '@/components/icons';
 import { useRememberedChoice } from '@/lib/prefs';
@@ -32,8 +32,11 @@ export function ActionTimelinePicker({ value, onChange, disabled, idPrefix }: {
   }
   const kind = value?.kind ?? null;
   const open = kind === 'date' || picking;
+  // A quick chip is chosen only while it still stands for the same day: "Today" saved yesterday is not today, so
+  // pressing it moves the action to today rather than clearing it.
+  const current = (k: 'today' | 'weekend') => kind === k && value!.date === resolveTimelineDate(k, today);
 
-  const quick = (k: 'today' | 'weekend') => { setPicking(false); onChange(kind === k ? null : quickTimeline(k, today)); };
+  const quick = (k: 'today' | 'weekend') => { setPicking(false); onChange(current(k) ? null : quickTimeline(k, today)); };
   const toggleDate = () => {
     if (open) { setPicking(false); if (kind === 'date') onChange(null); return; }
     setPicking(true);
@@ -48,19 +51,19 @@ export function ActionTimelinePicker({ value, onChange, disabled, idPrefix }: {
 
   return (
     <div className="da-when" role="group" aria-label="When (optional)" data-testid="action-timeline-picker" data-kind={kind ?? ''}>
-      <button type="button" className="da-when-chip" aria-pressed={kind === 'today'} onClick={() => quick('today')} disabled={disabled} data-testid="action-when-today">
+      <button type="button" className="da-when-chip" aria-pressed={current('today')} onClick={() => quick('today')} disabled={disabled} data-testid="action-when-today">
         Today
       </button>
       <button
         type="button"
         className="da-when-chip"
-        aria-pressed={kind === 'weekend'}
+        aria-pressed={current('weekend')}
         onClick={() => quick('weekend')}
         disabled={disabled}
-        title={kind === 'weekend' ? undefined : `This weekend: ${fmtTimelineDay(quickTimeline('weekend', today).date)}`}
+        title={current('weekend') ? undefined : `This weekend: ${fmtTimelineDay(quickTimeline('weekend', today).date)}`}
         data-testid="action-when-weekend"
       >
-        {kind === 'weekend' && value ? `This weekend · ${fmtTimelineDay(value.date, today)}` : 'This weekend'}
+        {current('weekend') ? `This weekend · ${fmtTimelineDay(value!.date, today)}` : 'This weekend'}
       </button>
       <button type="button" className="da-when-chip" aria-pressed={open} aria-expanded={open} onClick={toggleDate} disabled={disabled} data-testid="action-when-date-toggle">
         <IconCalendar /> Date &amp; time

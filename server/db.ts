@@ -771,6 +771,9 @@ export function openDatabase(file: string): DB {
   if (!cols('group_session_attendees').includes('at_block')) db.exec(`ALTER TABLE group_session_attendees ADD COLUMN at_block TEXT; ALTER TABLE group_session_attendees ADD COLUMN brought_seq INTEGER NOT NULL DEFAULT 0;`);
   if (!cols('group_sessions').includes('facilitator_user_id')) db.exec('ALTER TABLE group_sessions ADD COLUMN facilitator_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   if (!cols('saved_views').includes('visitor')) db.exec(`ALTER TABLE saved_views ADD COLUMN visitor TEXT NOT NULL DEFAULT ''`);
+  // The "by coach" reading once stored as coach_basis "caseload" is now called "assigned" (DECISIONS #173): saved views
+  // keep working. The analysis settings also accept the old value, for links made before.
+  db.prepare(`UPDATE saved_views SET input = replace(input, '"coach_basis":"caseload"', '"coach_basis":"assigned"') WHERE input LIKE '%"coach_basis":"caseload"%'`).run();
   if (!cols('group_session_attendees').includes('was_in')) db.exec('ALTER TABLE group_session_attendees ADD COLUMN was_in INTEGER NOT NULL DEFAULT 0');
   // Dream Journal: dreams lose the fixed four slots (the CHECK and UNIQUE on slot need a table rebuild). Every
   // existing dream keeps its id, title, description, dates and achieved badge; its slot becomes its place in the

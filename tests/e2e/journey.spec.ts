@@ -76,7 +76,8 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
     } else await input.fill(v);
     await input.press('Tab');
   }
-  // Step 2 — dream progress; the third is typed "33." first, which waits for its decimal rather than saving 33.
+  // Step 2 — dream progress; the third is typed "33." first, which waits for its decimal rather than saving 33, and a
+  // second decimal digit is refused visibly.
   const progress = [74, 90, 33.5, 15];
   for (let i = 0; i < dreamIds.length; i++) {
     const input = page.getByTestId(`grid-progress-${dreamIds[i]}`);
@@ -85,8 +86,13 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
       await input.pressSequentially('33.');
       await page.waitForTimeout(900);
       expect((await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).progress[dreamIds[i]]).toBeUndefined();
+      // A second decimal digit is not quietly cut off: the cell says why it can't be saved until it is taken back.
       await input.pressSequentially('55');
+      await expect(input).toHaveValue('33.55');
+      await expect(input.locator('xpath=..').getByTestId('grid-cell-range')).toHaveText('One decimal, like 63.5');
+      await input.press('Backspace');
       await expect(input).toHaveValue('33.5');
+      await expect(input.locator('xpath=..').getByTestId('grid-cell-range')).toHaveCount(0);
     } else await input.fill(String(progress[i]));
     await input.press('Tab');
   }

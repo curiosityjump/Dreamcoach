@@ -1399,8 +1399,8 @@ The owner asked to "allow 1 decimal on ratings and percentages".
        one decimal ("+0.5", "▲ 2.5 points"), through one formatter (`fmtScore`, `fmtPercent`, `fmtSignedScore`) that
        `num`, `pct`, `signed`, `Delta` and the grid's changes use. Ask the data is told single values can carry a
        decimal; its own figures were never whole-number only.
-     - *Not changed.* Group session wrap-up ratings and poll scales stay whole numbers (0 to 10, stars): they are a
-       room's quick answer, not a dreamer's measure, and the owner's request was about the coaching session.
+     - *Not changed at first.* Group session wrap-up ratings and poll scales stayed whole numbers here; #178 gives
+       them one decimal too, since the owner's request named no exception.
      - *Demo.* Some session Contribution ratings and many self ratings and progress values are halves (7.5, 42.5%),
        worked out without extra random draws so the rest of the demo story stays where it was.
 
@@ -1542,6 +1542,47 @@ notes section, everything that deserves a note would go into the intention items
        session, some by the dreamer in between), and inactive ones they talked about and didn't act on (the running
        coach Alicia priced, the online master's Darnell looked at). Earlier sessions keep their notes, which show as
        notes from before.
-     - *Not done.* Intentions are not in the CSV exports or imports yet, nor in the dreamer's timeline feed or the staff History tab; the grid
-       shows intentions for its rows only (focus dreams and dreams that hold a session value), so an intention on a
-       dream out of focus is read on that dream's page.
+     - *Not done.* Intentions are not in the CSV imports, nor in the dreamer's timeline feed. (#178 adds the grid row
+       for any dream that holds an intention, the journey on the staff History tab, and an Intentions export.)
+
+## After review of the coaching-session changes: the journey reaches staff, and the rough edges
+
+A review of #173–#177 found an intention could be shared yet seen by no coach, the "+" mark and the *Just the
+numbers* toggle could hardly be seen, intentions could not leave the app, and a few smaller gaps against the owner's
+words ("1 decimal on ratings and percentages", "a full picture of the journey", "sort all action items by timeline").
+
+178. **Every shared intention reaches the coach; one decimal for group ratings too; "By timeline" leads with what is coming.**
+     - *The journey in the session, wherever it was named.* The session grid (`getGrid`) has a row for every visible
+       dream that holds an intention the viewer may see, after the focus dreams and the dreams with a session value,
+       so an intention the dreamer names on a dream out of focus, or one under a dream that left focus (likelier now
+       that the limit is 4), is reviewed in the session and can be marked or updated there. Such a row also takes a
+       progress value, like any other row. Privacy is unchanged: the list of dreams is the viewer's own, so an Only-me
+       dream never gets a row for staff.
+     - *Staff History.* A dream on the staff History tab (`?dream=`, where the editor's "See this dream's history"
+       leads) shows **The journey**: its intentions (+ first, then −) with their updates, read-only.
+     - *Intentions export.* A new export, *Intentions*: dreamer, dream or CARE area, the intention, active (yes / no),
+       named on, named in session #, named by, and the updates in one cell as "→ words (day, who)" lines, oldest first.
+       Shared rows only, as every export; org and date filters on the day it was named.
+     - *Can be seen.* The active "+" is a dark accent on the pale accent square, the inactive "−" is `--muted` (both
+       at least 4.5:1); the *Just the numbers* toggle, pressed by default, is the accent colour on a pale accent
+       background (it was white on white). The e2e test checks the contrast of both.
+     - *One decimal for group sessions too.* The wrap-up rating (0–10) and scale polls take one decimal, like every
+       rating (*In between?* box under the scale; the server refuses a second decimal with the same message). A scale
+       poll's results keep the exact average; each whole number's column counts the answers from it up to the next
+       (7.5 is in the 7 column), as its caption says. Whole numbers already stored are unchanged.
+     - *A second decimal is not cut off quietly in the grid.* Typing 7.25 in a grid cell keeps "7.25" in the cell with
+       "One decimal, like 7.5" beside it and sends nothing until it is taken back, as a number out of range already
+       did. Other boxes still take at most one decimal digit as you type.
+     - *By timeline* lists what is coming up first (today onwards, soonest first), then actions whose day has gone by
+       (the most recent first), then those with no timeline. A passed time now reads "Was planned for Tue, Dec 8 ·
+       6:30 PM", joined like the upcoming ones. A *Today* or *This weekend* chip shows as chosen only while it still
+       means the same day, so pressing *Today* on an action planned "Today" last week moves it to today instead of
+       clearing it.
+     - *The same dream order everywhere.* The Dream Journal's default timeline sort keeps the server's order on a tie
+       (`DREAM_ORDER`: then the order dreams were added) instead of A to Z, so it matches every other view.
+     - *Old settings keep working.* Settings saved with the old internal `coach_basis` value for "the coach's dreamers
+       now" are rewritten to `assigned` at startup (`saved_views.input`), and the analysis settings accept the old
+       value as `assigned`, for links made before. No screen ever shows the value.
+     - *Smaller.* An intention's box takes at most 300 characters (what the server takes); updates 2,000. The README's
+       list of what Ask the data sends names intentions and their updates; `docs/ARCHITECTURE.md` describes the new
+       tables and columns.

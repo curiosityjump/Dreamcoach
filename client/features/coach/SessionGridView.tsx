@@ -138,6 +138,8 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
     return p.ok ? p.value : undefined;
   };
   const outOfRange = parse(text) === undefined;
+  // In range but with more than one decimal ("7.25"): the cell says so instead of the range.
+  const tooPrecise = outOfRange && /\.\d{2,}$/.test(text);
 
   /** Sends the value if it changed; says whether it did. */
   const commit = (t: string) => {
@@ -181,7 +183,8 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
     // Anything but a digit or one decimal point ("-", "+", "e", a space) is ignored as it's typed; a decimal
     // comma becomes a point. A lone other character that replaced the selected value (if beforeinput didn't
     // stop it) leaves the value alone rather than clearing it.
-    const typed = cleanScoreTyping(raw);
+    // A second decimal digit stays, so the cell can say it isn't taken rather than quietly saving 7.2 for 7.25.
+    const typed = cleanScoreTyping(raw, { keepExtraDigits: true });
     if (raw !== '' && typed === '') return;
     setText(typed);
     // An emptied cell is usually about to get a new number, so a pause never deletes the value (clearing
@@ -256,7 +259,7 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
           ? <span className="cs-cell-error" id={errorId} title="This value didn’t save. Press Enter, or move to another cell, to try again." data-testid="grid-cell-error">Not saved</span>
           : !outOfRange && trailing}
       </span>
-      {outOfRange && <span className="cs-cell-range" id={errorId} role="alert" data-testid="grid-cell-range">Enter {min} to {max}</span>}
+      {outOfRange && <span className="cs-cell-range" id={errorId} role="alert" data-testid="grid-cell-range">{tooPrecise ? `One decimal, like ${kind === 'rating' ? '7.5' : '63.5'}` : <>Enter {min} to {max}</>}</span>}
     </span>
   );
 }

@@ -57,7 +57,7 @@ export function PollResults({ poll, facilitator }: { poll: PollView; facilitator
       <>
         <p className="poll-avg"><b className="tnum">{r.average ?? '–'}</b> out of 10 <span className="muted small">· average from {plural(n, 'answer')}</span></p>
         <table className="poll-scale" role="table">
-          <caption className="sr-only">How many people chose each number</caption>
+          <caption className="sr-only">How many people chose each number (7 counts answers from 7 to 7.9)</caption>
           <tbody role="rowgroup">
             {r.distribution.map((d) => (
               <tr key={d.value} role="row" className={d.count ? 'has' : ''}>
@@ -164,7 +164,7 @@ export function PollAttendee({ s, block, drafts }: { s: GroupSessionRoom; block:
               })}
             </div>
           )}
-          {poll.kind === 'scale' && <RatingInput value={typeof value === 'number' ? value : null} onChange={(v) => setValue(v)} labelledBy={qid} lowLabel={poll.lowLabel || undefined} highLabel={poll.highLabel || undefined} />}
+          {poll.kind === 'scale' && <RatingInput value={typeof value === 'number' ? value : null} onChange={(v) => setValue(v)} labelledBy={qid} lowLabel={poll.lowLabel || undefined} highLabel={poll.highLabel || undefined} decimals />}
           {poll.kind === 'text' && (
             <Field hint={left < 20 ? <span role="status">{left} characters left</span> : '140 characters at most'}>
               <TextInput value={text} maxLength={140} aria-labelledby={qid} autoComplete="off" onChange={(e) => setValue(e.target.value)} data-testid="poll-text" />

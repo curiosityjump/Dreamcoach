@@ -5,7 +5,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, Client, allStrings, uniqueMarker, type TestServer } from './helpers.ts';
+import { startServer, Client, allStrings, loginAsAdmin, uniqueMarker, type TestServer } from './helpers.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,6 +115,24 @@ test('another coach never sees a dreamer’s intentions; the Director does', asy
   assert.equal((await daniel.patch(`/dreamers/${hana}/intentions/${it.id}`, { isActive: false })).status, 404);
 });
 
+test('an intention the dreamer names on a dream out of focus gives that dream a row in the coach’s session grid', async () => {
+  const coach = await as('daniel@dreamcoach.demo');
+  const hana = await as('hana@dreamcoach.demo');
+  const id = hana.dreamerId;
+  const marker = uniqueMarker();
+  const quiet = (await hana.post('/dreamers/me/dreams', { title: `Quiet dream ${marker}` })).body;
+  assert.equal(quiet.isFocus, false);
+  const gridIds = async () => (await coach.get(`/dreamers/${id}/grid`)).body.dreams.map((d: any) => d.id) as number[];
+  assert.equal((await gridIds()).includes(quiet.id), false, 'no row before there is anything to show');
+  const it = await hana.post('/dreamers/me/intentions', { title: `Look at train fares ${marker}`, dreamId: quiet.id });
+  assert.equal(it.status, 201);
+  const ids = await gridIds();
+  assert.ok(ids.includes(quiet.id), 'the dream joins the grid so the coach reviews its journey in the session');
+  const row = (await coach.get(`/dreamers/${id}/grid`)).body.dreams.find((d: any) => d.id === quiet.id);
+  assert.equal(row.isFocus, false);
+  assert.ok((await coach.get(`/dreamers/${id}/intentions`)).body.some((x: any) => x.id === it.body.id));
+});
+
 test('an intention on an Only-me dream is Only me with it: staff never see it, and sharing the dream again brings back what was shared', async () => {
   const owen = await as('owen@dreamcoach.demo');
   const maya = await as('maya@dreamcoach.demo');
@@ -168,6 +186,30 @@ test('an intention on an Only-me dream is Only me with it: staff never see it, a
 
   // The database guard holds whatever writes it.
   assert.throws(() => s.db.prepare('UPDATE intentions SET is_private = 0 WHERE id = ?').run(hidden.body.id), /shared row under a private dream/);
+});
+
+test('the Intentions export carries the shared journey with its updates, and nothing Only me', async () => {
+  const owen = await as('owen@dreamcoach.demo');
+  const maya = await as('maya@dreamcoach.demo');
+  const id = owen.dreamerId;
+  const marker = uniqueMarker();
+  await unlock(owen);
+  const shared = (await owen.post('/dreamers/me/dreams', { title: `Export dream ${marker}` })).body;
+  const secret = (await owen.post('/dreamers/me/dreams', { title: `Export secret ${marker}`, isPrivate: true })).body;
+  const it = (await maya.post(`/dreamers/${id}/intentions`, { title: `Export intention ${marker}`, dreamId: shared.id })).body;
+  await maya.post(`/dreamers/${id}/intentions/${it.id}/updates`, { body: `Export update ${marker}` });
+  await maya.patch(`/dreamers/${id}/intentions/${it.id}`, { isActive: false });
+  await owen.post('/dreamers/me/intentions', { title: `Export hidden ${marker}`, dreamId: secret.id });
+
+  const admin = await loginAsAdmin(s.base, 'director@dreamcoach.demo');
+  assert.ok((await admin.get('/admin/data/exports')).body.some((d: any) => d.key === 'intentions'));
+  const r = await fetch(`${s.base}/api/admin/data/exports/intentions.csv`, { headers: { cookie: admin.cookie } });
+  assert.equal(r.status, 200);
+  const text = await r.text();
+  const line = text.split('\r\n').find((l) => l.includes(`Export intention ${marker}`));
+  assert.ok(line, 'the shared intention is exported');
+  assert.ok(line!.includes(`Export dream ${marker}`) && line!.includes(',no,') && line!.includes(`→ Export update ${marker}`), line);
+  assert.equal(text.includes(`Export hidden ${marker}`) || text.includes(`Export secret ${marker}`), false, 'nothing Only me');
 });
 
 test('an older database gains the intention tables at startup and keeps its session notes', () => {

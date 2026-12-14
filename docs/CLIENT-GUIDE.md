@@ -56,7 +56,7 @@ Path aliases: `@/…` → `client/…`, `@shared/…` → `shared/…`.
 - `PageHeader({eyebrow, title, lead, actions})`
 - `Field({label, hint, error, htmlFor})`, `TextInput`, `TextArea` (auto-grows)
 - `RatingInput({value, onChange, category?, compact?, allowClear?, decimals?})` — 0–10 pills, colored by category;
-  `decimals` adds the *In between?* box for a value like 7.5 (dreamer ratings; group session ratings stay whole)
+  `decimals` adds the *In between?* box for a value like 7.5 (dreamer ratings, group session wrap-up ratings and scale polls)
 - `PercentInput({value, onChange, color?})` — range + number for 0–100 (the number box takes one decimal, like 62.5)
 - `ScoreInput({kind: 'rating'|'progress', value, onChange, label})` — the one-decimal number box both of those use
   (a text field with a decimal keyboard, role spinbutton; "7," and "7." wait for the digit)
@@ -155,7 +155,9 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   again clears it. Today and This weekend are worked out in the browser's own day (`localDay`, `weekendDate`: the
   coming Saturday, or today on a Saturday or Sunday) and stored as `timeline: { kind, date, time }`. Rows show
   `ActionTimelineLine` ("This weekend (Sat, Dec 19)", "Today · 6:30 PM"; a day gone by reads "Was planned for …",
-  never late or overdue). `ActionList`'s `order="timeline"` lists soonest first, times within a day, undated last;
+  never late or overdue; a time reads "· 6:30 PM" in both). `ActionList`'s `order="timeline"` lists what is coming up
+  first (soonest first, times within a day), then days gone by (the most recent first), undated last. A quick chip
+  shows as chosen only while it still means the same day, so "Today" saved yesterday moves to today in one press;
   `ActionOrderControl` + `useActionOrder()` (remembered on the device) offer it on the dreamer's Actions page and
   the staff Actions tab.
 - `CarePage` — interactive Wheel of Life (click a quadrant → rate), latest values
@@ -183,14 +185,16 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   session.
 - `StaffDreamerPage` — tabs: Overview (dreams, wheel vs previous, latest ratings,
   actions, recent shared reflections), Sessions (grid like the spreadsheet + list),
-  Actions (with Sort: Latest / By timeline), History (per category/dream charts), Journal (shared reflections).
+  Actions (with Sort: Latest / By timeline), History (per category/dream charts; a dream also shows **The journey**, its
+  intentions and updates, read-only), Journal (shared reflections).
   Buttons: Start session / Continue session.
 - `SessionWorkspacePage` — the live one-on-one: spreadsheet-like grid (months as
   columns, current session editable), six-step sequence sidebar as guidance,
   previous actions to review (complete/edit/archive), "Focus and new actions" (the
   focus line autosaves; each action with an optional timeline), Commitment/Satisfaction,
   "Present" button, "Complete session". Intentions sit under each CARE area and dream
-  row of the grid (`features/shared/Intentions.tsx`): add one inline (Enter), click
+  row of the grid (`features/shared/Intentions.tsx`; a dream out of focus has a row too
+  once it holds an intention, so nothing the dreamer named is missed): add one inline (Enter), click
   its +/− to mark it active or inactive, add arrow-bullet updates, change or remove
   your own; "Just the numbers" folds them away (remembered on the device). There is
   no notes box; a session's earlier notes show read-only under "Notes from before".

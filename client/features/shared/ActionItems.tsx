@@ -11,7 +11,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, us
 import { Link } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, isCareCategory, type CareCategory } from '@shared/care';
 import type { ActionItem, ActionStatus, ActionTimeline } from '@shared/types';
-import { sortByActionTimeline } from '@shared/actionTimeline';
+import { localDay, sortByActionTimeline } from '@shared/actionTimeline';
 import { useCreateAction, useDeleteAction, useUpdateAction, type DreamerRef } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -53,7 +53,7 @@ export interface ActionListProps {
   groupLabels?: Partial<Record<ActionStatus, string>>;
   /** Told when an inline edit gets changes that aren't saved yet (and with null once they're saved or dropped). */
   onEditChange?: (actionId: number, edit: OpenActionEdit | null) => void;
-  /** 'latest' (default): the server's order. 'timeline': soonest planned first, within each group (see `compareByTimeline`). */
+  /** 'latest' (default): the server's order. 'timeline': what is coming up first, then days gone by, within each group (see `compareByTimeline`). */
   order?: ActionOrder;
 }
 
@@ -388,7 +388,7 @@ export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filte
   const labels = useDreamLabels(dreamerRef, dreams);
 
   const inFilter = filter === 'all' ? actions : actions.filter((a) => a.status === filter);
-  const visible = useMemo(() => (order === 'timeline' ? sortByActionTimeline(inFilter) : inFilter), [order, inFilter]);
+  const visible = useMemo(() => (order === 'timeline' ? sortByActionTimeline(inFilter, localDay()) : inFilter), [order, inFilter]);
   const groupFor = groupOf ?? ((a: ActionItem) => a.status);
   const groups: { status: ActionStatus; items: ActionItem[] }[] =
     filter === 'all'

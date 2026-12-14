@@ -59,13 +59,16 @@ export function parseScore(text: string, kind: ScoreKind): { ok: true; value: nu
 /**
  * Cleans text as it is typed into a score field: digits and one decimal point (a comma becomes a point),
  * at most one digit after it. "7." stays as typed so the next digit can follow; ".5" becomes "0.5".
+ * With `keepExtraDigits`, a second decimal digit stays in the text so the field can say why it can't be
+ * saved ("Use at most one decimal") instead of quietly saving a shorter number (the session grid does this).
  */
-export function cleanScoreTyping(raw: string): string {
+export function cleanScoreTyping(raw: string, opts: { keepExtraDigits?: boolean } = {}): string {
   let s = raw.replace(/,/g, '.').replace(/[^\d.]/g, '');
   if (s.startsWith('.')) s = `0${s}`;
   const dot = s.indexOf('.');
   if (dot < 0) return s;
-  return `${s.slice(0, dot)}.${s.slice(dot + 1).replace(/\./g, '').slice(0, 1)}`;
+  const after = s.slice(dot + 1).replace(/\./g, '');
+  return `${s.slice(0, dot)}.${opts.keepExtraDigits ? after : after.slice(0, 1)}`;
 }
 
 /** "7", "7.5", "63.5" — a decimal only when the value has one. Null/undefined shows `empty`. */

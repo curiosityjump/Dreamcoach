@@ -138,8 +138,9 @@ helps, and "How this was worked out": the data, filters, people count, dates and
   look up and writes the sentence. It cannot read the database or change anything.
 - The AI service is sent what the Director can see on their own screens, including names and
   what dreamers chose to share (shared notes and reflections, shared dreams and the profile's
-  "about", action titles, coaches' session notes, written survey and poll answers, comments on
-  session ratings), so questions about what people wrote work too. Answers to group session polls
+  "about", action titles, coaches' session notes, intentions and their updates (shared dreams
+  and areas only), written survey and poll answers, comments on session ratings), so questions
+  about what people wrote work too. Answers to group session polls
   go with names, as the session page shows them to a Director, even when the poll is anonymous.
 - It also answers questions about the Dream Team: coaches' one-on-ones (credited to whoever ran
   them), the dreamers each coaches and who has not been seen lately, group sessions and ratings; every KPI against

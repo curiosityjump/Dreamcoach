@@ -172,6 +172,29 @@ const DATASETS: Dataset[] = [
     },
   },
   {
+    // The journey (DECISIONS #177): one row per shared intention, its updates in one cell, oldest first, as "→" lines.
+    key: 'intentions', label: 'Intentions', description: 'Shared intentions under each dream and CARE area, active (+) or not (−), with their updates.', filters: ['org', 'dates'],
+    columns: [...WHO, col('dream', 'Dream'), col('category', 'CARE area'), col('title', 'Intention'), col('active', 'Active'), col('created_at', 'Named on'), col('session', 'Named in session #'), col('created_by', 'Named by'), col('updates', 'Updates')],
+    rows: (db, v, f) => {
+      const s = dreamerScope(v, f, 'x.created_at');
+      // Shared rows only: an intention under an Only-me dream is Only me itself, and is never read here.
+      const rows = db.prepare(`SELECT x.id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, dr.title AS dream, x.category, x.title, x.is_active, x.created_at, cb.name AS created_by,
+          (SELECT COUNT(*) FROM coaching_sessions s2 WHERE s2.dreamer_id = x.dreamer_id AND (s2.occurred_at < cs.occurred_at OR (s2.occurred_at = cs.occurred_at AND s2.id <= cs.id))) AS session_number
+        FROM intentions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by
+          LEFT JOIN dreams dr ON dr.id = x.dream_id LEFT JOIN coaching_sessions cs ON cs.id = x.session_id
+        WHERE x.is_private = 0 AND (dr.id IS NULL OR dr.is_private = 0) AND ${s.sql} ORDER BY u.name COLLATE NOCASE, u.id, x.created_at, x.id`).all(...s.params) as (Row & { id: number; category: string | null; is_active: number; session_number: number | null; created_at: string })[];
+      const ups = db.prepare(`SELECT up.body, up.occurred_at, w.name AS by_name FROM intention_updates up JOIN users w ON w.id = up.created_by WHERE up.intention_id = ? ORDER BY up.occurred_at, up.id`);
+      return rows.map((r) => ({
+        ...r,
+        dream: r.dream ?? '',
+        category: r.category ? r.category[0]!.toUpperCase() + r.category.slice(1) : '',
+        active: r.is_active ? 'yes' : 'no',
+        session: r.session_number || '',
+        updates: (ups.all(r.id) as { body: string; occurred_at: string; by_name: string }[]).map((x) => `→ ${x.body} (${x.occurred_at.slice(0, 10)}, ${x.by_name})`).join('\n'),
+      }));
+    },
+  },
+  {
     key: 'orgs', label: 'Orgs', description: 'Orgs with member counts.', filters: [],
     columns: [col('name', 'Org'), col('members', 'Members'), col('dreamers', 'Dreamers'), col('coaches', 'Coaches'), col('created_at', 'Created'), col('archived_at', 'Archived')],
     rows: (db, v) => db.prepare(`SELECT o.name, o.created_at, o.archived_at,

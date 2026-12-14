@@ -115,6 +115,10 @@ test('groups: apply, accept, live session with approved joins, flow, check-in ma
   assert.equal((await priya.get(`/groups/${gid}`)).body.myApplication, undefined);
   assert.equal((await theo.get(`/groups/sessions/${sid}`)).body.ratingOpen, true);
   assert.equal((await theo.post(`/groups/sessions/${sid}/rating`, { value: 8, comment: 'On reflection.' })).body.me.rating, 8);
+  // One decimal, like every rating (#178): 8.5 is kept, 8.25 is refused.
+  assert.equal((await theo.post(`/groups/sessions/${sid}/rating`, { value: 8.25 })).body.error ?? '', 'Use at most one decimal, like 7.5.');
+  assert.equal((await theo.post(`/groups/sessions/${sid}/rating`, { value: 8.5, comment: 'On reflection.' })).body.me.rating, 8.5);
+  assert.equal((await theo.post(`/groups/sessions/${sid}/rating`, { value: 8, comment: 'On reflection.' })).body.me.rating, 8);
   assert.equal((await priya.get(`/groups/${gid}`)).body.sessions[0].averageRating, 8);
   // Leaving, closing applications.
   await priya.patch(`/groups/${gid}`, { accepting: false });

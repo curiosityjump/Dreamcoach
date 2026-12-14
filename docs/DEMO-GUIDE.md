@@ -46,8 +46,8 @@ to fill the form.
    *Today*, *This weekend* and *Date & time* chips give it an optional timeline (This
    weekend works out the coming Saturday by itself; press a chosen chip again to clear
    it). Rows say when each is planned ("This weekend (Sat, Dec 19)", "Today"); one
-   planned for a day gone by reads "Was planned for …". **Sort → By timeline** lists the
-   soonest first and the ones without a timeline last.
+   planned for a day gone by reads "Was planned for …". **Sort → By timeline** lists what
+   is coming up soonest first, then the days gone by, and the ones without a timeline last.
 4. **CARE** — click or drag inside a quadrant of the wheel (on a phone: tap; a
    vertical swipe still scrolls) to set a new rating; a save panel appears so you
    can add a note and choose what to share — on phones a bar at the bottom keeps
@@ -94,7 +94,7 @@ to fill the form.
 2. Open **Alicia Moreno** — Overview (dreams, the wheel for her latest session against the one before, latest
    ratings, facts about engagement, recent shared activity), **Sessions** (the
    spreadsheet-style grid), **Actions** (Sort → By timeline shows what is planned soonest), **History** (any area or dream, with the
-   shared notes), **Reflections** (shared only). You will find no trace of her
+   shared notes; a dream also shows its journey of intentions and updates), **Reflections** (shared only). You will find no trace of her
    private entries anywhere — not even a count. Click any of her dreams (an overview card, a grid row, an
    action's dream tag) and its editor opens over the page you are on.
 3. **Start session** — the live workspace. Type numbers into the highlighted
@@ -102,7 +102,8 @@ to fill the form.
    edit). Under each CARE area and dream row sit Alicia's intentions: + for the ones you'll check in on
    next time, − (dimmed) for those kept for the record, such as the running coach she priced and decided
    against; each has arrow-bullet updates from earlier sessions. Type a new intention under any row and press
-   Enter, click a + or − to change it, *Add an update* under one. *Just the numbers* folds them all away.
+   Enter, click a + or − to change it, *Add an update* under one. A dream out of focus gets a row as soon as it
+   holds an intention (Alicia may name one herself on that dream's page). *Just the numbers* folds them all away.
    Review previous actions — last session's focus (and its notes from before) sit on top,
    and anything Alicia completed since then is listed too — complete, set aside
    or edit them; then, in *Focus and new actions*, write the focus (autosaved) and add actions chosen
@@ -156,7 +157,7 @@ Use two windows (one private/incognito) so the facilitator and a member are sign
    appears. Locked parts show a lock and do not open. Maya sees where Alicia is and can press
    **Bring everyone here** (or *Bring here* beside her name); Alicia sees a short notice.
 8. As Maya, try **Quick poll**: it is added after the current part and everyone is moved to it.
-9. At **Wrap up**, Alicia rates the session 0–10 with a comment. Maya sees it arrive, then
+9. At **Wrap up**, Alicia rates the session 0–10 (one decimal is fine, like 8.5) with a comment. Maya sees it arrive, then
    **End the session**. The record keeps attendance, ratings and every poll's answers, and
    *Save as a plan* (the ⋯ menu) turns what was run into a reusable plan.
 10. Sign in as **Hana** or **Lena** to see how a dreamer finds a group (account menu → *Groups*)

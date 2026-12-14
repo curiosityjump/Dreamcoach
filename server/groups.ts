@@ -14,6 +14,7 @@ import type { DB } from './db.ts';
 import { nowIso } from './db.ts';
 import { HAS_VIEW, initials, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
+import { ONE_DECIMAL_MESSAGE, hasAtMostOneDecimal, roundScore } from '../shared/score.ts';
 import { MAX_BLOCKS, cleanBlocks, defaultFlow, insertPlan, ownPlanRow, parseBlocks, replacePlanBlocks, starterPlan, toPlanBlock, toSessionBlock, type StoredBlock } from './groupPlans.ts';
 import type {
   GroupDetail, GroupKind, GroupMemberStatus, GroupPerson, GroupSessionSummary, GroupSessionView, GroupSummary, PlanBlock, PlanBlockInput, PollAnswerValue, PollResults, PollView,
@@ -309,7 +310,8 @@ function tally(poll: NonNullable<StoredBlock['poll']>, answers: { name: string; 
   } else if (poll.kind === 'scale') {
     const nums = answers.filter((a): a is { name: string; value: number } => typeof a.value === 'number');
     out.average = nums.length ? round1(nums.reduce((n, a) => n + a.value, 0) / nums.length) : null;
-    out.distribution = Array.from({ length: 11 }, (_, value) => { const who = nums.filter((a) => a.value === value).map((a) => a.name); return { value, count: who.length, ...named(who) }; });
+    // Each whole number's column holds the answers from it up to the next one (7 counts 7 to 7.9; DECISIONS #178).
+    out.distribution = Array.from({ length: 11 }, (_, value) => { const who = nums.filter((a) => Math.floor(a.value) === value).map((a) => a.name); return { value, count: who.length, ...named(who) }; });
   } else {
     const groups = new Map<string, { spellings: Map<string, number>; who: string[] }>();
     for (const a of answers) {
@@ -563,8 +565,10 @@ function cleanAnswer(poll: NonNullable<StoredBlock['poll']>, value: unknown): Po
     return poll.options.map((o) => o.id).filter((id) => value.includes(id));
   }
   if (poll.kind === 'scale') {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 10) throw invalid('Choose a number from 0 to 10.');
-    return value;
+    // One decimal at most, like every rating (DECISIONS #178).
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10) throw invalid('Choose a number from 0 to 10.');
+    if (!hasAtMostOneDecimal(value)) throw invalid(ONE_DECIMAL_MESSAGE);
+    return roundScore(value);
   }
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) throw invalid('Write a few words first.');
@@ -646,7 +650,9 @@ export function markCheckedIn(db: DB, v: Viewer, sessionId: number): GroupSessio
 /** Wrap-up: how valuable was the session, 0–10. Can be added or changed until a few days after the session ends. */
 export function rateSession(db: DB, v: Viewer, sessionId: number, value: number, comment: string): GroupSessionRoom {
   const s = partFor(db, v, sessionId, 'wrapup');
-  if (!Number.isInteger(value) || value < 0 || value > 10) throw new HttpError(400, 'Choose a number from 0 to 10.', 'invalid');
+  if (!Number.isFinite(value) || value < 0 || value > 10) throw new HttpError(400, 'Choose a number from 0 to 10.', 'invalid');
+  if (!hasAtMostOneDecimal(value)) throw new HttpError(400, ONE_DECIMAL_MESSAGE, 'invalid');
+  value = roundScore(value);
   if (!ratingOpen(s)) throw new HttpError(400, 'Ratings for this session are closed.', 'invalid');
   db.prepare('UPDATE group_session_attendees SET rating = ?, rating_comment = ?, rated_at = ? WHERE session_id = ? AND user_id = ?').run(value, comment.trim().slice(0, 1000), nowIso(), sessionId, v.user.id);
   return getSession(db, v, sessionId);

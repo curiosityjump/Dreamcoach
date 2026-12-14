@@ -66,7 +66,7 @@ test('labels read calmly, before and after the day', () => {
   assert.equal(timelinePassed(t('weekend', WEEK.sun), '2026-12-21'), true);
   // A day gone by is never late or overdue.
   assert.equal(actionTimelineLabel(t('today', '2026-12-08'), WEEK.mon), 'Was planned for Tue, Dec 8');
-  assert.equal(actionTimelineLabel(t('date', '2026-12-08', '18:30'), WEEK.mon), 'Was planned for Tue, Dec 8 at 6:30 PM');
+  assert.equal(actionTimelineLabel(t('date', '2026-12-08', '18:30'), WEEK.mon), 'Was planned for Tue, Dec 8 · 6:30 PM');
   for (const today of [WEEK.mon, '2027-03-01']) {
     assert.doesNotMatch(actionTimelineLabel(t('date', '2026-12-01'), today), /overdue|late|missed/i);
   }
@@ -87,4 +87,7 @@ test('By timeline: soonest first, times within a day, undated last, ties as they
   // The input is left as it was.
   assert.deepEqual(items.map((x) => x.id), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(compareByTimeline(null, null), 0);
+  // With today known, what is coming up leads and days gone by follow (the most recent first), before undated ones.
+  const more = [...items, { id: 9, timeline: { kind: 'date', date: '2026-12-11', time: null } }] as typeof items;
+  assert.deepEqual(sortByActionTimeline(more, WEEK.mon).map((x) => x.id), [5, 7, 4, 2, 3, 9, 8, 1, 6]);
 });

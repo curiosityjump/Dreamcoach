@@ -97,7 +97,10 @@ export function matchesView(d: Dream, view: DreamView, search: string, opts: { c
 export interface DreamGroupResult { key: string; label: string; dreams: Dream[] }
 
 export function applyView(dreams: Dream[], view: DreamView, search: string, opts: { canSeePrivate: boolean }): DreamGroupResult[] {
-  const shown = dreams.filter((d) => matchesView(d, view, search, opts)).sort((a, b) => SORTERS[view.sort](a, b) || byTitle(a, b));
+  // The timeline sort keeps the server's order on a tie (sort is stable), so the Journal lists dreams exactly as every
+  // other view does (DREAM_ORDER: then the order they were added); the other sorts fall back to the title.
+  const tie = view.sort === 'timeline' ? () => 0 : byTitle;
+  const shown = dreams.filter((d) => matchesView(d, view, search, opts)).sort((a, b) => SORTERS[view.sort](a, b) || tie(a, b));
   if (!shown.length) return [];
   if (view.group === 'none') return [{ key: 'all', label: '', dreams: shown }];
   const order: { key: string; label: string }[] =
