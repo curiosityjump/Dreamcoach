@@ -297,6 +297,57 @@ test('validation: out-of-range and malformed input is rejected cleanly', async (
   assert.equal(res.status, 400);
 });
 
+test('ratings and progress take one decimal: 7.5 and 63.5% are kept, more decimals and out-of-range values are refused (decision #174)', async () => {
+  const coach = new Client(s.base);
+  await coach.login('daniel@dreamcoach.demo');
+  const id = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => c.dreamer.name === 'Hana Sato').dreamer.id;
+  const sid = (await coach.post(`/dreamers/${id}/sessions`, {})).body.id;
+  const dream = (await coach.get(`/dreamers/${id}/dreams`)).body.find((d: any) => d.isFocus && !d.achievedAt);
+  const rate = (category: string, value: unknown) => coach.put(`/dreamers/${id}/sessions/${sid}/ratings`, { category, value });
+  const progress = (value: unknown) => coach.put(`/dreamers/${id}/sessions/${sid}/progress`, { dreamId: dream.id, value });
+
+  // Session grid writes.
+  assert.equal((await rate('energy', 7.5)).body.ratings.energy, 7.5);
+  assert.equal((await rate('commitment', 0.1)).body.ratings.commitment, 0.1);
+  assert.equal((await rate('alignment', 10)).body.ratings.alignment, 10);
+  assert.equal((await progress(63.5)).body.progress[dream.id], 63.5);
+  for (const [r, message] of [[await rate('energy', 7.25), 'Use at most one decimal, like 7.5.'], [await rate('energy', 10.5), 'Ratings go from 0 to 10.'], [await rate('energy', -0.5), 'Ratings go from 0 to 10.'],
+    [await progress(63.55), 'Use at most one decimal, like 7.5.'], [await progress(100.5), 'Progress goes from 0 to 100%.']] as const) {
+    assert.deepEqual([r.status, r.body.code, r.body.error], [400, 'invalid', message]);
+  }
+  const stored = s.db.prepare(`SELECT value, typeof(value) AS t FROM ratings WHERE session_id = ? AND category = 'energy'`).get(sid) as { value: number; t: string };
+  assert.deepEqual(stored, { value: 7.5, t: 'real' }, 'a refused value leaves the stored one alone, kept exactly');
+  // 99.9% is not "Living it"; 100 is.
+  await progress(99.9);
+  assert.equal((await coach.get(`/dreamers/${id}/dreams`)).body.find((d: any) => d.id === dream.id).achievedAt, null);
+  await progress(100);
+  assert.ok((await coach.get(`/dreamers/${id}/dreams`)).body.find((d: any) => d.id === dream.id).achievedAt);
+  await progress(63.5);
+  assert.equal((await coach.get(`/dreamers/${id}/dreams`)).body.find((d: any) => d.id === dream.id).achievedAt, null, 'nothing else reached 100');
+  assert.equal((await coach.patch(`/dreamers/${id}/sessions/${sid}`, { status: 'completed' })).status, 200);
+
+  // Self check-ins and edits.
+  const dreamer = new Client(s.base);
+  await dreamer.login('hana@dreamcoach.demo');
+  const ci = await dreamer.post('/dreamers/me/check-ins', { ratings: [{ category: 'relationships', value: 6.5 }], progress: [{ dreamId: dream.id, value: 42.5 }] });
+  assert.equal(ci.status, 201, JSON.stringify(ci.body));
+  assert.deepEqual([ci.body.ratings[0].value, ci.body.progress[0].value], [6.5, 42.5]);
+  const countBefore = (s.db.prepare('SELECT COUNT(*) AS n FROM check_ins').get() as { n: number }).n;
+  const bad = await dreamer.post('/dreamers/me/check-ins', { ratings: [{ category: 'relationships', value: 8 }], progress: [{ dreamId: dream.id, value: 42.55 }] });
+  assert.deepEqual([bad.status, bad.body.error], [400, 'Use at most one decimal, like 7.5.']);
+  assert.equal((s.db.prepare('SELECT COUNT(*) AS n FROM check_ins').get() as { n: number }).n, countBefore, 'nothing of a refused check-in is saved');
+  const rid = ci.body.ratings[0].id;
+  assert.deepEqual([(await dreamer.patch(`/dreamers/me/ratings/${rid}`, { value: 7.25 })).status, (await dreamer.patch(`/dreamers/me/ratings/${rid}`, { value: 12 })).status], [400, 400]);
+  assert.equal((await dreamer.patch(`/dreamers/me/ratings/${rid}`, { value: 8.5 })).body.value, 8.5);
+  const pid = ci.body.progress[0].id;
+  assert.equal((await dreamer.patch(`/dreamers/me/progress/${pid}`, { value: 42.55 })).status, 400);
+  assert.equal((await dreamer.patch(`/dreamers/me/progress/${pid}`, { value: 47.5 })).body.value, 47.5);
+  // Floating point noise from a client is stored as the one-decimal value it means.
+  assert.equal((await dreamer.patch(`/dreamers/me/progress/${pid}`, { value: 0.1 + 0.2 })).body.value, 0.3);
+  const ov = (await dreamer.get('/dreamers/me/overview')).body;
+  assert.equal(ov.snapshot.latest.relationships.value, 8.5);
+});
+
 test('dreamers can change privacy of session-recorded entries but not their values; coaches the reverse', async () => {
   const dreamer = new Client(s.base);
   await dreamer.login('marcus@dreamcoach.demo');

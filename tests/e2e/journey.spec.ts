@@ -65,17 +65,29 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   await expect(page.getByTestId('session-grid')).toBeVisible();
 
   // Step 1 — CARE ratings typed into the current column.
-  const ratings: Record<string, string> = { contribution: '8', alignment: '7', relationships: '8', energy: '6' };
+  // One decimal is allowed (decision #174): Relationships is typed key by key with a decimal comma.
+  const ratings: Record<string, string> = { contribution: '8', alignment: '7', relationships: '7,5', energy: '6' };
   for (const [cat, v] of Object.entries(ratings)) {
     const input = page.getByTestId(`grid-rating-${cat}`);
-    await input.fill(v);
+    if (v.includes(',')) {
+      await input.click();
+      await input.pressSequentially(v);
+      await expect(input).toHaveValue('7.5');
+    } else await input.fill(v);
     await input.press('Tab');
   }
-  // Step 2 — dream progress.
-  const progress = [74, 90, 33, 15];
+  // Step 2 — dream progress; the third is typed "33." first, which waits for its decimal rather than saving 33.
+  const progress = [74, 90, 33.5, 15];
   for (let i = 0; i < dreamIds.length; i++) {
     const input = page.getByTestId(`grid-progress-${dreamIds[i]}`);
-    await input.fill(String(progress[i]));
+    if (i === 2) {
+      await input.click();
+      await input.pressSequentially('33.');
+      await page.waitForTimeout(900);
+      expect((await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).progress[dreamIds[i]]).toBeUndefined();
+      await input.pressSequentially('55');
+      await expect(input).toHaveValue('33.5');
+    } else await input.fill(String(progress[i]));
     await input.press('Tab');
   }
   // Step 4 & 6 — commitment and satisfaction.
@@ -107,8 +119,9 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   await expect(page).toHaveURL(new RegExp(`/dreamers/${dreamerId}/sessions`));
   const session = await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`);
   expect(session.status).toBe('completed');
-  expect(session.ratings).toMatchObject({ contribution: 8, alignment: 7, relationships: 8, energy: 6, commitment: 9, satisfaction: 8 });
+  expect(session.ratings).toMatchObject({ contribution: 8, alignment: 7, relationships: 7.5, energy: 6, commitment: 9, satisfaction: 8 });
   expect(session.progress[dreamIds[0]]).toBe(74);
+  expect(session.progress[dreamIds[2]]).toBe(33.5);
   await ctx.close();
 });
 
@@ -121,6 +134,7 @@ test('2–3. the dreamer sees the session and manages actions', async ({ browser
 
   // The coach's values are reflected on the dreamer's home.
   await expect(page.getByTestId('home-care-energy')).toContainText('6');
+  await expect(page.getByTestId('home-care-relationships')).toContainText('7.5');
   await expect(page.getByTestId('home-actions').getByTestId('action-item').filter({ hasText: COACH_ACTION })).toBeVisible();
   await expect(page.getByTestId('home-dream').first()).toContainText('74%');
 
@@ -152,9 +166,16 @@ test('4–5. the dreamer checks in, journals, and makes entries private', async 
   await page.getByTestId('checkin-note-energy').fill(`Didn't sleep well this week. ${PRIVATE_NOTE}`);
   await page.getByTestId('checkin-note-privacy-energy').getByRole('button').click();
   await expect(page.getByTestId('checkin-note-privacy-energy').getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+  // A rating in between two numbers, typed with a decimal comma in the box under the scale (decision #174).
+  await page.getByTestId('checkin-pick-commitment').click();
+  const commitment = page.getByTestId('checkin-card-commitment');
+  await commitment.getByTestId('rating-exact').fill('8,5');
+  await expect(commitment.getByRole('radio', { name: '8', exact: true })).toHaveClass(/below/);
+  await expect(commitment.getByRole('radio', { name: '9', exact: true })).not.toHaveClass(/below/);
   await page.getByTestId('checkin-reflection').fill(`Kept one promise to myself this week. ${SHARED_REFLECTION}`);
   await page.getByTestId('checkin-save').click();
   await expect(page).toHaveURL(/\/home/);
+  expect((await api(ctx, 'get', '/dreamers/me/overview')).snapshot.latest.commitment.value).toBe(8.5);
 
   // A fully private journal entry.
   await page.goto('/journal?compose=1');

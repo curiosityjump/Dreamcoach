@@ -85,6 +85,11 @@ h1[tabindex='-1']:focus, main:focus, .modal:focus, .menu:focus { outline: none; 
 .rating-scale { display: flex; flex-direction: column; gap: 6px; }
 .rating-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 0.7812rem; color: var(--muted); }
 .rating-ends > :last-child { text-align: right; }
+/* A value in between two numbers (7.5), for dreamer ratings: a small box under the scale. */
+.rating-exact { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.rating-exact-input { width: 64px; min-height: 36px; padding: 4px 8px; text-align: center; font-variant-numeric: tabular-nums; }
+.rating-exact-input[aria-invalid='true'] { border-color: var(--danger, var(--border-strong)); }
+@media (pointer: coarse), (max-width: 760px) { .rating-exact-input { min-height: 44px; width: 72px; } }
 /* On touch screens, a row too narrow for eleven 40px pills becomes two rows (0–5, 6–10) of pills at least 40px square. */
 @media (pointer: coarse), (max-width: 520px) {
   @container (max-width: 479px) {
@@ -104,14 +109,13 @@ h1[tabindex='-1']:focus, main:focus, .modal:focus, .menu:focus { outline: none; 
 .pct-input input[type='range'] { flex: 1 1 240px; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; accent-color: var(--pct-color, var(--gold)); height: 28px; }
 .pct-stepper { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .pct-num { display: inline-flex; align-items: center; gap: 4px; }
-.pct-input input[type='number'] { width: 76px; text-align: right; padding: 6px 8px; min-height: 40px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
-.pct-input input[type='number']::-webkit-inner-spin-button, .pct-input input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.pct-input .pct-box { width: 76px; text-align: right; padding: 6px 8px; min-height: 40px; font-variant-numeric: tabular-nums; }
 .pct-input .pct-unit { color: var(--muted); font-size: 0.8125rem; }
 .pct-step { width: 40px; min-height: 40px; border-radius: 50%; flex: none; }
 @media (pointer: coarse), (max-width: 760px) {
   .pct-input input[type='range'] { height: 44px; }
   .pct-step { width: 48px; min-height: 48px; }
-  .pct-input input[type='number'] { min-height: 48px; width: 84px; }
+  .pct-input .pct-box { min-height: 48px; width: 84px; }
   .pct-stepper { margin-inline: auto; }
 }
 

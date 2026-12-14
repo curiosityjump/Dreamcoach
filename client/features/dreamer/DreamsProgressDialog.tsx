@@ -116,7 +116,7 @@ function ProgressDialogInner({ dream, refreshing, onClose, onSaved }: { dream: D
               </div>
               <div className="row dd-pct-summary">
                 <span className="dd-pct-big tnum" data-testid="progress-dialog-value">{value == null ? '…' : `${value}%`}</span>
-                {delta != null && delta !== 0 && <Delta value={delta} digits={0} suffix=" points" />}
+                {delta != null && delta !== 0 && <Delta value={delta} suffix=" points" />}
                 {delta === 0 && !mustChoose && <span className="muted small">Same as last time — that’s fine too.</span>}
               </div>
               {mustChoose && <div className="muted small" data-testid="progress-dialog-choose">Your latest update is private. Choose the number to share — or make this update private.</div>}

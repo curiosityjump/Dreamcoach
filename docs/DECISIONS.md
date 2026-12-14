@@ -1373,3 +1373,33 @@ used to show.
        `coach_basis` value that means "the coach's dreamers now" is `assigned` (it was the old word), the API
        field of the coach dashboard and a coach's page is `dreamers`, and the demo sign-in list gives
        `dreamerCount`. No identifier with the old word is kept.
+
+## After testing a coaching session: one decimal
+
+The owner asked to "allow 1 decimal on ratings and percentages".
+
+174. **Ratings (0–10) and dream progress (0–100%) take one decimal at most.**
+     - *What is accepted.* 7.5 and 63.5% are kept exactly; 7.25 is refused with "Use at most one decimal, like 7.5.",
+       and the ranges stay 0 to 10 and 0 to 100 ("Ratings go from 0 to 10.", "Progress goes from 0 to 100%.").
+       Every write path checks this the same way (`shared/score.ts`): the session grid (`PUT …/sessions/:sid/ratings`
+       and `/progress`), self check-ins, edits of an entry, and the sessions CSV import (where a decimal comma, "7,5",
+       reads as 7.5 and the message names the column). *Changed behaviour:* a value outside the range or with more
+       decimals used to be quietly rounded or clamped on the server; it is now refused, so nothing is ever stored
+       as something other than what was typed. Stored values are rounded to one decimal, so floating point noise
+       from a client (0.1 + 0.2) is stored as 0.3.
+     - *No schema change.* The `value` columns keep INTEGER affinity and their `BETWEEN` CHECKs: SQLite stores 7.5 in
+       them as a REAL, exactly, and whole numbers stay integers, so old databases need no migration. "Living it" is
+       still a shared entry `>= 100`, so 99.9% is not achieved.
+     - *Typing.* Every box for a rating or progress (the session grid, the progress box of `PercentInput` in the
+       check-in and progress dialogs, the *In between?* box under the 0–10 scale in the check-in, CARE and history
+       pages) is a text field with a decimal keyboard: digits and one point, a comma becomes a point, a second
+       decimal digit is not taken. In the grid "7." waits for its digit instead of saving 7 first. The 0–10 pills
+       and the wheel still give whole numbers; a value in between fills the scale up to it.
+     - *Showing.* A value shows a decimal only when it has one (7, 7.5, 63.5%); averages and changes are rounded to
+       one decimal ("+0.5", "▲ 2.5 points"), through one formatter (`fmtScore`, `fmtPercent`, `fmtSignedScore`) that
+       `num`, `pct`, `signed`, `Delta` and the grid's changes use. Ask the data is told single values can carry a
+       decimal; its own figures were never whole-number only.
+     - *Not changed.* Group session wrap-up ratings and poll scales stay whole numbers (0 to 10, stars): they are a
+       room's quick answer, not a dreamer's measure, and the owner's request was about the coaching session.
+     - *Demo.* Some session Contribution ratings and many self ratings and progress values are halves (7.5, 42.5%),
+       worked out without extra random draws so the rest of the demo story stays where it was.

@@ -2,6 +2,7 @@ import { cloneElement, createContext, isValidElement, useCallback, useContext, u
 import { createPortal } from 'react-dom';
 import { useBlocker } from 'react-router';
 import { CATEGORY_META, type RatingCategory } from '@shared/care';
+import { cleanScoreTyping, fmtScore, parseScore, roundScore, SCORE_RANGE, type ScoreKind } from '@shared/score';
 import type { EntrySource } from '@shared/types';
 import { textShade } from '@/lib/color';
 import { isTouch, useScrollCue } from '@/lib/page';
@@ -92,6 +93,76 @@ export function TextArea({ autoGrow = true, ref: outerRef, ...props }: TextareaH
   return <textarea ref={setRef} rows={props.rows ?? 3} {...props} />;
 }
 
+/* ---------- Score input (one decimal) ---------- */
+/**
+ * The number box for a rating (0–10) or dream progress (0–100%), which take at most one decimal (owner
+ * decision #174). A text field with a decimal keyboard rather than type="number", so "7." can wait for its
+ * digit and a decimal comma ("7,5") reads as 7.5; a second digit after the point is not taken. Each complete
+ * value in range is reported as it is typed; leaving the box shows the value as it stands. As a spin button,
+ * ↑ and ↓ step by one.
+ */
+export function ScoreInput({ kind, value, onChange, label, disabled, id, className, placeholder = '—', testId }: {
+  kind: ScoreKind;
+  value: number | null;
+  onChange: (v: number) => void;
+  label: string;
+  disabled?: boolean;
+  id?: string;
+  className?: string;
+  placeholder?: string;
+  testId?: string;
+}) {
+  const { min, max } = SCORE_RANGE[kind];
+  const show = (v: number | null) => (v == null ? '' : fmtScore(v));
+  const [text, setText] = useState(show(value));
+  const focused = useRef(false);
+  // Follow a value set elsewhere (the slider, the scale), but never rewrite what is being typed into the same value.
+  useEffect(() => {
+    const p = parseScore(text, kind);
+    if (p.ok && p.value === value) return;
+    if (focused.current && value == null) return;
+    setText(show(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const parsed = parseScore(text, kind);
+  const invalid = !parsed.ok;
+  return (
+    <input
+      id={id}
+      type="text"
+      role="spinbutton"
+      inputMode="decimal"
+      autoComplete="off"
+      className={className}
+      value={text}
+      placeholder={placeholder}
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value ?? undefined}
+      aria-invalid={invalid || undefined}
+      title={invalid ? parsed.error : undefined}
+      disabled={disabled}
+      data-testid={testId}
+      onFocus={() => { focused.current = true; }}
+      onBlur={() => { focused.current = false; setText(show(value)); }}
+      onChange={(e) => {
+        const t = cleanScoreTyping(e.target.value);
+        setText(t);
+        const p = parseScore(t, kind);
+        if (p.ok && p.value != null && p.value !== value) onChange(p.value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const next = roundScore(Math.max(min, Math.min(max, (value ?? min) + (e.key === 'ArrowUp' ? 1 : -1))));
+        setText(show(next));
+        if (next !== value) onChange(next);
+      }}
+    />
+  );
+}
+
 /* ---------- Rating input 0–10 ---------- */
 export function RatingInput({
   value,
@@ -104,9 +175,15 @@ export function RatingInput({
   labelledBy,
   lowLabel,
   highLabel,
+  decimals,
 }: {
   value: number | null;
   onChange: (v: number | null) => void;
+  /**
+   * Dreamer ratings take one decimal (owner decision #174): a small box under the scale takes a value in
+   * between ("7.5"), and the scale fills up to it. Group session ratings stay whole numbers.
+   */
+  decimals?: boolean;
   category?: RatingCategory;
   compact?: boolean;
   label?: string;
@@ -140,7 +217,7 @@ export function RatingInput({
           role="radio"
           disabled={disabled}
           aria-checked={value === i}
-          tabIndex={i === (value ?? 0) ? 0 : -1}
+          tabIndex={i === Math.floor(value ?? 0) ? 0 : -1}
           className={value != null && i < value ? 'below' : ''}
           onClick={() => onChange(allowClear && value === i ? null : i)}
           onKeyDown={(e) => onKeyDown(e, i)}
@@ -151,17 +228,25 @@ export function RatingInput({
       ))}
     </div>
   );
-  if (!lowLabel && !highLabel) return scale;
+  const name = label ?? (meta ? `${meta.label} rating` : 'Rating');
+  const exact = decimals ? (
+    <div className="rating-exact">
+      <span className="muted small" aria-hidden>In between?</span>
+      <ScoreInput kind="rating" value={value} onChange={onChange} label={`${name}, exact value`} disabled={disabled} className="rating-exact-input tnum" placeholder="7.5" testId="rating-exact" />
+    </div>
+  ) : null;
+  if (!lowLabel && !highLabel && !exact) return scale;
   return (
     <div className="rating-scale">
       {scale}
-      <div className="rating-ends" aria-hidden><span>0 = {lowLabel}</span><span>10 = {highLabel}</span></div>
+      {(lowLabel || highLabel) && <div className="rating-ends" aria-hidden><span>0 = {lowLabel}</span><span>10 = {highLabel}</span></div>}
+      {exact}
     </div>
   );
 }
 
 /* ---------- Percent input 0–100 ---------- */
-/** A slider for the rough value, with minus/plus buttons (steps of 5) and a number box for the exact one. */
+/** A slider for the rough value, with minus/plus buttons (steps of 5) and a number box for the exact one (one decimal at most, like 62.5). */
 export function PercentInput({ value, onChange, color, label, disabled }: { value: number | null; onChange: (v: number) => void; color?: string; label?: string; disabled?: boolean }) {
   const id = useId();
   const v = value ?? 0;
@@ -174,21 +259,7 @@ export function PercentInput({ value, onChange, color, label, disabled }: { valu
       <div className="pct-stepper">
         <button type="button" className="btn btn-secondary btn-icon pct-step" aria-label={`${name}: 5% less`} disabled={disabled || v <= 0} onClick={() => step(-1)}><IconMinus /></button>
         <span className="pct-num">
-          <input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={100}
-            value={value ?? ''}
-            placeholder="—"
-            aria-label={`${name} percent`}
-            disabled={disabled}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (e.target.value === '') return;
-              if (!Number.isNaN(n)) onChange(Math.max(0, Math.min(100, Math.round(n))));
-            }}
-          />
+          <ScoreInput kind="progress" value={value} onChange={onChange} label={`${name} percent`} disabled={disabled} className="pct-box tnum" />
           <span className="pct-unit">%</span>
         </span>
         <button type="button" className="btn btn-secondary btn-icon pct-step" aria-label={`${name}: 5% more`} disabled={disabled || v >= 100} onClick={() => step(1)}><IconPlus /></button>
@@ -321,18 +392,23 @@ export function Stat({ label, value, sub, delta }: { label: ReactNode; value: Re
     </div>
   );
 }
-export function Delta({ value, digits = 1, suffix = '' }: { value: number | null | undefined; digits?: number; suffix?: string }) {
+/**
+ * A change, rounded to one decimal and shown with one only when it has one ("▲ 0.5", "▲ 2.5 points", "▲ 1 point"):
+ * ratings and progress take one decimal (owner decision #174), so a change does too.
+ */
+export function Delta({ value, suffix = '' }: { value: number | null | undefined; suffix?: string }) {
   if (value == null) return null;
-  const cls = value > 0 ? 'delta-up' : value < 0 ? 'delta-down' : 'delta-flat';
-  const s = Math.abs(value).toFixed(digits).replace(/\.0$/, '');
+  const r = roundScore(value);
+  const cls = r > 0 ? 'delta-up' : r < 0 ? 'delta-down' : 'delta-flat';
+  const s = fmtScore(Math.abs(r));
   // Unit suffixes are written plural (" pts"); one point reads singular.
   const unit = s === '1' && suffix.endsWith('s') ? suffix.slice(0, -1) : suffix;
   // The arrow is for the eye; screen readers hear "up" or "down" instead of "black up-pointing triangle".
   return (
     <span className={`delta ${cls} tnum`}>
-      <span aria-hidden>{value > 0 ? '▲' : value < 0 ? '▼' : '•'} </span>
-      {value !== 0 && <span className="sr-only">{value > 0 ? 'up ' : 'down '}</span>}
-      {value === 0 ? 'no change' : `${s}${unit}`}
+      <span aria-hidden>{r > 0 ? '▲' : r < 0 ? '▼' : '•'} </span>
+      {r !== 0 && <span className="sr-only">{r > 0 ? 'up ' : 'down '}</span>}
+      {r === 0 ? 'no change' : `${s}${unit}`}
     </span>
   );
 }

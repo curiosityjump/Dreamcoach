@@ -317,7 +317,7 @@ function WheelSection({ latest, lastSession }: { latest: Snapshot['latest']; las
                       </div>
                       <button type="button" className="dc-text-btn" onClick={() => undo(c)} data-testid={`care-pending-undo-${c}`}>{prev != null && !same(c) ? `Keep at ${prev}` : 'Remove'}</button>
                     </div>
-                    <RatingInput value={pending[c] ?? null} onChange={(v) => { if (v != null) setValue(c, v); }} category={c} compact />
+                    <RatingInput value={pending[c] ?? null} onChange={(v) => { if (v != null) setValue(c, v); }} category={c} compact decimals />
                     {covered.has(`${c}-note`) ? <CoveredDraft testId={`care-pending-covered-note-${c}`} /> : (
                       <TextArea
                         value={note}
@@ -464,7 +464,7 @@ function QuickRatingCard({ category, latest, refreshing, sessions }: { category:
       </div>
       <HiddenPrivateLine keys={[`rating:${category}`]} what="rating" testId={`care-quick-hidden-${category}`} />
       <div className={`dc-quick-input${create.isPending ? ' is-busy' : ''}`} aria-busy={create.isPending || undefined} data-testid={`care-quick-input-${category}`}>
-        <RatingInput value={(covered ? null : value) ?? latest?.value ?? null} onChange={pick} category={category} compact label={`Rate your ${m.label.toLowerCase()} today`} disabled={create.isPending || covered} />
+        <RatingInput value={(covered ? null : value) ?? latest?.value ?? null} onChange={pick} category={category} compact label={`Rate your ${m.label.toLowerCase()} today`} disabled={create.isPending || covered} decimals />
       </div>
       {value == null ? (
         <div className="muted tiny">Pick a number for today — you can add a note before you save it.</div>

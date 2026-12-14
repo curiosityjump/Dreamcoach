@@ -45,6 +45,8 @@ const pick = <T,>(xs: readonly T[], r: () => number = rand): T => xs[Math.floor(
 const chance = (p: number, r: () => number = rand) => r() < p;
 const jitter = (n: number) => Math.round((rand() * 2 - 1) * n);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** Ratings and progress take one decimal (owner decision #174); the demo uses halves, as people tend to: 7.5, 42.5%. */
+const half = (v: number) => Math.round(v * 2) / 2;
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 /** One of `xs`, each as likely as its weight (a single draw, like pick()). */
 function pickWeighted<T>(xs: readonly T[], weight: (x: T) => number): T {
@@ -1110,6 +1112,8 @@ export function resetAndSeed(db: DB): SeedSummary {
           // Darnell's energy story: a dip two months ago, back to 8 by the next session.
           if (spec.email === 'darnell@dreamcoach.demo' && cat === 'energy' && m === 2) v = 4;
           if (spec.email === 'darnell@dreamcoach.demo' && cat === 'energy' && m === 1) v = 8;
+          // Now and then a coach and dreamer settle between two numbers (no draw, so the rest of the demo stays put).
+          if (cat === 'contribution' && m % 3 === 1 && Number.isInteger(v)) v -= 0.5;
           ratings[cat] = clamp(v, 1, 10);
         }
         ratings.commitment = clamp(walk('commitment', spec.commitment, 0.6), 1, 10);
@@ -1124,7 +1128,7 @@ export function resetAndSeed(db: DB): SeedSummary {
           let v: number;
           if (was == null) v = d.start;
           else if (!dipped && chance(pace.dip)) v = was - (2 + Math.floor(rand() * 3));
-          else if (chance(pace.move)) v = Math.max(was, Math.min(was + pace.step, Math.round(d.start + (d.end - d.start) * progressT + jitter(pace.wobble))));
+          else if (chance(pace.move)) v = Math.max(was, Math.min(was + pace.step, half(d.start + (d.end - d.start) * progressT + jitter(pace.wobble))));
           else v = was;
           if (d.end >= 100 && progressT >= 0.85) v = 100;
           return clamp(v, 0, 100);
@@ -1363,7 +1367,7 @@ export function resetAndSeed(db: DB): SeedSummary {
           const values: number[] = [];
           for (const cat of cats) {
             // Self ratings travel from this session's value toward the next one, with the odd one-point wobble.
-            let v = clamp(Math.round(along(k, tWhen, (s) => s.ratings[cat])) + (chance(0.2) ? jitter(1) : 0), 1, 10);
+            let v = clamp(half(along(k, tWhen, (s) => s.ratings[cat])) + (chance(0.2) ? jitter(1) : 0), 1, 10);
             let noteText: string | null = null;
             let ratingPrivate = false;
             let notePrivate = false;
@@ -1390,10 +1394,10 @@ export function resetAndSeed(db: DB): SeedSummary {
           }
           // Occasionally a self progress update, for a dream that has moved on since its last entry
           if (chance(0.3)) {
-            const movedOn = [0, 1, 1, 2].filter((i) => Math.round(along(k, tWhen, (s) => s.progress[i]!)) > lastProgress[i]!);
+            const movedOn = [0, 1, 1, 2].filter((i) => half(along(k, tWhen, (s) => s.progress[i]!)) > lastProgress[i]!);
             if (movedOn.length) {
               const di = pick(movedOn);
-              const v = Math.round(along(k, tWhen, (s) => s.progress[di]!));
+              const v = half(along(k, tWhen, (s) => s.progress[di]!));
               const step = v - lastProgress[di]!;
               const since = lastProgressAt[di]!;
               lastProgress[di] = v;

@@ -16,6 +16,7 @@ import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
 import { kpiStatus } from './kpis.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
+import { parseScore, type ScoreKind } from '../shared/score.ts';
 import { AREA_META, DREAM_AREAS, DREAM_HORIZONS, MAX_FOCUS_DREAMS, STATUS_META, TIMEFRAME_META, isDreamArea, isDreamHorizon, isTargetMonth, timelineLabel, type DreamArea, type DreamHorizon } from '../shared/dreams.ts';
 import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowResult, Role } from '../shared/types.ts';
 
@@ -313,10 +314,11 @@ function parseDate(text: string, label: string): string {
   if (t > Date.now() + 300000) throw new Error(`${label} is in the future.`);
   return new Date(t).toISOString();
 }
-function intIn(text: string, lo: number, hi: number, label: string): number {
-  const n = Number(text.replace('%', ''));
-  if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${label} must be a number from ${lo} to ${hi}.`);
-  return Math.round(n);
+/** A rating (0–10) or progress (0–100%) cell: one decimal at most, a decimal comma read as a point (decision #174). */
+function scoreIn(text: string, kind: ScoreKind, label: string): number {
+  const r = parseScore(text, kind);
+  if (!r.ok) throw new Error(`${label}: ${r.error}`);
+  return r.value!;
 }
 
 const IMPORTERS: Importer[] = [
@@ -441,8 +443,8 @@ const IMPORTERS: Importer[] = [
     key: 'sessions', label: 'Coaching session history', description: 'Bring in past sessions, for example from a spreadsheet: one row per session with its ratings and dream progress.',
     columns: [
       { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
-      ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${c[0]!.toUpperCase()}${c.slice(1)} (0–10)` })),
-      ...FOCUS_NUMBERS.map((n) => ({ key: `dream_${n}`, label: `Focus dream ${n} progress %` })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
+      ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${c[0]!.toUpperCase()}${c.slice(1)} (0–10)`, hint: 'One decimal at most, like 7.5.' })),
+      ...FOCUS_NUMBERS.map((n) => ({ key: `dream_${n}`, label: `Focus dream ${n} progress %`, hint: 'One decimal at most, like 63.5.' })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
     ],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
@@ -453,13 +455,13 @@ const IMPORTERS: Importer[] = [
       // Every dream cell is checked before anything is saved for the row.
       const dreamValues = FOCUS_NUMBERS.filter((n) => opt(row, `dream_${n}`)).map((n) => ({
         dreamId: focusDream(ctx, d.id, n, ' yet. Import their dreams first.'),
-        value: intIn(opt(row, `dream_${n}`), 0, 100, `Focus dream ${n} progress`),
+        value: scoreIn(opt(row, `dream_${n}`), 'progress', `Focus dream ${n} progress`),
       }));
+      const ratingValues = (RATING_CATEGORIES as readonly RatingCategory[]).filter((c) => opt(row, c)).map((c) => ({ c, value: scoreIn(opt(row, c), 'rating', `${c[0]!.toUpperCase()}${c.slice(1)}`) }));
       const sid = Number(ctx.db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?)`).run(d.id, coachId, when, when, opt(row, 'notes'), opt(row, 'focus'), when, nowIso()).lastInsertRowid);
       let n = 0;
-      for (const c of RATING_CATEGORIES as readonly RatingCategory[]) {
-        if (!opt(row, c)) continue;
-        ctx.db.prepare(`INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, c, intIn(opt(row, c), 0, 10, c), when, sid, coachId, when, when);
+      for (const { c, value } of ratingValues) {
+        ctx.db.prepare(`INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, c, value, when, sid, coachId, when, when);
         n++;
       }
       for (const { dreamId, value } of dreamValues) {

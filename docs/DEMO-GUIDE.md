@@ -46,7 +46,9 @@ to fill the form.
    can add a note and choose what to share — on phones a bar at the bottom keeps
    the unsaved change and *Save* in view. Tick *Compare with last coaching
    session* to overlay the dashed outline. For Commitment or Satisfaction, pick a
-   number, optionally add a note, then *Save*. Scroll for all areas over time.
+   number, optionally add a note, then *Save*. A value in between (say 7.5) goes in
+   the small *In between?* box under the numbers; ratings and progress take one
+   decimal, and the demo has a few (7.5, 42.5%). Scroll for all areas over time.
 5. **CARE → Energy → History** — the single-area view: trend, the "ranged x–y" line,
    and every entry with its note and the reflections written alongside it. From
    the ⋯ menu: edit or delete your own self entries, add your own note to a value
@@ -86,7 +88,7 @@ to fill the form.
    shared notes), **Reflections** (shared only). You will find no trace of her
    private entries anywhere — not even a count.
 3. **Start session** — the live workspace. Type numbers into the highlighted
-   column (Tab or Enter moves down, arrows move between cells, Escape cancels an
+   column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
    edit), review previous actions — last session's focus and notes sit on top,
    and anything Alicia completed since then is listed too — complete, set aside
    or edit them, add new actions chosen together, write the focus and notes

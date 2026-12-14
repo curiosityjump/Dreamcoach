@@ -14,6 +14,7 @@ import { Bar, Button, Card, DiscardGuard, LoadingPage, PageHeader, PercentInput,
 import { IconArrowLeft, IconCalendar, IconInfo, IconStar, IconX } from '@/components/icons';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, isRatingCategory, type RatingCategory } from '@shared/care';
 import { timelineLabel } from '@shared/dreams';
+import { fmtSignedScore } from '@shared/score';
 import { ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
 import type { CheckInInput, Dream, LatestRating } from '@shared/types';
 import { fmtDate, plural, toLocalInputValue } from '@/lib/format';
@@ -439,12 +440,12 @@ function RatingCard({ category, draft, last, refreshing, covered, noteCovered, o
       </div>
       {covered ? <CoveredDraft testId={`checkin-covered-${category}`} /> : (
         <>
-          <RatingInput value={draft.value} onChange={(v) => onChange({ value: v })} category={category} label={`${m.label} rating`} />
+          <RatingInput value={draft.value} onChange={(v) => onChange({ value: v })} category={category} label={`${m.label} rating`} decimals />
           <div className="row-wrap dci-under">
             {draft.value == null ? (
-              <span className="muted small">Choose a number from 0 to 10.{last ? ' ' : ''}{last && <button type="button" className="dc-text-btn" onClick={() => onChange({ value: last.value })} disabled={disabled} data-testid={`checkin-keep-${category}`}>Same as last ({last.value})</button>}</span>
+              <span className="muted small">Choose a number from 0 to 10, or one in between like 7.5.{last ? ' ' : ''}{last && <button type="button" className="dc-text-btn" onClick={() => onChange({ value: last.value })} disabled={disabled} data-testid={`checkin-keep-${category}`}>Same as last ({last.value})</button>}</span>
             ) : (
-              <span className="small tnum"><b>{draft.value}</b>{last ? <span className="muted"> · {draft.value === last.value ? 'same as last time' : `${draft.value > last.value ? '+' : '−'}${Math.abs(draft.value - last.value)} since ${fmtDate(last.occurredAt)}`}</span> : null}</span>
+              <span className="small tnum"><b>{draft.value}</b>{last ? <span className="muted"> · {draft.value === last.value ? 'same as last time' : `${fmtSignedScore(draft.value - last.value)} since ${fmtDate(last.occurredAt)}`}</span> : null}</span>
             )}
           </div>
           {noteCovered ? <CoveredDraft testId={`checkin-covered-note-${category}`} /> : <TextArea value={draft.note} onChange={(e) => onChange({ note: e.target.value })} placeholder="Add a note (optional)" aria-label={`${m.label} note`} rows={2} maxLength={4000} disabled={disabled} data-testid={`checkin-note-${category}`} />}

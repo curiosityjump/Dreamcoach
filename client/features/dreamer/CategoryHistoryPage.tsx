@@ -257,7 +257,7 @@ function RateNow({ category, latest, onDone }: { category: RatingCategory; lates
       </div>
       {covered.has('all') ? <CoveredDraft testId="category-ratenow-covered" /> : (
         <>
-          <RatingInput value={value} onChange={setValue} category={category} label={`${m.label} rating`} />
+          <RatingInput value={value} onChange={setValue} category={category} label={`${m.label} rating`} decimals />
           {covered.has('note') ? <CoveredDraft testId="category-ratenow-covered-note" /> : <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What’s behind this number? (optional)" aria-label="Note" rows={2} maxLength={4000} disabled={create.isPending} data-testid="category-ratenow-note" />}
           <div className="row-wrap dc-privacy-row">
             <ShareChoice caption="Rating" testId="category-ratenow-privacy" value={priv} onChange={setPriv} labels={[`${m.label} rating shared with coach`, `${m.label} rating private`]} />
@@ -514,7 +514,7 @@ function EntryEditor({ entry, draft, onChange, covered, pending, error, onShowPr
       {covered ? <CoveredDraft testId="category-entry-edit-covered" /> : (
         <>
           {own
-            ? <RatingInput value={value} onChange={setValue} category={entry.category} compact />
+            ? <RatingInput value={value} onChange={setValue} category={entry.category} compact decimals />
             : <div className="muted small">{entry.sessionId == null ? `The ${entry.value} was recorded in a coaching session that was later removed.` : `The ${entry.value} was recorded in your coaching session; the value itself is changed in a session.`} You can add your own note to it.</div>}
           <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="A note for this rating (optional)" aria-label="Note" rows={2} maxLength={4000} disabled={pending} data-testid="category-entry-edit-note" />
           {(own || text) && (

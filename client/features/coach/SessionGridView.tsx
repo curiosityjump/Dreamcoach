@@ -11,6 +11,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
 import { timelineLabel } from '@shared/dreams';
+import { cleanScoreTyping, fmtScore, parseScore, scoreDelta, type ScoreKind } from '@shared/score';
 import type { CoachingSession, SessionGrid } from '@shared/types';
 import { CategoryChip, PrivateChip } from '@/components/ui';
 import { fmtDate, fmtMonth } from '@/lib/format';
@@ -46,14 +47,16 @@ const progressOf = (s: CoachingSession, dreamId: number): number | null => s.pro
 
 function TinyDelta({ now, prev, points }: { now: number | null; prev: number | null; points?: boolean }) {
   if (now == null || prev == null) return null;
-  const d = now - prev;
+  // Values take one decimal (decision #174), so the change is rounded once: 7.3 − 7.1 is 0.2, not 0.1999….
+  const d = scoreDelta(now, prev);
   if (d === 0) return null;
   const cls = d > 0 ? 'cs-delta-up' : 'cs-delta-down';
-  const n = Math.abs(d);
+  const n = fmtScore(Math.abs(d));
+  const one = n === '1';
   // Dream progress changes are percentage points, so they read "pts" ("1 pt"), never "%".
   return (
-    <span className={`cs-delta ${cls} tnum`} aria-label={`${d > 0 ? 'up' : 'down'} ${n}${points ? (n === 1 ? ' point' : ' points') : ''} from the previous session`}>
-      {d > 0 ? '+' : '−'}{n}{points && <span className="cs-delta-unit"> {n === 1 ? 'pt' : 'pts'}</span>}
+    <span className={`cs-delta ${cls} tnum`} aria-label={`${d > 0 ? 'up' : 'down'} ${n}${points ? (one ? ' point' : ' points') : ''} from the previous session`}>
+      {d > 0 ? '+' : '−'}{n}{points && <span className="cs-delta-unit"> {one ? 'pt' : 'pts'}</span>}
     </span>
   );
 }
@@ -71,15 +74,18 @@ function PrivateMark() {
  * commits on change (after a short pause), on blur and on Enter; an empty field
  * clears the value on blur or Enter. As in a spreadsheet, Enter and the up/down
  * arrows move between rows, a click or a new number replaces the whole value,
- * and Escape cancels the edit. It takes digits only (a text field with a number
- * keyboard, so neither the arrow keys nor the scroll wheel can step the value),
- * and a number outside the range is never clamped or sent: the cell keeps what
+ * and Escape cancels the edit. It takes digits and one decimal (decision #174:
+ * "7.5", "63.5"; a decimal comma "7,5" becomes a point, a second decimal digit is
+ * not taken). It is a text field with a decimal keyboard, so neither the arrow keys
+ * nor the scroll wheel can step the value. "7." waits for its digit rather than
+ * saving 7 first. A number outside the range is never clamped or sent: the cell keeps what
  * was typed, marked, with "Enter 0 to 10" beside it until it is retyped or
  * cleared (Escape puts the last value back). A value that
  * didn't save keeps its number, is marked on the cell, and is sent again on the
  * next Enter, Tab or blur — even when the number typed is the same.
  */
-function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cellId, trailing }: {
+function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testId, cellId, trailing }: {
+  kind: ScoreKind;
   value: number | null;
   min: number;
   max: number;
@@ -91,7 +97,7 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
   /** Rendered after the input (e.g. the delta vs. the previous session). */
   trailing?: ReactNode;
 }) {
-  const show = (v: number | null) => (v == null ? '' : String(v));
+  const show = (v: number | null) => fmtScore(v, '');
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
   const timer = useRef<number | null>(null);
@@ -117,11 +123,10 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
-  /** The text holds digits only: a value, a cleared cell (null), or a number outside the range (undefined). */
+  /** The text holds digits and at most one decimal: a value, a cleared cell (null), or a number outside the range (undefined). */
   const parse = (t: string): number | null | undefined => {
-    if (t === '') return null;
-    const n = Number(t);
-    return n >= min && n <= max ? n : undefined;
+    const p = parseScore(t, kind);
+    return p.ok ? p.value : undefined;
   };
   const outOfRange = parse(text) === undefined;
 
@@ -164,15 +169,17 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
   };
 
   const onChange = (raw: string) => {
-    // Anything but a digit ("-", "+", "e", ",", a space) is ignored as it's typed. A lone non-digit that
-    // replaced the selected value (if beforeinput didn't stop it) leaves the value alone rather than clearing it.
-    const digits = raw.replace(/\D/g, '');
-    if (raw !== '' && digits === '') return;
-    setText(digits);
+    // Anything but a digit or one decimal point ("-", "+", "e", a space) is ignored as it's typed; a decimal
+    // comma becomes a point. A lone other character that replaced the selected value (if beforeinput didn't
+    // stop it) leaves the value alone rather than clearing it.
+    const typed = cleanScoreTyping(raw);
+    if (raw !== '' && typed === '') return;
+    setText(typed);
     // An emptied cell is usually about to get a new number, so a pause never deletes the value (clearing
-    // commits on blur or Enter), and a number out of range is never sent.
-    if (parse(digits) == null) { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; } }
-    else scheduleCommit(digits);
+    // commits on blur or Enter); "7." is waiting for its decimal, so a pause doesn't save 7 first; and a
+    // number out of range is never sent.
+    if (parse(typed) == null || typed.endsWith('.')) { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; } }
+    else scheduleCommit(typed);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -211,7 +218,7 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
     <span className={`cs-cell-edit${failed ? ' is-failed' : ''}${outOfRange ? ' is-out-of-range' : ''}`}>
       <input
         type="text"
-        inputMode="numeric"
+        inputMode="decimal"
         autoComplete="off"
         className="cs-input tnum"
         value={text}
@@ -227,8 +234,8 @@ function GridNumberInput({ value, min, max, onCommit, label, suffix, testId, cel
         // Every click selects the whole value, so the next digits replace it rather than being added to it.
         onMouseUp={(e) => { e.preventDefault(); e.currentTarget.select(); }}
         onBlur={onBlur}
-        // Stop a non-digit before the browser applies it, so it can't replace the selected value.
-        onBeforeInput={(e) => { const typed = (e.nativeEvent as InputEvent).data; if (typed && /\D/.test(typed)) e.preventDefault(); }}
+        // Stop anything but digits and a decimal point or comma before the browser applies it, so it can't replace the selected value.
+        onBeforeInput={(e) => { const typed = (e.nativeEvent as InputEvent).data; if (typed && /[^\d.,]/.test(typed)) e.preventDefault(); }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
       />
@@ -373,6 +380,7 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
       if (isCur && canEdit) {
         return (
           <GridNumberInput
+            kind="rating"
             value={v}
             min={RATING_MIN}
             max={RATING_MAX}
@@ -397,6 +405,7 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
     if (isCur && canEdit) {
       return (
         <GridNumberInput
+          kind="progress"
           value={v}
           min={PROGRESS_MIN}
           max={PROGRESS_MAX}

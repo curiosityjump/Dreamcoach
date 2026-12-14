@@ -58,7 +58,7 @@ export function SessionDelta({ entry, sessions }: { entry: Pick<LatestRating, 'c
   if (!base) return null;
   return (
     <span className="dc-cat-delta" data-testid="care-delta">
-      <Delta value={entry.value - base.value} digits={0} /> <span className="muted tiny">{base.label}</span>
+      <Delta value={entry.value - base.value} /> <span className="muted tiny">{base.label}</span>
     </span>
   );
 }

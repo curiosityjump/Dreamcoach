@@ -95,7 +95,7 @@ function BaselineDelta({ value, base, suffix = '' }: { value: number; base: { va
   if (!base) return null;
   return (
     <span className="cv-delta-ref" data-testid="overview-delta">
-      <Delta value={value - base.value} digits={0} suffix={suffix} />
+      <Delta value={value - base.value} suffix={suffix} />
       <span className="muted tiny">{base.label}</span>
     </span>
   );
@@ -277,7 +277,7 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
                   <span className="cv-dot" />
                   <span className="cv-rating-chip-label">{CATEGORY_META[c].label}</span>
                   <b className="tnum">{v ?? '–'}</b>
-                  {v != null && pv != null && <Delta value={v - pv} digits={0} />}
+                  {v != null && pv != null && <Delta value={v - pv} />}
                 </li>
               );
             })}
@@ -293,7 +293,7 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
                 <li key={d.id}>
                   <span className="cv-progress-label"><span className="cv-eyebrow">{timelineLabel(d)}</span><span className="truncate" title={d.title}>{d.title}</span></span>
                   <Bar value={v ?? null} label={`${d.title}: ${v ?? 0}%`} />
-                  <span className="cv-progress-val tnum">{v == null ? '–' : `${v}%`}{v != null && pv != null && <Delta value={v - pv} digits={0} suffix=" pts" />}</span>
+                  <span className="cv-progress-val tnum">{v == null ? '–' : `${v}%`}{v != null && pv != null && <Delta value={v - pv} suffix=" pts" />}</span>
                 </li>
               );
             })}

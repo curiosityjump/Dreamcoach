@@ -18,6 +18,7 @@ import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory 
 import { timelineLabel } from '@shared/dreams';
 import type { ActionItem, CoachingSession, Dream } from '@shared/types';
 import { firstName, fmtDateLong, plural } from '@/lib/format';
+import { fmtSignedScore, roundScore } from '@shared/score';
 import { textShade } from '@/lib/color';
 import { PrivateMark } from './HomePage';
 import { useTouch } from './CareShared';
@@ -182,7 +183,7 @@ function ValuePill({ category, value, delta, isPrivate }: { category: RatingCate
       {isPrivate && <><IconLock className="dh-lock" /><span className="sr-only">Private</span></>}
       <span className="dh-pill-k">{m.label}</span>
       <span className="dh-pill-v tnum">{value ?? '–'}</span>
-      {delta != null && delta !== 0 && <span className="dh-pill-d tnum">{delta > 0 ? `+${delta}` : `−${Math.abs(delta)}`}</span>}
+      {delta != null && roundScore(delta) !== 0 && <span className="dh-pill-d tnum">{fmtSignedScore(delta)}</span>}
     </span>
   );
 }
@@ -306,7 +307,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
                         <span className="dh-care-swatch" aria-hidden />
                         <span className="dh-rating-label grow">{m.label}</span>
                         {v != null && session.privateRatings?.includes(c) && <PrivateMark testId={`session-rating-private-${c}`} />}
-                        <span className="dh-care-delta">{v != null && previous && <Delta value={delta} digits={0} />}</span>
+                        <span className="dh-care-delta">{v != null && previous && <Delta value={delta} />}</span>
                         <span className="dh-care-val tnum">{v ?? '–'}</span>
                       </div>
                     );
@@ -340,7 +341,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
                       </div>
                       <Bar value={v ?? null} label={`${d.title || 'Dream'} progress`} />
                       <div className="dh-progress-meta">
-                        {v == null ? 'Not recorded in this session' : delta != null ? <Delta value={delta} digits={0} suffix=" points" /> : previous ? 'First time recorded' : 'Starting point'}
+                        {v == null ? 'Not recorded in this session' : delta != null ? <Delta value={delta} suffix=" points" /> : previous ? 'First time recorded' : 'Starting point'}
                       </div>
                     </Link>
                   );

@@ -7,6 +7,7 @@ import * as cmd from '../commands.ts';
 import { isRatingCategory, isCareCategory, RATING_CATEGORIES, CARE_CATEGORIES } from '../../shared/care.ts';
 import { DREAM_AREAS, DREAM_HORIZONS, isTargetMonth } from '../../shared/dreams.ts';
 import type { DreamerOverview } from '../../shared/types.ts';
+import { scoreError, type ScoreKind } from '../../shared/score.ts';
 
 export const dreamersRouter = Router();
 dreamersRouter.use(requireAuth);
@@ -14,6 +15,10 @@ dreamersRouter.use(requireAuth);
 const ratingCategory = z.enum(RATING_CATEGORIES);
 const careCategory = z.enum(CARE_CATEGORIES);
 const idParam = z.coerce.number().int().positive();
+/** Ratings 0 to 10 and progress 0 to 100%, with at most one decimal (owner decision #174). */
+const score = (kind: ScoreKind) => z.number().refine((n) => scoreError(n, kind) == null, (n) => ({ message: scoreError(n, kind) ?? '' }));
+const ratingValue = score('rating');
+const progressValue = score('progress');
 
 function bad(res: import('express').Response, err: z.ZodError) {
   return res.status(400).json({ error: err.issues[0]?.message ?? 'Invalid input.', code: 'invalid', details: err.flatten() });
@@ -127,11 +132,11 @@ dreamersRouter.get('/:id/progress', (req, res) => {
 const checkInSchema = z.object({
   occurredAt: z.string().datetime().optional(),
   ratings: z
-    .array(z.object({ category: ratingCategory, value: z.number().min(0).max(10), isPrivate: z.boolean().optional(), note: z.string().max(4000).optional(), notePrivate: z.boolean().optional() }))
+    .array(z.object({ category: ratingCategory, value: ratingValue, isPrivate: z.boolean().optional(), note: z.string().max(4000).optional(), notePrivate: z.boolean().optional() }))
     .max(RATING_CATEGORIES.length)
     .optional(),
   progress: z
-    .array(z.object({ dreamId: z.number().int(), value: z.number().min(0).max(100), isPrivate: z.boolean().optional(), note: z.string().max(4000).optional(), notePrivate: z.boolean().optional() }))
+    .array(z.object({ dreamId: z.number().int(), value: progressValue, isPrivate: z.boolean().optional(), note: z.string().max(4000).optional(), notePrivate: z.boolean().optional() }))
     .max(50)
     .optional(),
   reflection: z.object({ body: z.string().max(8000), isPrivate: z.boolean().optional() }).nullable().optional(),
@@ -259,7 +264,7 @@ dreamersRouter.delete('/:id/sessions/:sid', (req, res) => {
 dreamersRouter.put('/:id/sessions/:sid/ratings', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ category: ratingCategory, value: z.number().min(0).max(10).nullable() }).safeParse(req.body);
+  const body = z.object({ category: ratingCategory, value: ratingValue.nullable() }).safeParse(req.body);
   if (!body.success) return bad(res, body.error);
   res.json(cmd.setSessionRating(req.db, scope, Number(req.params.sid), body.data.category, body.data.value));
 });
@@ -267,7 +272,7 @@ dreamersRouter.put('/:id/sessions/:sid/ratings', (req, res) => {
 dreamersRouter.put('/:id/sessions/:sid/progress', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ dreamId: z.number().int(), value: z.number().min(0).max(100).nullable() }).safeParse(req.body);
+  const body = z.object({ dreamId: z.number().int(), value: progressValue.nullable() }).safeParse(req.body);
   if (!body.success) return bad(res, body.error);
   res.json(cmd.setSessionProgress(req.db, scope, Number(req.params.sid), body.data.dreamId, body.data.value));
 });

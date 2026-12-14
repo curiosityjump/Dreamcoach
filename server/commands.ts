@@ -13,6 +13,7 @@ import * as q from './queries.ts';
 import type { ActionItem, CheckIn, CheckInInput, CoachingSession, Dream, DreamInput, DreamPatch, JournalEntry, JournalKind, ProgressEntry, RatingEntry } from '../shared/types.ts';
 import { MAX_FOCUS_DREAMS, isDreamArea, isDreamHorizon, isTargetMonth } from '../shared/dreams.ts';
 import type { RatingCategory } from '../shared/care.ts';
+import { roundScore, scoreError, type ScoreKind } from '../shared/score.ts';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string, public code = 'error') {
@@ -20,8 +21,18 @@ export class HttpError extends Error {
   }
 }
 
-const clampRating = (v: number) => Math.max(0, Math.min(10, Math.round(v)));
-const clampProgress = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+/**
+ * Ratings (0 to 10) and progress (0 to 100) take at most one decimal (owner decision #174). A value outside the
+ * range or with more decimals is refused with the reason, never quietly rounded or clamped; what is stored is
+ * rounded to one decimal so floating point noise (7.500000001) never reaches the database.
+ */
+function checkedScore(v: number, kind: ScoreKind): number {
+  const err = scoreError(v, kind);
+  if (err) throw new HttpError(400, err, 'invalid');
+  return roundScore(v);
+}
+const checkedRating = (v: number) => checkedScore(v, 'rating');
+const checkedProgress = (v: number) => checkedScore(v, 'progress');
 
 /** Entries and sessions record what already happened; a few minutes of clock difference are tolerated. */
 const FUTURE_SLACK_MS = 5 * 60 * 1000;
@@ -328,7 +339,7 @@ export function createCheckIn(db: DB, scope: Scope, input: CheckInInput): CheckI
       db.prepare(
         `INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'self', NULL, ?, ?, ?, ?, ?)`,
-      ).run(ratingId, scope.dreamerId, r.category, clampRating(r.value), occurredAt, checkInId, scope.viewer.user.id, r.isPrivate ? 1 : 0, now, now);
+      ).run(ratingId, scope.dreamerId, r.category, checkedRating(r.value), occurredAt, checkInId, scope.viewer.user.id, r.isPrivate ? 1 : 0, now, now);
       upsertAttachedNote(db, scope, { ratingId, category: r.category, checkInId, sessionId: null, occurredAt, source: 'self' }, r.note, r.notePrivate);
     }
     for (const p of progress) {
@@ -338,7 +349,7 @@ export function createCheckIn(db: DB, scope: Scope, input: CheckInInput): CheckI
       db.prepare(
         `INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'self', NULL, ?, ?, ?, ?, ?)`,
-      ).run(progressId, scope.dreamerId, p.dreamId, clampProgress(p.value), occurredAt, checkInId, scope.viewer.user.id, p.isPrivate || dreamPrivate ? 1 : 0, now, now);
+      ).run(progressId, scope.dreamerId, p.dreamId, checkedProgress(p.value), occurredAt, checkInId, scope.viewer.user.id, p.isPrivate || dreamPrivate ? 1 : 0, now, now);
       upsertAttachedNote(db, scope, { progressId, dreamId: p.dreamId, checkInId, sessionId: null, occurredAt, source: 'self' }, p.note, p.notePrivate);
       recomputeAchieved(db, p.dreamId);
     }
@@ -405,7 +416,7 @@ export function updateRating(
   const now = nowIso();
   db.transaction(() => {
     db.prepare('UPDATE ratings SET value = COALESCE(?, value), is_private = COALESCE(?, is_private), occurred_at = COALESCE(?, occurred_at), updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?').run(
-      patch.value !== undefined ? clampRating(patch.value) : null,
+      patch.value !== undefined ? checkedRating(patch.value) : null,
       patch.isPrivate === undefined ? null : patch.isPrivate ? 1 : 0,
       scope.isOwner && existing.source === 'self' ? occurredAt : null,
       privacyOnly({ ...patch, note: undefined }),
@@ -462,7 +473,7 @@ export function updateProgress(
   db.transaction(() => {
     // An explicit privacy choice settles the row: it is no longer "shared until its dream went Only me".
     db.prepare('UPDATE dream_progress SET value = COALESCE(?, value), is_private = COALESCE(?, is_private), hidden_with_dream = CASE WHEN ? THEN 0 ELSE hidden_with_dream END, occurred_at = COALESCE(?, occurred_at), updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?').run(
-      patch.value !== undefined ? clampProgress(patch.value) : null,
+      patch.value !== undefined ? checkedProgress(patch.value) : null,
       patch.isPrivate === undefined ? null : patch.isPrivate ? 1 : 0,
       patch.isPrivate === undefined ? 0 : 1,
       scope.isOwner && existing.source === 'self' ? occurredAt : null,
@@ -777,7 +788,7 @@ export function setSessionRating(db: DB, scope: Scope, sessionId: number, catego
         `INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)
          ON CONFLICT(session_id, category) WHERE session_id IS NOT NULL AND is_private = 0 DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      ).run(randomId(), scope.dreamerId, category, clampRating(value), s.occurredAt, sessionId, scope.viewer.user.id, now, now);
+      ).run(randomId(), scope.dreamerId, category, checkedRating(value), s.occurredAt, sessionId, scope.viewer.user.id, now, now);
     }
   })();
   return q.getSession(db, scope, sessionId)!;
@@ -803,7 +814,7 @@ export function setSessionProgress(db: DB, scope: Scope, sessionId: number, drea
         `INSERT INTO dream_progress (id, dreamer_id, dream_id, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)
          ON CONFLICT(session_id, dream_id) WHERE session_id IS NOT NULL AND is_private = 0 DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      ).run(randomId(), scope.dreamerId, dreamId, clampProgress(value), s.occurredAt, sessionId, scope.viewer.user.id, now, now);
+      ).run(randomId(), scope.dreamerId, dreamId, checkedProgress(value), s.occurredAt, sessionId, scope.viewer.user.id, now, now);
     }
     recomputeAchieved(db, dreamId);
   })();

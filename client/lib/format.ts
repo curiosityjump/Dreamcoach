@@ -1,3 +1,4 @@
+import { fmtPercent, fmtScore, fmtSignedScore } from '@shared/score';
 const DAY = 86400000;
 
 export function parseIso(s: string): Date {
@@ -65,19 +66,13 @@ export function dayHeading(iso: string): string {
   return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 
-export function pct(n: number | null | undefined, digits = 0): string {
-  return n == null ? '—' : `${n.toFixed(digits)}%`;
-}
-
-export function num(n: number | null | undefined, digits = 1): string {
-  return n == null ? '—' : n.toFixed(digits).replace(/\.0$/, '');
-}
-
-export function signed(n: number | null | undefined, digits = 1): string {
-  if (n == null) return '—';
-  const s = Math.abs(n).toFixed(digits).replace(/\.0$/, '');
-  return n > 0 ? `+${s}` : n < 0 ? `−${s}` : '±0';
-}
+/**
+ * Percentages, ratings and changes, one decimal at most and only when there is one ("63.5%", "70%", "7",
+ * "+0.5"). The shared formatter (shared/score.ts) is the one the server and every screen use.
+ */
+export const pct = (n: number | null | undefined): string => fmtPercent(n);
+export const num = (n: number | null | undefined): string => fmtScore(n);
+export const signed = (n: number | null | undefined): string => fmtSignedScore(n);
 
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;

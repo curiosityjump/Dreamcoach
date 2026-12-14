@@ -55,14 +55,19 @@ Path aliases: `@/…` → `client/…`, `@shared/…` → `shared/…`.
 - `Card` (`pad`, `pad="sm"`, `soft`), `CardHead({title, sub, actions})`
 - `PageHeader({eyebrow, title, lead, actions})`
 - `Field({label, hint, error, htmlFor})`, `TextInput`, `TextArea` (auto-grows)
-- `RatingInput({value, onChange, category?, compact?, allowClear?})` — 0–10 pills, colored by category
-- `PercentInput({value, onChange, color?})` — range + number for 0–100
+- `RatingInput({value, onChange, category?, compact?, allowClear?, decimals?})` — 0–10 pills, colored by category;
+  `decimals` adds the *In between?* box for a value like 7.5 (dreamer ratings; group session ratings stay whole)
+- `PercentInput({value, onChange, color?})` — range + number for 0–100 (the number box takes one decimal, like 62.5)
+- `ScoreInput({kind: 'rating'|'progress', value, onChange, label})` — the one-decimal number box both of those use
+  (a text field with a decimal keyboard, role spinbutton; "7," and "7." wait for the digit)
+- Ratings, progress, their averages and changes are formatted with `shared/score.ts` (`fmtScore`, `fmtPercent`,
+  `fmtSignedScore`; `num`, `pct` and `signed` in `lib/format.ts` call them): a decimal only when there is one.
 - `PrivacyToggle({value, onChange, size?})` — the per-entry Shared/Private switch (shows lock icon when private)
 - `Chip`, `CategoryChip({category, short?})`, `SourceChip({source, coachName?})`, `PrivateChip`
 - `Avatar({initials, size?, tone?})`, `Segmented({value, onChange, options})`
 - `EmptyState({icon, title, children, action})` — every list needs a warm empty state
 - `Spinner`, `LoadingPage`, `Skeleton`
-- `Stat({label, value, sub, delta})`, `Delta({value})`, `Bar({value, color, large})`
+- `Stat({label, value, sub, delta})`, `Delta({value, suffix?})` (rounded to one decimal), `Bar({value, color, large})`
 - `Check({checked, onChange, label})` — round completion checkbox
 - `Modal({open, onClose, title, footer, size?})`, `ConfirmDialog(...)`, `Dropdown({trigger, children})`
 - `Tooltip({tip, children, label?, testId?})` (`components/Tooltip.tsx`) — a button that explains itself: hover, keyboard

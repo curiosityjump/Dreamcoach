@@ -390,7 +390,7 @@ function ProgressRow({ entry, previous, cellTaken, onlyMeDream }: { entry: Progr
     <div className={`list-item dd-entry${entry.isPrivate ? ' dd-entry-private' : ''}`} data-testid="progress-entry" data-entry-id={entry.id} data-source={entry.source}>
       <div className="dd-entry-value">
         <span className="dd-entry-pct tnum">{entry.value}%</span>
-        {delta != null ? <Delta value={delta} digits={0} suffix=" points" /> : <span className="muted tiny">first</span>}
+        {delta != null ? <Delta value={delta} suffix=" points" /> : <span className="muted tiny">first</span>}
       </div>
       <div className="grow dd-entry-body">
         <div className="row-wrap dd-entry-meta">

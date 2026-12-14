@@ -103,7 +103,7 @@ export function SessionDelta({ value, base, suffix }: { value: number; base: Bas
   if (!base) return null;
   return (
     <span className="dh-delta" data-testid="session-delta">
-      <Delta value={value - base.value} digits={0} suffix={suffix} />
+      <Delta value={value - base.value} suffix={suffix} />
       <span className="dh-delta-ref">{base.label}</span>
     </span>
   );

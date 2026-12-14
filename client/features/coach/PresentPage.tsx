@@ -133,7 +133,7 @@ export function PresentPage() {
                   <span className="csp-care-dot" aria-hidden />
                   <span className="csp-care-label">{CATEGORY_META[c].label}</span>
                   <span className="csp-care-val tnum">{now ?? '–'}</span>
-                  <Delta value={delta(now, prev)} digits={0} />
+                  <Delta value={delta(now, prev)} />
                 </li>
               );
             })}
@@ -158,7 +158,7 @@ export function PresentPage() {
                       {/* Until this session's value is in, the bar stays empty and last session's value is named as such. */}
                       {now == null && prev != null && previous
                         ? <span className="csp-dream-was tnum" data-testid="present-dream-was">Session {previous.number}: {prev}%</span>
-                        : <Delta value={delta(now, prev)} digits={0} suffix=" pts" />}
+                        : <Delta value={delta(now, prev)} suffix=" pts" />}
                     </div>
                   </div>
                   <Bar value={now} color="var(--gold)" large label={`${d.title} progress ${isToday ? 'today' : `in Session ${s.number}`}`} />
