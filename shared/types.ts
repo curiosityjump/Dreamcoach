@@ -264,7 +264,10 @@ export interface CoachingSession {
   status: CoachingSessionStatus;
   occurredAt: string;
   completedAt: string | null;
-  /** Running notes written by the coach during the session (visible to the dreamer). */
+  /**
+   * Running notes a coach wrote in sessions before intentions took their place (owner decision #177). Read-only in the
+   * app now: shown as "Notes from before" where a session record is shown, never written by the session workspace.
+   */
   notes: string;
   /** Focus for the coming period, chosen together (free text). */
   focus: string;
@@ -283,6 +286,48 @@ export interface CoachingSession {
   actionsCreated: number;
   /** How many of the actions chosen in this session are now completed (at any time since). */
   actionsCompleted: number;
+  /** Visible intentions added in this session, and visible updates written under any intention in it. */
+  intentionsAdded: number;
+  intentionUpdatesAdded: number;
+}
+
+/**
+ * The journey toward a dream or a rating category (owner decision #177): intentions the dreamer and their coach name
+ * together, active (+, checked in on next time) or inactive (−, kept as part of the record), each with short updates.
+ * Shared like the session record: the dreamer, their coach and Directors see them. An intention under an Only-me dream
+ * is Only me with it (`isPrivate`), so it never reaches staff, exactly like an action linked to that dream.
+ */
+export interface Intention {
+  id: number;
+  dreamerId: number;
+  /** Exactly one of dreamId and category is set. */
+  dreamId: number | null;
+  category: RatingCategory | null;
+  title: string;
+  /** True: "+", we check in on it next time. False: "−", kept for the record. */
+  isActive: boolean;
+  /** Owner-only meaning; always false for staff (private rows never reach them). */
+  isPrivate: boolean;
+  createdBy: { id: number; name: string; role: Role };
+  /** The coaching session it was named in, and that session's number, if any. */
+  sessionId: number | null;
+  sessionNumber: number | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Oldest first, as the journey happened. */
+  updates: IntentionUpdate[];
+}
+
+export interface IntentionUpdate {
+  id: number;
+  intentionId: number;
+  body: string;
+  createdBy: { id: number; name: string; role: Role };
+  sessionId: number | null;
+  sessionNumber: number | null;
+  occurredAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Columns of the live coaching grid: one per coaching session, oldest first. */

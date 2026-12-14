@@ -457,6 +457,11 @@ test('a private value that would change an average is left out exactly as the Di
         for (let i = 0; i < 30; i++) db.prepare(`INSERT INTO dreams (dreamer_id, title, description, status, is_focus, is_private, sort_order, created_at, updated_at) VALUES (?, ?, ?, 'active', 0, 0, ?, ?, ?)`).run(id, long(`Dream ${i}`), long('Why it matters'), i, at(i), at(i));
         for (let i = 0; i < 40; i++) db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?)`).run(id, row.coach_user_id, at(i), at(i), long('Notes'), long('Focus'), at(i), at(i));
         for (let i = 0; i < 40; i++) db.prepare(`INSERT INTO actions (dreamer_id, title, details, status, is_private, created_by, created_at, completed_at, updated_at) VALUES (?, ?, '', 'completed', 0, ?, ?, ?, ?)`).run(id, long(`Action ${i}`), row.user_id, at(i), at(i), at(i));
+        // Intentions on an area, named in those sessions, each with long updates (#177).
+        for (let i = 0; i < 30; i++) {
+          const iid = Number(db.prepare(`INSERT INTO intentions (dreamer_id, category, title, is_active, created_by, created_at, updated_at) VALUES (?, 'energy', ?, ?, ?, ?, ?)`).run(id, long(`Intention ${i}`), i % 2, row.coach_user_id, at(i), at(i)).lastInsertRowid);
+          for (let k = 0; k < 10; k++) db.prepare(`INSERT INTO intention_updates (intention_id, body, created_by, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`).run(iid, long(`Update ${k}`), row.user_id, at(i), at(i), at(i));
+        }
         for (let i = 0; i < 120; i++) db.prepare(`INSERT INTO journal_entries (dreamer_id, body, occurred_at, is_private, source, author_id, created_at, updated_at) VALUES (?, ?, ?, 0, 'self', ?, ?, ?)`).run(id, long(`Entry ${i}`), at(i), row.user_id, at(i), at(i));
         await fn(id);
       } finally { db.exec('ROLLBACK TO flood; RELEASE flood'); }
@@ -474,11 +479,13 @@ test('a private value that would change an average is left out exactly as the Di
         + m.dreams.reduce((n: number, d: any) => n + d.title.length + d.description.length, 0)
         + m.writing.reduce((n: number, w: any) => n + w.text.length, 0)
         + m.coachingSessions.reduce((n: number, s: any) => n + s.focus.length + s.notes.length, 0)
-        + m.actions.reduce((n: number, a2: any) => n + a2.title.length, 0);
+        + m.actions.reduce((n: number, a2: any) => n + a2.title.length, 0)
+        + m.intentions.reduce((n: number, it: any) => n + it.title.length + it.updates.reduce((k: number, u: any) => k + u.text.length, 0), 0);
       assert.ok(written <= text.MAX_TOTAL, `people's text sent: ${written}`);
       assert.ok(JSON.stringify(m).length <= text.MAX_TOTAL + 12_000, `whole result: ${JSON.stringify(m).length}`);
       assert.ok(textChars(out.display!.table.rows) <= text.MAX_TOTAL + 2_000, 'the on-screen table is the same size');
-      assert.ok(m.writing.length > 0 && m.dreams.length > 0 && m.coachingSessions.length > 0 && m.actions.length > 0, 'every kind still gets a share');
+      assert.ok(m.writing.length > 0 && m.dreams.length > 0 && m.coachingSessions.length > 0 && m.actions.length > 0 && m.intentions.length > 0, 'every kind still gets a share');
+      assert.ok(m.intentions.every((it: any) => it.updates.length <= 6 && it.updates.every((u: any) => u.text.length <= 300)), 'at most 6 updates an intention, 300 characters each');
       assert.match(m.caveats.join(' '), /more are not included/);
     });
   });

@@ -396,6 +396,12 @@ function ActionsCard({ dreams }: { dreams: Dream[] }) {
 
 /* ---------- Coaching ---------- */
 
+/** What a session added to the journey, for a session with no notes from before (#177). */
+const journeyCount = (s: CoachingSession) => {
+  const parts = [s.intentionsAdded > 0 && plural(s.intentionsAdded, 'intention') + ' named', s.intentionUpdatesAdded > 0 && plural(s.intentionUpdatesAdded, 'update')].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} in this session.` : 'No intentions were named or updated in this session.';
+};
+
 function CoachingCard({ snapshot, coachName }: { snapshot: Snapshot; coachName: string | null }) {
   const sessions = useSessions('me');
   const lastCompleted = useMemo<CoachingSession | null>(() => {
@@ -444,13 +450,13 @@ function CoachingCard({ snapshot, coachName }: { snapshot: Snapshot; coachName: 
           {notes ? (
             <p className="dh-session-notes">{notes}</p>
           ) : (
-            <p className="dh-session-notes muted">No notes were written for this session.</p>
+            <p className="dh-session-notes muted" data-testid="home-last-session-journey">{journeyCount(lastCompleted)}</p>
           )}
           <span className="dh-link">Read the full session <IconArrowRight /></span>
         </Link>
       ) : !snapshot.openSession ? (
         <EmptyState icon={<IconMessage />} title="No sessions yet">
-          Your conversations with {who} will appear here — the ratings and progress you record together, the notes, and the actions you choose.
+          Your conversations with {who} will appear here — the ratings and progress you record together, your intentions, and the actions you choose.
         </EmptyState>
       ) : null}
       {snapshot.sessionsCompleted > 0 && (

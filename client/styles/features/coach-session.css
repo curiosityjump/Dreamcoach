@@ -350,3 +350,12 @@
 .cs-empty-dreams { padding: 14px 12px; text-align: left; white-space: normal; }
 .cs-focus-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
 .cs-focus-row .btn { min-height: 44px; }
+
+/* Intentions under each row of the grid (DECISIONS #177): a full-width row whose content stays in view on the left
+   while the months scroll sideways, as wide as the visible part of the grid. */
+.cs-extra-row > td { padding: 0 !important; border-top: 0; background: var(--surface); }
+.cs-extra-cell { text-align: left; }
+.cs-extra { position: sticky; left: 0; box-sizing: border-box; width: var(--cs-view-w, 100%); max-width: 100vw; padding: 2px 14px 12px 14px; }
+.cs-row:has(+ .cs-extra-row) > * { border-bottom-color: transparent; }
+.cs-grid-toggle[aria-pressed='true'] { color: var(--accent-ink); }
+.cs-focus-field { margin-bottom: 14px; }

@@ -65,7 +65,9 @@ to fill the form.
 7. **Reflections** (formerly Journal) — write a reflection (tag it with a dream or area), switch between
    *Reflections* and *Everything*, search and filter.
 8. **Sessions** (in the navigation) — the months-side-by-side grid of every
-   coaching session plus Maya's notes and the actions chosen each time.
+   coaching session plus, for each one, its focus, the intentions named and updated in it (older sessions
+   also keep Maya's notes from before) and the actions chosen. A dream's own page shows **The journey**:
+   every intention on that dream with its updates, where Alicia can add her own.
 
 ### Privacy, hands-on
 - Notice the top bar says **Show private** — private entries are hidden by default
@@ -97,11 +99,15 @@ to fill the form.
    action's dream tag) and its editor opens over the page you are on.
 3. **Start session** — the live workspace. Type numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
-   edit), review previous actions — last session's focus and notes sit on top,
+   edit). Under each CARE area and dream row sit Alicia's intentions: + for the ones you'll check in on
+   next time, − (dimmed) for those kept for the record, such as the running coach she priced and decided
+   against; each has arrow-bullet updates from earlier sessions. Type a new intention under any row and press
+   Enter, click a + or − to change it, *Add an update* under one. *Just the numbers* folds them all away.
+   Review previous actions — last session's focus (and its notes from before) sit on top,
    and anything Alicia completed since then is listed too — complete, set aside
-   or edit them, add new actions chosen together (tap *This weekend* or pick a date and
-   time for any of them), write the focus and notes
-   (autosaved). The right-hand *Session flow* checklist mirrors the six-step
+   or edit them; then, in *Focus and new actions*, write the focus (autosaved) and add actions chosen
+   together (tap *This weekend* or pick a date and time for any of them). There is no notes box:
+   what deserves a note goes into an intention or an update. The right-hand *Session flow* checklist mirrors the six-step
    sequence (tick *Review previous actions* yourself; the rest fill in from the
    data); *Since last session* shows Alicia's shared self check-ins and
    reflections since last time.
@@ -268,7 +274,7 @@ Hana, Tamsin, Theo, Lena, Grace and Sam; Darnell and Owen are in the program wit
 ## The complete journey (as in the brief)
 
 1. As **Maya**, open Alicia → **Start session**; enter CARE, dream progress,
-   commitment and satisfaction; add an action; write notes; **Complete session**.
+   commitment and satisfaction; add an action; name an intention under a dream; **Complete session**.
 2. As **Alicia**, Home shows the new values and the new action.
 3. Add an action on **Actions** and complete it.
 4. **Check in**: rate Energy, add a note, write a reflection.

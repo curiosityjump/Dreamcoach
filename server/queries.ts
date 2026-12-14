@@ -17,6 +17,8 @@ import type {
   Dream,
   DreamHistory,
   DreamerProfile,
+  Intention,
+  IntentionUpdate,
   JournalEntry,
   JournalNote,
   LatestRating,
@@ -501,6 +503,14 @@ function mapSession(db: DB, scope: Scope, s: SessionRow, number: number): Coachi
   const progressPrivate = new Map<number, boolean>();
   for (const row of progress) { p[row.dream_id] = row.value; progressPrivate.set(row.dream_id, !!row.is_private); }
   const privateProgress = [...progressPrivate].filter(([, priv]) => priv).map(([dreamId]) => dreamId);
+  // Intentions named in this session and updates written in it, as far as the viewer can see them.
+  const journey = db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM intentions i WHERE i.session_id = ? AND i.dreamer_id = ? AND (i.is_private = 0 OR ? = 1)) AS added,
+              (SELECT COUNT(*) FROM intention_updates u JOIN intentions i ON i.id = u.intention_id
+                 WHERE u.session_id = ? AND i.dreamer_id = ? AND (i.is_private = 0 OR ? = 1)) AS updates`,
+    )
+    .get(s.id, s.dreamer_id, INC(scope), s.id, s.dreamer_id, INC(scope)) as { added: number; updates: number };
   return {
     id: s.id,
     dreamerId: s.dreamer_id,
@@ -518,6 +528,8 @@ function mapSession(db: DB, scope: Scope, s: SessionRow, number: number): Coachi
     ...(scope.includePrivate ? { privateRatings, privateProgress } : {}),
     actionsCreated: counts.created ?? 0,
     actionsCompleted: counts.completed ?? 0,
+    intentionsAdded: journey.added,
+    intentionUpdatesAdded: journey.updates,
   };
 }
 
@@ -540,6 +552,75 @@ export function getGrid(db: DB, scope: Scope): SessionGrid {
     id: d.id, title: d.title, horizon: d.horizon, targetMonth: d.targetMonth, timeframe: d.timeframe, status: d.status, achievedAt: d.achievedAt, isFocus: d.isFocus,
   }));
   return { dreams, sessions };
+}
+
+/* ---------- Intentions and their updates (DECISIONS #177) ---------- */
+
+interface IntentionRow {
+  id: number; dreamer_id: number; dream_id: number | null; category: RatingCategory | null; title: string; is_active: number; is_private: number;
+  created_by: number; cb_name: string; cb_role: Role; session_id: number | null; created_at: string; updated_at: string;
+}
+interface IntentionUpdateRow {
+  id: number; intention_id: number; body: string; created_by: number; cb_name: string; cb_role: Role; session_id: number | null;
+  occurred_at: string; created_at: string; updated_at: string;
+}
+
+/** Session id -> its number in the dreamer's history (the same numbering as listSessions). */
+function sessionNumbers(db: DB, dreamerId: number): Map<number, number> {
+  const rows = db.prepare('SELECT id FROM coaching_sessions WHERE dreamer_id = ? ORDER BY occurred_at ASC, id ASC').all(dreamerId) as { id: number }[];
+  return new Map(rows.map((r, i) => [r.id, i + 1]));
+}
+
+/**
+ * A dreamer's intentions the viewer may see, each with its updates (oldest first). An intention is visible when it is
+ * shared, or to the owner while private entries are shown; its updates follow it. Listed by subject (rating categories
+ * in CARE order, then dreams in the dreams' own order), active ones before inactive ones, then in the order named.
+ */
+export function listIntentions(db: DB, scope: Scope, opts: { dreamId?: number; category?: RatingCategory; ids?: number[] } = {}): Intention[] {
+  const where = ['i.dreamer_id = ?', '(i.is_private = 0 OR ? = 1)'];
+  const params: unknown[] = [scope.dreamerId, INC(scope)];
+  if (opts.dreamId != null) { where.push('i.dream_id = ?'); params.push(opts.dreamId); }
+  if (opts.category != null) { where.push('i.category = ?'); params.push(opts.category); }
+  if (opts.ids) { where.push(`i.id IN (${opts.ids.map(() => '?').join(',') || 'NULL'})`); params.push(...opts.ids); }
+  const rows = db
+    .prepare(
+      `SELECT i.*, u.name AS cb_name, u.role AS cb_role FROM intentions i JOIN users u ON u.id = i.created_by
+       LEFT JOIN dreams ON dreams.id = i.dream_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY CASE WHEN i.category IS NOT NULL THEN 0 ELSE 1 END,
+                CASE i.category ${RATING_CATEGORIES.map((c, k) => `WHEN '${c}' THEN ${k}`).join(' ')} ELSE 9 END,
+                ${DREAM_ORDER('dreams')}, i.is_active DESC, i.sort_order, i.created_at, i.id`,
+    )
+    .all(...params) as IntentionRow[];
+  if (!rows.length) return [];
+  const numbers = sessionNumbers(db, scope.dreamerId);
+  const updates = db
+    .prepare(
+      `SELECT x.*, u.name AS cb_name, u.role AS cb_role FROM intention_updates x JOIN users u ON u.id = x.created_by
+       WHERE x.intention_id IN (${rows.map(() => '?').join(',')}) ORDER BY x.occurred_at, x.created_at, x.id`,
+    )
+    .all(...rows.map((r) => r.id)) as IntentionUpdateRow[];
+  const byIntention = new Map<number, IntentionUpdate[]>();
+  for (const x of updates) {
+    const list = byIntention.get(x.intention_id) ?? [];
+    list.push({
+      id: x.id, intentionId: x.intention_id, body: x.body, createdBy: { id: x.created_by, name: x.cb_name, role: x.cb_role },
+      sessionId: x.session_id, sessionNumber: x.session_id != null ? numbers.get(x.session_id) ?? null : null,
+      occurredAt: x.occurred_at, createdAt: x.created_at, updatedAt: x.updated_at,
+    });
+    byIntention.set(x.intention_id, list);
+  }
+  return rows.map((r) => ({
+    id: r.id, dreamerId: r.dreamer_id, dreamId: r.dream_id, category: r.category, title: r.title, isActive: !!r.is_active, isPrivate: !!r.is_private,
+    createdBy: { id: r.created_by, name: r.cb_name, role: r.cb_role },
+    sessionId: r.session_id, sessionNumber: r.session_id != null ? numbers.get(r.session_id) ?? null : null,
+    createdAt: r.created_at, updatedAt: r.updated_at, updates: byIntention.get(r.id) ?? [],
+  }));
+}
+
+export function getIntention(db: DB, scope: Scope, id: number): Intention | null {
+  if (!Number.isInteger(id)) return null;
+  return listIntentions(db, scope, { ids: [id] })[0] ?? null;
 }
 
 /* ---------- Check-ins ---------- */

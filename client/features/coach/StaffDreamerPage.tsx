@@ -12,6 +12,8 @@ import { Link, useNavigate, useParams, useLocation, useSearchParams } from 'reac
 import { timelineLabel } from '@shared/dreams';
 import { DreamChips, DreamOptions } from '@/features/dreams/DreamChips';
 import { StaffDreamsTab } from '@/features/dreams/StaffDreamsTab';
+import { useIntentions } from '@/api/intentionHooks';
+import { NotesFromBefore, SessionJourney } from '@/features/shared/Intentions';
 import { DreamButton } from '@/features/dreams/DreamEditor';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
 import type { ActionItem, CoachingSession, Dream, DreamerOverview, JournalEntry, ProgressEntry, RatingEntry, Snapshot } from '@shared/types';
@@ -248,6 +250,7 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
   // In the order they were chosen in the conversation.
   const own = useMemo(() => actions.filter((a) => a.sessionId === s.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id), [actions, s.id]);
   const inProgress = s.status === 'in_progress';
+  const intentions = useIntentions(id);
   return (
     <Card className="cv-session-detail" data-testid="session-detail" data-session-id={s.id}>
       <CardHead
@@ -265,8 +268,10 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
           {s.focus ? <p className="cv-focus">{s.focus}</p> : <p className="muted small">No focus recorded.</p>}
         </section>
         <section className="cv-detail-section cv-detail-notes">
-          <h3>Notes</h3>
-          {s.notes ? <div className="cv-notes" data-testid="session-notes">{s.notes}</div> : <p className="muted small">No notes recorded.</p>}
+          <h3>Intentions and updates</h3>
+          <SessionJourney dreamerRef={id} intentions={intentions.data ?? []} sessionId={s.id} dreams={dreams}
+            empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : 'No intentions were named or updated in this session.'}</p>} />
+          {s.notes && <NotesFromBefore notes={s.notes} testId="session-notes" />}
         </section>
         <section className="cv-detail-section cv-detail-ratings">
           <h3>Ratings</h3>

@@ -8,7 +8,7 @@
  * the two sources never blur together. The server already returns only what the
  * viewer may see, so an empty cell is simply an empty cell.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
 import { timelineLabel } from '@shared/dreams';
 import { cleanScoreTyping, fmtScore, parseScore, scoreDelta, type ScoreKind } from '@shared/score';
@@ -40,6 +40,11 @@ export interface SessionGridViewProps {
   showDeltas?: boolean;
   /** Denser cells. */
   compact?: boolean;
+  /**
+   * Shown in a full-width row under each rating and dream row (the session's intentions, DECISIONS #177). Return null
+   * for nothing. The content stays in view on the left while the months scroll sideways.
+   */
+  rowExtra?: (subject: { dreamId: number; category?: undefined } | { category: RatingCategory; dreamId?: undefined }, label: string) => ReactNode;
 }
 
 type RowDef =
@@ -263,7 +268,7 @@ function moveBy(from: HTMLInputElement, delta: 1 | -1) {
   if (next) next.focus();
 }
 
-export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, onRating, onProgress, onSelectSession, maxColumns, showDeltas, compact }: SessionGridViewProps) {
+export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, onRating, onProgress, onSelectSession, maxColumns, showDeltas, compact, rowExtra }: SessionGridViewProps) {
   const allSessions = grid.sessions;
   const sessions = useMemo(() => (maxColumns && maxColumns > 0 && allSessions.length > maxColumns ? allSessions.slice(-maxColumns) : allSessions), [allSessions, maxColumns]);
   const prevOf = useMemo(() => {
@@ -332,6 +337,8 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
     const wrap = wrapRef.current;
     if (!wrap) return;
     const update = () => {
+      // Rows under the numbers (intentions) are as wide as what is in view, not as the whole table.
+      wrap.style.setProperty('--cs-view-w', `${wrap.clientWidth}px`);
       const start = wrap.scrollLeft > 1;
       const end = wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft > 1;
       setMore((m) => (m.start === start && m.end === end ? m : { start, end }));
@@ -431,7 +438,19 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
     );
   };
 
-  const cls = ['cs-grid-wrap', compact && 'cs-compact', canEdit && 'cs-editing'].filter(Boolean).join(' ');
+  // The full-width row under a rating or dream row, when the page gives one.
+  const extraRow = (row: RowDef): ReactNode => {
+    if (!rowExtra) return null;
+    const content = row.kind === 'rating' ? rowExtra({ category: row.category }, CATEGORY_META[row.category].label) : rowExtra({ dreamId: row.dreamId }, row.title);
+    if (content == null) return null;
+    return (
+      <tr key={`${row.key}-extra`} className="cs-extra-row" data-testid={`grid-extra-${row.key}`}>
+        <td colSpan={sessions.length + 1} className="cs-extra-cell"><div className="cs-extra">{content}</div></td>
+      </tr>
+    );
+  };
+
+  const cls = ['cs-grid-wrap', compact && 'cs-compact', canEdit && 'cs-editing', rowExtra && 'cs-with-extra'].filter(Boolean).join(' ');
   const frameCls = ['cs-grid-frame', more.start && 'has-more-start', more.end && 'has-more-end'].filter(Boolean).join(' ');
 
   return (
@@ -469,17 +488,21 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
         <tbody>
           {sectionHead('CARE', sessions.length)}
           {rows.filter((r) => r.kind === 'rating' && (CARE_CATEGORIES as readonly string[]).includes(r.category)).map((row) => (
-            <tr key={row.key} className="cs-row" data-testid={`grid-row-${row.key}`}>
+            <Fragment key={row.key}>
+            <tr className="cs-row" data-testid={`grid-row-${row.key}`}>
               <th scope="row" className="cs-sticky cs-label">{row.kind === 'rating' && <CategoryChip category={row.category} short={compact} />}</th>
               {sessions.map((s) => <td key={s.id} className={`cs-cell${s.id === currentSessionId ? ' cs-cur' : ''}`}>{renderCell(row, s)}</td>)}
             </tr>
+            {extraRow(row)}
+            </Fragment>
           ))}
           {sectionHead('Dreams', sessions.length)}
           {dreams.length === 0 && (
             <tr className="cs-row" data-testid="grid-no-dreams"><td className="cs-empty-dreams muted small" colSpan={sessions.length + 1}>No focus dreams yet. Add the dreams you’ll work on together.</td></tr>
           )}
           {rows.filter((r) => r.kind === 'progress').map((row) => (
-            <tr key={row.key} className="cs-row" data-testid={`grid-row-${row.key}`}>
+            <Fragment key={row.key}>
+            <tr className="cs-row" data-testid={`grid-row-${row.key}`}>
               <th scope="row" className="cs-sticky cs-label">
                 {row.kind === 'progress' && (
                   <span className="cs-dream-label">
@@ -492,13 +515,18 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
               </th>
               {sessions.map((s) => <td key={s.id} className={`cs-cell${s.id === currentSessionId ? ' cs-cur' : ''}`}>{renderCell(row, s)}</td>)}
             </tr>
+            {extraRow(row)}
+            </Fragment>
           ))}
           {sectionHead('Program', sessions.length)}
           {rows.filter((r) => r.kind === 'rating' && (PROGRAM_CATEGORIES as readonly string[]).includes(r.category)).map((row) => (
-            <tr key={row.key} className="cs-row" data-testid={`grid-row-${row.key}`}>
+            <Fragment key={row.key}>
+            <tr className="cs-row" data-testid={`grid-row-${row.key}`}>
               <th scope="row" className="cs-sticky cs-label">{row.kind === 'rating' && <CategoryChip category={row.category} short={compact} />}</th>
               {sessions.map((s) => <td key={s.id} className={`cs-cell${s.id === currentSessionId ? ' cs-cur' : ''}`}>{renderCell(row, s)}</td>)}
             </tr>
+            {extraRow(row)}
+            </Fragment>
           ))}
         </tbody>
       </table>

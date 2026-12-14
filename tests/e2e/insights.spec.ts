@@ -30,6 +30,9 @@ test('a Director asks the owner’s question, reads how it was worked out, and a
   // Application notes and task words are read now (DECISIONS #172): listed as sent, and no longer as never sent.
   await expect(intro).toContainText('The note a person writes when applying to a group, and team task descriptions and comments');
   await expect(intro.locator('h3:has-text("Never sent") + ul')).not.toContainText('task descriptions');
+  // Intentions and their updates are read like session notes (DECISIONS #177); those on an Only-me dream never are.
+  await expect(intro.locator('h3:has-text("Sent to the AI service") + ul')).toContainText('The intentions named for each shared dream and CARE area, active or not, with their updates');
+  await expect(intro.locator('h3:has-text("Never sent") + ul')).toContainText('Only-me dreams with everything in them, their intentions and updates too');
   await expect(page.getByTestId('ask-input')).toHaveCount(0);
   await page.getByTestId('ask-acknowledge').click();
   await expect(page.getByTestId('ask-input')).toBeFocused();

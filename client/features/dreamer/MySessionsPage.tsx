@@ -1,8 +1,9 @@
 /**
  * My coaching sessions — the dreamer's read-only view of every one-on-one:
  * the spreadsheet-like grid (months side by side), a list newest first, and a
- * detail view per session with the coach's notes, the ratings and dream progress
- * recorded, and the actions chosen (which the dreamer can complete right there).
+ * detail view per session with its focus, the intentions named and updated in it (notes
+ * written before intentions stay readable), the ratings and dream progress recorded, and the
+ * actions chosen (which the dreamer can complete right there).
  */
 import { MyGroupsCard } from '@/features/groups/GroupsPages';
 import { useMemo, type CSSProperties } from 'react';
@@ -23,11 +24,19 @@ import { textShade } from '@/lib/color';
 import { PrivateMark } from './HomePage';
 import { useTouch } from './CareShared';
 import { DreamButton } from '@/features/dreams/DreamEditor';
+import { useIntentions } from '@/api/intentionHooks';
+import { SessionJourney } from '@/features/shared/Intentions';
 
 type DreamRef = Pick<Dream, 'id' | 'title' | 'horizon' | 'targetMonth' | 'achievedAt'>;
 
 const newestFirst = (a: CoachingSession, b: CoachingSession) => (a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : b.id - a.id);
 const firstLine = (s: string) => s.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+/** What a session added to the journey, in a few words. */
+const journeyLine = (s: CoachingSession) => {
+  const parts = [s.intentionsAdded > 0 && plural(s.intentionsAdded, 'intention') + ' named', s.intentionUpdatesAdded > 0 && plural(s.intentionUpdatesAdded, 'update')].filter(Boolean);
+  if (parts.length) return `${parts.join(' and ')} in this session.`;
+  return s.status === 'in_progress' ? 'Nothing written down yet.' : 'No intentions were named or updated in this session.';
+};
 
 /* ---------- Entry ---------- */
 
@@ -78,7 +87,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
         eyebrow="Coaching"
         title="My coaching sessions"
         lead={sessions.length
-          ? `Your one-on-one conversations with ${withWhom}: the notes and focus from each one, what you rated together, and the actions you chose.`
+          ? `Your one-on-one conversations with ${withWhom}: the focus and intentions from each one, what you rated together, and the actions you chose.`
           : `Your conversations with ${who} will live here.`}
       />
 
@@ -89,7 +98,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
             title="No sessions yet"
             action={<Link to="/home" className="btn btn-secondary" data-testid="sessions-empty-home">Back home</Link>}
           >
-            After your first conversation with {who}, you'll find it here — the ratings and progress you record together, your coach's notes, and the actions you choose.
+            After your first conversation with {who}, you'll find it here — the ratings and progress you record together, the intentions you name for each dream, and the actions you choose.
           </EmptyState>
           <span className="sr-only" data-testid="sessions-empty" />
         </Card>
@@ -104,7 +113,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
                 <div className="dh-focus-text">{sorted[0]!.focus}</div>
               </div>
             )}
-            {sorted[0]!.notes.trim() ? <div className="dh-notes dh-notes-clamp">{sorted[0]!.notes}</div> : <p className="muted small">{sorted[0]!.status === 'in_progress' ? 'No notes yet.' : 'No notes were written for this session.'}</p>}
+            {sorted[0]!.notes.trim() ? <div className="dh-notes dh-notes-clamp">{sorted[0]!.notes}</div> : <p className="muted small" data-testid="sessions-latest-journey">{journeyLine(sorted[0]!)}</p>}
             <Link to={`/sessions/${sorted[0]!.id}`} className="dh-more" data-testid="sessions-latest-open">Open session {sorted[0]!.number} <IconArrowRight /></Link>
           </Card>
 
@@ -168,7 +177,7 @@ function SessionRow({ session: s, dreams }: { session: CoachingSession; dreams: 
         </div>
       )}
       {s.focus && <div className="dh-srow-focus"><span className="dh-eyebrow">Focus</span><span>{s.focus}</span></div>}
-      {line && <p className="dh-srow-notes">{line}</p>}
+      {line ? <p className="dh-srow-notes">{line}</p> : (s.intentionsAdded > 0 || s.intentionUpdatesAdded > 0) && <p className="dh-srow-notes">{journeyLine(s)}</p>}
       <div className="dh-srow-foot">
         {s.actionsCreated ? `${plural(s.actionsCreated, 'action')} chosen` : 'No actions chosen'}
         {s.actionsCompleted > 0 && ` · ${s.actionsCompleted} completed since`}
@@ -195,6 +204,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
   const listed = Number.isNaN(sid) ? undefined : sessions.find((s) => s.id === sid);
   const live = useSession('me', listed ? sid : null, listed?.status === 'in_progress' ? { refetchInterval: 8000 } : undefined);
   const actions = useActions('me', 'all');
+  const intentions = useIntentions('me', listed?.status === 'in_progress' ? { refetchInterval: 8000 } : undefined);
   const session = live.data ?? listed;
 
   const ordered = useMemo(() => [...sessions].sort((a, b) => -newestFirst(a, b)), [sessions]);
@@ -252,17 +262,20 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
       <div className="dh-detail">
         <div className="dh-col">
           <Card data-testid="session-notes-card">
-            <CardHead title="Notes" sub={<span className="row"><Avatar initials={session.coach.initials} size="sm" tone="gold" /><span>From your coach, {session.coach.name}</span></span>} />
+            <CardHead title="Focus and intentions" sub={<span className="row"><Avatar initials={session.coach.initials} size="sm" tone="gold" /><span>With your coach, {session.coach.name}</span></span>} />
             {session.focus && (
               <div className="dh-focus" data-testid="session-focus">
                 <span className="dh-eyebrow">Focus for the coming period</span>
                 <div className="dh-focus-text">{session.focus}</div>
               </div>
             )}
-            {session.notes.trim() ? (
-              <div className="dh-notes" data-testid="session-notes">{session.notes}</div>
-            ) : (
-              <p className="muted small" data-testid="session-notes">{open ? 'No notes yet.' : 'No notes were written for this session.'}</p>
+            <SessionJourney dreamerRef="me" intentions={intentions.data ?? []} sessionId={session.id} dreams={dreams}
+              empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : open ? 'Nothing written down yet.' : 'No intentions were named or updated in this session.'}</p>} />
+            {session.notes.trim() && (
+              <div className="dh-focus" data-testid="session-notes">
+                <span className="dh-eyebrow">Notes from before</span>
+                <div className="dh-notes">{session.notes}</div>
+              </div>
             )}
           </Card>
 

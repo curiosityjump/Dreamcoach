@@ -1477,3 +1477,71 @@ on".
        the dreamer's own (in the More menu), as before.
      - *Keyboard.* Every opener is a `<button>`; Escape closes (asking first when something was typed), and focus
        goes back to the title or chip that opened it.
+
+## After testing a coaching session: intentions and the journey, and no notes section
+
+The owner asked to "add new intention items and review old ones, nested under their respective dreams or
+categories", to "collapse the view to just see ratings and percentages, or expand it to see intention items", with a
+"+" for active intentions ("that we are going to check in on next time") and a "-" for inactive ones, "bullet
+updates (little arrows instead of bullets)" under each, so there is "a full picture of the journey", and "no extra
+notes section, everything that deserves a note would go into the intention items/journey".
+
+177. **Intentions with arrow-bullet updates, nested under each dream and area of the session grid; no notes box.**
+     - *What is stored.* Two new tables. `intentions`: the dreamer, exactly one of a dream or a rating category (the
+       four CARE areas plus Commitment and Satisfaction, as the grid's rows; a CHECK holds "exactly one"), the words,
+       `is_active` (1 = "+", 0 = "−"), who named it, the session it was named in (nullable; `ON DELETE SET NULL`), an
+       order, and `is_private` / `hidden_with_dream` as for actions. `intention_updates`: the words, who wrote them, the
+       session (nullable) and when. Ids are random like every row that can be private. An older database gains both
+       tables empty at startup (`CREATE TABLE IF NOT EXISTS` in the schema) with their guard triggers; nothing else
+       moves. API: `GET/POST /dreamers/:id/intentions`, `PATCH/DELETE …/intentions/:iid`, `POST
+       …/intentions/:iid/updates`, `PATCH/DELETE …/intention-updates/:uid`. A session payload counts
+       `intentionsAdded` and `intentionUpdatesAdded`.
+     - *Who.* Shared like the session record: the dreamer, their assigned coach and Directors see and add intentions
+       and updates and mark them + or −; another coach gets 404 as for anything of a dreamer not theirs. Only whoever
+       wrote an intention or an update can change its words or remove it ("own mistakes"); an intention with an update
+       written by someone else cannot be removed (409, "mark it inactive instead"), so nobody's words are lost.
+       Removing asks first (the existing `ConfirmDialog`), and the question points to "−" as the way to keep it.
+     - *Privacy* (#9, #10 and the Only-me dream rules). An intention has no sharing switch of its own in the app: it is
+       shared, except under an Only-me dream, where it is Only me in the database (`is_private = 1`) whatever was
+       asked, exactly like an action linked to that dream. Making a dream Only me hides its intentions with it
+       (`hidden_with_dream`), sharing it again with its earlier entries brings back only those, and the guard
+       triggers refuse a shared intention under an Only-me dream from any code path. Updates have no flag: they are
+       visible exactly when their intention is. Staff never load an intention on an Only-me dream (not in lists,
+       session counts, Ask the data or errors), and a dreamer in hidden mode sees what staff see. The API accepts
+       `isPrivate` from the owner for completeness (refused under an Only-me dream).
+     - *In the session.* Under each CARE row, dream row and Commitment/Satisfaction row of the grid, a full-width row
+       holds that subject's intentions; it stays in view on the left while the months scroll sideways. Active ones
+       first, then inactive ones dimmed, each saying where it was named ("Session 6", "This session") and by whom;
+       updates under each as "→" bullets with their session or date and author. A dashed "+ New intention… Enter to
+       add" box under each row; "Add an update" opens a one-line box (Enter adds, Escape lets go). The +/− mark is a
+       button (`aria-pressed`, labelled with the intention) that toggles it. A completed session shows them read-only
+       until *Edit values*. *Just the numbers* / *Show intentions* in the grid card's header folds them away or back;
+       the choice is remembered on the device (`localStorage`, failures ignored). Default: shown.
+     - *No notes section.* The workspace has no notes box. The "Focus for the coming period" line stays and moved into
+       the card for new actions, now *Focus and new actions*, with the closing *Complete session* button. Step 5 of the
+       session flow is *Focus, intentions & actions*: done by a focus, an action, or an intention named or updated in
+       this session, and the completion summary says what ("1 intention named · 1 update"). An intention or update
+       added in the session counts as recorded, so such a session is never "empty" (it can't be deleted, and
+       completing doesn't ask). *Notes from before:* sessions that have notes keep them. The `notes` field is still
+       returned (and still accepted by the API and the sessions import, for old clients), and is shown read-only,
+       folded away, in the workspace ("Notes from before"), in the previous session's recap, on the staff session
+       record and in the dreamer's session record; the dreamer's session record and list show what each session added
+       to the journey instead. Home previews the last session's notes when it has them, and otherwise what it added to the journey.
+     - *For the dreamer.* My sessions → a session shows its focus and *what the session added to the journey* (the
+       intentions named in it, the updates written in it, under their dream or area). A dream's page has **The
+       journey**: every intention on that dream with its updates; the dreamer can add an intention, mark one, or add an
+       update there (no session is attached, so it shows the date and "you").
+     - *Ask the data.* `person_shared_notes` (what a dreamer's page shows staff) now includes `intentions`: each with
+       the shared dream or area it is about, active or not, when and in which one-on-one it was named, and its updates
+       with who wrote each, read exactly as session notes are (staff scope: nothing on an Only-me dream). Budget: the
+       look-up's one text budget is unchanged (24,000); intentions take a share of 2,500 characters (20 at most, the
+       latest 6 updates each, 300 characters each) and the sessions' share drops from 6,000 to 3,500, since no new
+       notes are written. The *Sent / Never sent* lists on the page say so. Tested with the scripted model only.
+     - *Demo.* A last seed pass with its own random stream gives every sample dreamer a believable journey on their
+       focus dreams and one area: active intentions with updates across their later sessions (by the coach in the
+       session, some by the dreamer in between), and inactive ones they talked about and didn't act on (the running
+       coach Alicia priced, the online master's Darnell looked at). Earlier sessions keep their notes, which show as
+       notes from before.
+     - *Not done.* Intentions are not in the CSV exports or imports yet, nor in the dreamer's timeline feed or the staff History tab; the grid
+       shows intentions for its rows only (focus dreams and dreams that hold a session value), so an intention on a
+       dream out of focus is read on that dream's page.

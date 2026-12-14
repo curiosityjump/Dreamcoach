@@ -43,6 +43,7 @@ function WhatIsSent() {
           <li>Figures this app works out for your question: totals, averages, counts and each person’s values.</li>
           <li>What dreamers chose to share in writing: shared reflections and notes, check-in reflections, milestones, shared dreams (titles and descriptions), the “about me” on their profile, action titles, written survey and poll answers, and comments on session ratings.</li>
           <li>What staff wrote on a dreamer’s record: coaches’ session focus and notes, and notes coaches added.</li>
+          <li>The intentions named for each shared dream and CARE area, active or not, with their updates and who wrote each (the coach or the dreamer).</li>
           <li>About the Dream Team: coaches’ sessions, the dreamers each coaches and group sessions; KPI values and targets, and the note a KPI’s owner writes beside their own value; KPI reviews as the review page shows them (values, comments, shared notes and commitments); team projects (task titles, who has them, dates, importance, labels, top 3s and ideas for later).</li>
           <li>The note a person writes when applying to a group, and team task descriptions and comments (with who wrote each comment and when), as their own words.</li>
           <li>Answers to group session polls come with names, as you see them on the session page, even when the poll was set to anonymous. Anonymous surveys stay without names.</li>
@@ -51,7 +52,7 @@ function WhatIsSent() {
       <div>
         <h3>Never sent</h3>
         <ul>
-          <li>Anything marked private, including notes on private entries, and Only-me dreams with everything in them.</li>
+          <li>Anything marked private, including notes on private entries, and Only-me dreams with everything in them, their intentions and updates too.</li>
           <li>Private notes on a KPI review, and notes written beside a value recorded in a KPI review.</li>
           <li>Email addresses and passwords.</li>
           <li>The database itself. The AI never reads it and cannot change anything.</li>

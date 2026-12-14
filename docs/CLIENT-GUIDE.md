@@ -170,7 +170,12 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
 - `JournalPage` — timeline of reflections and notes grouped by day; write new
   entry (private toggle, optional dream/category tag); edit/delete own; filter.
 - `MySessionsPage` — list of coaching sessions with ratings/progress recorded,
-  coach notes and focus; `/sessions/:sessionId` opens one.
+  the focus and what each session added to the journey (intentions named, updates
+  written; notes written before intentions are still shown as "Notes from before");
+  `/sessions/:sessionId` opens one.
+- `DreamDetailPage` also shows **The journey**: the intentions on that dream (+ active,
+  − inactive, dimmed) with their arrow-bullet updates; the dreamer can add an
+  intention or an update there too.
 
 **Coach** (`features/coach`, numeric id)
 - `CoachDashboardPage` — stats row, “Your dreamers” cards/table (last session, last
@@ -182,9 +187,13 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   Buttons: Start session / Continue session.
 - `SessionWorkspacePage` — the live one-on-one: spreadsheet-like grid (months as
   columns, current session editable), six-step sequence sidebar as guidance,
-  previous actions to review (complete/edit/archive), add new actions (each with an optional timeline), running
-  notes + focus (autosave), Commitment/Satisfaction, "Present" button, "Complete
-  session".
+  previous actions to review (complete/edit/archive), "Focus and new actions" (the
+  focus line autosaves; each action with an optional timeline), Commitment/Satisfaction,
+  "Present" button, "Complete session". Intentions sit under each CARE area and dream
+  row of the grid (`features/shared/Intentions.tsx`): add one inline (Enter), click
+  its +/− to mark it active or inactive, add arrow-bullet updates, change or remove
+  your own; "Just the numbers" folds them away (remembered on the device). There is
+  no notes box; a session's earlier notes show read-only under "Notes from before".
 - `PresentPage` — clean full-screen view for screen-sharing: wheel now vs last,
   dream progress bars with deltas, trend lines, commitment/satisfaction.
 

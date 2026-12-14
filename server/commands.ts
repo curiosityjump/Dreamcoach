@@ -11,7 +11,7 @@ import type { Scope } from './privacy.ts';
 import { INC } from './privacy.ts';
 import * as q from './queries.ts';
 import { timelineProblem } from '../shared/actionTimeline.ts';
-import type { ActionItem, ActionTimeline, ActionTimelineKind, CheckIn, CheckInInput, CoachingSession, Dream, DreamInput, DreamPatch, JournalEntry, JournalKind, ProgressEntry, RatingEntry } from '../shared/types.ts';
+import type { ActionItem, ActionTimeline, ActionTimelineKind, CheckIn, CheckInInput, CoachingSession, Dream, DreamInput, DreamPatch, Intention, IntentionUpdate, JournalEntry, JournalKind, ProgressEntry, RatingEntry } from '../shared/types.ts';
 import { MAX_FOCUS_DREAMS, isDreamArea, isDreamHorizon, isTargetMonth } from '../shared/dreams.ts';
 import type { RatingCategory } from '../shared/care.ts';
 import { roundScore, scoreError, type ScoreKind } from '../shared/score.ts';
@@ -142,6 +142,7 @@ export function createDream(db: DB, scope: Scope, input: DreamInput): Dream | nu
 function hideDream(db: DB, dreamId: number) {
   db.prepare('UPDATE dream_progress SET is_private = 1, hidden_with_dream = 1 WHERE dream_id = ? AND is_private = 0').run(dreamId);
   db.prepare('UPDATE actions SET is_private = 1, hidden_with_dream = 1 WHERE dream_id = ? AND is_private = 0').run(dreamId);
+  db.prepare('UPDATE intentions SET is_private = 1, hidden_with_dream = 1 WHERE dream_id = ? AND is_private = 0').run(dreamId);
   db.prepare(
     `UPDATE journal_entries SET is_private = 1, hidden_with_dream = 1
      WHERE (dream_id = ? OR progress_id IN (SELECT id FROM dream_progress WHERE dream_id = ?)) AND is_private = 0`,
@@ -160,6 +161,7 @@ function restoreShared(db: DB, dreamId: number) {
        AND NOT EXISTS (SELECT 1 FROM dream_progress o WHERE o.session_id = dream_progress.session_id AND o.dream_id = dream_progress.dream_id AND o.is_private = 0)`,
   ).run(dreamId);
   db.prepare('UPDATE actions SET is_private = 0, hidden_with_dream = 0 WHERE dream_id = ? AND hidden_with_dream = 1 AND is_private = 1').run(dreamId);
+  db.prepare('UPDATE intentions SET is_private = 0, hidden_with_dream = 0 WHERE dream_id = ? AND hidden_with_dream = 1 AND is_private = 1').run(dreamId);
   db.prepare(
     `UPDATE journal_entries SET is_private = 0, hidden_with_dream = 0
      WHERE (dream_id = ? OR progress_id IN (SELECT id FROM dream_progress WHERE dream_id = ?)) AND hidden_with_dream = 1 AND is_private = 1`,
@@ -226,9 +228,10 @@ export function deleteDream(db: DB, scope: Scope, dreamId: number): void {
   assertOwner(scope, 'which dreams are in their journal');
   const used = db
     .prepare(
-      `SELECT EXISTS (SELECT 1 FROM dream_progress WHERE dream_id = ?) OR EXISTS (SELECT 1 FROM journal_entries WHERE dream_id = ?) OR EXISTS (SELECT 1 FROM actions WHERE dream_id = ?) AS used`,
+      `SELECT EXISTS (SELECT 1 FROM dream_progress WHERE dream_id = ?) OR EXISTS (SELECT 1 FROM journal_entries WHERE dream_id = ?) OR EXISTS (SELECT 1 FROM actions WHERE dream_id = ?)
+         OR EXISTS (SELECT 1 FROM intentions WHERE dream_id = ?) AS used`,
     )
-    .get(dreamId, dreamId, dreamId) as { used: number };
+    .get(dreamId, dreamId, dreamId, dreamId) as { used: number };
   if (used.used) throw new HttpError(409, 'This dream already has history, so it can’t be removed. You can let it go instead; it stays in your journal.', 'has_history');
   db.prepare('DELETE FROM dreams WHERE id = ?').run(dreamId);
 }
@@ -699,6 +702,130 @@ export function deleteAction(db: DB, scope: Scope, id: number): void {
   db.prepare('DELETE FROM actions WHERE id = ?').run(id);
 }
 
+/* ---------- Intentions and their updates (DECISIONS #177) ---------- */
+
+const INTENTION_MAX = 300;
+const UPDATE_MAX = 2000;
+
+/** A session reference must be one of this dreamer's sessions. */
+function assertOwnSession(db: DB, scope: Scope, sessionId: number | null | undefined) {
+  if (sessionId == null) return;
+  if (!db.prepare('SELECT 1 FROM coaching_sessions WHERE id = ? AND dreamer_id = ?').get(sessionId, scope.dreamerId)) throw new HttpError(400, 'Unknown session.', 'invalid');
+}
+
+/** Who wrote it may change or remove it: an intention or update is fixed by its author, never by someone else. */
+function assertAuthor(scope: Scope, createdBy: number, what: string) {
+  if (createdBy !== scope.viewer.user.id) throw new HttpError(403, `Only the person who wrote ${what} can change it.`, 'forbidden');
+}
+
+function visibleIntention(db: DB, scope: Scope, id: number): Intention {
+  const it = q.getIntention(db, scope, id);
+  if (!it) throw new HttpError(404, 'Intention not found.', 'not_found');
+  return it;
+}
+
+export function createIntention(
+  db: DB,
+  scope: Scope,
+  input: { title: string; dreamId?: number | null; category?: RatingCategory | null; sessionId?: number | null; isActive?: boolean },
+): Intention | null {
+  if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+  const title = input.title?.trim();
+  if (!title) throw new HttpError(400, 'Give the intention a few words.', 'invalid');
+  if (title.length > INTENTION_MAX) throw new HttpError(400, `Keep an intention under ${INTENTION_MAX} characters.`, 'invalid');
+  if ((input.dreamId == null) === (input.category == null)) throw new HttpError(400, 'An intention goes under one dream or one area.', 'invalid');
+  // Under an Only-me dream an intention is Only me, like an action linked to it.
+  const dreamPrivate = assertOwnDream(db, scope, input.dreamId);
+  assertOwnSession(db, scope, input.sessionId);
+  const now = nowIso();
+  const id = randomId();
+  db.prepare(
+    `INSERT INTO intentions (id, dreamer_id, dream_id, category, title, is_active, is_private, sort_order, created_by, session_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM intentions WHERE dreamer_id = ?), ?, ?, ?, ?)`,
+  ).run(id, scope.dreamerId, input.dreamId ?? null, input.category ?? null, title, input.isActive === false ? 0 : 1, dreamPrivate ? 1 : 0, scope.dreamerId, scope.viewer.user.id, input.sessionId ?? null, now, now);
+  return q.getIntention(db, scope, id);
+}
+
+export function updateIntention(db: DB, scope: Scope, id: number, patch: { title?: string; isActive?: boolean; isPrivate?: boolean }): Intention | null {
+  const existing = visibleIntention(db, scope, id);
+  if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+  const title = patch.title?.trim();
+  if (patch.title !== undefined) {
+    assertAuthor(scope, existing.createdBy.id, 'this intention');
+    if (!title) throw new HttpError(400, 'Give the intention a few words.', 'invalid');
+    if (title.length > INTENTION_MAX) throw new HttpError(400, `Keep an intention under ${INTENTION_MAX} characters.`, 'invalid');
+  }
+  if (patch.isPrivate !== undefined) {
+    assertOwner(scope, 'who sees an intention');
+    if (patch.isPrivate === false && dreamIsPrivate(db, existing.dreamId)) throw dreamPrivateError();
+  }
+  // Marking it active or not is part of the conversation, not an edit of the words: anyone who can see it may.
+  db.prepare(
+    `UPDATE intentions SET title = COALESCE(?, title), is_active = COALESCE(?, is_active),
+       is_private = COALESCE(?, is_private), hidden_with_dream = CASE WHEN ? THEN 0 ELSE hidden_with_dream END,
+       updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?`,
+  ).run(
+    title ?? null,
+    patch.isActive === undefined ? null : patch.isActive ? 1 : 0,
+    patch.isPrivate === undefined ? null : patch.isPrivate ? 1 : 0,
+    patch.isPrivate === undefined ? 0 : 1,
+    privacyOnly(patch),
+    nowIso(),
+    id,
+  );
+  return q.getIntention(db, scope, id);
+}
+
+/** Removing is for a mistake: only its author can, and only while nobody else has written under it. */
+export function deleteIntention(db: DB, scope: Scope, id: number): void {
+  const existing = visibleIntention(db, scope, id);
+  assertAuthor(scope, existing.createdBy.id, 'this intention');
+  const others = db.prepare('SELECT 1 FROM intention_updates WHERE intention_id = ? AND created_by <> ? LIMIT 1').get(id, scope.viewer.user.id);
+  if (others) throw new HttpError(409, 'Someone else has written an update under this intention, so it stays. You can mark it inactive instead.', 'has_updates');
+  db.prepare('DELETE FROM intentions WHERE id = ?').run(id);
+}
+
+function visibleUpdate(db: DB, scope: Scope, updateId: number): { update: IntentionUpdate; intention: Intention } {
+  const row = Number.isInteger(updateId) ? (db.prepare('SELECT intention_id FROM intention_updates WHERE id = ?').get(updateId) as { intention_id: number } | undefined) : undefined;
+  const intention = row ? q.getIntention(db, scope, row.intention_id) : null;
+  const update = intention?.updates.find((u) => u.id === updateId);
+  if (!intention || !update) throw new HttpError(404, 'Update not found.', 'not_found');
+  return { update, intention };
+}
+
+export function createIntentionUpdate(db: DB, scope: Scope, intentionId: number, input: { body: string; sessionId?: number | null }): Intention | null {
+  visibleIntention(db, scope, intentionId);
+  if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+  const body = input.body?.trim();
+  if (!body) throw new HttpError(400, 'Write a few words for the update.', 'invalid');
+  if (body.length > UPDATE_MAX) throw new HttpError(400, `Keep an update under ${UPDATE_MAX.toLocaleString('en-US')} characters.`, 'invalid');
+  assertOwnSession(db, scope, input.sessionId);
+  const now = nowIso();
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO intention_updates (id, intention_id, body, created_by, session_id, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(randomId(), intentionId, body, scope.viewer.user.id, input.sessionId ?? null, now, now, now);
+    db.prepare('UPDATE intentions SET updated_at = ? WHERE id = ?').run(now, intentionId);
+  })();
+  return q.getIntention(db, scope, intentionId);
+}
+
+export function updateIntentionUpdate(db: DB, scope: Scope, updateId: number, patch: { body: string }): Intention | null {
+  const { update, intention } = visibleUpdate(db, scope, updateId);
+  assertAuthor(scope, update.createdBy.id, 'this update');
+  const body = patch.body?.trim();
+  if (!body) throw new HttpError(400, 'Write a few words for the update.', 'invalid');
+  if (body.length > UPDATE_MAX) throw new HttpError(400, `Keep an update under ${UPDATE_MAX.toLocaleString('en-US')} characters.`, 'invalid');
+  db.prepare('UPDATE intention_updates SET body = ?, updated_at = ? WHERE id = ?').run(body, nowIso(), updateId);
+  return q.getIntention(db, scope, intention.id);
+}
+
+export function deleteIntentionUpdate(db: DB, scope: Scope, updateId: number): void {
+  const { update } = visibleUpdate(db, scope, updateId);
+  assertAuthor(scope, update.createdBy.id, 'this update');
+  db.prepare('DELETE FROM intention_updates WHERE id = ?').run(updateId);
+}
+
 /* ---------- Coaching sessions ---------- */
 
 export function startSession(db: DB, scope: Scope, occurredAt?: string): CoachingSession {
@@ -771,13 +898,16 @@ export function deleteSession(db: DB, scope: Scope, sessionId: number): void {
   if (!scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
   if (s.status !== 'in_progress') throw new HttpError(400, 'Completed sessions are part of the record and cannot be deleted.', 'invalid');
   // Emptiness is judged on what the coach can see in the session (shared rows); the response never reveals
-  // private rows. Session content is its values, notes and focus, the actions chosen in it and the
-  // reflections staff wrote in it; anything of the dreamer's survives the deletion, detached from it.
+  // private rows. Session content is its values, notes and focus, the actions chosen in it, the intentions named
+  // and updates written in it, and the reflections staff wrote in it; anything of the dreamer's survives the
+  // deletion, detached from it.
   const hasContent =
     Object.keys(s.ratings).length > 0 ||
     Object.keys(s.progress).length > 0 ||
     s.notes.trim() !== '' ||
     s.focus.trim() !== '' ||
+    s.intentionsAdded > 0 ||
+    s.intentionUpdatesAdded > 0 ||
     (db.prepare('SELECT 1 FROM actions WHERE session_id = ? AND is_private = 0 LIMIT 1').get(sessionId) != null) ||
     (db.prepare(`SELECT 1 FROM journal_entries j WHERE j.session_id = ? AND NOT ${q.WRITTEN_BY_DREAMER('j')} AND ${q.JOURNAL_VISIBLE('j')} LIMIT 1`).get(sessionId, 0, 0, 0) != null);
   if (hasContent) throw new HttpError(400, 'This session already has entries. Complete it instead of deleting it.', 'invalid');
@@ -787,6 +917,8 @@ export function deleteSession(db: DB, scope: Scope, sessionId: number): void {
     db.prepare('UPDATE dream_progress SET session_id = NULL WHERE session_id = ? AND is_private = 1').run(sessionId);
     db.prepare('UPDATE actions SET session_id = NULL WHERE session_id = ?').run(sessionId);
     db.prepare('UPDATE journal_entries SET session_id = NULL WHERE session_id = ?').run(sessionId);
+    db.prepare('UPDATE intentions SET session_id = NULL WHERE session_id = ?').run(sessionId);
+    db.prepare('UPDATE intention_updates SET session_id = NULL WHERE session_id = ?').run(sessionId);
     db.prepare('DELETE FROM coaching_sessions WHERE id = ?').run(sessionId);
   })();
 }

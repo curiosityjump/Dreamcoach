@@ -1,9 +1,12 @@
 /**
  * The live one-on-one workspace. Modelled on the coach's spreadsheet: months sit
  * side by side in the grid and the current session's column is editable. The
- * six-step sequence (CARE → dreams → review actions → commitment → new focus &
- * actions → satisfaction) is a checklist in the sidebar, not a wizard — the coach
+ * six-step sequence (CARE → dreams → review actions → commitment → focus,
+ * intentions & actions → satisfaction) is a checklist in the sidebar, not a wizard — the coach
  * can enter anything in any order during a 15-minute conversation.
+ *
+ * There is no notes section (owner decision #177): what deserves a note goes into the intentions and their updates,
+ * nested under each dream and area of the grid. "Just the numbers" folds them away; notes written before stay readable.
  *
  * Staff page: numeric dreamer id from the route; the server returns only what the
  * coach may see, so nothing here filters or mentions privacy.
@@ -19,20 +22,20 @@ import { useActions, useCheckIns, useDeleteSession, useDreams, useGrid, useJourn
 import { errorMessage } from '@/api/client';
 import { presentPath, staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
-import { Avatar, Bar, Button, Card, CardHead, CategoryChip, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, SourceChip, TextArea, TextInput } from '@/components/ui';
+import { Avatar, Bar, Button, Card, CardHead, CategoryChip, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, SourceChip, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconCalendar, IconCheck, IconClock, IconEdit, IconInfo, IconPresent, IconRotate, IconStar, IconTrash } from '@/components/icons';
 import { isTouch } from '@/lib/page';
 import { dayKey, fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, relativeTime, toLocalInputValue } from '@/lib/format';
 import { ActionComposer, ActionList, type ActionComposerHandle, type OpenActionEdit } from '@/features/shared/ActionItems';
 import { SessionGridView } from './SessionGridView';
+import { useIntentions } from '@/api/intentionHooks';
+import { IntentionList, NotesFromBefore, intentionsFor } from '@/features/shared/Intentions';
 import { activityAt, isSessionValueNote } from './journalActivity';
 import { textShade } from '@/lib/color';
 
 /* ---------- Autosave (700 ms debounce) ---------- */
 
 type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
-const STATUS_RANK: Record<SaveStatus, number> = { idle: 0, saved: 1, pending: 2, saving: 3, error: 4 };
-const combineStatus = (a: SaveStatus, b: SaveStatus): SaveStatus => (STATUS_RANK[a] >= STATUS_RANK[b] ? a : b);
 
 function useAutosave(serverValue: string, save: (value: string) => Promise<unknown>, delay = 700) {
   const [text, setText] = useState(serverValue);
@@ -117,7 +120,7 @@ function SaveIndicator({ status, testId }: { status: SaveStatus; testId?: string
   );
 }
 
-/** "A value in the grid and the session notes" — what didn't save, as the start of a sentence. */
+/** "A value in the grid and the focus" — what didn't save, as the start of a sentence. */
 function unsavedList(items: string[]) {
   const text = new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -181,6 +184,8 @@ function SessionDateEditor({ value, onChange, busy }: { value: string; onChange:
 /* ---------- Page ---------- */
 
 const NO_DREAMS: Dream[] = [];
+/** Where the choice between intentions and just the numbers is remembered (this device only). */
+const INTENTIONS_KEY = 'dc.session.intentions';
 
 export function SessionWorkspacePage() {
   const params = useParams();
@@ -202,11 +207,20 @@ export function SessionWorkspacePage() {
   const dreams = useDreams(id);
   const checkIns = useCheckIns(id);
   const journal = useJournal(id);
+  const intentions = useIntentions(id);
+  // Intentions under each row, or just the numbers: one click, remembered on this device.
+  const [showIntentions, setShowIntentionsState] = useState<boolean>(() => {
+    try { return window.localStorage.getItem(INTENTIONS_KEY) !== 'numbers'; } catch { return true; }
+  });
+  const setShowIntentions = (v: boolean) => {
+    setShowIntentionsState(v);
+    try { window.localStorage.setItem(INTENTIONS_KEY, v ? 'intentions' : 'numbers'); } catch { /* the choice just isn't remembered */ }
+  };
 
   const setRating = useSetSessionRating(id);
   const setProgress = useSetSessionProgress(id);
   const updateSession = useUpdateSession(id);
-  // Notes/focus autosave runs on its own mutation: a blur-triggered save must never put
+  // The focus autosave runs on its own mutation: a blur-triggered save must never put
   // "Complete session" into its loading state (disabled, shrunk) in the middle of a click.
   const autosaveSession = useUpdateSession(id);
   const deleteSession = useDeleteSession(id);
@@ -233,11 +247,8 @@ export function SessionWorkspacePage() {
   }, [qc, id, sid]);
 
   const { mutateAsync: patchSession } = autosaveSession;
-  const saveNotes = useCallback((value: string) => patchSession({ sessionId: sid, notes: value }).then((data) => { applySession(data); return data; }), [patchSession, sid, applySession]);
   const saveFocus = useCallback((value: string) => patchSession({ sessionId: sid, focus: value }).then((data) => { applySession(data); return data; }), [patchSession, sid, applySession]);
-  const notes = useAutosave(s?.notes ?? '', saveNotes);
   const focus = useAutosave(s?.focus ?? '', saveFocus);
-  const notesStatus = combineStatus(notes.status, focus.status);
 
   // "Review previous actions" is the one step nothing can be inferred from, so its tick is saved
   // with the session. It shows at once and comes back from the server if the save fails.
@@ -336,21 +347,20 @@ export function SessionWorkspacePage() {
   const addedHere = useRef(false);
   const onActionAdded = useCallback(() => { addedHere.current = true; }, []);
 
-  /** Something saved as the coach works is still on its way, or didn't save: a grid value, the focus or notes, an action. */
+  /** Something saved as the coach works is still on its way, or didn't save: a grid value, the focus, an action. */
   const hasUnsaved = () => {
     const w = gridWrites.current;
-    return w.inflight.size > 0 || w.failed.size > 0 || focus.isDirty() || notes.isDirty() || !!composerRef.current?.hasUnsaved();
+    return w.inflight.size > 0 || w.failed.size > 0 || focus.isDirty() || !!composerRef.current?.hasUnsaved();
   };
   /**
-   * Waits for every save on its way (grid values, focus and notes, actions being added) and sends again
+   * Waits for every save on its way (grid values, the focus, actions being added) and sends again
    * whatever failed. Resolves with what still isn't saved — nothing, when all of it is.
    */
   const settleAll = async (): Promise<string[]> => {
-    const [gridOk, focusOk, notesOk, notAdded] = await Promise.all([settleGrid(), focus.settle(), notes.settle(), composerRef.current?.settle() ?? Promise.resolve([])]);
+    const [gridOk, focusOk, notAdded] = await Promise.all([settleGrid(), focus.settle(), composerRef.current?.settle() ?? Promise.resolve([])]);
     return [
       ...(gridOk ? [] : ['a value in the grid']),
       ...(focusOk ? [] : ['the focus']),
-      ...(notesOk ? [] : ['the session notes']),
       ...notAdded.map((title) => `the action “${title}”`),
     ];
   };
@@ -396,12 +406,14 @@ export function SessionWorkspacePage() {
     });
   };
 
-  // Judged like the server does, on what the coach can see: values, notes, focus, actions chosen here, and
-  // reflections staff wrote in this session (the dreamer's own words are theirs, not the session's).
-  // Typed-but-unsaved notes count too, so the delete button goes away while typing rather than when the
-  // autosave lands (which would shift "Complete session" under the pointer).
+  // Judged like the server does, on what the coach can see: values, notes from before, focus, actions chosen here,
+  // intentions named and updates written in this session, and reflections staff wrote in it (the dreamer's own words
+  // are theirs, not the session's). A typed-but-unsaved focus counts too, so the delete button goes away while typing
+  // rather than when the autosave lands (which would shift "Complete session" under the pointer).
   const journalHere = (journal.data ?? []).some((j) => j.sessionId === sid && j.author.role !== 'dreamer');
-  const recordedNothing = (x: CoachingSession) => Object.keys(x.ratings).length === 0 && Object.keys(x.progress).length === 0 && !notes.text.trim() && !focus.text.trim() && x.actionsCreated === 0 && !journalHere;
+  const journeyHere = (intentions.data ?? []).some((it) => it.sessionId === sid || it.updates.some((u) => u.sessionId === sid));
+  const recordedNothing = (x: CoachingSession) => Object.keys(x.ratings).length === 0 && Object.keys(x.progress).length === 0 && !x.notes.trim() && !focus.text.trim()
+    && x.actionsCreated === 0 && x.intentionsAdded === 0 && x.intentionUpdatesAdded === 0 && !journeyHere && !journalHere;
   const nothingRecorded = !!s && recordedNothing(s) && gridUnsaved === 0 && gridStatus !== 'saving';
   const isEmpty = nothingRecorded && !draftTitle;
   // A session opened empty (just started, perhaps by a stray tap) keeps a line under the header for as long as
@@ -462,7 +474,7 @@ export function SessionWorkspacePage() {
       if (!anyway && !confirmed) { setConfirmComplete(true); return; }
       setConfirmComplete(false);
       updateSession.mutate(
-        { sessionId: sid, status: 'completed', ...(notes.isDirty() ? { notes: notes.text } : {}), ...(focus.isDirty() ? { focus: focus.text } : {}) },
+        { sessionId: sid, status: 'completed', ...(focus.isDirty() ? { focus: focus.text } : {}) },
         {
           onSuccess: (data) => { applySession(data); toast(`Session ${data.number} completed.`); leave(staffDreamerPath(id, 'sessions')); },
           onError: (e) => toast(errorMessage(e), 'error'),
@@ -603,7 +615,12 @@ export function SessionWorkspacePage() {
   const progressDone = !!s && focusRows.length > 0 && focusRows.every((d) => s.progress[d.id] != null);
   const commitmentDone = s?.ratings.commitment != null;
   const satisfactionDone = s?.ratings.satisfaction != null;
-  const focusDone = (focus.text.trim().length > 0) || sessionActions.length > 0;
+  // The intentions named or updated in this session count toward the step as much as the focus and new actions.
+  const sessionJourney = useMemo(() => {
+    const list = intentions.data ?? [];
+    return { named: list.filter((it) => it.sessionId === sid).length, updates: list.reduce((n, it) => n + it.updates.filter((u) => u.sessionId === sid).length, 0) };
+  }, [intentions.data, sid]);
+  const focusDone = (focus.text.trim().length > 0) || sessionActions.length > 0 || sessionJourney.named > 0 || sessionJourney.updates > 0;
   const isCompleted = s?.status === 'completed';
   const editable = !!s && (!isCompleted || editValues);
 
@@ -625,12 +642,12 @@ export function SessionWorkspacePage() {
   // How far a step with several values has got ("3 of 4"), for the summary before completing.
   const careCount = s ? CARE_CATEGORIES.filter((c) => s.ratings[c] != null).length : 0;
   const progressCount = s ? focusRows.filter((d) => s.progress[d.id] != null).length : 0;
-  const steps: { n: number; label: string; hint: string; done: boolean; part?: string; manual?: boolean; go: () => void; testId: string }[] = [
+  const steps: { n: number; label: string; hint: string; done: boolean; part?: string; donePart?: string; manual?: boolean; go: () => void; testId: string }[] = [
     { n: 1, label: 'CARE ratings', hint: 'The four areas, 0–10', done: careDone, part: careCount > 0 ? `${careCount} of ${CARE_CATEGORIES.length} filled in` : undefined, go: () => focusCell('rating-contribution'), testId: 'step-care' },
     { n: 2, label: 'Dream progress', hint: 'Where each dream stands today', done: progressDone, part: progressCount > 0 ? `${progressCount} of ${focusRows.length} filled in` : undefined, go: () => focusCell(dreamList[0] ? `progress-${dreamList[0].id}` : 'rating-contribution'), testId: 'step-dreams' },
     { n: 3, label: 'Review previous actions', hint: 'Celebrate, complete, or set aside', done: reviewed, manual: true, go: focusReview, testId: 'step-review' },
     { n: 4, label: 'Commitment', hint: 'How committed right now, 0–10', done: !!commitmentDone, go: () => focusCell('rating-commitment'), testId: 'step-commitment' },
-    { n: 5, label: 'New focus & actions', hint: 'What matters for the coming period', done: focusDone, go: () => { scrollTo(newRef.current); window.setTimeout(() => document.getElementById('cs-focus')?.focus({ preventScroll: true }), 350); }, testId: 'step-focus' },
+    { n: 5, label: 'Focus, intentions & actions', hint: 'What they’ll move on until next time', done: focusDone, donePart: [sessionJourney.named > 0 && `${sessionJourney.named} intention${sessionJourney.named === 1 ? '' : 's'} named`, sessionJourney.updates > 0 && `${sessionJourney.updates} update${sessionJourney.updates === 1 ? '' : 's'}`, sessionActions.length > 0 && `${sessionActions.length} action${sessionActions.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || undefined, go: () => { scrollTo(newRef.current); window.setTimeout(() => document.getElementById('cs-focus')?.focus({ preventScroll: true }), 350); }, testId: 'step-focus' },
     { n: 6, label: 'Satisfaction', hint: 'Satisfaction with progress, 0–10', done: !!satisfactionDone, go: () => focusCell('rating-satisfaction'), testId: 'step-satisfaction' },
   ];
   const doneCount = steps.filter((x) => x.done).length;
@@ -782,6 +799,10 @@ export function SessionWorkspacePage() {
               actions={
                 <>
                   <SaveIndicator status={gridStatus} testId="grid-save-status" />
+                  <Button variant="ghost" size="sm" className="cs-grid-toggle" onClick={() => setShowIntentions(!showIntentions)} aria-pressed={showIntentions} data-testid="grid-intentions-toggle"
+                    title={showIntentions ? 'Fold the intentions away and see only the ratings and percentages' : 'Show the intentions under each dream and area'}>
+                    {showIntentions ? 'Just the numbers' : 'Show intentions'}
+                  </Button>
                   {isCompleted && (
                     <Button variant={editValues ? 'secondary' : 'ghost'} size="sm" onClick={() => setEditValues((v) => !v)} data-testid="grid-edit-toggle">
                       <IconEdit /> {editValues ? 'Done editing' : 'Edit values'}
@@ -790,7 +811,19 @@ export function SessionWorkspacePage() {
                 </>
               }
             />
-            <SessionGridView grid={grid.data} dreamerRef={id} currentSessionId={sid} editable={editable} showDeltas onRating={onRating} onProgress={onProgress} />
+            <SessionGridView
+              grid={grid.data}
+              dreamerRef={id}
+              currentSessionId={sid}
+              editable={editable}
+              showDeltas
+              onRating={onRating}
+              onProgress={onProgress}
+              rowExtra={showIntentions && intentions.data ? (subject, label) => {
+                const list = intentionsFor(intentions.data!, subject);
+                return list.length || editable ? <IntentionList dreamerRef={id} intentions={list} subject={subject} subjectLabel={label} sessionId={sid} canWrite={editable} /> : null;
+              } : undefined}
+            />
             <div className="cs-focus-row">
               <Button variant="ghost" size="sm" onClick={() => dreamActions.open({ kind: 'focus' })} data-testid="session-focus-dreams"><IconStar /> Choose focus dreams</Button>
               <span className="muted small">The dream rows are {focusRows.length === 0 ? 'the focus dreams' : `the ${focusRows.length === 1 ? 'focus dream' : `${focusRows.length} focus dreams`}`}{dreamList.length > focusRows.length ? ', plus earlier dreams that still hold a value' : ''}.</span>
@@ -802,6 +835,7 @@ export function SessionWorkspacePage() {
                   <span className="cs-hint-keys">Type a number, then <span className="kbd">Enter</span> or <span className="kbd">↓</span> moves down. </span>
                   <span className="cs-hint-touch">Tap a cell to enter a number. </span>
                   Changes save instantly. The small figure beside a number is the change since the session before (pts = percentage points).
+                  {showIntentions && ' Under each row: + is an intention you’ll check in on next time, − one kept for the record. Click the mark to change it.'}
                 </>
               ) : 'Reopen the session or choose “Edit values” to change a number.'}
             </p>
@@ -846,7 +880,12 @@ export function SessionWorkspacePage() {
 
           <div ref={newRef} className="cs-anchor" data-testid="section-new">
           <Card className="cs-card">
-            <CardHead title="New actions for the coming period" sub="Small, concrete steps chosen together. They appear on the dreamer’s list right away." />
+            <CardHead title="Focus and new actions" sub="One line to hold on to, and small, concrete steps chosen together. Both appear for the dreamer right away." actions={<SaveIndicator status={focus.status} testId="focus-save-status" />} />
+            <div className="cs-focus-field">
+              <Field label="Focus for the coming period" htmlFor="cs-focus" hint="One line the dreamer can hold on to until next time.">
+                <TextInput id="cs-focus" value={focus.text} onChange={(e) => focus.onChange(e.target.value)} onBlur={() => void focus.flush()} placeholder="e.g. Relationships — reconnect with people who matter" maxLength={2000} data-testid="session-focus" />
+              </Field>
+            </div>
             <div className="cs-composer">
               <ActionComposer ref={composerRef} dreamerRef={id} dreams={dreamRefs} mode="staff" sessionId={sid} autoFocus={false} onDraftChange={setActionDraft} onDone={onActionAdded} />
             </div>
@@ -855,19 +894,8 @@ export function SessionWorkspacePage() {
                 <ActionList dreamerRef={id} actions={sessionActions} dreams={dreamRefs} mode="staff" filter="all" compact onEditChange={onEditChange} />
               </div>
             )}
-          </Card>
-          </div>
-
-          <Card className="cs-card" data-testid="section-notes">
-            <CardHead title="Focus & notes" sub="Visible to the dreamer as part of their session record." actions={<SaveIndicator status={notesStatus} testId="notes-save-status" />} />
-            <div className="stack">
-              <Field label="Focus for the coming period" htmlFor="cs-focus" hint="One line the dreamer can hold on to until next time.">
-                <TextInput id="cs-focus" value={focus.text} onChange={(e) => focus.onChange(e.target.value)} onBlur={() => void focus.flush()} placeholder="e.g. Relationships — reconnect with people who matter" maxLength={2000} data-testid="session-focus" />
-              </Field>
-              <Field label="Session notes" htmlFor="cs-notes">
-                <TextArea id="cs-notes" className="cs-notes" value={notes.text} onChange={(e) => notes.onChange(e.target.value)} onBlur={() => void notes.flush()} rows={6} placeholder="What came up, what moved, what you noticed…" maxLength={20000} data-testid="session-notes" />
-              </Field>
-            </div>
+            {/* Notes written in this session before intentions took their place: kept, read-only. */}
+            <NotesFromBefore notes={s.notes} />
             {/* The conversation ends here, far below the header's button. */}
             {!isCompleted && (
               <div className="cs-notes-foot">
@@ -875,6 +903,8 @@ export function SessionWorkspacePage() {
               </div>
             )}
           </Card>
+          </div>
+
         </div>
       </div>
 
@@ -906,7 +936,7 @@ export function SessionWorkspacePage() {
               <li key={st.n} className={st.done ? 'is-done' : 'is-open'}>
                 <span className="cs-finish-mark" aria-hidden>{st.done ? <IconCheck /> : '–'}</span>
                 <span className="cs-finish-label">{st.label}</span>
-                <span className="cs-finish-state">{st.done ? 'Done' : st.part ?? (st.manual ? 'Not ticked' : 'Not filled in')}</span>
+                <span className="cs-finish-state">{st.done ? st.donePart ?? 'Done' : st.part ?? (st.manual ? 'Not ticked' : 'Not filled in')}</span>
               </li>
             ))}
           </ul>
@@ -991,7 +1021,7 @@ function PreviousSessionRecap({ session: p }: { session: CoachingSession }) {
         <>
           {showNotes && <div className="cs-recap-notes" data-testid="previous-session-notes">{notes}</div>}
           <button type="button" className="cs-text-btn" onClick={() => setShowNotes((v) => !v)} aria-expanded={showNotes} data-testid="previous-session-notes-toggle">
-            {showNotes ? 'Hide notes' : `Show Session ${p.number} notes`}
+            {showNotes ? 'Hide notes' : `Notes from before · Session ${p.number}`}
           </button>
         </>
       )}

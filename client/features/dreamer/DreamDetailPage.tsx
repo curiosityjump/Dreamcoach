@@ -1,6 +1,7 @@
 /**
  * /dreams/:dreamId — one dream in depth: its header (timeline, status, focus, sharing), progress hero and trend
- * chart, the dream's own journal (notes, progress updates and milestones in one stream) and its actions.
+ * chart, the dream's own journal (notes, progress updates and milestones in one stream), the journey of intentions
+ * named for it with their updates, and its actions.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -24,12 +25,22 @@ import { DreamDialogs, DreamMenu, useDreamActions } from '@/features/dreams/Drea
 import type { ActionItem, Dream, DreamHistory, JournalEntry, ProgressEntry } from '@shared/types';
 import { DREAM_COLOR, privacyToast } from './DreamsProgressDialog';
 import { SessionDelta, dreamBaseline } from './HomePage';
+import { useIntentions } from '@/api/intentionHooks';
+import { IntentionList, intentionsFor } from '@/features/shared/Intentions';
 import { CoveredDraft, KeepDrafts, useCloseAfterAdd, useKeptDraft, useLastKnown, useLoadedOnce } from './drafts';
 
 const NO_ENTRIES: ProgressEntry[] = [];
 const NO_ACTIONS: ActionItem[] = [];
 const NO_REFLECTIONS: JournalEntry[] = [];
 const NO_DREAMS: Dream[] = [];
+
+/** The intentions on this dream and their updates (DECISIONS #177); the dreamer can add to the journey here too. */
+function DreamJourney({ dreamId, title }: { dreamId: number; title: string }) {
+  const intentions = useIntentions('me');
+  if (intentions.isLoading) return <Skeleton h={22} />;
+  if (intentions.error) return <div className="callout callout-muted" role="alert"><IconInfo /><span>{errorMessage(intentions.error)}</span></div>;
+  return <IntentionList dreamerRef="me" intentions={intentionsFor(intentions.data ?? [], { dreamId })} subject={{ dreamId }} subjectLabel={title} canWrite />;
+}
 
 export function DreamDetailPage() {
   const params = useParams();
@@ -249,6 +260,11 @@ function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory 
         </div>
 
         <div className="stack dd-col">
+          <Card data-testid="dream-journey">
+            <CardHead title="The journey" sub="Intentions you and your coach named for this dream, with what happened. + is one you’ll check in on next time; − is kept for the record." />
+            <DreamJourney dreamId={dream.id} title={dream.title} />
+          </Card>
+
           <Card className="dd-actions-card" data-testid="dream-actions">
             <CardHead
               title="Actions for this dream"

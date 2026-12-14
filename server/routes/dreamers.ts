@@ -221,6 +221,72 @@ dreamersRouter.post('/:id/actions', (req, res) => {
   res.status(201).json(cmd.createAction(req.db, scope, body.data));
 });
 
+/* ---------- Intentions and their updates (DECISIONS #177) ---------- */
+
+dreamersRouter.get('/:id/intentions', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  const dreamId = req.query.dreamId ? Number(req.query.dreamId) : undefined;
+  const category = isRatingCategory(req.query.category) ? req.query.category : undefined;
+  res.json(q.listIntentions(req.db, scope, { dreamId: Number.isInteger(dreamId) ? dreamId : undefined, category }));
+});
+
+dreamersRouter.post('/:id/intentions', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  const body = z
+    .object({
+      title: z.string({ required_error: 'Give the intention a few words.', invalid_type_error: 'Give the intention a few words.' }).max(300, 'Keep an intention under 300 characters.'),
+      dreamId: z.number().int().nullable().optional(),
+      category: ratingCategory.nullable().optional(),
+      sessionId: z.number().int().nullable().optional(),
+      isActive: z.boolean().optional(),
+    })
+    .safeParse(req.body ?? {});
+  if (!body.success) return bad(res, body.error);
+  res.status(201).json(cmd.createIntention(req.db, scope, body.data));
+});
+
+dreamersRouter.patch('/:id/intentions/:iid', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  const body = z.object({ title: z.string().max(300, 'Keep an intention under 300 characters.').optional(), isActive: z.boolean().optional(), isPrivate: z.boolean().optional() }).safeParse(req.body ?? {});
+  if (!body.success) return bad(res, body.error);
+  res.json(cmd.updateIntention(req.db, scope, Number(req.params.iid), body.data));
+});
+
+dreamersRouter.delete('/:id/intentions/:iid', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  cmd.deleteIntention(req.db, scope, Number(req.params.iid));
+  res.json({ ok: true });
+});
+
+dreamersRouter.post('/:id/intentions/:iid/updates', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  const body = z
+    .object({ body: z.string({ required_error: 'Write a few words for the update.', invalid_type_error: 'Write a few words for the update.' }).max(2000, 'Keep an update under 2,000 characters.'), sessionId: z.number().int().nullable().optional() })
+    .safeParse(req.body ?? {});
+  if (!body.success) return bad(res, body.error);
+  res.status(201).json(cmd.createIntentionUpdate(req.db, scope, Number(req.params.iid), body.data));
+});
+
+dreamersRouter.patch('/:id/intention-updates/:uid', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  const body = z.object({ body: z.string({ required_error: 'Write a few words for the update.' }).max(2000, 'Keep an update under 2,000 characters.') }).safeParse(req.body ?? {});
+  if (!body.success) return bad(res, body.error);
+  res.json(cmd.updateIntentionUpdate(req.db, scope, Number(req.params.uid), body.data));
+});
+
+dreamersRouter.delete('/:id/intention-updates/:uid', (req, res) => {
+  const scope = resolveScope(req, res, req.params.id as string);
+  if (!scope) return;
+  cmd.deleteIntentionUpdate(req.db, scope, Number(req.params.uid));
+  res.json({ ok: true });
+});
+
 /* ---------- Coaching sessions ---------- */
 
 dreamersRouter.get('/:id/sessions', (req, res) => {
@@ -251,6 +317,7 @@ dreamersRouter.get('/:id/sessions/:sid', (req, res) => {
   res.json(s);
 });
 
+// `notes` is still accepted, for old clients and the sessions import: the workspace no longer writes it (#177).
 dreamersRouter.patch('/:id/sessions/:sid', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;

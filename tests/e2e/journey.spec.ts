@@ -104,12 +104,17 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   await newSection.getByTestId('add-action').click();
   await expect(newSection.getByTestId('action-item').filter({ hasText: COACH_ACTION })).toBeVisible();
 
-  // Focus and notes autosave.
+  // The focus autosaves. There is no notes section (decision #177): what deserves a note goes into an intention
+  // under its dream, with updates under it.
   await page.getByTestId('session-focus').fill('Energy — protect the morning run');
   await page.getByTestId('session-focus').blur();
-  await page.getByTestId('session-notes').fill('Good energy today.\nAgreed to protect Saturday mornings for the long run.');
-  await page.getByTestId('session-notes').blur();
-  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).notes, { timeout: 10_000 }).toContain('Saturday mornings');
+  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).focus, { timeout: 10_000 }).toBe('Energy — protect the morning run');
+  await expect(page.getByTestId('session-notes')).toHaveCount(0);
+  const newIntention = page.getByTestId(`intention-new-dream-${dreamIds[0]}`);
+  await newIntention.fill('Protect Saturday mornings for the long run');
+  await newIntention.press('Enter');
+  await expect(page.getByTestId(`intentions-dream-${dreamIds[0]}`).getByTestId('intention').filter({ hasText: 'Protect Saturday mornings' })).toBeVisible();
+  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).intentionsAdded, { timeout: 10_000 }).toBe(1);
 
   // Complete the session.
   await page.getByTestId('session-complete').click();
