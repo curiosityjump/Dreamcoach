@@ -29,7 +29,10 @@ async function api<T = any>(ctx: BrowserContext, method: 'get' | 'post' | 'patch
 const pad = (n: number) => String(n).padStart(2, '0');
 const day = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const words = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
+// "Jan 3", as the think-out-loud plan writes a date (never with a year).
+const plainWords = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
+// As a task's date chip and its toasts write it: with the year when it is not this year ("Jan 3, 2027" in December).
+const words = (d: string) => `${plainWords(d)}${d.slice(0, 4) !== day(0).slice(0, 4) ? `, ${d.slice(0, 4)}` : ''}`;
 
 interface Col { id: number; name: string; isDone: boolean }
 interface TaskT { id: number; rev: number; title: string; projectId: number; columnId: number; description: string; dueOn: string | null; dueKind: string; priority: string; checklist: { id: string; text: string; done: boolean }[]; assignee: { id: number; name: string } | null; topFor: unknown[] }
@@ -120,8 +123,8 @@ test('Think out loud: an update shows before and after, a problem item cannot be
   await expect(update.locator('li', { hasText: 'Print the signs' })).not.toContainText('new');
   await expect(update.getByTestId('think-comes-off')).toHaveText('Comes off: Borrow chairs');
   await expect(update).toContainText('Adds to the description');
-  await expect(update.getByTestId('think-change').filter({ hasText: 'Date:' })).toContainText(`Target ${words(day(5))}`);
-  await expect(update.getByTestId('think-change').filter({ hasText: 'Date:' })).toContainText(`Deadline ${words(day(9))}`);
+  await expect(update.getByTestId('think-change').filter({ hasText: 'Date:' })).toContainText(`Target ${plainWords(day(5))}`);
+  await expect(update.getByTestId('think-change').filter({ hasText: 'Date:' })).toContainText(`Deadline ${plainWords(day(9))}`);
   await expect(update.getByTestId('think-change').filter({ hasText: 'Importance:' })).toContainText('Normal');
   await expect(page.getByTestId('think-item').nth(1)).toContainText('Adds to the checklist');
   await expect(page.getByTestId('think-item').nth(2)).toContainText('Puts this at #1 of your top 3');

@@ -15,7 +15,7 @@ import { starterPlan, toPlanBlock } from './groupPlans.ts';
 import type { PlanBlock } from '../shared/types.ts';
 import { CARE_CATEGORIES, PROGRAM_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '../shared/care.ts';
 import type { DreamArea, DreamHorizon } from '../shared/dreams.ts';
-import { addMonths, lastDayOfMonth, monthOfInstant, monthStartMs, unwall, wall, zoneAt, zoneDate } from '../shared/zone.ts';
+import { addMonths, lastDayOfMonth, monthEndMs, monthOfInstant, monthStartMs, unwall, wall, zoneAt, zoneDate } from '../shared/zone.ts';
 import { computeCreditLedger, programMonths, type AdjustmentKind, type BoardAnswer, type CreditRequestStatus } from '../shared/credits.ts';
 import { ledgerInputFor } from './credits.ts';
 
@@ -1845,9 +1845,14 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     const q3 = Number(mk.run(sid, 2, 'yes_no', 'Do you have a clear next step right now?', '[]', '', '', 'nextstep', '{}').lastInsertRowid);
     const rcpt = db.prepare('INSERT INTO survey_recipients (survey_id, user_id, org_id, sent_at, submitted_at) VALUES (?, ?, ?, ?, ?)');
     const ans = db.prepare('INSERT INTO survey_answers (survey_id, question_id, user_id, value) VALUES (?, ?, ?, ?)');
+    // Answers land a few days after it was sent, but always inside the month it was sent (Eastern time): these two
+    // count for Dream Credits, and an answer in the next month would count that month late for whoever it falls on,
+    // depending on today's date. Grace's late answer is the only one meant to show, and is written below.
+    const sentMs = Date.parse(when);
+    const roomInMonth = Math.floor((monthEndMs(monthOfInstant(when)) - sentMs) / 2);
     everyDreamer.forEach((u, i) => {
       const did = (i + skip) % 5 !== 4;
-      rcpt.run(sid, u.id, orgOf.get(u.id) ?? null, when, did ? new Date(Date.parse(when) + (1 + (i % 9)) * 86400000).toISOString() : null);
+      rcpt.run(sid, u.id, orgOf.get(u.id) ?? null, when, did ? new Date(sentMs + Math.min((1 + (i % 9)) * 86400000, roomInMonth)).toISOString() : null);
       if (!did) return;
       ans.run(sid, q1, u.id, JSON.stringify(Math.min(10, 3 + (i % 4) + lift + Math.floor(r() * 2))));
       ans.run(sid, q2, u.id, JSON.stringify(AGREE[Math.min(4, 1 + (i % 3) + (lift ? 1 : 0))]));
