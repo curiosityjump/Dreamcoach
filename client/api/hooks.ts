@@ -10,6 +10,7 @@ import { del, get, patch, post, put } from './client';
 import type { RatingCategory } from '@shared/care';
 import type {
   ActionItem,
+  ActionTimeline,
   CategoryHistory,
   CheckIn,
   CheckInInput,
@@ -115,9 +116,9 @@ export const useUpdateJournal = (id: DreamerRef) =>
 export const useDeleteJournal = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (journalId) => del(`/dreamers/${id}/journal/${journalId}`));
 
 export const useCreateAction = (id: DreamerRef) =>
-  useDreamerMutation<{ title: string; details?: string; dreamId?: number | null; category?: ActionItem['category']; isPrivate?: boolean; sessionId?: number | null }, ActionItem | null>(id, (input) => post(`/dreamers/${id}/actions`, input));
+  useDreamerMutation<{ title: string; details?: string; dreamId?: number | null; category?: ActionItem['category']; isPrivate?: boolean; sessionId?: number | null; timeline?: ActionTimeline | null }, ActionItem | null>(id, (input) => post(`/dreamers/${id}/actions`, input));
 export const useUpdateAction = (id: DreamerRef) =>
-  useDreamerMutation<{ actionId: number; title?: string; details?: string; dreamId?: number | null; category?: ActionItem['category'] | null; isPrivate?: boolean; status?: ActionItem['status'] }, ActionItem | null>(id, ({ actionId, ...body }) => patch(`/dreamers/${id}/actions/${actionId}`, body));
+  useDreamerMutation<{ actionId: number; title?: string; details?: string; dreamId?: number | null; category?: ActionItem['category'] | null; isPrivate?: boolean; status?: ActionItem['status']; timeline?: ActionTimeline | null }, ActionItem | null>(id, ({ actionId, ...body }) => patch(`/dreamers/${id}/actions/${actionId}`, body));
 export const useDeleteAction = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (actionId) => del(`/dreamers/${id}/actions/${actionId}`));
 
 export const useStartSession = (id: DreamerRef) => useDreamerMutation<{ occurredAt?: string } | void, CoachingSession>(id, (input) => post(`/dreamers/${id}/sessions`, input ?? {}));

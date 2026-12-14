@@ -6,6 +6,7 @@
  * Director's realm. Imports validate every row, can be previewed without saving (the whole run
  * happens in a transaction that is rolled back), and never write private data.
  */
+import { timelineProblem } from '../shared/actionTimeline.ts';
 import crypto from 'node:crypto';
 import type { DB } from './db.ts';
 import { ACHIEVED_AT_SQL, DREAM_ORDER, nowIso } from './db.ts';
@@ -126,10 +127,11 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'actions', label: 'Action items', description: 'Shared action items in every state.', filters: ['org', 'dates'],
-    columns: [...WHO, col('title', 'Action'), col('details', 'Details'), col('status', 'Status'), col('dream', 'Dream'), col('category', 'CARE area'), col('created_at', 'Created'), col('created_by', 'Created by'), col('completed_at', 'Completed'), col('archived_at', 'Set aside')],
+    columns: [...WHO, col('title', 'Action'), col('details', 'Details'), col('status', 'Status'), col('dream', 'Dream'), col('category', 'CARE area'), col('created_at', 'Created'), col('created_by', 'Created by'), col('completed_at', 'Completed'), col('archived_at', 'Set aside'), col('planned_for', 'Planned for'), col('planned_time', 'Planned time')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.created_at');
-      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.details, x.status, dr.title AS dream, x.category, x.created_at, cb.name AS created_by, x.completed_at, x.archived_at
+      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.details, x.status, dr.title AS dream, x.category, x.created_at, cb.name AS created_by, x.completed_at, x.archived_at,
+          x.timeline_date AS planned_for, x.timeline_time AS planned_time
         FROM actions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by LEFT JOIN dreams dr ON dr.id = x.dream_id
         WHERE x.is_private = 0 AND ${s.sql} ORDER BY x.created_at, u.name`).all(...s.params) as Row[];
     },
@@ -425,7 +427,7 @@ const IMPORTERS: Importer[] = [
   },
   {
     key: 'actions', label: 'Action items', description: 'Add shared action items for dreamers.',
-    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Action', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), completed or archived' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'CARE area' }],
+    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Action', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), completed or archived' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'CARE area' }, { key: 'planned_for', label: 'Planned for', hint: 'YYYY-MM-DD' }, { key: 'planned_time', label: 'Planned time', hint: 'HH:MM, with a date' }],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
       const status = (opt(row, 'status') || 'active').toLowerCase().replace('set aside', 'archived');
@@ -433,9 +435,19 @@ const IMPORTERS: Importer[] = [
       const category = opt(row, 'category').toLowerCase();
       if (category && !(CARE_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area.`);
       const dream = opt(row, 'dream_slot') ? focusDream(ctx, d.id, focusNumber(opt(row, 'dream_slot')), '.') : null;
+      // A planned day comes in as a picked date (with a time if given); "Today" and "This weekend" are only chosen in the app.
+      const plannedFor = opt(row, 'planned_for');
+      const plannedTime = opt(row, 'planned_time');
+      if (plannedTime && !plannedFor) throw new Error('Planned time goes with a Planned for date.');
+      if (plannedFor) {
+        const problem = timelineProblem({ kind: 'date', date: plannedFor, time: plannedTime || null });
+        if (problem) throw new Error(`Planned for / Planned time: ${problem}`);
+      }
       const now = nowIso();
-      ctx.db.prepare('INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?)')
-        .run(randomId(), d.id, need(row, 'title', 'Action').slice(0, 300), opt(row, 'details'), status, dream ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now);
+      ctx.db.prepare(`INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at,
+                                           timeline_kind, timeline_date, timeline_time) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(randomId(), d.id, need(row, 'title', 'Action').slice(0, 300), opt(row, 'details'), status, dream ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now,
+          plannedFor ? 'date' : null, plannedFor || null, plannedFor ? plannedTime || null : null);
       return 'Action added.';
     },
   },

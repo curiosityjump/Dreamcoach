@@ -10,6 +10,7 @@ import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shar
 import { isDreamArea, isDreamHorizon, timeframeOf } from '../shared/dreams.ts';
 import type {
   ActionItem,
+  ActionTimelineKind,
   CategoryHistory,
   CheckIn,
   CoachingSession,
@@ -95,6 +96,9 @@ interface ActionRow {
   completed_at: string | null;
   archived_at: string | null;
   updated_at: string;
+  timeline_kind: ActionTimelineKind | null;
+  timeline_date: string | null;
+  timeline_time: string | null;
 }
 
 interface SessionRow {
@@ -187,6 +191,7 @@ export function mapAction(r: ActionRow): ActionItem {
     completedAt: r.completed_at,
     archivedAt: r.archived_at,
     updatedAt: r.updated_at,
+    timeline: r.timeline_kind && r.timeline_date ? { kind: r.timeline_kind, date: r.timeline_date, time: r.timeline_time } : null,
   };
 }
 

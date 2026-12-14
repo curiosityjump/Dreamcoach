@@ -1,0 +1,146 @@
+/**
+ * Action timelines (DECISIONS #175): the quiet Today / This weekend / Date & time choice in the session composer,
+ * worked out in the browser's own day, and the "By timeline" order on the dreamer's and the coach's action lists.
+ * The browser clock is fixed to a Wednesday so "This weekend" is a known Saturday.
+ */
+import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { laterOnCreditDialog } from './creditDialog';
+
+const PASSWORD = 'dream2026';
+// Wednesday 16 December 2026, mid-morning in the browser's own time zone.
+const WEDNESDAY = new Date(2026, 11, 16, 10, 0, 0);
+
+async function login(page: Page, email: string) {
+  await laterOnCreditDialog(page);
+  await page.clock.setFixedTime(WEDNESDAY);
+  await page.goto('/login');
+  await page.fill('#email', email);
+  await page.fill('#password', PASSWORD);
+  await page.click('button[type=submit]');
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+}
+
+async function api<T = any>(ctx: BrowserContext, method: 'get' | 'post' | 'patch', path: string, data?: unknown): Promise<T> {
+  const r = await ctx.request.fetch(`/api${path}`, { method, data });
+  expect(r.ok(), `${method} ${path} → ${r.status()}`).toBeTruthy();
+  return (await r.json()) as T;
+}
+
+/** The planned days of the rows in a list, in the order shown ('' for a row without a timeline). */
+async function shownDays(page: Page, scope = page.getByTestId('action-list')) {
+  return scope.getByTestId('action-item').evaluateAll((rows) =>
+    rows.map((r) => (r.querySelector('[data-testid="action-timeline"]') as HTMLElement | null)?.dataset.date ?? ''));
+}
+
+function expectTimelineOrder(days: string[]) {
+  const firstUndated = days.indexOf('');
+  const dated = firstUndated < 0 ? days : days.slice(0, firstUndated);
+  expect(dated.length, 'some rows have a timeline').toBeGreaterThan(0);
+  expect([...dated].sort(), 'dated rows come soonest first').toEqual(dated);
+  if (firstUndated >= 0) expect(days.slice(firstUndated).every((d) => d === ''), 'rows without a timeline come last').toBe(true);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+// Lena is not used by the other specs, so the session opened here changes nothing they expect.
+let lenaId: number;
+
+test('in a session, This weekend works out the coming Saturday; a picked date takes a time; chips clear on a second press', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await login(page, 'maya@dreamcoach.demo');
+  const dash = await api(ctx, 'get', '/coach/dashboard');
+  lenaId = dash.dreamers.find((c: any) => c.dreamer.name === 'Lena Hoffmann').dreamer.id;
+  const session = await api(ctx, 'post', `/dreamers/${lenaId}/sessions`, {});
+  await page.goto(`/dreamers/${lenaId}/session/${session.id}`);
+  const section = page.getByTestId('section-new');
+  const composer = section.getByTestId('action-composer');
+
+  // Quiet until chosen; pressing a chosen chip again clears it.
+  const today = composer.getByTestId('action-when-today');
+  await expect(today).toHaveAttribute('aria-pressed', 'false');
+  await today.click();
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+  await today.click();
+  await expect(today).toHaveAttribute('aria-pressed', 'false');
+
+  // This weekend: worked out in the background (Wednesday → Saturday 19 December).
+  await composer.getByTestId('action-title-input').fill('Walk the lake path with Jada');
+  await composer.getByTestId('action-when-weekend').click();
+  await expect(composer.getByTestId('action-when-weekend')).toHaveText('This weekend · Sat, Dec 19');
+  await composer.getByTestId('add-action').click();
+  const added = section.getByTestId('action-item').filter({ hasText: 'Walk the lake path with Jada' });
+  await expect(added.getByTestId('action-timeline')).toHaveText('This weekend (Sat, Dec 19)');
+  // The composer is ready for the next one, with no timeline carried over.
+  await expect(composer.getByTestId('action-when-weekend')).toHaveAttribute('aria-pressed', 'false');
+
+  // A picked date with a time.
+  await composer.getByTestId('action-title-input').fill('Call the running club');
+  await composer.getByTestId('action-when-date-toggle').click();
+  await expect(composer.getByTestId('action-when-time')).toBeDisabled();
+  await composer.getByTestId('action-when-date').fill('2026-12-17');
+  await composer.getByTestId('action-when-time').fill('18:30');
+  await composer.getByTestId('add-action').click();
+  await expect(section.getByTestId('action-item').filter({ hasText: 'Call the running club' }).getByTestId('action-timeline')).toHaveText('Tomorrow · 6:30 PM');
+
+  const actions = await api(ctx, 'get', `/dreamers/${lenaId}/actions`);
+  expect(actions.find((a: any) => a.title === 'Walk the lake path with Jada').timeline).toEqual({ kind: 'weekend', date: '2026-12-19', time: null });
+  expect(actions.find((a: any) => a.title === 'Call the running club').timeline).toEqual({ kind: 'date', date: '2026-12-17', time: '18:30' });
+
+  // Editing changes it: This weekend becomes Today.
+  await added.getByTestId('action-menu').click();
+  await page.getByTestId('action-edit').click();
+  const form = section.getByTestId('action-edit-form');
+  await expect(form.getByTestId('action-when-weekend')).toHaveAttribute('aria-pressed', 'true');
+  await form.getByTestId('action-when-today').click();
+  await form.getByTestId('action-edit-save').click();
+  await expect(added.getByTestId('action-timeline')).toHaveText('Today');
+  await api(ctx, 'patch', `/dreamers/${lenaId}/sessions/${session.id}`, { status: 'completed' });
+  await ctx.close();
+});
+
+test('the dreamer sorts every action by timeline, and the coach can too', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await login(page, 'lena@dreamcoach.demo');
+  await api(ctx, 'post', '/dreamers/me/actions', { title: 'TL later in January', timeline: { kind: 'date', date: '2027-01-20', time: null } });
+  await api(ctx, 'post', '/dreamers/me/actions', { title: 'TL Thursday morning', timeline: { kind: 'date', date: '2026-12-17', time: '07:30' } });
+  await api(ctx, 'post', '/dreamers/me/actions', { title: 'TL last Wednesday', timeline: { kind: 'today', date: '2026-12-09', time: null } });
+  await api(ctx, 'post', '/dreamers/me/actions', { title: 'TL whenever' });
+
+  await page.goto('/actions');
+  const list = page.getByTestId('actions-list-card');
+  // Latest first by default: the newest is on top.
+  await expect(list.getByTestId('action-title').first()).toHaveText('TL whenever');
+  await page.getByTestId('action-order-timeline').click();
+  await expect(page.getByTestId('action-list')).toHaveAttribute('data-order', 'timeline');
+  const titles = await list.getByTestId('action-title').allTextContents();
+  const at = (t: string) => titles.indexOf(t);
+  expect(at('TL Thursday morning')).toBeLessThan(at('TL later in January'));
+  expect(at('TL later in January')).toBeLessThan(at('TL whenever'));
+  expectTimelineOrder(await shownDays(page));
+  // Thursday at 7:30 comes before the walk planned for that Thursday at 6:30 PM.
+  expect(at('TL Thursday morning')).toBeLessThan(at('Call the running club'));
+  // A day that has gone by reads calmly.
+  await expect(list.getByTestId('action-item').filter({ hasText: 'TL last Wednesday' }).getByTestId('action-timeline')).toHaveText('Was planned for Wed, Dec 9');
+  expect(at('TL last Wednesday')).toBeLessThan(at('TL Thursday morning'));
+  await expect(list.getByTestId('action-timeline').filter({ hasText: /overdue|\blate\b|missed/i })).toHaveCount(0);
+
+  // The choice is remembered on this device.
+  await page.reload();
+  await expect(page.getByTestId('action-list')).toHaveAttribute('data-order', 'timeline');
+  await page.getByTestId('action-order-latest').click();
+  await expect(list.getByTestId('action-title').first()).toHaveText('TL whenever');
+  await ctx.close();
+
+  const coachCtx = await browser.newContext();
+  const coach = await coachCtx.newPage();
+  await login(coach, 'maya@dreamcoach.demo');
+  await coach.goto(`/dreamers/${lenaId}/actions`);
+  await coach.getByTestId('action-order-timeline').click();
+  await expect(coach.getByTestId('action-list')).toHaveAttribute('data-order', 'timeline');
+  const staffTitles = await coach.getByTestId('action-list').getByTestId('action-title').allTextContents();
+  expect(staffTitles.indexOf('TL Thursday morning')).toBeLessThan(staffTitles.indexOf('TL whenever'));
+  expectTimelineOrder(await shownDays(coach));
+  await coachCtx.close();
+});

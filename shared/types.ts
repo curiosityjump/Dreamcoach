@@ -12,6 +12,8 @@
  */
 import type { RatingCategory, CareCategory } from './care';
 import type { DreamArea, DreamHorizon, DreamStatus, DreamTimeframe } from './dreams';
+import type { ActionTimeline } from './actionTimeline';
+export type { ActionTimeline, ActionTimelineKind } from './actionTimeline';
 
 export type Role = 'dreamer' | 'coach' | 'director' | 'admin';
 export type EntrySource = 'session' | 'self';
@@ -249,6 +251,8 @@ export interface ActionItem {
   completedAt: string | null;
   archivedAt: string | null;
   updatedAt: string;
+  /** When the dreamer means to do it (Today, This weekend or a picked date and time), or null. Optional, never a deadline. */
+  timeline: ActionTimeline | null;
 }
 
 export interface CoachingSession {

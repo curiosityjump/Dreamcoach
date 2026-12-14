@@ -1403,3 +1403,43 @@ The owner asked to "allow 1 decimal on ratings and percentages".
        room's quick answer, not a dreamer's measure, and the owner's request was about the coaching session.
      - *Demo.* Some session Contribution ratings and many self ratings and progress values are halves (7.5, 42.5%),
        worked out without extra random draws so the rest of the demo story stays where it was.
+
+## After testing a coaching session: a timeline for every action
+
+The owner asked that "each action item should have a timeline option": dim "Today" and "This weekend" choices and a
+date and time selector, all optional, with Today and This weekend worked out in the background, "so it's possible to
+sort all action items by timeline".
+
+175. **Every action can carry an optional timeline; nothing about it is a deadline.**
+     - *What is stored.* Three nullable columns on `actions`: `timeline_kind` (`today`, `weekend` or `date`, with a
+       CHECK), `timeline_date` (YYYY-MM-DD) and `timeline_time` (HH:MM, 24-hour). Every action payload carries
+       `timeline: { kind, date, time } | null`. Old databases gain the columns with `ALTER TABLE … ADD COLUMN` at
+       startup; every existing action keeps its values and simply has no timeline. Imports take an optional
+       "Planned for" date and "Planned time" (stored as a picked date); the actions export has both columns.
+     - *Worked out in the browser.* Today is the browser's own calendar day; This weekend is the coming Saturday, or
+       today when today is already Saturday or Sunday (`shared/actionTimeline.ts`). The client sends the resolved
+       day with the kind, so the server never guesses a time zone. The server checks only what is true anywhere: a
+       real calendar day, a weekend that is a Saturday or a Sunday, and a time (00:00 to 23:59) only with a picked
+       date. Anything else is refused with a plain reason ("This weekend is a Saturday or a Sunday.", "A time goes
+       with a date you pick."), never corrected.
+     - *How it looks.* Under the action's title in the composer (session "New actions", the dreamer's Actions page,
+       Home, a dream's page, the staff Actions tab) and in the edit form: quiet dashed chips *Today*, *This weekend*
+       (showing the day once chosen) and *Date & time*, which opens a date box and a time box (the time waits for a
+       date). Pressing the chosen chip again clears it. Rows say "Today", "Tomorrow · 6:30 PM", "This weekend (Sat,
+       Dec 19)" or "Fri, Dec 18 · 9:00 AM" in en-US dates like the rest of the app. A weekend counts until its
+       Sunday.
+     - *A day gone by is not late* (#4). It reads "Was planned for Tue, Dec 8" (or "the weekend of …") in muted
+       text, with no red, no warning colour and no count of "overdue" anywhere. Completed and set-aside actions keep
+       the day they were planned for. Nothing is re-dated by the app.
+     - *By timeline.* The dreamer's Actions page and the staff Actions tab have *Sort: Latest | By timeline* next to
+       the status tabs. By timeline lists dated actions soonest first, those with a time in time order before those
+       without on the same day, and actions with no timeline last, each in the order they had; the status tabs and
+       the session's review groups work as before. The choice is remembered on the device (one setting for both
+       lists). Lists that are not "all my actions" (Home's short list, a session's review and its new actions, a
+       dream's page) keep their order.
+     - *Privacy unchanged.* The timeline is part of the action's row, so a private action's timeline is private with
+       it; staff payloads never include it, and a private action still answers 404 to staff.
+     - *Demo.* A last seed pass with its own random stream (so nothing else moves) gives each sample dreamer's newest
+       shared open actions This weekend, a day a few days ahead at 6:30 PM, and Today, one an earlier day that has
+       gone by, and a mix on the rest, on some private ones, and on some completed and set-aside ones; many keep no
+       timeline. "Today" in the seed is the demo's Eastern day.

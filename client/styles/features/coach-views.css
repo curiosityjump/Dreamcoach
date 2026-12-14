@@ -265,8 +265,12 @@
 /* ==========================================================================
    Actions
    ========================================================================== */
+.cv-actions-controls { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; }
 /* Phones: the filter gets its own full-width row under the title instead of squeezing it. */
 @media (max-width: 560px) {
+  .cv-actions-controls { flex-direction: column; align-items: stretch; }
+  .cv-actions-controls .da-order { width: 100%; }
+  .cv-actions-controls .da-order .segmented { flex: 1; display: flex; }
   .cv-actions-card .card-head-actions, .cv-actions-card .card-head-actions > * { flex: 1 1 100%; }
   .cv-actions-card .segmented { width: 100%; }
   .cv-actions-card .segmented button { flex: 1; padding: 6px 4px; white-space: nowrap; }

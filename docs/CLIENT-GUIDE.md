@@ -145,7 +145,15 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   defaults to shortest term first, During the program to Someday. At most four focus dreams
   (`MAX_FOCUS_DREAMS`). The old `/journal` page is now called **Reflections**.
 - `ActionsPage` — Active / Completed / Set aside tabs; add, edit, complete, reopen,
-  archive/restore, privacy per action, link to dream or CARE category; filters.
+  archive/restore, privacy per action, link to dream or CARE category; filters; Sort: Latest / By timeline.
+- Action timelines (`features/shared/ActionTimeline.tsx`, `shared/actionTimeline.ts`): the composer and the edit form
+  show quiet chips *Today*, *This weekend* and *Date & time* (a date, then an optional time); pressing the chosen one
+  again clears it. Today and This weekend are worked out in the browser's own day (`localDay`, `weekendDate`: the
+  coming Saturday, or today on a Saturday or Sunday) and stored as `timeline: { kind, date, time }`. Rows show
+  `ActionTimelineLine` ("This weekend (Sat, Dec 19)", "Today · 6:30 PM"; a day gone by reads "Was planned for …",
+  never late or overdue). `ActionList`'s `order="timeline"` lists soonest first, times within a day, undated last;
+  `ActionOrderControl` + `useActionOrder()` (remembered on the device) offer it on the dreamer's Actions page and
+  the staff Actions tab.
 - `CarePage` — interactive Wheel of Life (click a quadrant → rate), latest values
   with deltas, Commitment & Satisfaction, trends (MultiTrendChart), links to each
   category history.
@@ -166,11 +174,11 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   session.
 - `StaffDreamerPage` — tabs: Overview (dreams, wheel vs previous, latest ratings,
   actions, recent shared reflections), Sessions (grid like the spreadsheet + list),
-  Actions, History (per category/dream charts), Journal (shared reflections).
+  Actions (with Sort: Latest / By timeline), History (per category/dream charts), Journal (shared reflections).
   Buttons: Start session / Continue session.
 - `SessionWorkspacePage` — the live one-on-one: spreadsheet-like grid (months as
   columns, current session editable), six-step sequence sidebar as guidance,
-  previous actions to review (complete/edit/archive), add new actions, running
+  previous actions to review (complete/edit/archive), add new actions (each with an optional timeline), running
   notes + focus (autosave), Commitment/Satisfaction, "Present" button, "Complete
   session".
 - `PresentPage` — clean full-screen view for screen-sharing: wheel now vs last,

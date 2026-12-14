@@ -23,6 +23,7 @@ import { Avatar, Bar, Button, Card, CardHead, Chip, Delta, EmptyState, LoadingPa
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
 import { SourceLegend, TrendChart, type TrendPoint } from '@/components/charts';
 import { ActionList } from '@/features/shared/ActionItems';
+import { ActionOrderControl, useActionOrder } from '@/features/shared/ActionTimeline';
 import { JournalEntryCard, TimelineFeed } from '@/features/shared/Timeline';
 import { SessionGridView } from '@/features/coach/SessionGridView';
 import { StatusChip } from '@/features/coach/CoachDashboardPage';
@@ -405,6 +406,7 @@ const ACTION_EMPTY: Record<ActionFilter, [string, string]> = {
 function ActionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
   const actions = useActions(id, 'all');
   const [filter, setFilter] = useState<ActionFilter>('active');
+  const [order, setOrder] = useActionOrder();
   const count = (s: ActionFilter) => actions.data?.filter((a) => a.status === s).length ?? 0;
   const seg = (s: ActionFilter, label: string) => ({ value: s, label: <>{label} <span className="cv-seg-count tnum">{count(s)}</span></> });
   const [emptyTitle, emptyBody] = ACTION_EMPTY[filter];
@@ -413,14 +415,17 @@ function ActionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
       <CardHead
         title="Actions"
         sub="Steps chosen together in sessions or by the dreamer between them. Setting one aside is a neutral act."
-        actions={<div data-testid="actions-filter"><Segmented value={filter} onChange={setFilter} ariaLabel="Filter actions" options={[seg('active', 'Active'), seg('completed', 'Completed'), seg('archived', 'Set aside')]} /></div>}
+        actions={<div className="cv-actions-controls">
+          <ActionOrderControl value={order} onChange={setOrder} />
+          <div data-testid="actions-filter"><Segmented value={filter} onChange={setFilter} ariaLabel="Filter actions" options={[seg('active', 'Active'), seg('completed', 'Completed'), seg('archived', 'Set aside')]} /></div>
+        </div>}
       />
       {actions.isPending ? (
         <div className="stack"><Skeleton h={44} /><Skeleton h={44} /><Skeleton h={44} /></div>
       ) : actions.isError ? (
         <ErrorCallout error={actions.error} />
       ) : (
-        <ActionList dreamerRef={id} actions={actions.data} dreams={dreams} mode="staff" showAdd filter={filter} emptyTitle={emptyTitle} emptyBody={emptyBody} />
+        <ActionList dreamerRef={id} actions={actions.data} dreams={dreams} mode="staff" showAdd filter={filter} order={order} emptyTitle={emptyTitle} emptyBody={emptyBody} />
       )}
     </Card>
   );

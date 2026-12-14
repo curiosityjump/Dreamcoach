@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, isCareCategory, type CareCategory } from '@shared/care';
-import type { ActionItem, ActionStatus } from '@shared/types';
+import type { ActionItem, ActionStatus, ActionTimeline } from '@shared/types';
+import { sortByActionTimeline } from '@shared/actionTimeline';
 import { useCreateAction, useDeleteAction, useUpdateAction, type DreamerRef } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -20,6 +21,7 @@ import { firstName, fmtDate } from '@/lib/format';
 import { CoveredDraft, useCovered, useKeptDraft } from '@/features/dreamer/drafts';
 import { privacyDefault, rememberPrivacy } from '@/features/dreamer/CareShared';
 import { PRIVATE_HIDDEN_MSG, showPrivateOption } from './PrivacyControl';
+import { ActionTimelineLine, ActionTimelinePicker, type ActionOrder } from './ActionTimeline';
 
 export type ActionMode = 'dreamer' | 'staff';
 import { DreamOptions, ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
@@ -50,6 +52,8 @@ export interface ActionListProps {
   groupLabels?: Partial<Record<ActionStatus, string>>;
   /** Told when an inline edit gets changes that aren't saved yet (and with null once they're saved or dropped). */
   onEditChange?: (actionId: number, edit: OpenActionEdit | null) => void;
+  /** 'latest' (default): the server's order. 'timeline': soonest planned first, within each group (see `compareByTimeline`). */
+  order?: ActionOrder;
 }
 
 /** An inline edit with unsaved changes, so a page can ask about it before it would be lost (e.g. completing a session). */
@@ -165,7 +169,7 @@ function LinkSelects({ dreams, labels, dreamId, category, onDreamId, onCategory,
 
 /* ---------- Composer ---------- */
 
-type ComposerDraft = { title: string; details: string; showDetails: boolean; dreamId: number | null; category: CareCategory | null; isPrivate: boolean };
+type ComposerDraft = { title: string; details: string; showDetails: boolean; dreamId: number | null; category: CareCategory | null; isPrivate: boolean; timeline: ActionTimeline | null };
 type NotAdded = { key: number; draft: ComposerDraft; error: string };
 
 /** The "Add an action" form (title, optional details, dream/category link, privacy in dreamer mode). */
@@ -183,6 +187,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
   const [showDetails, setShowDetails] = useState(false);
   const [dreamId, setDreamId] = useState<number | null>(defaultDreamId ?? null);
   const [category, setCategory] = useState<CareCategory | null>(defaultCategory ?? null);
+  const [timeline, setTimeline] = useState<ActionTimeline | null>(null);
   // A dreamer's new action starts with the sharing choice last saved on this device.
   const startPrivate = () => mode === 'dreamer' && privacyDefault('action');
   const [isPrivate, setIsPrivate] = useState(startPrivate);
@@ -229,10 +234,11 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
     setDreamId(d.dreamId);
     setCategory(d.category);
     setIsPrivate(d.isPrivate);
+    setTimeline(d.timeline);
   };
 
   // The draft is gone (added, or discarded), so whatever is typed next is written in view.
-  const clear = () => { fill({ title: '', details: '', showDetails: false, dreamId: defaultDreamId ?? null, category: defaultCategory ?? null, isPrivate: startPrivate() }); uncover(); };
+  const clear = () => { fill({ title: '', details: '', showDetails: false, dreamId: defaultDreamId ?? null, category: defaultCategory ?? null, isPrivate: startPrivate(), timeline: null }); uncover(); };
 
   /** Saves one action; resolves whether it went through. If not, it's kept as not added. */
   const send = (draft: ComposerDraft): Promise<boolean> => {
@@ -245,6 +251,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
         dreamId: draft.dreamId,
         category: draft.category,
         sessionId: sessionId ?? undefined,
+        ...(draft.timeline ? { timeline: draft.timeline } : {}),
         ...(mode === 'dreamer' ? { isPrivate: draft.isPrivate } : {}),
       })
       .then(
@@ -271,7 +278,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
     if (!canSubmit) return Promise.resolve(true);
     // The form clears at once, so whatever is typed next starts the next action instead of being lost
     // while this one saves.
-    const draft = { title, details, showDetails, dreamId, category, isPrivate };
+    const draft = { title, details, showDetails, dreamId, category, isPrivate, timeline };
     clear();
     return send(draft);
   };
@@ -339,6 +346,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
           data-testid="action-details-input"
         />
       )}
+      {!covered && <ActionTimelinePicker value={timeline} onChange={setTimeline} idPrefix={`${id}-when`} />}
       <div className="da-composer-options">
         {!showDetails && !covered && (
           <button type="button" className="da-text-btn" onClick={() => setShowDetails(true)} data-testid="action-details-toggle">
@@ -374,11 +382,12 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
 /* ---------- List ---------- */
 
 /** Full-featured list: complete/reopen, edit (title, details, dream, category), set aside/restore, privacy (dreamer mode), delete (dreamer mode). */
-export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filter = 'active', showAdd, compact, emptyTitle, emptyBody, groupOf, groupLabels, onEditChange }: ActionListProps) {
+export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filter = 'active', showAdd, compact, emptyTitle, emptyBody, groupOf, groupLabels, onEditChange, order = 'latest' }: ActionListProps) {
   const sorted = useMemo(() => sortDreams(dreams), [dreams]);
   const labels = useDreamLabels(dreamerRef, dreams);
 
-  const visible = filter === 'all' ? actions : actions.filter((a) => a.status === filter);
+  const inFilter = filter === 'all' ? actions : actions.filter((a) => a.status === filter);
+  const visible = useMemo(() => (order === 'timeline' ? sortByActionTimeline(inFilter) : inFilter), [order, inFilter]);
   const groupFor = groupOf ?? ((a: ActionItem) => a.status);
   const groups: { status: ActionStatus; items: ActionItem[] }[] =
     filter === 'all'
@@ -410,7 +419,7 @@ export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filte
   }, [actions]);
 
   return (
-    <div className={`da-list${compact ? ' da-compact' : ''}`} data-testid="action-list" data-mode={mode} ref={listRef}>
+    <div className={`da-list${compact ? ' da-compact' : ''}`} data-testid="action-list" data-mode={mode} data-order={order} ref={listRef}>
       {showAdd && (
         <div className="da-list-add">
           <ActionComposer dreamerRef={dreamerRef} dreams={sorted} mode={mode} sessionId={sessionId} />
@@ -574,6 +583,7 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
                   {compact ? 'Coaching session' : <><span className="hide-mobile">Chosen in a coaching session</span><span className="only-mobile">Coaching session</span></>}
                 </Chip>
               )}
+              {shown.timeline && <ActionTimelineLine timeline={shown.timeline} />}
               {addedBySomeoneElse && <Chip className="chip-muted">Added by {firstName(shown.createdBy.name)}</Chip>}
               {isDreamer && shown.isPrivate && <PrivateChip />}
               {compact && hasDetails && (
@@ -596,7 +606,7 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
               </Button>
             )}
           >
-            <button type="button" className="menu-item" onClick={() => { setOpened(true); setDraft({ title: shown.title, details: shown.details, dreamId: shown.dreamId, category: shown.category, isPrivate: isDreamer && shown.isPrivate }); }} data-testid="action-edit"><IconEdit /> Edit</button>
+            <button type="button" className="menu-item" onClick={() => { setOpened(true); setDraft({ title: shown.title, details: shown.details, dreamId: shown.dreamId, category: shown.category, timeline: shown.timeline, isPrivate: isDreamer && shown.isPrivate }); }} data-testid="action-edit"><IconEdit /> Edit</button>
             {shown.status === 'active' && <button type="button" className="menu-item" onClick={setAside} data-testid="action-archive"><IconArchive /> Set aside</button>}
             {shown.status === 'completed' && <button type="button" className="menu-item" onClick={() => onCheck(false, 'menu')} data-testid="action-reopen"><IconRotate /> Reopen</button>}
             {shown.status === 'archived' && <button type="button" className="menu-item" onClick={restore} data-testid="action-restore"><IconRotate /> Restore</button>}
@@ -642,7 +652,10 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
 
 /* ---------- Inline edit form ---------- */
 
-type EditBody = { title: string; details: string; dreamId: number | null; category: CareCategory | null };
+const sameTimeline = (a: ActionTimeline | null, b: ActionTimeline | null) =>
+  a === b || (!!a && !!b && a.kind === b.kind && a.date === b.date && (a.time ?? null) === (b.time ?? null));
+
+type EditBody = { title: string; details: string; dreamId: number | null; category: CareCategory | null; timeline: ActionTimeline | null };
 /** What the form holds as typed, and whether the action is private (kept by a dreamer page; see `useKeptDraft`). */
 type EditDraft = EditBody & { isPrivate: boolean };
 const editDraftPrivate = (d: EditDraft) => d.isPrivate;
@@ -665,6 +678,9 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
 }) {
   const id = useId();
   const { title, details, dreamId, category } = draft;
+  // A draft kept from before timelines existed has none.
+  const timeline = draft.timeline ?? null;
+  const setTimeline = (v: ActionTimeline | null) => onChange({ timeline: v });
   const setTitle = (v: string) => onChange({ title: v });
   const setDetails = (v: string) => onChange({ details: v });
   const setDreamId = (v: number | null) => onChange({ dreamId: v });
@@ -675,9 +691,9 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
   useEffect(() => { if (focusOnOpen.current) { titleRef.current?.focus(); titleRef.current?.select(); } }, []);
 
   const trimmed = title.trim();
-  const dirty = trimmed !== action.title || details.trim() !== action.details || dreamId !== action.dreamId || category !== action.category;
+  const dirty = trimmed !== action.title || details.trim() !== action.details || dreamId !== action.dreamId || category !== action.category || !sameTimeline(timeline, action.timeline);
   const canSave = trimmed.length > 0 && !pending;
-  const body = (): EditBody => ({ title: trimmed, details: details.trim(), dreamId, category });
+  const body = (): EditBody => ({ title: trimmed, details: details.trim(), dreamId, category, timeline });
 
   // A page can save or drop an edit it would otherwise lose (e.g. completing a session with this form open).
   const latest = useRef({ body, onSave, onCancel, hasTitle: trimmed.length > 0 });
@@ -724,6 +740,9 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
           </Field>
           <LinkSelects dreams={dreams} labels={labels} dreamId={dreamId} category={category} onDreamId={setDreamId} onCategory={setCategory} disabled={pending} idPrefix={`${id}-link`} />
           {dreams.find((d) => d.id === dreamId)?.isPrivate && <div className="muted tiny" data-testid="action-edit-only-me">{ONLY_ME_DREAM_LINE}</div>}
+          <Field label="When" hint="Optional — pick one, or leave it open.">
+            <ActionTimelinePicker value={timeline} onChange={setTimeline} disabled={pending} idPrefix={`${id}-when`} />
+          </Field>
         </>
       )}
       <div className="da-edit-actions">

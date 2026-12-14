@@ -83,6 +83,11 @@ CREATE TRIGGER IF NOT EXISTS trg_dream_private_guard BEFORE UPDATE OF is_private
     OR EXISTS (SELECT 1 FROM journal_entries j WHERE j.dream_id = NEW.id AND j.is_private = 0))
   BEGIN SELECT RAISE(ABORT, 'shared row under a private dream'); END;`;
 
+/** When a dreamer means to do an action: Today / This weekend / a picked date, the day it resolved to, an optional time. */
+const ACTION_TIMELINE_COLUMNS = `timeline_kind TEXT CHECK (timeline_kind IS NULL OR timeline_kind IN ('today','weekend','date')),
+  timeline_date TEXT,
+  timeline_time TEXT`;
+
 export const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -222,7 +227,8 @@ CREATE TABLE IF NOT EXISTS actions (
   completed_at TEXT,
   archived_at TEXT,
   updated_at TEXT NOT NULL,
-  hidden_with_dream INTEGER NOT NULL DEFAULT 0
+  hidden_with_dream INTEGER NOT NULL DEFAULT 0,
+  ${ACTION_TIMELINE_COLUMNS}
 );
 CREATE INDEX IF NOT EXISTS idx_actions_dreamer ON actions(dreamer_id, status);
 
@@ -852,6 +858,10 @@ export function openDatabase(file: string): DB {
   if (!cols('journal_entries').includes('kind')) db.exec(`ALTER TABLE journal_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note','milestone'))`);
   for (const t of ['journal_entries', 'dream_progress', 'actions']) {
     if (!cols(t).includes('hidden_with_dream')) db.exec(`ALTER TABLE ${t} ADD COLUMN hidden_with_dream INTEGER NOT NULL DEFAULT 0`);
+  }
+  // Action timelines (DECISIONS #175): three nullable columns; every existing action simply has no timeline.
+  if (!cols('actions').includes('timeline_kind')) {
+    db.exec(ACTION_TIMELINE_COLUMNS.split(',\n').map((c) => `ALTER TABLE actions ADD COLUMN ${c.trim()};`).join('\n'));
   }
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.

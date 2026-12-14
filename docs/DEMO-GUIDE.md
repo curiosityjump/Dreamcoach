@@ -40,7 +40,12 @@ to fill the form.
    its own Shared/Private switch.
 3. **Actions** — Active / Completed / Set aside. Add an action, link it to a dream or
    CARE area, complete it (gentle "Done — nicely."), reopen it, set one aside and
-   restore it. Use the ⋯ menu to make an action private.
+   restore it. Use the ⋯ menu to make an action private. Under the title, the quiet
+   *Today*, *This weekend* and *Date & time* chips give it an optional timeline (This
+   weekend works out the coming Saturday by itself; press a chosen chip again to clear
+   it). Rows say when each is planned ("This weekend (Sat, Dec 19)", "Today"); one
+   planned for a day gone by reads "Was planned for …". **Sort → By timeline** lists the
+   soonest first and the ones without a timeline last.
 4. **CARE** — click or drag inside a quadrant of the wheel (on a phone: tap; a
    vertical swipe still scrolls) to set a new rating; a save panel appears so you
    can add a note and choose what to share — on phones a bar at the bottom keeps
@@ -84,14 +89,15 @@ to fill the form.
    CARE average with the four values, dream progress, active actions.
 2. Open **Alicia Moreno** — Overview (dreams, the wheel for her latest session against the one before, latest
    ratings, facts about engagement, recent shared activity), **Sessions** (the
-   spreadsheet-style grid), **Actions**, **History** (any area or dream, with the
+   spreadsheet-style grid), **Actions** (Sort → By timeline shows what is planned soonest), **History** (any area or dream, with the
    shared notes), **Reflections** (shared only). You will find no trace of her
    private entries anywhere — not even a count.
 3. **Start session** — the live workspace. Type numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
    edit), review previous actions — last session's focus and notes sit on top,
    and anything Alicia completed since then is listed too — complete, set aside
-   or edit them, add new actions chosen together, write the focus and notes
+   or edit them, add new actions chosen together (tap *This weekend* or pick a date and
+   time for any of them), write the focus and notes
    (autosaved). The right-hand *Session flow* checklist mirrors the six-step
    sequence (tick *Review previous actions* yourself; the rest fill in from the
    data); *Since last session* shows Alicia's shared self check-ins and

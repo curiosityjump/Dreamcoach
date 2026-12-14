@@ -10,7 +10,8 @@ import { randomId } from './ids.ts';
 import type { Scope } from './privacy.ts';
 import { INC } from './privacy.ts';
 import * as q from './queries.ts';
-import type { ActionItem, CheckIn, CheckInInput, CoachingSession, Dream, DreamInput, DreamPatch, JournalEntry, JournalKind, ProgressEntry, RatingEntry } from '../shared/types.ts';
+import { timelineProblem } from '../shared/actionTimeline.ts';
+import type { ActionItem, ActionTimeline, ActionTimelineKind, CheckIn, CheckInInput, CoachingSession, Dream, DreamInput, DreamPatch, JournalEntry, JournalKind, ProgressEntry, RatingEntry } from '../shared/types.ts';
 import { MAX_FOCUS_DREAMS, isDreamArea, isDreamHorizon, isTargetMonth } from '../shared/dreams.ts';
 import type { RatingCategory } from '../shared/care.ts';
 import { roundScore, scoreError, type ScoreKind } from '../shared/score.ts';
@@ -596,13 +597,25 @@ export function deleteJournal(db: DB, scope: Scope, id: number): void {
 
 /* ---------- Actions ---------- */
 
+/** A timeline as sent by a client: which choice, the day it resolved to in the browser, an optional time. */
+export type ActionTimelineInput = { kind: string; date: string; time?: string | null };
+
+/** Checks a timeline before it is stored (null and undefined pass through: none, or not changed). */
+function checkTimeline(t: ActionTimelineInput | null | undefined): ActionTimeline | null | undefined {
+  if (t == null) return t;
+  const problem = timelineProblem(t);
+  if (problem) throw new HttpError(400, problem, 'invalid');
+  return { kind: t.kind as ActionTimelineKind, date: t.date, time: t.time || null };
+}
+
 export function createAction(
   db: DB,
   scope: Scope,
-  input: { title: string; details?: string; dreamId?: number | null; category?: ActionItem['category']; isPrivate?: boolean; sessionId?: number | null },
+  input: { title: string; details?: string; dreamId?: number | null; category?: ActionItem['category']; isPrivate?: boolean; sessionId?: number | null; timeline?: ActionTimelineInput | null },
 ): ActionItem | null {
   const title = input.title?.trim();
   if (!title) throw new HttpError(400, 'Give the action a short title.', 'invalid');
+  const timeline = checkTimeline(input.timeline);
   if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
   if (input.isPrivate && !scope.isOwner) throw new HttpError(403, 'Only the dreamer can mark actions private.', 'forbidden');
   // An action linked to an Only-me dream is Only me, whatever was asked.
@@ -614,9 +627,11 @@ export function createAction(
   const now = nowIso();
   const id = randomId();
   db.prepare(
-    `INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, scope.dreamerId, title, input.details?.trim() ?? '', input.dreamId ?? null, input.category ?? null, input.isPrivate || dreamPrivate ? 1 : 0, scope.viewer.user.id, input.sessionId ?? null, now, now);
+    `INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, updated_at,
+                          timeline_kind, timeline_date, timeline_time)
+     VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, scope.dreamerId, title, input.details?.trim() ?? '', input.dreamId ?? null, input.category ?? null, input.isPrivate || dreamPrivate ? 1 : 0, scope.viewer.user.id, input.sessionId ?? null, now, now,
+    timeline?.kind ?? null, timeline?.date ?? null, timeline?.time ?? null);
   return q.getAction(db, scope, id);
 }
 
@@ -624,11 +639,12 @@ export function updateAction(
   db: DB,
   scope: Scope,
   id: number,
-  patch: { title?: string; details?: string; dreamId?: number | null; category?: ActionItem['category'] | null; isPrivate?: boolean; status?: ActionItem['status'] },
+  patch: { title?: string; details?: string; dreamId?: number | null; category?: ActionItem['category'] | null; isPrivate?: boolean; status?: ActionItem['status']; timeline?: ActionTimelineInput | null },
 ): ActionItem | null {
   const existing = q.getAction(db, scope, id);
   if (!existing) throw new HttpError(404, 'Action not found.', 'not_found');
   if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+  const timeline = checkTimeline(patch.timeline);
   if (patch.isPrivate !== undefined) assertOwner(scope, 'privacy');
   const title = patch.title?.trim();
   if (patch.title !== undefined && !title) throw new HttpError(400, 'Give the action a short title.', 'invalid');
@@ -646,7 +662,10 @@ export function updateAction(
     `UPDATE actions SET title = COALESCE(?, title), details = COALESCE(?, details),
        dream_id = CASE WHEN ? = 1 THEN ? ELSE dream_id END, category = CASE WHEN ? = 1 THEN ? ELSE category END,
        is_private = COALESCE(?, is_private), hidden_with_dream = CASE WHEN ? THEN 0 ELSE hidden_with_dream END,
-       status = ?, completed_at = ?, archived_at = ?, updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?`,
+       status = ?, completed_at = ?, archived_at = ?,
+       timeline_kind = CASE WHEN ? = 1 THEN ? ELSE timeline_kind END, timeline_date = CASE WHEN ? = 1 THEN ? ELSE timeline_date END,
+       timeline_time = CASE WHEN ? = 1 THEN ? ELSE timeline_time END,
+       updated_at = CASE WHEN ? THEN updated_at ELSE ? END WHERE id = ?`,
   ).run(
     title ?? null,
     patch.details?.trim() ?? null,
@@ -659,6 +678,12 @@ export function updateAction(
     status,
     completedAt,
     archivedAt,
+    patch.timeline !== undefined ? 1 : 0,
+    timeline?.kind ?? null,
+    patch.timeline !== undefined ? 1 : 0,
+    timeline?.date ?? null,
+    patch.timeline !== undefined ? 1 : 0,
+    timeline?.time ?? null,
     privacyOnly(patch),
     now,
     id,

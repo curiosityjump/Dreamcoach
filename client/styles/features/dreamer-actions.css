@@ -97,6 +97,31 @@
   .da-select-dream { max-width: 100%; flex: 1 1 100%; }
 }
 
+/* ---------- Timeline (When): quiet choices, never an alarm ---------- */
+.da-when { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.da-when-chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border-radius: var(--r-pill);
+  border: 1px dashed var(--border); background: transparent; color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.da-when-chip svg { width: 12px; height: 12px; }
+.da-when-chip:hover { border-color: var(--border-strong); color: var(--ink-2); }
+.da-when-chip[aria-pressed='true'] { border-style: solid; border-color: var(--accent-soft-2); background: var(--accent-soft); color: var(--accent); }
+.da-when-fields { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.da-when-fields input { width: auto; min-height: 30px; padding: 2px 8px; font-size: 0.8125rem; }
+.da-when-fields input:disabled { opacity: 0.55; }
+.da-when-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+.da-when-clear:hover { background: var(--surface-3); color: var(--ink); }
+.da-when-clear svg { width: 13px; height: 13px; }
+.da-when-line { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--ink-2); font-weight: 500; }
+.da-when-line svg { width: 11px; height: 11px; color: var(--accent); }
+.da-when-line.is-passed, .da-row.is-completed .da-when-line, .da-row.is-archived .da-when-line { color: var(--muted); font-weight: 400; }
+.da-when-line.is-passed svg, .da-row.is-completed .da-when-line svg, .da-row.is-archived .da-when-line svg { color: var(--muted-2); }
+.da-order { display: inline-flex; align-items: center; gap: 8px; }
+.da-order .segmented button { min-height: 32px; padding: 4px 12px; font-size: 0.8125rem; }
+@media (pointer: coarse) { .da-when-chip, .da-when-fields input { min-height: 40px; } .da-order .segmented button { min-height: 40px; } }
+@media (max-width: 420px) { .da-when-line { white-space: normal; } }
+
 /* ---------- Page (/actions) ---------- */
 .da-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 12px; }
 .da-tabs .segmented button { min-height: 36px; padding: 6px 14px; display: inline-flex; align-items: center; gap: 4px; }

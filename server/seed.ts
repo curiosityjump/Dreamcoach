@@ -5,6 +5,7 @@
  * always looks current: the program began 8 months ago and runs 10 months.
  * The generator is seeded, so the same shape of history is produced each time.
  */
+import { weekendDate } from '../shared/actionTimeline.ts';
 import type { Statement } from 'better-sqlite3';
 import type { DB } from './db.ts';
 import { ensureChecklistIds } from './db.ts';
@@ -17,6 +18,51 @@ import type { DreamArea, DreamHorizon } from '../shared/dreams.ts';
 import { addMonths, lastDayOfMonth, monthOfInstant, monthStartMs, unwall, wall, zoneAt, zoneDate } from '../shared/zone.ts';
 import { computeCreditLedger, programMonths, type AdjustmentKind, type BoardAnswer, type CreditRequestStatus } from '../shared/credits.ts';
 import { ledgerInputFor } from './credits.ts';
+
+/**
+ * Action timelines (DECISIONS #175), a last pass with its own random stream so nothing seeded above moves. Each
+ * dreamer's newest open actions read "This weekend", a day ahead with a time, and "Today"; older open ones have a
+ * day ahead, a day that has gone by ("Was planned for …") or nothing; some completed and set-aside ones kept the day
+ * they were planned for. "Today" is the demo's own day (its Eastern wall clock, as elsewhere in the seed).
+ */
+function seedActionTimelines(db: DB, dreamerIds: number[]): void {
+  const tr = mulberry32(16180339);
+  const today = zoneDate(NOW.getTime()).toISOString().slice(0, 10);
+  const set = db.prepare('UPDATE actions SET timeline_kind = ?, timeline_date = ?, timeline_time = ? WHERE id = ?');
+  const times = ['07:30', '09:00', '12:15', '17:30', '18:30', '19:00'];
+  const someTime = () => (tr() < 0.5 ? times[Math.floor(tr() * times.length)]! : null);
+  for (const dreamerId of dreamerIds) {
+    const rows = db.prepare('SELECT id, status, is_private, created_at, completed_at, archived_at FROM actions WHERE dreamer_id = ? ORDER BY created_at DESC, id DESC')
+      .all(dreamerId) as { id: number; status: string; is_private: number; created_at: string; completed_at: string | null; archived_at: string | null }[];
+    let open = 0;
+    for (const a of rows) {
+      const created = a.created_at.slice(0, 10);
+      const was = (from: string) => { const d = addDay(from, 3 + Math.floor(tr() * 8)); if (d < today) set.run('date', d, someTime(), a.id); };
+      if (a.status === 'active' && a.is_private) {
+        if (tr() < 0.5) set.run('date', addDay(today, 1 + Math.floor(tr() * 10)), someTime(), a.id);
+      } else if (a.status === 'active') {
+        // The pattern is on the actions the coach sees too, so every view of a dreamer shows each kind.
+        const n = open++;
+        if (n === 0) set.run('weekend', weekendDate(today), null, a.id);
+        else if (n === 1) set.run('date', addDay(today, 3 + Math.floor(tr() * 5)), '18:30', a.id);
+        else if (n === 3) set.run('today', today, null, a.id);
+        else if (n === 4) was(created);
+        else if (n > 4) {
+          const r = tr();
+          if (r < 0.25) set.run('date', addDay(today, 2 + Math.floor(tr() * 18)), someTime(), a.id);
+          else if (r < 0.5) was(created);
+        }
+      } else if (a.status === 'completed' && a.completed_at && tr() < 0.35) {
+        const day = a.completed_at.slice(0, 10);
+        set.run('date', tr() < 0.5 ? day : addDay(day, 1), someTime(), a.id);
+      } else if (a.status === 'archived' && a.archived_at && tr() < 0.2) {
+        const was = addDay(created, 4 + Math.floor(tr() * 10));
+        if (was < a.archived_at.slice(0, 10)) set.run('date', was, null, a.id);
+      }
+    }
+  }
+}
+const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 export const DEMO_PASSWORD = 'dream2026';
 
@@ -1569,6 +1615,7 @@ export function resetAndSeed(db: DB): SeedSummary {
         });
       });
     }
+    seedActionTimelines(db, seeded.map((w) => w.dreamerId));
     seedOrgsAndSurvey(db, directorId);
     return counts;
   });

@@ -18,3 +18,11 @@ export function usePrivacyDefault(kind: string, fallback = false): [boolean, (v:
   const set = useCallback((v: boolean) => { setValue(v); write(key, v ? '1' : '0'); }, [key]);
   return [value, set];
 }
+
+/** One remembered choice among a few (a sort order, a view); anything else stored reads as `fallback`. */
+export function useRememberedChoice<T extends string>(key: string, options: readonly T[], fallback: T): [T, (v: T) => void] {
+  const storeKey = `dc:choice:${key}`;
+  const [value, setValue] = useState<T>(() => { const v = read(storeKey); return v != null && (options as readonly string[]).includes(v) ? (v as T) : fallback; });
+  const set = useCallback((v: T) => { setValue(v); write(storeKey, v); }, [storeKey]);
+  return [value, set];
+}

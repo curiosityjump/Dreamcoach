@@ -1,6 +1,6 @@
 /**
  * /actions — the dreamer's own action list: Active / Completed / Set aside, with
- * filters by dream and CARE area, an always-available composer on the Active tab,
+ * filters by dream and CARE area, Latest / By timeline order, an always-available composer on the Active tab,
  * and the shared ActionList for complete / reopen / edit / set aside / privacy / delete.
  */
 import { useMemo, useState } from 'react';
@@ -12,6 +12,7 @@ import { errorMessage } from '@/api/client';
 import { Card, CardHead, PageHeader, Segmented, Skeleton } from '@/components/ui';
 import { IconInfo, IconX } from '@/components/icons';
 import { ActionComposer, ActionList } from '@/features/shared/ActionItems';
+import { ActionOrderControl, useActionOrder } from '@/features/shared/ActionTimeline';
 import { plural } from '@/lib/format';
 import { KeepDrafts, useLastKnown, useLoadedOnce } from './drafts';
 
@@ -31,6 +32,7 @@ export function ActionsPage() {
   const [tab, setTab] = useState<Tab>('active');
   const [dreamFilter, setDreamFilter] = useState<number | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CareCategory | null>(null);
+  const [order, setOrder] = useActionOrder();
 
   // Hiding private entries loads the actions again. The composer (and what's typed in it) stays meanwhile, and so
   // do the dream filters, which only need the dreams' titles.
@@ -84,6 +86,7 @@ export function ActionsPage() {
                 }))}
               />
             </div>
+            <ActionOrderControl value={order} onChange={setOrder} />
             {!refreshing && (
               <p className="da-stats tnum" data-testid="actions-stats">
                 {counts.completed} completed so far · {counts.active} active{counts.archived > 0 ? ` · ${counts.archived} set aside` : ''}
@@ -166,6 +169,7 @@ export function ActionsPage() {
                   dreams={dreamList}
                   mode="dreamer"
                   filter={tab}
+                  order={order}
                   emptyTitle={empty.title}
                   emptyBody={empty.body}
                 />

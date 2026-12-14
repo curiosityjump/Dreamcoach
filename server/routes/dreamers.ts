@@ -189,6 +189,12 @@ dreamersRouter.post('/:id/journal', (req, res) => {
 
 /* ---------- Actions ---------- */
 
+/** An action's timeline: its words are checked by `timelineProblem` (commands.ts), so a wrong value gets a plain reason. */
+const actionTimeline = z
+  .object({ kind: z.string().max(20), date: z.string().max(20), time: z.string().max(20).nullable().optional() })
+  .nullable()
+  .optional();
+
 dreamersRouter.get('/:id/actions', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
@@ -208,6 +214,7 @@ dreamersRouter.post('/:id/actions', (req, res) => {
       category: careCategory.nullable().optional(),
       isPrivate: z.boolean().optional(),
       sessionId: z.number().int().nullable().optional(),
+      timeline: actionTimeline,
     })
     .safeParse(req.body);
   if (!body.success) return bad(res, body.error);
@@ -345,6 +352,7 @@ dreamersRouter.patch('/:id/actions/:aid', (req, res) => {
       category: careCategory.nullable().optional(),
       isPrivate: z.boolean().optional(),
       status: z.enum(['active', 'completed', 'archived']).optional(),
+      timeline: actionTimeline,
     })
     .safeParse(req.body);
   if (!body.success) return bad(res, body.error);
