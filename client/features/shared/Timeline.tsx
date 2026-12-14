@@ -6,6 +6,7 @@
  * filters by `isPrivate`. `isPrivate` can only be true on the dreamer's own rows
  * while their session is unlocked; staff mode shows no privacy UI or wording at all.
  */
+import { DreamButton } from '@/features/dreams/DreamEditor';
 import { useMemo, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, isRatingCategory, type RatingCategory } from '@shared/care';
@@ -198,9 +199,9 @@ function RatingRow({ entry: r, mode, compact, showDate }: { entry: RatingEntry }
   );
 }
 
-function ProgressRow({ entry: p, dreamTitle, mode, compact, showDate }: { entry: ProgressEntry; dreamTitle: string } & RowCtx) {
+function ProgressRow({ entry: p, dreamTitle, dreamerRef, mode, compact, showDate }: { entry: ProgressEntry; dreamTitle: string } & RowCtx) {
   const isDreamer = mode === 'dreamer';
-  const title = isDreamer ? <Link to={`/dreams/${p.dreamId}`} className="dj-tl-dream" data-testid="timeline-dream-link">‘{dreamTitle}’</Link> : <b>‘{dreamTitle}’</b>;
+  const title = <DreamButton dreamerRef={dreamerRef} dreamId={p.dreamId} className="dj-tl-dream" testId="timeline-dream-link">‘{dreamTitle}’</DreamButton>;
   return (
     <Row kind="progress" dot={<IconStar />} dotClass="dj-dot-gold">
       <div className="dj-tl-head">
@@ -224,7 +225,7 @@ function JournalRow({ entry, dreamerRef, mode, dreams, compact, showDate }: { en
 
 const ACTION_VERB = { created: 'Added', completed: 'Completed', archived: 'Set aside' } as const;
 
-function ActionRow({ action: a, event, mode, dreams, compact, showDate }: { action: ActionItem; event: 'created' | 'completed' | 'archived' } & RowCtx) {
+function ActionRow({ action: a, event, dreamerRef, mode, dreams, compact, showDate }: { action: ActionItem; event: 'created' | 'completed' | 'archived' } & RowCtx) {
   const isDreamer = mode === 'dreamer';
   const dream = a.dreamId != null ? dreams?.find((d) => d.id === a.dreamId) : undefined;
   const icon = event === 'completed' ? <IconCheck /> : event === 'archived' ? <IconArchive /> : <IconPlus />;
@@ -233,7 +234,7 @@ function ActionRow({ action: a, event, mode, dreams, compact, showDate }: { acti
     <Row kind="action" dot={icon} dotClass={dotClass}>
       <div className="dj-tl-head">
         <span className="dj-tl-text">{ACTION_VERB[event]} <b>{a.title}</b></span>
-        {dream && <DreamChip dream={dream} link={isDreamer} />}
+        {dream && <DreamChip dream={dream} dreamerRef={dreamerRef} />}
         {a.category && <CategoryChip category={a.category} />}
         {a.sessionId != null && <Chip className="chip-session" title="Chosen together in a coaching session">Coaching session</Chip>}
         {isDreamer && a.isPrivate && <PrivateChip compact={compact} />}
@@ -297,15 +298,12 @@ function SessionRow({ session: s, dreamerRef, mode, dreams, compact, showDate, s
   );
 }
 
-function DreamChip({ dream, link }: { dream: DreamRef; link: boolean }) {
-  if (link) {
-    return (
-      <Link to={`/dreams/${dream.id}`} className="chip dj-chip-dream" title={dream.title} data-testid="journal-dream-link">
-        <IconStar /><span className="dj-chip-text">{dream.title}</span>
-      </Link>
-    );
-  }
-  return <Chip className="dj-chip-dream" title={dream.title}><IconStar /><span className="dj-chip-text">{dream.title}</span></Chip>;
+function DreamChip({ dream, dreamerRef }: { dream: DreamRef; dreamerRef: DreamerRef }) {
+  return (
+    <DreamButton dreamerRef={dreamerRef} dreamId={dream.id} className="chip dj-chip-dream" title={dream.title} testId="journal-dream-link">
+      <IconStar /><span className="dj-chip-text">{dream.title}</span>
+    </DreamButton>
+  );
 }
 
 /* ======================================================================
@@ -430,7 +428,7 @@ export function JournalEntryCard({ entry, dreamerRef, mode, dreams, hideDreamTag
                   : <span className="dj-entry-context" data-testid="journal-entry-context">{contextText}</span>
               )}
               {shown.kind === 'milestone' && <Chip className="chip-gold dj-chip-milestone" data-testid="journal-entry-milestone"><IconFlag /> Milestone</Chip>}
-              {dream && !hideDreamTag && <DreamChip dream={dream} link={isDreamer} />}
+              {dream && !hideDreamTag && <DreamChip dream={dream} dreamerRef={dreamerRef} />}
               {shown.category && <CategoryChip category={shown.category} />}
               {!isDreamer && coachAuthored && shown.source !== 'session' && <Chip className="chip-muted">Written by {firstName(shown.author.name)}</Chip>}
               {isPrivate && <PrivateChip compact={compact} />}

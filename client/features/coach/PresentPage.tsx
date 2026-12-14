@@ -16,6 +16,7 @@ import type { CoachingSession, SessionGrid } from '@shared/types';
 import { useOverview, useSession } from '@/api/hooks';
 import { errorMessage, get } from '@/api/client';
 import { sessionPath } from '@/app/routes';
+import { DreamButton } from '@/features/dreams/DreamEditor';
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
 import { MultiTrendChart, type TrendPoint } from '@/components/charts';
 import { Bar, Delta, LoadingPage, Stat } from '@/components/ui';
@@ -151,7 +152,7 @@ export function PresentPage() {
                   <div className="csp-dream-head">
                     <div className="csp-dream-text">
                       <span className="csp-dream-slot">{timelineLabel(d)}</span>
-                      <span className="csp-dream-title">{d.title}</span>
+                      <DreamButton dreamerRef={id} dreamId={d.id} className="csp-dream-title" testId="present-dream-open">{d.title}</DreamButton>
                     </div>
                     <div className="csp-dream-num">
                       <span className="csp-dream-pct tnum">{now == null ? '–' : `${now}%`}</span>

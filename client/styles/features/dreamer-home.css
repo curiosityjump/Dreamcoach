@@ -40,11 +40,12 @@
 /* ---------- Your dreams ---------- */
 .dh-dreams { display: flex; flex-direction: column; }
 .dh-dreams > * + * { border-top: 1px solid var(--border); }
-.dh-dream { display: block; color: inherit; padding: 14px 0; border-radius: var(--r-sm); transition: background 0.15s; }
+.dh-dream { position: relative; display: block; color: inherit; padding: 14px 0; border-radius: var(--r-sm); transition: background 0.15s; }
 .dh-dream:first-child { padding-top: 0; }
 .dh-dream:last-child { padding-bottom: 0; }
 .dh-dream:hover { text-decoration: none; }
 .dh-dream:hover .dh-dream-title { color: var(--accent); }
+.dh-dream:has(.dream-open-stretch:focus-visible), .dh-progress-row:has(.dream-open-stretch:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dh-dream-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .dh-dream-title { font-family: var(--font-display); font-size: 1.0625rem; line-height: 1.3; color: var(--ink); margin-top: 2px; transition: color 0.15s; overflow-wrap: anywhere; }
 .dh-dream-pct { font-family: var(--font-display); font-size: 1.375rem; line-height: 1; color: var(--ink); flex: none; }
@@ -145,7 +146,7 @@
 /* progress rows in detail */
 .dh-progress-rows { display: flex; flex-direction: column; }
 .dh-progress-rows > * + * { border-top: 1px solid var(--border); }
-.dh-progress-row { display: block; color: inherit; padding: 12px 0; }
+.dh-progress-row { position: relative; display: block; color: inherit; padding: 12px 0; }
 .dh-progress-row:first-child { padding-top: 0; }
 .dh-progress-row:last-child { padding-bottom: 0; }
 .dh-progress-row:hover { text-decoration: none; }

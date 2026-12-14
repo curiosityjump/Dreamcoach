@@ -4,6 +4,7 @@
  * a dialog outlives its card while the list reloads.
  */
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { MAX_FOCUS_DREAMS } from '@shared/dreams';
 import type { Dream } from '@shared/types';
 import { useAuth } from '@/auth/AuthContext';
@@ -11,7 +12,7 @@ import { useDeleteDream } from '@/api/dreamHooks';
 import { useUpdateDream, type DreamerRef } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
 import { Button, ConfirmDialog, Dropdown, Modal } from '@/components/ui';
-import { IconArchive, IconEdit, IconLock, IconMore, IconRotate, IconSparkle, IconStar, IconTrash, IconUnlock, IconClock } from '@/components/icons';
+import { IconArchive, IconEdit, IconPen, IconLock, IconMore, IconRotate, IconSparkle, IconStar, IconTrash, IconUnlock, IconClock } from '@/components/icons';
 import { useToast } from '@/components/toast';
 import { DreamsProgressDialog } from '@/features/dreamer/DreamsProgressDialog';
 import { DreamEntryDialog } from './DreamEntryComposer';
@@ -60,7 +61,7 @@ export function useDreamActions(dreamerRef: DreamerRef, mode: 'dreamer' | 'staff
 }
 
 /** The "More" menu of one dream. Items that do not apply are not rendered. */
-export function DreamMenu({ dream, actions, focusCount, label = 'More' }: { dream: Dream; actions: DreamActions; focusCount: number; label?: string }) {
+export function DreamMenu({ dream, actions, focusCount, label = 'More', pageHref }: { dream: Dream; actions: DreamActions; focusCount: number; label?: string; /** The dream's own page, when the menu sits away from it. */ pageHref?: string }) {
   const { mode, open } = actions;
   const achieved = dream.status === 'achieved';
   const inactive = dream.status === 'on_hold' || dream.status === 'let_go';
@@ -73,6 +74,7 @@ export function DreamMenu({ dream, actions, focusCount, label = 'More' }: { drea
       )}
     >
       <button type="button" className="menu-item" onClick={() => open({ kind: 'edit', dream })} data-testid="dream-menu-edit"><IconEdit /> Edit</button>
+      {pageHref && <Link to={pageHref} className="menu-item" data-testid="dream-menu-journal"><IconPen /> Open journal</Link>}
       {canFocus && (
         <button type="button" className="menu-item" onClick={() => void actions.setFocus(dream, !dream.isFocus)} data-testid="dream-menu-focus"><IconStar /> {dream.isFocus ? 'Take out of focus' : 'Put in focus'}</button>
       )}

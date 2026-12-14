@@ -12,6 +12,7 @@ import { Link, useNavigate, useParams, useLocation, useSearchParams } from 'reac
 import { timelineLabel } from '@shared/dreams';
 import { DreamChips, DreamOptions } from '@/features/dreams/DreamChips';
 import { StaffDreamsTab } from '@/features/dreams/StaffDreamsTab';
+import { DreamButton } from '@/features/dreams/DreamEditor';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
 import type { ActionItem, CoachingSession, Dream, DreamerOverview, JournalEntry, ProgressEntry, RatingEntry, Snapshot } from '@shared/types';
 import { useActions, useCategoryHistory, useDreamHistory, useGrid, useJournal, useOverview, useSessions, useStartSession } from '@/api/hooks';
@@ -135,7 +136,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
           {dreams.map((d) => (
             <Card key={d.id} pad="sm" className={`cv-dream${d.achievedAt ? ' is-achieved' : ''}`} data-testid="overview-dream-card" data-dream-id={d.id}>
               <div className="cv-eyebrow">{timelineLabel(d)}</div>
-              <h2 className="cv-dream-title">{d.title}</h2>
+              <h2 className="cv-dream-heading"><DreamButton dreamerRef={id} dreamId={d.id} className="cv-dream-title dream-open-stretch" testId="overview-dream-open">{d.title}</DreamButton></h2>
               <div className="cv-dream-progress">
                 <span className="cv-dream-pct tnum">{d.progress == null ? '—' : `${d.progress}%`}</span>
                 {d.progress != null && d.progressAt != null && (
@@ -292,7 +293,7 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
               const pv = prev?.progress[d.id];
               return (
                 <li key={d.id}>
-                  <span className="cv-progress-label"><span className="cv-eyebrow">{timelineLabel(d)}</span><span className="truncate" title={d.title}>{d.title}</span></span>
+                  <span className="cv-progress-label"><span className="cv-eyebrow">{timelineLabel(d)}</span><DreamButton dreamerRef={id} dreamId={d.id} className="truncate cv-progress-dream" title={d.title} testId={`session-detail-dream-${d.id}`}>{d.title}</DreamButton></span>
                   <Bar value={v ?? null} label={`${d.title}: ${v ?? 0}%`} />
                   <span className="cv-progress-val tnum">{v == null ? '–' : `${v}%`}{v != null && pv != null && <Delta value={v - pv} suffix=" pts" />}</span>
                 </li>
@@ -354,7 +355,7 @@ function SessionsTab({ id, snapshot, dreams }: { id: number; snapshot: Snapshot;
     <div className="stack cv-stack">
       <Card>
         <CardHead title="Session grid" sub="One column per coaching session, oldest to newest. Small figures show the change from the previous session. Self check-ins are in History." />
-        <SessionGridView grid={grid.data} currentSessionId={selected?.id ?? null} showDeltas onSelectSession={pickFromGrid} />
+        <SessionGridView grid={grid.data} dreamerRef={id} currentSessionId={selected?.id ?? null} showDeltas onSelectSession={pickFromGrid} />
       </Card>
 
       <div className="cv-sessions">
@@ -551,7 +552,10 @@ function DreamsHistory({ id, dreams, initialId }: { id: number; dreams: Dream[];
       )}
       <div className="cv-history-title">
         <DreamChips dream={dream} />
-        <h2>{dream.title}</h2>
+        <div className="row-wrap cv-history-head">
+          <h2>{dream.title}</h2>
+          <DreamButton dreamerRef={id} dreamId={dream.id} className="btn btn-secondary btn-sm" testId="history-dream-edit"><IconEdit /> Edit</DreamButton>
+        </div>
         {dream.description && <p className="muted small cv-dream-desc">{dream.description}</p>}
       </div>
       {hist.isPending ? (

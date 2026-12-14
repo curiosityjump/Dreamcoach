@@ -24,6 +24,7 @@ import type { CoachingSession, Dream, DreamerOverview, LatestRating, Snapshot } 
 import { dayKey, firstName, fmtDate, fmtDateLong, plural, relativeTime } from '@/lib/format';
 import { sessionBaseline } from '@/lib/sessionDelta';
 import { KeepDrafts, useCloseAfterAdd, useLastKnown, useLoadedOnce } from './drafts';
+import { DreamButton } from '@/features/dreams/DreamEditor';
 
 /* ---------- Small helpers ---------- */
 
@@ -220,11 +221,11 @@ function DreamsCard({ dreams }: { dreams: Dream[] }) {
 function DreamRow({ dream, base }: { dream: Dream; base: Baseline }) {
   const achieved = !!dream.achievedAt;
   return (
-    <Link to={`/dreams/${dream.id}`} className="dh-dream" data-testid="home-dream" data-dream-id={dream.id}>
+    <div className="dh-dream" data-testid="home-dream" data-dream-id={dream.id}>
       <div className="dh-dream-top">
         <div className="grow">
           <div className="dh-eyebrow">{timelineLabel(dream)}{dream.isPrivate ? ' · Only me' : ''}</div>
-          <div className="dh-dream-title">{dream.title || <span className="muted">Untitled dream</span>}</div>
+          <DreamButton dreamerRef="me" dreamId={dream.id} className="dh-dream-title dream-open-stretch" testId="home-dream-open">{dream.title || <span className="muted">Untitled dream</span>}</DreamButton>
         </div>
         <div className="dh-dream-pct tnum" aria-hidden>{dream.progress != null ? `${dream.progress}%` : ''}</div>
       </div>
@@ -242,7 +243,7 @@ function DreamRow({ dream, base }: { dream: Dream; base: Baseline }) {
         <span className="dh-dot" aria-hidden />
         <span>{dream.activeActions ? plural(dream.activeActions, 'active action') : 'No active actions'}</span>
       </div>
-    </Link>
+    </div>
   );
 }
 

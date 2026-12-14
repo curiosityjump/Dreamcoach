@@ -65,6 +65,10 @@ test('at 320px wide every dream card keeps its More button on screen, and a drea
   for (const right of edges) expect(right).toBeLessThanOrEqual(320);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByTestId('dream-card-link').first().click();
+  // The editor opens over the list and fits too; its link leads to the dream's journal.
+  await expect(page.getByRole('dialog', { name: 'Edit dream' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByTestId('dream-editor-page-link').click();
   await expect(page.getByTestId('dream-journal')).toBeVisible();
   const tabs = await page.locator('.dd-composer .segmented button, .dd-stream-filter .segmented button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right));
   for (const right of tabs) expect(right).toBeLessThanOrEqual(320);

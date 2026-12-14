@@ -103,7 +103,11 @@ test('a dream’s journal: note, Only-me milestone and progress in one stream; h
   const page = await signedIn(browser, 'alicia');
   await unlock(page);
   await page.goto('/dreams');
+  // The title opens the editor over the list; the dream's journal is a link in it (and in the More menu).
   await card(page, 'Walk the Camino with my sister').getByTestId('dream-card-link').click();
+  await expect(page.getByRole('dialog', { name: 'Edit dream' })).toBeVisible();
+  await expect(page).toHaveURL(/\/dreams$/);
+  await page.getByTestId('dream-editor-page-link').click();
   await expect(page.getByTestId('dream-detail')).toBeVisible();
 
   await page.getByTestId('dream-entry-body').fill('Bought the guidebook.');
@@ -190,7 +194,8 @@ test('hiding private entries while an Only-me dream is open covers it, title and
   await page.getByTestId('dream-form-private').getByRole('button').click();
   await expect(page.getByTestId('dream-form-focus')).toBeDisabled();
   await page.getByTestId('dream-form-save').click();
-  await card(page, 'Write a quiet little book').getByTestId('dream-card-link').click();
+  await card(page, 'Write a quiet little book').getByTestId('dream-menu').click();
+  await page.getByTestId('dream-menu-journal').click();
   await expect(page.getByTestId('dream-title')).toHaveText('Write a quiet little book');
   // Everything under an Only-me dream is Only me: the switch is fixed.
   await expect(page.getByTestId('dream-entry-private').getByRole('button')).toBeDisabled();

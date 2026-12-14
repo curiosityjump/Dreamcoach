@@ -2,7 +2,7 @@
  * Add a dream, or edit one: title, the experience of living it, timeline, life area, focus, and (when the dreamer adds one) who
  * can see it. Staff use the same dialog without the sharing choice: a dream they add is always shared.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AREA_META, DREAM_AREAS, MAX_FOCUS_DREAMS, type DreamArea } from '@shared/dreams';
 import type { Dream, DreamInput } from '@shared/types';
 import { useAuth } from '@/auth/AuthContext';
@@ -43,9 +43,11 @@ export interface DreamFormDialogProps {
   onAdded?: (dream: Dream | null) => void;
   /** Edit mode: "Add as a new dream instead", with what was typed. */
   onAddInstead?: (prefill: DreamPrefill) => void;
+  /** Edit mode, opened from elsewhere in the app: a link to the dream's own page. */
+  pageLink?: ReactNode;
 }
 
-export function DreamFormDialog({ dreamerRef, mode, dream, prefill, dreams, onClose, onAdded, onAddInstead }: DreamFormDialogProps) {
+export function DreamFormDialog({ dreamerRef, mode, dream, prefill, dreams, onClose, onAdded, onAddInstead, pageLink }: DreamFormDialogProps) {
   const { auth, unlockPrivate } = useAuth();
   const { toast } = useToast();
   const create = useCreateDream(dreamerRef);
@@ -147,6 +149,7 @@ export function DreamFormDialog({ dreamerRef, mode, dream, prefill, dreams, onCl
               </label>
               <div className="hint" id="dd-form-focus-hint">{focusBlocked ?? `Focus dreams appear in ${mode === 'dreamer' ? 'your ' : ''}coaching sessions. ${mode === 'dreamer' ? 'You can have' : 'A dreamer can have'} up to ${MAX_FOCUS_DREAMS}.`}</div>
             </div>
+            {editing && pageLink}
             {mode === 'dreamer' && !editing && (
               <div className="dd-privacy-rows">
                 <ShareChoice caption="Who can see this dream" testId="dream-form-private" value={isPrivate} onChange={setIsPrivate} labels={['Dream shared with coach', 'Dream only for me']} />

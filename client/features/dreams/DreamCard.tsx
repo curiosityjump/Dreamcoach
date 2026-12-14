@@ -10,6 +10,7 @@ import { SessionDelta, dreamBaseline } from '@/features/dreamer/HomePage';
 import { HiddenPrivateLine } from '@/features/dreamer/CareShared';
 import { DreamChips } from './DreamChips';
 import { DreamMenu, type DreamActions } from './DreamMenu';
+import { DreamButton } from './DreamEditor';
 
 export interface DreamCardProps {
   dream: Dream;
@@ -18,7 +19,7 @@ export interface DreamCardProps {
   sessions?: CoachingSession[];
   /** The list is loading again: the dream is the last one loaded, so what it holds is not shown. */
   refreshing?: boolean;
-  /** Where the title leads. */
+  /** The dream's own page (its journal, or its history for staff). The title opens the editor over the page. */
   href: string;
   /** Staff: the link to this dream's history. */
   historyHref?: string;
@@ -34,7 +35,7 @@ export function DreamCard({ dream, actions, focusCount, sessions = [], refreshin
       <article className="dd-card-body" aria-labelledby={titleId}>
         <DreamChips dream={dream} privacy={mode === 'dreamer'} />
         <h3 className="dd-card-title" id={titleId}>
-          <Link to={href} className="dd-card-link" data-testid="dream-card-link">{dream.title || 'Untitled dream'}</Link>
+          <DreamButton dreamerRef={actions.dreamerRef} dreamId={dream.id} className="dd-card-link" testId="dream-card-link">{dream.title || 'Untitled dream'}</DreamButton>
         </h3>
         {mode === 'dreamer' && <HiddenPrivateLine keys={[`dream:${dream.id}`]} testId="dream-card-hidden" />}
         {dream.description
@@ -73,7 +74,7 @@ export function DreamCard({ dream, actions, focusCount, sessions = [], refreshin
             {historyHref && <Link to={historyHref} className="btn btn-ghost btn-sm" data-testid="dream-history-link">History</Link>}
           </>
         )}
-        <span className="dd-card-more"><DreamMenu dream={dream} actions={actions} focusCount={focusCount} /></span>
+        <span className="dd-card-more"><DreamMenu dream={dream} actions={actions} focusCount={focusCount} pageHref={mode === 'dreamer' ? href : undefined} /></span>
       </div>
     </Card>
   );

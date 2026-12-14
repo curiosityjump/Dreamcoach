@@ -15,9 +15,13 @@ import { cleanScoreTyping, fmtScore, parseScore, scoreDelta, type ScoreKind } fr
 import type { CoachingSession, SessionGrid } from '@shared/types';
 import { CategoryChip, PrivateChip } from '@/components/ui';
 import { fmtDate, fmtMonth } from '@/lib/format';
+import type { DreamerRef } from '@/api/hooks';
+import { DreamButton } from '@/features/dreams/DreamEditor';
 
 export interface SessionGridViewProps {
   grid: SessionGrid;
+  /** Whose grid this is: a dream's title then opens its editor over the page. */
+  dreamerRef?: DreamerRef;
   /** The session being edited (its column is highlighted and editable when `editable`). */
   currentSessionId?: number | null;
   editable?: boolean;
@@ -259,7 +263,7 @@ function moveBy(from: HTMLInputElement, delta: 1 | -1) {
   if (next) next.focus();
 }
 
-export function SessionGridView({ grid, currentSessionId, editable, onRating, onProgress, onSelectSession, maxColumns, showDeltas, compact }: SessionGridViewProps) {
+export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, onRating, onProgress, onSelectSession, maxColumns, showDeltas, compact }: SessionGridViewProps) {
   const allSessions = grid.sessions;
   const sessions = useMemo(() => (maxColumns && maxColumns > 0 && allSessions.length > maxColumns ? allSessions.slice(-maxColumns) : allSessions), [allSessions, maxColumns]);
   const prevOf = useMemo(() => {
@@ -480,7 +484,9 @@ export function SessionGridView({ grid, currentSessionId, editable, onRating, on
                 {row.kind === 'progress' && (
                   <span className="cs-dream-label">
                     <span className="cs-dream-slot">{row.slotLabel}{!row.isFocus && <span className="cs-not-focus" data-testid="grid-not-in-focus"> · Not in focus</span>}</span>
-                    <span className="cs-dream-title" title={row.title}>{row.title}</span>
+                    {dreamerRef != null
+                      ? <DreamButton dreamerRef={dreamerRef} dreamId={row.dreamId} className="cs-dream-title" title={row.title} testId={`grid-dream-${row.dreamId}`}>{row.title}</DreamButton>
+                      : <span className="cs-dream-title" title={row.title}>{row.title}</span>}
                   </span>
                 )}
               </th>

@@ -6,6 +6,7 @@
  * filters by `isPrivate`. `isPrivate` can only be true on the dreamer's own rows
  * while their session is unlocked; staff mode shows no privacy UI or wording at all.
  */
+import { DreamButton } from '@/features/dreams/DreamEditor';
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META, isCareCategory, type CareCategory } from '@shared/care';
@@ -569,13 +570,9 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
             {showDetails && <div className="da-details" data-testid="action-details">{shown.details}</div>}
             <div className="da-meta">
               {dreamTitle != null && shown.dreamId != null && (
-                isDreamer ? (
-                  <Link to={`/dreams/${shown.dreamId}`} className="chip da-chip-link" title={dreamTitle} data-testid="action-dream-link">
-                    <IconStar /><span className="da-chip-text">{dreamTitle}</span>
-                  </Link>
-                ) : (
-                  <Chip className="da-chip-dream" title={dreamTitle}><IconStar /><span className="da-chip-text">{dreamTitle}</span></Chip>
-                )
+                <DreamButton dreamerRef={dreamerRef} dreamId={shown.dreamId} className="chip da-chip-link" title={dreamTitle} testId="action-dream-link">
+                  <IconStar /><span className="da-chip-text">{dreamTitle}</span>
+                </DreamButton>
               )}
               {shown.category && <CategoryChip category={shown.category} />}
               {shown.sessionId != null && (

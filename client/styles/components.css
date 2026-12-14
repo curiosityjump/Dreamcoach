@@ -523,3 +523,15 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .tip[hidden] { display: none; }
 .tip::after { content: ''; position: absolute; left: var(--tip-arrow, 50%); bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: var(--ink); transform: rotate(45deg); }
 .tip.tip-below::after { bottom: auto; top: -5px; }
+
+/* ---------- A dream that opens its editor over the page (features/dreams/DreamEditor) ---------- */
+/* :where keeps the reset weightless, so a chip or a page's own title class still styles the button. */
+:where(.dream-open) { appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+:where(.dream-open:not(.chip)):hover { color: var(--accent-hover); }
+.dream-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.chip.dream-open { border: 1px solid transparent; transition: border-color 0.15s, color 0.15s, background 0.15s; }
+.chip.dream-open:hover { border-color: var(--border-strong); color: var(--ink); background: var(--surface); }
+/* A whole row or card answers the click: the button's ::after covers its positioned container. */
+.dream-open-stretch::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.dream-open-stretch:focus-visible { outline: none; }
+.dd-form-page-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 500; }

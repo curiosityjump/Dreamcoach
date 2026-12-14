@@ -144,6 +144,10 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   from `shared/dreams.ts`, including `sortByTimeline`: every list of dreams (and the server, `DREAM_ORDER`)
   defaults to shortest term first, During the program to Someday. At most four focus dreams
   (`MAX_FOCUS_DREAMS`). The old `/journal` page is now called **Reflections**.
+- Clicking a dream anywhere opens its editor over the current page (#176): wrap a dream's title or chip in
+  `<DreamButton dreamerRef dreamId>` from `features/dreams/DreamEditor` (or call `useDreamEditor()`); the
+  `DreamEditorProvider` in `RootLayout` loads the dream and shows `DreamFormDialog`. The dream's own page
+  (`/dreams/:id`, staff History `?dream=`) is linked from the editor and from "Open journal" in the More menu.
 - `ActionsPage` — Active / Completed / Set aside tabs; add, edit, complete, reopen,
   archive/restore, privacy per action, link to dream or CARE category; filters; Sort: Latest / By timeline.
 - Action timelines (`features/shared/ActionTimeline.tsx`, `shared/actionTimeline.ts`): the composer and the edit form

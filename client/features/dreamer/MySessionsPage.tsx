@@ -22,6 +22,7 @@ import { fmtSignedScore, roundScore } from '@shared/score';
 import { textShade } from '@/lib/color';
 import { PrivateMark } from './HomePage';
 import { useTouch } from './CareShared';
+import { DreamButton } from '@/features/dreams/DreamEditor';
 
 type DreamRef = Pick<Dream, 'id' | 'title' | 'horizon' | 'targetMonth' | 'achievedAt'>;
 
@@ -122,7 +123,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
             ) : grid.error || !grid.data ? (
               <div className="callout callout-muted" role="alert"><IconInfo /><span>{errorMessage(grid.error)}</span></div>
             ) : (
-              <SessionGridView grid={grid.data} editable={false} showDeltas currentSessionId={openSessionId} onSelectSession={(id) => nav(`/sessions/${id}`)} />
+              <SessionGridView grid={grid.data} dreamerRef="me" editable={false} showDeltas currentSessionId={openSessionId} onSelectSession={(id) => nav(`/sessions/${id}`)} />
             )}
           </Card>
 
@@ -330,11 +331,11 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
                   const p = previous?.progress[d.id];
                   const delta = v != null && p != null ? v - p : null;
                   return (
-                    <Link key={d.id} to={`/dreams/${d.id}`} className="dh-progress-row" data-testid={`session-progress-${d.id}`}>
+                    <div key={d.id} className="dh-progress-row" data-testid={`session-progress-${d.id}`}>
                       <div className="dh-progress-top">
                         <span className="grow">
                           <span className="dh-eyebrow">{timelineLabel(d)}</span>
-                          <span className="dh-progress-title">{d.title || 'Untitled dream'}</span>
+                          <DreamButton dreamerRef="me" dreamId={d.id} className="dh-progress-title dream-open-stretch" testId={`session-progress-open-${d.id}`}>{d.title || 'Untitled dream'}</DreamButton>
                         </span>
                         {v != null && session.privateProgress?.includes(d.id) && <PrivateMark testId={`session-progress-private-${d.id}`} />}
                         <span className="dh-progress-val tnum">{v != null ? `${v}%` : '—'}</span>
@@ -343,7 +344,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
                       <div className="dh-progress-meta">
                         {v == null ? 'Not recorded in this session' : delta != null ? <Delta value={delta} suffix=" points" /> : previous ? 'First time recorded' : 'Starting point'}
                       </div>
-                    </Link>
+                    </div>
                   );
                 })}
               </div>

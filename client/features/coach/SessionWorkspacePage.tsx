@@ -8,6 +8,7 @@
  * Staff page: numeric dreamer id from the route; the server returns only what the
  * coach may see, so nothing here filters or mentions privacy.
  */
+import { DreamButton } from '@/features/dreams/DreamEditor';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -758,7 +759,7 @@ export function SessionWorkspacePage() {
                 return (
                   <li key={d.id} className="cs-glance-item">
                     <div className="cs-glance-top">
-                      <span className="cs-glance-title" title={d.title}>{d.title}</span>
+                      <DreamButton dreamerRef={id} dreamId={d.id} className="cs-glance-title" title={d.title} testId={`glance-dream-${d.id}`}>{d.title}</DreamButton>
                       <span className="cs-glance-vals tnum">
                         {prev != null && <span className="muted">{prev}% <span aria-hidden>→</span><span className="sr-only">then</span></span>} <b>{now == null ? <><span aria-hidden>–</span><span className="sr-only">not recorded yet</span></> : `${now}%`}</b>
                       </span>
@@ -789,7 +790,7 @@ export function SessionWorkspacePage() {
                 </>
               }
             />
-            <SessionGridView grid={grid.data} currentSessionId={sid} editable={editable} showDeltas onRating={onRating} onProgress={onProgress} />
+            <SessionGridView grid={grid.data} dreamerRef={id} currentSessionId={sid} editable={editable} showDeltas onRating={onRating} onProgress={onProgress} />
             <div className="cs-focus-row">
               <Button variant="ghost" size="sm" onClick={() => dreamActions.open({ kind: 'focus' })} data-testid="session-focus-dreams"><IconStar /> Choose focus dreams</Button>
               <span className="muted small">The dream rows are {focusRows.length === 0 ? 'the focus dreams' : `the ${focusRows.length === 1 ? 'focus dream' : `${focusRows.length} focus dreams`}`}{dreamList.length > focusRows.length ? ', plus earlier dreams that still hold a value' : ''}.</span>

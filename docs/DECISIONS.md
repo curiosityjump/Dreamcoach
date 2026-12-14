@@ -1443,3 +1443,37 @@ sort all action items by timeline".
        shared open actions This weekend, a day a few days ahead at 6:30 PM, and Today, one an earlier day that has
        gone by, and a mix on the rest, on some private ones, and on some completed and set-aside ones; many keep no
        timeline. "Today" in the seed is the demo's Eastern day.
+
+## After testing a coaching session: a dream opens its editor where you are
+
+The owner asked that "clicking on a dream from anywhere should open up the dream editor, over whatever page you are
+on".
+
+176. **Clicking a dream anywhere opens its editor over the page; the page stays where it is.**
+     - *Once, for every page.* `DreamEditorProvider` (`client/features/dreams/DreamEditor.tsx`) sits at the root of
+       the router, so every shell has it (dreamer, staff, Present). A page renders `<DreamButton dreamerRef dreamId>`
+       around a dream's title or chip, or calls `useDreamEditor()`. The provider loads the dreamer's dreams (the
+       same cached list the pages use) and shows `DreamFormDialog` in edit mode, with "Add as a new dream instead"
+       as on the Dream Journal. Saving refreshes everything about that dreamer (and the coach and director lists),
+       so the page underneath shows the change at once. The address does not change; going to another page closes
+       the dialog.
+     - *Where.* Dream cards (Dream Journal and the staff Dreams tab: the title, and the card around it), Home's
+       dream rows, a session's dream progress rows (My sessions), the session grid's dream labels (session
+       workspace, staff Sessions tab, My sessions), "Dreams at a glance", the overview's focus dream cards and a
+       session's dream progress on the staff dreamer page, the Present screen's dream titles, an action's dream
+       tag and the dream tags and "Updated ‘…’" lines of the timeline and reflections (now for staff too, who saw
+       plain text before). Pickers, filters and the staff History tabs still pick; the coach and director
+       dashboards show no single dream, so they have nothing to open. The intention journey (the next part of
+       this feedback) uses the same button when it names a dream.
+     - *The dream's own page stays.* `/dreams/:id` (and a staff dreamer's History with `?dream=`) still opens
+       directly from a link or a bookmark. In the app it is reached from the editor ("Open this dream’s journal",
+       or for staff "See this dream’s history"; not shown on that page itself), from "Open journal" in a dream
+       card's More menu, and on staff History an *Edit* button opens the same editor. *Changed behaviour:* the
+       title of a dream card used to go to that page; it now opens the editor.
+     - *Who may edit is unchanged.* The server's rule decides: the dreamer, their assigned coach and directors,
+       which is everyone who can open the dreamer at all, so there is no read-only case to show. Staff load the
+       staff list of dreams, so an Only-me dream never opens for them; a dreamer whose private entries are hidden
+       gets "This dream can’t be opened" for an Only-me dream instead of its contents. The sharing choice stays
+       the dreamer's own (in the More menu), as before.
+     - *Keyboard.* Every opener is a `<button>`; Escape closes (asking first when something was typed), and focus
+       goes back to the title or chip that opened it.

@@ -33,8 +33,10 @@ to fill the form.
    since a coaching session (labelled, e.g. "▲ 6 pts vs S8"; after a newer self update it reads "since S9"), the CARE wheel
    from her latest readings, active actions (check one off right here), the last
    coaching session with Maya's focus and notes, and a recent activity feed.
-2. **Dreams** — open *Run the Riverfront Half Marathon*. Edit the title or
-   description inline, read the progress history (solid dots = coaching sessions,
+2. **Dreams** — click *Run the Riverfront Half Marathon*: its editor opens right over the list (a dream's
+   title opens it the same way on Home, Actions, Sessions and the timeline, without leaving the page). Choose
+   **Open this dream’s journal** in it (or *Open journal* in the card's More menu) to see the dream's page:
+   edit the title or description, read the progress history (solid dots = coaching sessions,
    hollow = self check-ins), hover points for the notes behind the numbers (the reflections about this dream sit beside them), and use
    **Update progress** to record a new percentage with an optional note — each with
    its own Shared/Private switch.
@@ -91,7 +93,8 @@ to fill the form.
    ratings, facts about engagement, recent shared activity), **Sessions** (the
    spreadsheet-style grid), **Actions** (Sort → By timeline shows what is planned soonest), **History** (any area or dream, with the
    shared notes), **Reflections** (shared only). You will find no trace of her
-   private entries anywhere — not even a count.
+   private entries anywhere — not even a count. Click any of her dreams (an overview card, a grid row, an
+   action's dream tag) and its editor opens over the page you are on.
 3. **Start session** — the live workspace. Type numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
    edit), review previous actions — last session's focus and notes sit on top,

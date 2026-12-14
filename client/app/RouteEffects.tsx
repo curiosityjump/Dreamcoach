@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Outlet, useLocation, useNavigationType } from 'react-router';
 import { useToast } from '@/components/toast';
+import { DreamEditorProvider } from '@/features/dreams/DreamEditor';
 import { SCROLL_CUE_SELECTOR, currentExplicitTitle, formatTitle, markScrollCue } from '@/lib/page';
 
 /** Tabs of one staff dreamer page: switching between them keeps the scroll position (the tab bar stays put). */
@@ -107,7 +108,10 @@ export function RootLayout() {
   return (
     <>
       <RouteEffects />
-      <Outlet />
+      {/* Clicking a dream on any page opens its editor over that page (features/dreams/DreamEditor). */}
+      <DreamEditorProvider>
+        <Outlet />
+      </DreamEditorProvider>
       <div id="dc-live-polite" className="sr-only" role="status" aria-live="polite" aria-atomic="true" />
       <div id="dc-live-assertive" className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" />
     </>
