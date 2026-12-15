@@ -29,23 +29,23 @@ const path = (page: Page) => new URL(page.url()).pathname;
 
 test.describe.configure({ mode: 'serial' });
 
-test('dreamer: a dream opens its editor over Actions, Home and the Dream Journal; saving updates the page', async ({ browser }) => {
+test('dreamer: a dream opens its editor over Intention items, Home and the Dream Journal; saving updates the page', async ({ browser }) => {
   const page = await signedIn(browser, 'tamsin');
   const ctx = page.context();
   const dream = await api(ctx, 'post', '/dreamers/me/dreams', { title: 'Plant a lemon tree', horizon: 'during_program' });
   await api(ctx, 'post', '/dreamers/me/actions', { title: 'Find a sunny corner for the lemon tree', dreamId: dream.id });
 
-  // Actions: the dream tag on an action.
-  await page.goto('/actions');
-  const row = page.getByTestId('action-item').filter({ hasText: 'Find a sunny corner for the lemon tree' });
+  // Intention items: the dream tag on an item.
+  await page.goto('/intentions');
+  const row = page.getByTestId('intention').filter({ hasText: 'Find a sunny corner for the lemon tree' });
   await row.getByTestId('action-dream-link').click();
   await expect(editor(page)).toBeVisible();
-  expect(path(page)).toBe('/actions');
+  expect(path(page)).toBe('/intentions');
   await expect(page.getByTestId('dream-form-title')).toHaveValue('Plant a lemon tree');
   await page.getByTestId('dream-form-title').fill('Plant two lemon trees');
   await page.getByTestId('dream-form-save').click();
   await expect(editor(page)).toBeHidden();
-  expect(path(page)).toBe('/actions');
+  expect(path(page)).toBe('/intentions');
   await expect(row.getByTestId('action-dream-link')).toHaveText('Plant two lemon trees');
   // Focus comes back to the tag that opened the dialog.
   await expect(row.getByTestId('action-dream-link')).toBeFocused();

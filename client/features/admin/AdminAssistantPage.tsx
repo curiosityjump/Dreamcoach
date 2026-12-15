@@ -60,7 +60,7 @@ export function AdminAssistantPage() {
         <summary>What is sent to the AI service, and what never is</summary>
         <p>Your request goes to an outside AI service (Anthropic’s Claude), along with what it looks up to make a plan: <strong>admin directory data only</strong> — names, email addresses, views, org names and invite-link settings for this {auth?.isDemo ? 'sample' : ''} directory.</p>
         <ul>
-          <li>Never sent: passwords (new ones are made on this server after you press Run), invite-link addresses, or anything dreamers wrote — dreams, actions, journals, notes or survey answers.</li>
+          <li>Never sent: passwords (new ones are made on this server after you press Run), invite-link addresses, or anything dreamers wrote — dreams, intention items, journals, notes or survey answers.</li>
           <li>The assistant cannot change anything itself. It can only add steps to a plan, and each step is checked by the same rules as the People and Orgs pages.</li>
           <li>This app keeps a short record of each plan that ran: who, when, what was asked and what each step did. Not the conversation and never a password.</li>
         </ul>

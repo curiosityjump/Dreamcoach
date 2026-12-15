@@ -1520,7 +1520,7 @@ export function resetAndSeed(db: DB): SeedSummary {
         const focus = achieved >= 0
           ? `${spec.dreams[achieved]!.title} — ${pick(DREAM_FOCUS.done)}`
           : (focusDream != null && !slipped ? dreamFocus(focusDream) : null) ?? careFocus(focusCare ?? calm[0] ?? CARE_CATEGORIES[0]);
-        if (chosen.length) lines.push(`Actions chosen: ${chosen.join('; ')}.`);
+        if (chosen.length) lines.push(`Intention items named: ${chosen.join('; ')}.`);
         lines.push(`Commitment ${p.ratings.commitment}, satisfaction ${p.ratings.satisfaction}.`);
         db.prepare('UPDATE coaching_sessions SET notes = ?, focus = ? WHERE id = ?').run(lines.join('\n'), focus, sessionId);
 
@@ -1912,7 +1912,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
   const qs = [
     Number(insQ.run(surveyId, 0, 'scale', 'How valuable have your one-on-one sessions been so far?', '[]', 'Not valuable', 'Extremely valuable', 1).lastInsertRowid),
     Number(insQ.run(surveyId, 1, 'single_choice', 'How often would you like to meet with your coach?', JSON.stringify(['Every two weeks', 'Monthly', 'Every other month']), '', '', 1).lastInsertRowid),
-    Number(insQ.run(surveyId, 2, 'multi_choice', 'Which parts of the app do you use between sessions?', JSON.stringify(['Check-ins', 'Journal', 'Actions', 'Dream progress', 'None yet']), '', '', 0).lastInsertRowid),
+    Number(insQ.run(surveyId, 2, 'multi_choice', 'Which parts of the app do you use between sessions?', JSON.stringify(['Check-ins', 'Journal', 'Intention items', 'Dream progress', 'None yet']), '', '', 0).lastInsertRowid),
     Number(insQ.run(surveyId, 3, 'yes_no', 'Would you recommend the Dream Series to a neighbor or coworker?', '[]', '', '', 1).lastInsertRowid),
     Number(insQ.run(surveyId, 4, 'long_text', 'What is one thing that would make the program better for you?', '[]', '', '', 0).lastInsertRowid),
   ];
@@ -1921,7 +1921,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     'More time in sessions — fifteen minutes goes fast.',
     'I would love to meet other dreamers once in a while.',
     'Honestly it is working. Keep the sessions short and focused.',
-    'Ideas for small actions when I feel stuck.',
+    'Ideas for small next steps when I feel stuck.',
     'Evening session times for those of us on early shifts.',
   ];
   const dreamers = db.prepare(`SELECT u.id FROM users u JOIN dreamers d ON d.user_id = u.id WHERE u.is_demo = 1 ORDER BY u.id`).all() as { id: number }[];
@@ -1934,7 +1934,7 @@ function seedOrgsAndSurvey(db: DB, directorId: number): void {
     if (!answered) return;
     insA.run(surveyId, qs[0], u.id, JSON.stringify(6 + Math.floor(r() * 5)));
     insA.run(surveyId, qs[1], u.id, JSON.stringify(pick(['Every two weeks', 'Monthly', 'Monthly', 'Monthly', 'Every other month'], r)));
-    const used = ['Check-ins', 'Journal', 'Actions', 'Dream progress'].filter(() => r() < 0.5);
+    const used = ['Check-ins', 'Journal', 'Intention items', 'Dream progress'].filter(() => r() < 0.5);
     insA.run(surveyId, qs[2], u.id, JSON.stringify(used.length ? used : ['None yet']));
     insA.run(surveyId, qs[3], u.id, JSON.stringify(r() < 0.9));
     if (r() < 0.75) insA.run(surveyId, qs[4], u.id, JSON.stringify(wishes[i % wishes.length]));

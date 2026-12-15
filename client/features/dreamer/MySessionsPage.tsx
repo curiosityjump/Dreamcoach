@@ -1,23 +1,22 @@
 /**
  * My coaching sessions — the dreamer's read-only view of every one-on-one:
  * the spreadsheet-like grid (months side by side), a list newest first, and a
- * detail view per session with its focus, the intentions named and updated in it (notes
- * written before intentions stay readable), the ratings and dream progress recorded, and the
- * actions chosen (which the dreamer can complete right there).
+ * detail view per session with the intention items named and updated in it (a focus line or notes
+ * written before intention items stay readable) and the ratings and dream progress recorded. The
+ * items themselves are marked and updated on the Intention items page (#181).
  */
 import { MyGroupsCard } from '@/features/groups/GroupsPages';
 import { useMemo, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { useActions, useDreams, useGrid, useOverview, useSession, useSessions } from '@/api/hooks';
+import { useDreams, useGrid, useOverview, useSession, useSessions } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { Avatar, Bar, Card, CardHead, CareKey, Chip, Delta, EmptyState, LoadingPage, PageHeader, Skeleton } from '@/components/ui';
 import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
 import { IconArrowLeft, IconArrowRight, IconChevronLeft, IconChevronRight, IconCircleGroup, IconInfo, IconLock, IconMessage } from '@/components/icons';
-import { ActionList } from '@/features/shared/ActionItems';
 import { SessionGridView } from '@/features/coach/SessionGridView';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
 import { timelineLabel } from '@shared/dreams';
-import type { ActionItem, CoachingSession, Dream } from '@shared/types';
+import type { CoachingSession, Dream } from '@shared/types';
 import { firstName, fmtDateLong, plural } from '@/lib/format';
 import { fmtSignedScore, roundScore } from '@shared/score';
 import { textShade } from '@/lib/color';
@@ -87,7 +86,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
         eyebrow="Coaching"
         title="My coaching sessions"
         lead={sessions.length
-          ? `Your one-on-one conversations with ${withWhom}: the focus and intentions from each one, what you rated together, and the actions you chose.`
+          ? `Your one-on-one conversations with ${withWhom}: the intention items named and updated in each one, and what you rated together.`
           : `Your conversations with ${who} will live here.`}
       />
 
@@ -98,7 +97,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
             title="No sessions yet"
             action={<Link to="/home" className="btn btn-secondary" data-testid="sessions-empty-home">Back home</Link>}
           >
-            After your first conversation with {who}, you'll find it here — the ratings and progress you record together, the intentions you name for each dream, and the actions you choose.
+            After your first conversation with {who}, you'll find it here — the ratings and progress you record together, and the intention items you name for each dream, with their updates.
           </EmptyState>
           <span className="sr-only" data-testid="sessions-empty" />
         </Card>
@@ -179,8 +178,8 @@ function SessionRow({ session: s, dreams }: { session: CoachingSession; dreams: 
       {s.focus && <div className="dh-srow-focus"><span className="dh-eyebrow">Focus</span><span>{s.focus}</span></div>}
       {line ? <p className="dh-srow-notes">{line}</p> : (s.actionsCreated > 0 || s.updatesAdded > 0) && <p className="dh-srow-notes">{journeyLine(s)}</p>}
       <div className="dh-srow-foot">
-        {s.actionsCreated ? `${plural(s.actionsCreated, 'action')} chosen` : 'No actions chosen'}
-        {s.actionsCompleted > 0 && ` · ${s.actionsCompleted} completed since`}
+        {s.actionsCreated ? `${plural(s.actionsCreated, 'intention item')} named` : 'No intention items named'}
+        {s.actionsCompleted > 0 && ` · ${s.actionsCompleted} done since`}
       </div>
     </Link>
   );
@@ -203,7 +202,6 @@ function ValuePill({ category, value, delta, isPrivate }: { category: RatingCate
 function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; sessions: CoachingSession[]; dreams: DreamRef[]; programName: string }) {
   const listed = Number.isNaN(sid) ? undefined : sessions.find((s) => s.id === sid);
   const live = useSession('me', listed ? sid : null, listed?.status === 'in_progress' ? { refetchInterval: 8000 } : undefined);
-  const actions = useActions('me', 'all');
   const intentions = useIntentions('me', listed?.status === 'in_progress' ? { refetchInterval: 8000 } : undefined);
   const session = live.data ?? listed;
 
@@ -226,8 +224,6 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
   }
 
   const open = session.status === 'in_progress';
-  // In the order they were chosen during the session, as the coach's workspace lists them.
-  const sessionActions: ActionItem[] = (actions.data ?? []).filter((a) => a.sessionId === session.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const wheelNow = Object.fromEntries(CARE_CATEGORIES.map((c) => [c, session.ratings[c] ?? null])) as WheelValues;
   const wheelPrev = previous ? (Object.fromEntries(CARE_CATEGORIES.map((c) => [c, previous.ratings[c] ?? null])) as WheelValues) : null;
   const anyRating = RATING_CATEGORIES.some((c) => session.ratings[c] != null);
@@ -262,7 +258,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
       <div className="dh-detail">
         <div className="dh-col">
           <Card data-testid="session-notes-card">
-            <CardHead title="Focus and intentions" sub={<span className="row"><Avatar initials={session.coach.initials} size="sm" tone="gold" /><span>With your coach, {session.coach.name}</span></span>} />
+            <CardHead title="Intention items and updates" sub={<span className="row"><Avatar initials={session.coach.initials} size="sm" tone="gold" /><span>With your coach, {session.coach.name}</span></span>} />
             {session.focus && (
               <div className="dh-focus" data-testid="session-focus">
                 <span className="dh-eyebrow">Focus for the coming period</span>
@@ -271,33 +267,12 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
             )}
             <SessionJourney dreamerRef="me" intentions={intentions.data ?? []} sessionId={session.id} dreams={dreams}
               empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : open ? 'Nothing written down yet.' : 'No intention items were named or updated in this session.'}</p>} />
+            <Link to="/intentions" className="dh-more" data-testid="session-all-intentions">Mark or update them in your intention items <IconArrowRight /></Link>
             {session.notes.trim() && (
               <div className="dh-focus" data-testid="session-notes">
                 <span className="dh-eyebrow">Notes from before</span>
                 <div className="dh-notes">{session.notes}</div>
               </div>
-            )}
-          </Card>
-
-          <Card data-testid="session-actions">
-            <CardHead title="Actions chosen in this session" sub={sessionActions.length ? 'Complete or adjust them here — they are yours.' : undefined} />
-            {actions.isLoading ? (
-              <div className="stack" aria-busy><Skeleton h={22} /><Skeleton h={22} w="70%" /></div>
-            ) : actions.error ? (
-              <div className="callout callout-muted" role="alert"><IconInfo /><span>{errorMessage(actions.error)}</span></div>
-            ) : (
-              <ActionList
-                dreamerRef="me"
-                actions={sessionActions}
-                dreams={dreams}
-                mode="dreamer"
-                sessionId={session.id}
-                filter="all"
-                compact
-                showAdd={false}
-                emptyTitle={open ? 'No actions chosen yet' : 'No actions were chosen in this session'}
-                emptyBody={open ? `Actions you and ${firstName(session.coach.name)} choose today will appear here as they’re added.` : 'Not every conversation needs a to-do. Anything you add later lives under Actions.'}
-              />
             )}
           </Card>
         </div>

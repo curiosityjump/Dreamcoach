@@ -114,7 +114,7 @@ test('exports: chosen columns, filters, and never a private entry', async () => 
   assert.ok(!(await csv(admin, '/admin/data/exports/people.csv')).text.includes('dreamcoach.demo'));
 });
 
-test('imports: preview saves nothing; people, session history, actions and tasks import with per-row results', async () => {
+test('imports: preview saves nothing; people, session history, intention items and tasks import with per-row results', async () => {
   const rows = [
     { name: 'Ana Ruiz', email: 'ana@example.org', org: 'Maple Row', views: 'dreamer', coach_email: 'maya@dreamcoach.demo' },
     { name: 'Ben Cole', email: 'ben@example.org', org: 'Maple Row', views: 'coach; dreamer', password: 'ben-password-1' },

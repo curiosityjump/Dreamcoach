@@ -411,6 +411,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .mobile-nav > :is(a, button) svg { width: 22px; height: 22px; flex: none; }
 .mobile-nav > .active { color: var(--accent); font-weight: 700; background: var(--accent-soft); }
 .mobile-nav-icon { position: relative; display: inline-flex; }
+/* A longer word ("Intentions") sits a little tighter so it reads whole, bold or not. */
+.mobile-nav .mobile-nav-long { font-size: 0.6875rem; letter-spacing: -0.01em; }
 .nav-dot { position: absolute; top: -2px; right: -6px; width: 9px; height: 9px; border-radius: 50%; background: var(--warning); border: 2px solid var(--surface); }
 /* The More sheet: everything that is not in the bar, as full-width rows. */
 .more-list { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -598,6 +600,24 @@ button.int-when:hover { border-color: var(--accent); }
 .int-input-inline { min-height: 28px; padding: 2px 8px; }
 .int-flow > .int-input-inline { display: inline-block; width: min(26em, 100%); margin-right: 8px; }
 .int-empty { margin: 0; }
+.int-below { flex-basis: 100%; min-width: 0; padding-left: 30px; }
+.int-below .da-details { margin-top: 0; }
+.int-item.is-busy { opacity: 0.7; }
+.int-ctx { display: inline-flex; vertical-align: top; align-items: center; gap: 4px; margin-right: 8px; max-width: 100%; font-size: 0.75rem; }
+.int-ctx .chip { max-width: 100%; }
+.int-ctx .chip svg { width: 11px; height: 11px; }
+/* In a list (the dreamer's intention items, the staff tab) items are separated like other lists. */
+.da-rows > .int-item { padding: 10px 0; }
+.da-compact .da-rows > .int-item { padding: 7px 0; }
+.da-rows > .int-item .da-menu { margin: -3px 0 0; }
+@media (max-width: 560px) {
+  .int-below { padding-left: 0; }
+  /* On a phone the tools sit over the end of the first line and the words and updates flow under them, so the
+     updates get the whole width below instead of a narrow column beside the tools. */
+  .int-item.has-tools { position: relative; }
+  .int-item.has-tools > .int-tools { position: absolute; top: -6px; right: 0; }
+  .int-item.has-tools > .int-flow::before { content: ''; float: right; width: calc(var(--int-tools-n, 1) * 42px); height: 30px; }
+}
 .int-journey { display: flex; flex-direction: column; gap: 14px; }
 .int-journey-group { display: flex; flex-direction: column; gap: 6px; }
 .int-journey-head { font-size: 0.875rem; font-weight: 600; }

@@ -106,7 +106,7 @@ const DREAMER_DEFINITIONS: Definition[] = [
   { term: 'CARE', def: 'The average of the dreamer’s latest Contribution, Alignment, Relationships and Energy ratings, followed by the four ratings.' },
   { term: 'CARE change', def: 'The latest session’s CARE average minus the first session’s, counting only completed sessions that rated all four CARE areas. Shown once a dreamer has two such sessions.' },
   { term: 'Dreams', def: 'The average of the latest progress on the dreamer’s focus dreams (0–100%), and how many of all their shared dreams they are living.' },
-  { term: 'Active actions', def: 'Actions the dreamer is working on now.' },
+  { term: 'Active intention items', def: 'Intention items marked + (active) that the dreamer is working on now.' },
 ];
 
 /** Handed to the dreamer page so its "All dreamers" link returns to this list as it was filtered and sorted. */
@@ -262,7 +262,7 @@ function DreamersTable({ rows, sort, onSort, actions }: { rows: DirectorDreamerR
             <SortTh k="careAvg" sort={sort} onSort={onSort}>CARE</SortTh>
             <SortTh k="careChange" sort={sort} onSort={onSort} sub="first → latest session" className="num">Change</SortTh>
             <SortTh k="dreamAvg" sort={sort} onSort={onSort} sub="avg progress">Dreams</SortTh>
-            <Th className="num" sub="active">Actions</Th>
+            <Th className="num" sub="active">Intention items</Th>
             <th scope="col" className="dir-sticky-col"><span className="sr-only">More</span></th>
           </tr>
         </thead>
@@ -336,7 +336,7 @@ function DreamersCards({ rows, actions }: { rows: DirectorDreamerRow[]; actions:
               <div><dt>CARE</dt><dd><CareCell careAverage={r.careAverage} latest={r.snapshot.latest} /></dd></div>
               <div><dt>CARE change</dt><dd><CareChangeValue change={r.careChange} /></dd></div>
               <div><dt>Dreams</dt><dd><DreamsCell dreamAverage={r.dreamAverage} achieved={achievedCount(r.snapshot)} /></dd></div>
-              <div><dt>Active actions</dt><dd className="tnum">{r.snapshot.activeActions}</dd></div>
+              <div><dt>Active intention items</dt><dd className="tnum">{r.snapshot.activeActions}</dd></div>
             </dl>
           </MoreFacts>
         </Card>

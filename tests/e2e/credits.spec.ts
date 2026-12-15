@@ -14,7 +14,7 @@ const PASSWORD = 'dream2026';
 const RETURN_NOTE = `Could you say a little more about the dinner plan? Then send it again. ${Date.now()}`;
 const DROP_NOTE = `Moved to a job across town. ${Date.now()}`;
 const ALARM = /overdue|past due|urgent/i;
-const DREAMER_PAGES = ['/home', '/dreams', '/actions', '/care', '/journal', '/credits', '/program', '/sessions', '/groups', '/surveys'];
+const DREAMER_PAGES = ['/home', '/dreams', '/intentions', '/care', '/journal', '/credits', '/program', '/sessions', '/groups', '/surveys'];
 
 test.describe.configure({ mode: 'serial' });
 

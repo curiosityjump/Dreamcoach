@@ -240,7 +240,7 @@ function Journal() {
             groupByDay
             sessionValues={filters.category != null || filters.dreamId != null || filters.privateOnly ? { category: filters.category, dreamId: filters.dreamId, privateOnly: filters.privateOnly } : undefined}
             emptyTitle={filtering ? 'Nothing matches' : 'Nothing here yet'}
-            emptyBody={filtering ? 'Try a different word, or clear the filters to see everything again.' : 'Your ratings, progress updates, reflections, actions and sessions will appear here as they happen.'}
+            emptyBody={filtering ? 'Try a different word, or clear the filters to see everything again.' : 'Your ratings, progress updates, reflections, intention items and sessions will appear here as they happen.'}
           />
         </Card>
       )}

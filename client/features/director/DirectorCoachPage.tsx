@@ -85,7 +85,7 @@ function CoachedDreamersTable({ rows }: { rows: DreamerEntry[] }) {
             <th scope="col">Last self activity</th>
             <th scope="col">CARE</th>
             <th scope="col">Dreams</th>
-            <th scope="col" className="num">Active actions</th>
+            <th scope="col" className="num">Active intention items</th>
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -150,7 +150,7 @@ function CoachedDreamersCards({ rows }: { rows: DreamerEntry[] }) {
               <div><dt>Last self activity</dt><dd><LastSelfCell snapshot={e.snapshot} /></dd></div>
               <div><dt>CARE</dt><dd><CareCell careAverage={e.careAverage} latest={e.snapshot.latest} /></dd></div>
               <div><dt>Dreams</dt><dd><DreamsCell dreamAverage={e.dreamAverage} achieved={achievedCount(e.snapshot)} /></dd></div>
-              <div><dt>Active actions</dt><dd className="tnum">{e.snapshot.activeActions}</dd></div>
+              <div><dt>Active intention items</dt><dd className="tnum">{e.snapshot.activeActions}</dd></div>
             </dl>
           </MoreFacts>
         </Card>

@@ -1,6 +1,6 @@
 /**
  * Dreamer home — the personal dashboard. A calm greeting, the focus dreams with
- * progress, the latest CARE snapshot, active actions, the last coaching session
+ * progress, the latest CARE snapshot, active intention items, the last coaching session
  * and recent activity. Everything here is the dreamer's own data (`'me'`).
  */
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -58,7 +58,7 @@ function contextLine(snapshot: Snapshot, coachName: string | null, sessions: Coa
   if (!last) {
     return coachName
       ? `Your first conversation with ${who} will start wherever you'd like to begin. Until then, this is your space.`
-      : 'This is your space for dreams, actions and reflections.';
+      : 'This is your space for dreams, intention items and reflections.';
   }
   const ran = ranBy(sessions, last.id);
   return `Session ${last.number}${ran ? ` with ${firstName(ran)}` : ''} was ${whenPhrase(last.occurredAt)}. Your next conversation will pick up where you left off.`;
@@ -241,7 +241,7 @@ function DreamRow({ dream, base }: { dream: Dream; base: Baseline }) {
           <span>Updated {fmtDate(dream.progressAt)}</span>
         )}
         <span className="dh-dot" aria-hidden />
-        <span>{dream.activeActions ? plural(dream.activeActions, 'active action') : 'No active actions'}</span>
+        <span>{dream.activeActions ? plural(dream.activeActions, 'active intention item') : 'No active intention items'}</span>
       </div>
     </div>
   );
@@ -342,8 +342,8 @@ function ActionsCard({ dreams }: { dreams: Dream[] }) {
   return (
     <Card data-testid="home-actions">
       <CardHead
-        title="Actions"
-        sub={active.length ? plural(active.length, 'active action') : 'Small steps toward your dreams'}
+        title="Intention items"
+        sub={active.length ? plural(active.length, 'active intention item') : 'What you mean to do toward your dreams'}
         actions={
           <>
             {!isEmpty && (
@@ -351,7 +351,7 @@ function ActionsCard({ dreams }: { dreams: Dream[] }) {
                 <IconPlus /> {composing ? 'Close' : 'Add'}
               </Button>
             )}
-            <Link to="/actions" className="btn btn-ghost btn-sm" data-testid="home-actions-all">All actions</Link>
+            <Link to="/intentions" className="btn btn-ghost btn-sm" data-testid="home-actions-all">All intention items</Link>
           </>
         }
       />
@@ -359,7 +359,7 @@ function ActionsCard({ dreams }: { dreams: Dream[] }) {
       {failed && <div className="callout callout-muted" role="alert"><IconInfo /><span>{errorMessage(actions.error)}</span></div>}
       {!failed && isEmpty && (
         <EmptyState icon={<IconList />} title="Nothing on your list right now">
-          Add a small step toward one of your dreams — or something you and your coach talked about.
+          Add something you mean to do toward one of your dreams — or something you and your coach talked about.
         </EmptyState>
       )}
       {open && (
@@ -384,8 +384,8 @@ function ActionsCard({ dreams }: { dreams: Dream[] }) {
         <>
           <ActionList dreamerRef="me" actions={shown} dreams={dreams} mode="dreamer" filter="active" compact showAdd={false} />
           {active.length > HOME_ACTION_LIMIT && (
-            <Link to="/actions" className="dh-more" data-testid="home-actions-more">
-              {plural(active.length - HOME_ACTION_LIMIT, 'more active action')} <IconArrowRight />
+            <Link to="/intentions" className="dh-more" data-testid="home-actions-more">
+              {plural(active.length - HOME_ACTION_LIMIT, 'more active intention item')} <IconArrowRight />
             </Link>
           )}
         </>
@@ -456,7 +456,7 @@ function CoachingCard({ snapshot, coachName }: { snapshot: Snapshot; coachName: 
         </Link>
       ) : !snapshot.openSession ? (
         <EmptyState icon={<IconMessage />} title="No sessions yet">
-          Your conversations with {who} will appear here — the ratings and progress you record together, your intentions, and the actions you choose.
+          Your conversations with {who} will appear here — the ratings and progress you record together, and your intention items with their updates.
         </EmptyState>
       ) : null}
       {snapshot.sessionsCompleted > 0 && (

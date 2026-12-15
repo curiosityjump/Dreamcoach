@@ -54,7 +54,7 @@ export function DreamCard({ dream, actions, focusCount, sessions = [], refreshin
             <Bar value={dream.progress} color={DREAM_COLOR} large label={`${dream.title} progress`} />
             <div className="dd-meta muted small">
               <span>Updated {relativeTime(dream.lastActivityAt)}</span>
-              <span>{dream.activeActions === 0 ? 'No active actions' : plural(dream.activeActions, 'active action')}</span>
+              <span>{dream.activeActions === 0 ? 'No active intention items' : plural(dream.activeActions, 'active intention item')}</span>
             </div>
           </div>
         )}

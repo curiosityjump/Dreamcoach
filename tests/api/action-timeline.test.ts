@@ -21,7 +21,7 @@ async function people() {
   return { dreamer, coach, dreamerId: auth.dreamerId as number };
 }
 
-test('a timeline is optional, round-trips on create and edit, and reaches every action payload', async () => {
+test('a timeline is optional, round-trips on create and edit, and reaches every intention item payload', async () => {
   const { dreamer, coach, dreamerId } = await people();
   // Without one: null, as before.
   const plain = await dreamer.post('/dreamers/me/actions', { title: 'No timeline' });
@@ -94,7 +94,7 @@ test('a timeline that cannot be right is refused with a plain reason, and nothin
   assert.deepEqual(mine.find((x) => x.id === a.id).timeline, { kind: 'date', date: '2026-12-21', time: '07:30' }, 'a refused edit changes nothing');
 });
 
-test('privacy is unchanged: a private action with a timeline never reaches staff', async () => {
+test('privacy is unchanged: a private intention item with a timeline never reaches staff', async () => {
   const { dreamer, coach, dreamerId } = await people();
   await dreamer.post('/auth/privacy/unlock', { password: 'dream2026' });
   const secret = await dreamer.post('/dreamers/me/actions', { title: 'Private plan', isPrivate: true, timeline: { kind: 'today', date: '2026-12-14' } });
@@ -105,7 +105,7 @@ test('privacy is unchanged: a private action with a timeline never reaches staff
   assert.equal((await coach.patch(`/dreamers/${dreamerId}/actions/${secret.body.id}`, { timeline: null })).status, 404);
 });
 
-test('the demo has open actions planned for today, this weekend and a day with a time, and some that were planned before', () => {
+test('the demo has active intention items planned for today, this weekend and a day with a time, and some that were planned before', () => {
   const rows = s.db.prepare(`SELECT status, timeline_kind AS kind, timeline_date AS date, timeline_time AS time FROM actions WHERE timeline_kind IS NOT NULL`).all() as { status: string; kind: string; date: string; time: string | null }[];
   const open = rows.filter((r) => r.status === 'active');
   assert.ok(open.some((r) => r.kind === 'today'));
@@ -137,7 +137,7 @@ test('exports carry the planned day and time; imports take them as a picked date
   assert.deepEqual(mine.find((a) => a.title === 'Imported with a day only').timeline, { kind: 'date', date: '2027-01-09', time: null });
 });
 
-test('an older database gains the three timeline columns; every action keeps its values and has no timeline', () => {
+test('an older database gains the three timeline columns; every intention item keeps its values and has no timeline', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-action-tl-')), 'old.db');
   process.env.DC_SKIP_MIGRATION_BACKUP = '1';
   const old = new Database(file);

@@ -79,7 +79,7 @@ test('a coach runs a full session and the dreamer sees it; values upsert, not du
   assert.equal((await dreamer.post(`/dreamers/me/sessions`, {})).status, 403);
 });
 
-test('a session counts the actions chosen in it, and how many of those are now completed', async () => {
+test('a session counts the intention items named in it, and how many of those are now done', async () => {
   const coach = new Client(s.base);
   await coach.login('priya@dreamcoach.demo');
   const entry = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => !c.snapshot.openSession);

@@ -48,7 +48,7 @@ const TEMPLATES: { name: string; blurb: string; title: string; description: stri
     questions: () => [
       q('scale', 'How valuable have your one-on-one sessions been?', { lowLabel: 'Not valuable', highLabel: 'Extremely valuable' }),
       q('single_choice', 'I feel supported in pursuing my dreams.', { options: PRESETS.Agreement! }),
-      q('multi_choice', 'Which parts of the app do you use between sessions?', { options: ['Check-ins', 'Journal', 'Actions', 'Dream progress', 'None yet'], required: false }),
+      q('multi_choice', 'Which parts of the app do you use between sessions?', { options: ['Check-ins', 'Journal', 'Intention items', 'Dream progress', 'None yet'], required: false }),
       q('yes_no', 'Would you recommend the program to someone you know?'),
       q('long_text', 'What is one thing that would make the program better for you?'),
     ] },

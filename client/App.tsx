@@ -89,7 +89,9 @@ const router = createBrowserRouter([
           { path: '/home', element: <HomePage /> },
           { path: '/dreams', element: <DreamsPage /> },
           { path: '/dreams/:dreamId', element: <DreamDetailPage /> },
-          { path: '/actions', element: <ActionsPage /> },
+          { path: '/intentions', element: <ActionsPage /> },
+          // Called Actions before intention items (#179): old links and bookmarks still arrive.
+          { path: '/actions', element: <Navigate to="/intentions" replace /> },
           { path: '/care', element: <CarePage /> },
           { path: '/care/:category', element: <CategoryHistoryPage /> },
           { path: '/journal', element: <JournalPage /> },

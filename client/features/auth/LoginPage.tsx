@@ -55,7 +55,7 @@ export function LoginPage({ demo = false }: { demo?: boolean }) {
   };
 
   const groups: { role: User['role']; title: string; blurb: string }[] = [
-    { role: 'dreamer', title: 'Dreamers', blurb: 'A personal space for dreams, actions, reflections, and progress.' },
+    { role: 'dreamer', title: 'Dreamers', blurb: 'A personal space for dreams, intention items, reflections, and progress.' },
     { role: 'coach', title: 'Dream Coaches', blurb: 'Your dreamers at a glance and a live one-on-one workspace.' },
     { role: 'director', title: 'Director', blurb: 'The whole Dream Team: coaches, dreamers, surveys and outcomes. This account also has the Admin view, for orgs, people and data.' },
   ];

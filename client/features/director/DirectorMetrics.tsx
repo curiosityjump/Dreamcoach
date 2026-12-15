@@ -135,7 +135,7 @@ const DEFINITIONS: Definition[] = [
   { term: 'CARE change', def: 'For each dreamer with two or more completed sessions that rated all four CARE areas: the latest session’s CARE average minus the first session’s. Shown as the average, with the number of dreamers counted beside it.' },
   { term: 'Average commitment / satisfaction', def: 'Mean of each dreamer’s most recent Commitment and Satisfaction ratings (0–10).' },
   { term: 'Average dream progress', def: 'Mean of the latest recorded progress of each dreamer’s focus dreams (0–100%), from sessions and self check-ins. Dreams not in focus are left out. Dreams achieved counts shared dreams whose progress reached 100%, in or out of focus.' },
-  { term: 'Follow-through', def: 'Among actions created more than 30 days ago, the share completed (“73% of 157” means 157 such actions). Actions that were set aside are reconsidered priorities, not failures — they simply are not counted as completed.' },
+  { term: 'Follow-through', def: 'Among intention items named more than 30 days ago, the share marked done (“73% of 157” means 157 such items). Items marked inactive (−) are reconsidered priorities, not failures — they simply are not counted as done.' },
   { term: 'Month trends', def: 'Entries are counted in the month they were recorded. The CARE and dream-progress lines average the coaching-session entries recorded that month, whoever had a session, so self check-ins never move them. A dashed line marks a month when dreamers joined: their starting values can lower that month’s average although nobody went backwards. The tiles and the wheel use every dreamer’s latest value from any source, self check-ins included, so they can differ a little from the last point of a line.' },
 ];
 

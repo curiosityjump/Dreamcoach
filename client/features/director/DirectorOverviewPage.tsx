@@ -115,7 +115,7 @@ function CoachesTable({ coaches }: { coaches: CoachSummary[] }) {
             <Th className="num" sub="first → latest session">CARE change</Th>
             <Th className="num" sub="latest, 0–10">Commitment&nbsp;/<br />satisfaction</Th>
             <Th className="num" sub="avg progress">Dreams</Th>
-            <Th className="num" sub="actions older than 30 days">Follow-through</Th>
+            <Th className="num" sub="intention items older than 30 days">Follow-through</Th>
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -272,7 +272,7 @@ export function DirectorOverviewPage() {
           <TrendCard title="Dream progress by month" definition={DREAMS_DEF} rows={rows} testId="director-chart-dreams">
             <DreamProgressChart rows={rows} />
           </TrendCard>
-          <TrendCard title="Actions created vs completed" definition="Actions created and completed each month." rows={rows} testId="director-chart-actions">
+          <TrendCard title="Intention items named vs done" definition="Intention items named and marked done each month." rows={rows} testId="director-chart-actions">
             <ActionsChart rows={rows} />
           </TrendCard>
         </div>

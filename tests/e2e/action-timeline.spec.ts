@@ -29,7 +29,7 @@ async function api<T = any>(ctx: BrowserContext, method: 'get' | 'post' | 'patch
 /** The planned days of the rows in a list, in the order shown ('' for a row without a timeline). */
 /** Each row's planned day ('' for none), with "~" in front when that day has gone by (the row reads "Was planned for …"). */
 async function shownDays(page: Page, scope = page.getByTestId('action-list')) {
-  return scope.getByTestId('action-item').evaluateAll((rows) =>
+  return scope.getByTestId('intention').evaluateAll((rows) =>
     rows.map((r) => {
       const el = r.querySelector('[data-testid="action-timeline"]') as HTMLElement | null;
       return el ? `${el.classList.contains('is-passed') ? '~' : ''}${el.dataset.date}` : '';
@@ -116,7 +116,7 @@ test('in a session, an item’s timeline chip: This weekend works out the coming
   await ctx.close();
 });
 
-test('the dreamer sorts every action by timeline, and the coach can too', async ({ browser }) => {
+test('the dreamer sorts every intention item by timeline, and the coach can too', async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await login(page, 'lena@dreamcoach.demo');
@@ -125,13 +125,13 @@ test('the dreamer sorts every action by timeline, and the coach can too', async 
   await api(ctx, 'post', '/dreamers/me/actions', { title: 'TL last Wednesday', timeline: { kind: 'today', date: '2026-12-09', time: null } });
   await api(ctx, 'post', '/dreamers/me/actions', { title: 'TL whenever' });
 
-  await page.goto('/actions');
+  await page.goto('/intentions');
   const list = page.getByTestId('actions-list-card');
   // Latest first by default: the newest is on top.
-  await expect(list.getByTestId('action-title').first()).toHaveText('TL whenever');
+  await expect(list.getByTestId('intention-title').first()).toHaveText('TL whenever');
   await page.getByTestId('action-order-timeline').click();
   await expect(page.getByTestId('action-list')).toHaveAttribute('data-order', 'timeline');
-  const titles = await list.getByTestId('action-title').allTextContents();
+  const titles = await list.getByTestId('intention-title').allTextContents();
   const at = (t: string) => titles.indexOf(t);
   expect(at('TL Thursday morning')).toBeLessThan(at('TL later in January'));
   expect(at('TL later in January')).toBeLessThan(at('TL whenever'));
@@ -139,7 +139,7 @@ test('the dreamer sorts every action by timeline, and the coach can too', async 
   // Thursday at 7:30 comes before the walk planned for that Thursday at 6:30 PM.
   expect(at('TL Thursday morning')).toBeLessThan(at('Call the running club'));
   // A day that has gone by reads calmly.
-  await expect(list.getByTestId('action-item').filter({ hasText: 'TL last Wednesday' }).getByTestId('action-timeline')).toHaveText('Was planned for Wed, Dec 9');
+  await expect(list.getByTestId('intention').filter({ hasText: 'TL last Wednesday' }).getByTestId('action-timeline')).toHaveText('Was planned for Wed, Dec 9');
   // What is coming up leads; a day gone by follows it, before the actions with no timeline.
   expect(at('TL Thursday morning')).toBeLessThan(at('TL last Wednesday'));
   expect(at('TL later in January')).toBeLessThan(at('TL last Wednesday'));
@@ -148,7 +148,7 @@ test('the dreamer sorts every action by timeline, and the coach can too', async 
 
   // "Today" chosen on an earlier day is not today any more: in the edit form the chip isn't pressed, and one press
   // moves the action to today rather than clearing it.
-  const stale = list.getByTestId('action-item').filter({ hasText: 'TL last Wednesday' });
+  const stale = list.getByTestId('intention').filter({ hasText: 'TL last Wednesday' });
   await stale.getByTestId('action-menu').click();
   await page.getByTestId('action-edit').click();
   const staleForm = list.getByTestId('action-edit-form');
@@ -162,16 +162,16 @@ test('the dreamer sorts every action by timeline, and the coach can too', async 
   await page.reload();
   await expect(page.getByTestId('action-list')).toHaveAttribute('data-order', 'timeline');
   await page.getByTestId('action-order-latest').click();
-  await expect(list.getByTestId('action-title').first()).toHaveText('TL whenever');
+  await expect(list.getByTestId('intention-title').first()).toHaveText('TL whenever');
   await ctx.close();
 
   const coachCtx = await browser.newContext();
   const coach = await coachCtx.newPage();
   await login(coach, 'maya@dreamcoach.demo');
-  await coach.goto(`/dreamers/${lenaId}/actions`);
+  await coach.goto(`/dreamers/${lenaId}/intentions`);
   await coach.getByTestId('action-order-timeline').click();
   await expect(coach.getByTestId('action-list')).toHaveAttribute('data-order', 'timeline');
-  const staffTitles = await coach.getByTestId('action-list').getByTestId('action-title').allTextContents();
+  const staffTitles = await coach.getByTestId('action-list').getByTestId('intention-title').allTextContents();
   expect(staffTitles.indexOf('TL Thursday morning')).toBeLessThan(staffTitles.indexOf('TL whenever'));
   expectTimelineOrder(await shownDays(coach));
   await coachCtx.close();

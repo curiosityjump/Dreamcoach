@@ -16,7 +16,6 @@ import { SourceLegend, TrendChart, type TrendPoint } from '@/components/charts';
 import { useToast } from '@/components/toast';
 import { fmtDate, fmtDateTime, firstName, plural, relativeTime } from '@/lib/format';
 import { usePageTitle } from '@/lib/page';
-import { ActionComposer, ActionList } from '@/features/shared/ActionItems';
 import { JournalEntryCard } from '@/features/shared/Timeline';
 import { UnlockDialog, askShowPrivate } from '@/features/shared/PrivacyControl';
 import { DreamChips, ONLY_ME_DREAM_LINE } from '@/features/dreams/DreamChips';
@@ -27,14 +26,17 @@ import { DREAM_COLOR, privacyToast } from './DreamsProgressDialog';
 import { SessionDelta, dreamBaseline } from './HomePage';
 import { useIntentions } from '@/api/intentionHooks';
 import { IntentionList, intentionsFor } from '@/features/shared/Intentions';
-import { CoveredDraft, KeepDrafts, useCloseAfterAdd, useKeptDraft, useLastKnown, useLoadedOnce } from './drafts';
+import { CoveredDraft, KeepDrafts, useKeptDraft, useLastKnown, useLoadedOnce } from './drafts';
 
 const NO_ENTRIES: ProgressEntry[] = [];
 const NO_ACTIONS: ActionItem[] = [];
 const NO_REFLECTIONS: JournalEntry[] = [];
 const NO_DREAMS: Dream[] = [];
 
-/** The intentions on this dream and their updates (DECISIONS #177); the dreamer can add to the journey here too. */
+/**
+ * The intention items on this dream and their updates (DECISIONS #177, #179, #181), laid out as in a session: the
+ * dreamer adds here with Enter (and an update with Shift + Enter), the same keys as the session grid.
+ */
 function DreamJourney({ dreamId, title }: { dreamId: number; title: string }) {
   const intentions = useIntentions('me');
   if (intentions.isLoading) return <Skeleton h={22} />;
@@ -124,10 +126,7 @@ function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory 
   const actions = history?.actions ?? NO_ACTIONS;
   const reflections = history?.reflections ?? NO_REFLECTIONS;
   const dreamActions = useDreamActions('me', 'dreamer');
-  const [actionFilter, setActionFilter] = useState<'active' | 'completed' | 'all'>('active');
   const [streamFilter, setStreamFilter] = useState<StreamFilter>('all');
-  const [composing, setComposing] = useState(false);
-  const afterAdd = useCloseAfterAdd(() => setComposing(false));
   const sessions = useSessions('me');
   const openProgress = () => dreamActions.open({ kind: 'progress', dream });
 
@@ -138,7 +137,6 @@ function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory 
   const base = dreamBaseline(sessions.data ?? [], dream);
   const achieved = !!dream.achievedAt;
   const activeCount = actions.filter((a) => a.status === 'active').length;
-  const completedCount = actions.filter((a) => a.status === 'completed').length;
   const focusCount = dreams.filter((d) => d.isFocus).length;
   // Sessions whose cell holds a shared value: a value hidden from one of them can't be shared back.
   const sharedSessions = useMemo(() => new Set(entries.filter((e) => e.source === 'session' && !e.isPrivate).map((e) => e.sessionId)), [entries]);
@@ -212,7 +210,7 @@ function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory 
               ) : (
                 <span>Record your first update to start this dream’s story.</span>
               )}
-              <span>{activeCount === 0 ? 'No active actions' : plural(activeCount, 'active action')}</span>
+              <span>{activeCount === 0 ? 'No active intention items' : plural(activeCount, 'active intention item')}</span>
             </div>
             {achieved && <p className="dd-achieved-note">Living it since {fmtDate(dream.achievedAt!, { month: 'long', day: 'numeric', year: 'numeric' })}. You made this one real. It stays here as a reminder of what you can do.</p>}
           </>
@@ -261,46 +259,8 @@ function DreamDetail({ history, dream: known, dreams }: { history: DreamHistory 
 
         <div className="stack dd-col">
           <Card data-testid="dream-journey">
-            <CardHead title="The journey" sub="Intentions you and your coach named for this dream, with what happened. + is one you’ll check in on next time; − is kept for the record." />
+            <CardHead title="Intention items" sub="What you and your coach mean to do for this dream, with how it’s going: each update to the right, the most recent in bold. + is active, − inactive (kept for the record), ✓ done." />
             <DreamJourney dreamId={dream.id} title={dream.title} />
-          </Card>
-
-          <Card className="dd-actions-card" data-testid="dream-actions">
-            <CardHead
-              title="Actions for this dream"
-              sub={refreshing ? undefined : actions.length ? `${activeCount} active · ${completedCount} completed` : 'Small steps that move this dream'}
-              actions={
-                <Segmented
-                  value={actionFilter}
-                  onChange={setActionFilter}
-                  ariaLabel="Filter actions"
-                  options={[
-                    { value: 'active', label: 'Active' },
-                    { value: 'completed', label: 'Completed' },
-                    { value: 'all', label: 'All' },
-                  ]}
-                />
-              }
-            />
-            <div className="stack">
-              {composing ? (
-                // Added with the next one being typed, it stays open for that one.
-                <div className="dd-composer-wrap" onInput={afterAdd.typed} data-testid="dream-action-composer">
-                  <ActionComposer dreamerRef="me" dreams={dreams} mode="dreamer" defaultDreamId={dream.id} autoFocus onDone={(_, typing) => afterAdd.added(typing)} onCancel={() => { afterAdd.typed(); setComposing(false); }} />
-                </div>
-              ) : (
-                <Button variant="secondary" size="sm" onClick={() => setComposing(true)} data-testid="dream-add-action"><IconPlus /> Add an action for this dream</Button>
-              )}
-              {refreshing ? <ListSkeleton /> : <ActionList
-                dreamerRef="me"
-                actions={actions}
-                dreams={dreams}
-                mode="dreamer"
-                filter={actionFilter}
-                emptyTitle={actionFilter === 'active' ? 'No active actions' : actionFilter === 'completed' ? 'Nothing completed yet' : 'No actions yet'}
-                emptyBody={actionFilter === 'active' ? 'Add a small next step for this dream — something you could do this week.' : actionFilter === 'completed' ? 'Completed actions linked to this dream will gather here.' : 'Actions you link to this dream will show up here.'}
-              />}
-            </div>
           </Card>
         </div>
       </div>

@@ -125,7 +125,7 @@ function PersonDialog({ person, orgs, access, onClose }: { person: Person; orgs:
           </div>
           {!views.length && <div className="error" role="alert">Choose at least one view to save.</div>}
           {!access.isAdmin && <AdminOnly what="grant or remove the Director and Admin views" access={access} testid="person-views-admin-only" />}
-          <div className="hint">Dreamer: their own dreams, actions and journal. Coach: their dreamers and live sessions. Director: the program, with team metrics, every dreamer’s shared entries, surveys, groups and KPIs. Admin: the platform, with orgs, accounts and data, and nothing dreamers wrote.</div>
+          <div className="hint">Dreamer: their own dreams, intention items and journal. Coach: their dreamers and live sessions. Director: the program, with team metrics, every dreamer’s shared entries, surveys, groups and KPIs. Admin: the platform, with orgs, accounts and data, and nothing dreamers wrote.</div>
         </div>
         {landable.length > 1 && (
           <Field label="Lands in" htmlFor="person-landing" hint={`The view they see first when they sign in. They can switch from their account menu${views.includes('admin') ? ', which is also where the Admin view is' : ''}.`}>

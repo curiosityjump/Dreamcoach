@@ -109,9 +109,10 @@ series. Use `MultiTrendChart` when showing all four CARE lines together.
 ## Tone & design
 
 - Warm, calm, personal. Encouraging without being childish; no gamification, no
-  streak shaming, no overdue/red alarms. Archiving an action is a neutral act
-  ("Set aside"), never a failure. Use language like "What's on your mind?", "Set
-  aside", "Reopen", "Celebrate".
+  streak shaming, no overdue/red alarms. Marking an intention item inactive (−) is a
+  neutral act, never a failure. Say "intention item(s)" (or "intention(s)" in tight
+  spots), never "action" for these (#179, #181). Use language like "What's on your
+  mind?", "Make active again", "Celebrate".
 - Clear hierarchy: `PageHeader` with an eyebrow, then cards. Keep text concise.
 - Responsive: phones (≥360px) and laptops. Use the grid utilities; tables wrap in
   `.table-wrap`. Touch targets ≥ 44px.
@@ -119,7 +120,8 @@ series. Use `MultiTrendChart` when showing all four CARE lines together.
   `errorMessage(error)`.
 - Dates: `fmtDate`, `relativeTime`, `dayHeading` from `lib/format`.
 - Add `data-testid` attributes to key controls so E2E tests can target them
-  (e.g. `data-testid="add-action"`, `"action-item"`, `"checkin-save"`).
+  (e.g. `data-testid="add-action"`, `"intention"`, `"checkin-save"`; test ids may keep
+  the internal name "action", the words on screen may not).
 
 ## Distinguishing sources
 
@@ -133,11 +135,11 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
 
 **Dreamer** (`features/dreamer`, ref `'me'`)
 - `HomePage` — greeting, privacy status hint, the focus dreams with progress bars, latest
-  CARE snapshot (small wheel), active actions (quick complete), "Check in" and
+  CARE snapshot (small wheel), active intention items (the same rows as the list), "Check in" and
   "Write" CTAs, recent activity, next/last session.
 - `DreamsPage` + `DreamDetailPage` — the Dream Journal: an open list of dreams with sort / filter / group
   (remembered per device), add and edit in `features/dreams/DreamFormDialog`, and one dream's own journal
-  (notes, progress updates, milestones in one stream) with its actions. Shared pieces live in
+  (notes, progress updates, milestones in one stream) with its intention items. Shared pieces live in
   `client/features/dreams/` (`dreamList.ts` is the pure sort/filter/group logic; `DreamMenu.tsx` holds the
   More menu, `useDreamActions` and `<DreamDialogs>`, which a page renders once). The staff Dreams tab
   (`StaffDreamsTab`) reuses the same list and never mentions privacy. Labels and timeframe helpers come
@@ -148,9 +150,15 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   `<DreamButton dreamerRef dreamId>` from `features/dreams/DreamEditor` (or call `useDreamEditor()`); the
   `DreamEditorProvider` in `RootLayout` loads the dream and shows `DreamFormDialog`. The dream's own page
   (`/dreams/:id`, staff History `?dream=`) is linked from the editor and from "Open journal" in the More menu.
-- `ActionsPage` — Active / Completed / Set aside tabs; add, edit, complete, reopen,
-  archive/restore, privacy per action, link to dream or CARE category; filters; Sort: Latest / By timeline.
-- Action timelines (`features/shared/ActionTimeline.tsx`, `shared/actionTimeline.ts`): the composer and the edit form
+- `ActionsPage` (internal name) — **Intention items** at `/intentions` (`/actions` redirects; #181): Active + /
+  Done ✓ / Inactive − tabs, filters, Sort: Latest / By timeline, and *Add an intention item*. Its `ActionList`
+  (`features/shared/ActionItems.tsx`) draws every row with the session's `IntentionItem` (`features/shared/Intentions.tsx`):
+  mark, check for done, words, the dream or area, a timeline chip and the updates to the right, each whole on a
+  line, the newest bold ("→ update": Enter saves, Shift + Enter saves and opens another, Escape lets go), plus a ⋯
+  menu (edit words/details/dream/area/when, mark −/+/✓, privacy for the dreamer, remove for whoever wrote it). The
+  same list serves Home and the staff *Intention items* tab. Pass extra row parts through `IntentionItem`'s `extras`
+  (`context`, `below`, `menu`, `onSetStatus`) rather than building another row.
+- Timelines on intention items (`features/shared/ActionTimeline.tsx`, `shared/actionTimeline.ts`): the composer and the edit form
   show quiet chips *Today*, *This weekend* and *Date & time* (a date, then an optional time); pressing the chosen one
   again clears it. Today and This weekend are worked out in the browser's own day (`localDay`, `weekendDate`: the
   coming Saturday, or today on a Saturday or Sunday) and stored as `timeline: { kind, date, time }`. Rows show
@@ -158,8 +166,8 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   never late or overdue; a time reads "· 6:30 PM" in both). `ActionList`'s `order="timeline"` lists what is coming up
   first (soonest first, times within a day), then days gone by (the most recent first), undated last. A quick chip
   shows as chosen only while it still means the same day, so "Today" saved yesterday moves to today in one press;
-  `ActionOrderControl` + `useActionOrder()` (remembered on the device) offer it on the dreamer's Actions page and
-  the staff Actions tab.
+  `ActionOrderControl` + `useActionOrder()` (remembered on the device) offer it on the dreamer's Intention items page
+  and the staff Intention items tab.
 - `CarePage` — interactive Wheel of Life (click a quadrant → rate), latest values
   with deltas, Commitment & Satisfaction, trends (MultiTrendChart), links to each
   category history.
@@ -172,21 +180,25 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
 - `JournalPage` — timeline of reflections and notes grouped by day; write new
   entry (private toggle, optional dream/category tag); edit/delete own; filter.
 - `MySessionsPage` — list of coaching sessions with ratings/progress recorded,
-  the focus and what each session added to the journey (intentions named, updates
-  written; notes written before intentions are still shown as "Notes from before");
-  `/sessions/:sessionId` opens one.
-- `DreamDetailPage` also shows **The journey**: the intentions on that dream (+ active,
-  − inactive, dimmed) with their arrow-bullet updates; the dreamer can add an
-  intention or an update there too.
+  what each session added (intention items named, updates written, newest bold; an
+  old focus line and notes written before intention items are still shown);
+  `/sessions/:sessionId` opens one, with a link to the Intention items page to mark
+  or update them.
+- `DreamDetailPage` has one **Intention items** card laid out as in a session: the items
+  on that dream (+ active, − inactive, ✓ done) with their updates to the right, the
+  newest bold, and a *New intention* box (Enter adds, Shift + Enter adds and starts an
+  update).
 
 **Coach** (`features/coach`, numeric id)
 - `CoachDashboardPage` — stats row, “Your dreamers” cards/table (last session, last
-  self activity, CARE avg, dream avg, active actions, open session), start/continue
+  self activity, CARE avg, dream avg, active intention items, open session), start/continue
   session.
 - `StaffDreamerPage` — tabs: Overview (dreams, wheel vs previous, latest ratings,
-  actions, recent shared reflections), Sessions (grid like the spreadsheet + list),
-  Actions (with Sort: Latest / By timeline), History (per category/dream charts; a dream also shows **The journey**, its
-  intentions and updates, read-only), Journal (shared reflections).
+  intention item counts, recent shared reflections), Sessions (grid like the spreadsheet + list; a session's
+  detail shows the intention items named and updated in it), Intention items (`/dreamers/:id/intentions`, the old
+  `/actions` tab address still opens it; the same rows as the dreamer's list, with Sort: Latest / By timeline),
+  History (per category/dream charts; a dream also shows **The journey**, its intention items and updates,
+  read-only), Journal (shared reflections).
   Buttons: Start session / Continue session.
 - `SessionWorkspacePage` — the live one-on-one, at the page's full width (no sidebar, no separate review or
   "new items" cards; DECISIONS #179, #180): a spreadsheet-like grid (months as columns, current session editable)

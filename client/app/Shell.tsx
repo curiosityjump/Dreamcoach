@@ -29,7 +29,7 @@ function dreamerNav(pendingSurveys: number, credits: AuthCredits | null): NavIte
   return [
     { to: '/home', label: 'Home', icon: <IconHome /> },
     { to: '/dreams', label: 'Dream Journal', short: 'Dreams', icon: <IconStar /> },
-    { to: '/actions', label: 'Actions', icon: <IconList /> },
+    { to: '/intentions', label: 'Intention items', short: 'Intentions', icon: <IconList /> },
     { to: '/care', label: 'CARE', icon: <IconWheel /> },
     { to: '/journal', label: 'Reflections', short: 'Reflect', icon: <IconPen /> },
     // Before Sessions and Groups so the top bar never scrolls it out of sight at laptop widths. Only while Dream Credits are on for them (the server sets auth.credits for nobody else).
@@ -150,7 +150,7 @@ function MobileNav({ items, path }: { items: NavItem[]; path: string }) {
   return (
     <nav className="mobile-nav" aria-label="Main" data-testid="mobile-nav">
       {bar.map((n) => (
-        <Link key={n.to} to={n.to} className={n === here ? 'active' : ''} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined}>{n.icon}<span aria-hidden={n.short ? true : undefined}>{n.short ?? n.label}</span>{n.short && <span className="sr-only">{n.label}</span>}</Link>
+        <Link key={n.to} to={n.to} className={n === here ? 'active' : ''} aria-current={n === here ? (path === n.to ? 'page' : 'true') : undefined}>{n.icon}<span aria-hidden={n.short ? true : undefined} className={(n.short ?? n.label).length > 8 ? 'mobile-nav-long' : undefined}>{n.short ?? n.label}</span>{n.short && <span className="sr-only">{n.label}</span>}</Link>
       ))}
       {more.length > 0 && (
         <button type="button" className={inMore ? 'active' : ''} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} data-testid="nav-more">

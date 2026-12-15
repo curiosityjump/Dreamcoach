@@ -99,7 +99,7 @@ export function TimelineFeed({ items, dreamerRef, mode, dreams, groupByDay, limi
   if (sorted.length === 0) {
     return (
       <EmptyState icon={<IconClock />} title={emptyTitle ?? 'Nothing here yet'}>
-        {emptyBody ?? 'Ratings, progress updates, reflections, actions and sessions will appear here as they happen.'}
+        {emptyBody ?? 'Ratings, progress updates, reflections, intention items and sessions will appear here as they happen.'}
       </EmptyState>
     );
   }
@@ -223,7 +223,7 @@ function JournalRow({ entry, dreamerRef, mode, dreams, compact, showDate }: { en
   );
 }
 
-const ACTION_VERB = { created: 'Added', completed: 'Completed', archived: 'Set aside' } as const;
+const ACTION_VERB = { created: 'Named intention item', completed: 'Done:', archived: 'Marked inactive:' } as const;
 
 function ActionRow({ action: a, event, dreamerRef, mode, dreams, compact, showDate }: { action: ActionItem; event: 'created' | 'completed' | 'archived' } & RowCtx) {
   const isDreamer = mode === 'dreamer';
@@ -236,7 +236,7 @@ function ActionRow({ action: a, event, dreamerRef, mode, dreams, compact, showDa
         <span className="dj-tl-text">{ACTION_VERB[event]} <b>{a.title}</b></span>
         {dream && <DreamChip dream={dream} dreamerRef={dreamerRef} />}
         {a.category && <CategoryChip category={a.category} />}
-        {a.sessionId != null && <Chip className="chip-session" title="Chosen together in a coaching session">Coaching session</Chip>}
+        {a.sessionId != null && <Chip className="chip-session" title="Named together in a coaching session">Coaching session</Chip>}
         {isDreamer && a.isPrivate && <PrivateChip compact={compact} />}
         <span className="dj-tl-end"><When at={event === 'completed' && a.completedAt ? a.completedAt : event === 'archived' && a.archivedAt ? a.archivedAt : a.createdAt} showDate={showDate} /></span>
       </div>

@@ -385,12 +385,12 @@ export function DreamProgressChart({ rows }: { rows: Row[] }) {
 export function ActionsChart({ rows }: { rows: Row[] }) {
   if (!rows.length) return <NoMonths />;
   if (!rows.some((r) => r.actionsCreated > 0 || r.actionsCompleted > 0)) {
-    return <EmptyState icon={<IconChart />} title="No actions yet">Bars appear as actions are created and completed.</EmptyState>;
+    return <EmptyState icon={<IconChart />} title="No intention items yet">Bars appear as intention items are named and marked done.</EmptyState>;
   }
   const last = rows[rows.length - 1]!;
   return (
     <>
-      <Legend items={[{ color: CREATED_COLOR, label: 'Actions created' }, { color: COMPLETED_COLOR, label: 'Actions completed' }]} />
+      <Legend items={[{ color: CREATED_COLOR, label: 'Intention items named' }, { color: COMPLETED_COLOR, label: 'Intention items done' }]} />
       <div className="dir-chart" role="group" aria-label={`Bar chart, ${rows[0]!.full} to ${last.full}. ${last.full}${last.current ? ' so far' : ''}: ${plural(last.actionsCreated, 'action')} created, ${last.actionsCompleted} completed.`} style={{ height: CHART_H }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -18 }} barGap={2} barCategoryGap="28%">
@@ -405,8 +405,8 @@ export function ActionsChart({ rows }: { rows: Row[] }) {
                 const r = payload[0]!.payload as Row;
                 return (
                   <TipBox title={tipTitle(r)}>
-                    <TipRow color={CREATED_COLOR} label="Actions created" value={r.actionsCreated} />
-                    <TipRow color={COMPLETED_COLOR} label="Actions completed" value={r.actionsCompleted} />
+                    <TipRow color={CREATED_COLOR} label="Intention items named" value={r.actionsCreated} />
+                    <TipRow color={COMPLETED_COLOR} label="Intention items done" value={r.actionsCompleted} />
                   </TipBox>
                 );
               }}
@@ -448,7 +448,7 @@ export function DirectorTrendGrid({ months, scope, sessionsBy, coachedCount, tes
       <TrendCard title="Dream progress by month" definition={DREAMS_DEF} rows={rows} testId={`${testPrefix}-chart-dreams`}>
         {noCoachedDreamers ?? <DreamProgressChart rows={rows} />}
       </TrendCard>
-      <TrendCard title="Actions created vs completed" definition="Actions created and completed each month." rows={rows} testId={`${testPrefix}-chart-actions`}>
+      <TrendCard title="Intention items named vs done" definition="Intention items named and marked done each month." rows={rows} testId={`${testPrefix}-chart-actions`}>
         {noCoachedDreamers ?? <ActionsChart rows={rows} />}
       </TrendCard>
     </div>

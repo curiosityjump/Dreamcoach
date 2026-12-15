@@ -1411,7 +1411,8 @@ date and time selector, all optional, with Today and This weekend worked out in 
 sort all action items by timeline".
 
 175. **Every action can carry an optional timeline; nothing about it is a deadline.** (Actions are intention items since
-     #179; the timeline and *By timeline* stay, and "set aside" reads "inactive".)
+     #179; the timeline and *By timeline* stay, and "set aside" reads "inactive". The list pages are at `/intentions`
+     and the staff *Intention items* tab, with the session's row, since #181.)
      - *What is stored.* Three nullable columns on `actions`: `timeline_kind` (`today`, `weekend` or `date`, with a
        CHECK), `timeline_date` (YYYY-MM-DD) and `timeline_time` (HH:MM, 24-hour). Every action payload carries
        `timeline: { kind, date, time } | null`. Old databases gain the columns with `ALTER TABLE … ADD COLUMN` at
@@ -1548,7 +1549,8 @@ notes section, everything that deserves a note would go into the intention items
      - *Superseded by #179:* intentions and actions are one thing, intention items, stored in `actions` with updates in
        `action_updates`; the `intentions` tables and `/intentions` routes are gone, and the session has no *Focus and
        new actions* card or session flow. Updates now run to the right of their item rather than as bullets under it
-       (#180).
+       (#180), on every page that lists them (#181); a dream's page has one *Intention items* card in place of *The
+       journey* and *Actions for this dream* (#181).
 
 ## After review of the coaching-session changes: the journey reaches staff, and the rough edges
 
@@ -1665,7 +1667,7 @@ so "the other stuff gets the whole width", and no "Session grid / Months side by
      - *Supersedes* the separate intention tables and API of #177, the review and "Focus and new actions" cards and
        the session flow of #177 and earlier, the *Set aside* wording and the actions-only *Sort* lists of #175 (the
        timeline itself and *By timeline* stay, now for intention items), and the *Intentions* export of #178.
-     - *The session view as built:* see #180.
+     - *The session view as built:* see #180; every other view and the remaining wording: see #181.
 
 ## The coaching session with intention items: how it was built
 
@@ -1714,3 +1716,49 @@ The session layout #179 describes, with the judgment calls made while building i
        newest bold, updates to the right on the title's line, one line box per short update while they wrap, order,
        the timeline chip, the Other row, the summary and the typed-words question), with the intentions, journey,
        action-timeline and mobile specs updated to the new layout.
+     - *Everywhere else:* see #181 (the list page, the staff tab, a dream's page, Home and session records use this
+       same row).
+
+## Intention items everywhere else: one row, one name
+
+The rest of #179: every other view and every remaining word.
+
+181. **The dreamer's list, the staff tab, a dream's page, Home and session records show intention items with the
+     session's own row; "action" is gone from every screen.**
+     - *One row.* `ActionList` (`features/shared/ActionItems.tsx`, the internal name) draws each item with the
+       session's `IntentionItem`: mark (+ / − / ✓; one click on the mark switches + and −), the check for done, the
+       words, a timeline chip, and the updates to the right, each whole on a line, the newest bold, with "→ update"
+       (Enter saves, Shift + Enter saves and opens another, Escape lets go). Away from the grid a row also shows the
+       dream (its editor opens over the page) or area it is about, a *Details* toggle where it has details, and a ⋯
+       menu: *Edit* (words, details, dream, area, when), *Mark inactive (−)* / *Make active again (+)*, *Mark done
+       (✓)*, *Make private* / *Share with coach* (the dreamer's own, as before), *Remove* (only whoever wrote it, per
+       #179). Someone else's item opens *Edit* with its words read-only ("In Ana's words, so only they can change
+       them"), so the form never sends what the server refuses. A mark from the list says so in a toast with Undo
+       ("Marked inactive — you can bring it back any time"), and the keyboard focus follows the item when it moves.
+       On a phone the row's tools sit over the end of the first line and the words and updates flow under them, so
+       updates use the whole width (no sideways scroll at 390px).
+     - *The dreamer's page* is **Intention items** at `/intentions` (`/actions` still arrives there), in the bar as
+       "Intentions" on a phone: tabs *Active +*, *Done ✓*, *Inactive −*, the same filters and *Sort: Latest / By
+       timeline*, and the composer *Add an intention item*.
+     - *The staff tab* is **Intention items** at `/dreamers/:id/intentions` (the old `/actions` tab address still
+       opens it), with the same tabs and sort; staff see no privacy wording, as before.
+     - *A dream's page* has one card, **Intention items**, laid out as in a session (the list with its new-intention
+       box, Enter / Shift + Enter); the separate *Actions for this dream* card is gone, since it listed the same items.
+     - *Session records.* The staff Sessions tab and the dreamer's *My coaching sessions* show what a session added
+       (items named and updates written in it, newest bold) once, under **Intention items and updates**; the separate
+       *Actions from this session* / *Actions chosen in this session* lists are gone (the dreamer marks and updates
+       items on their Intention items page, linked from there). A session's old focus line is shown only when it has
+       one. Session rows count "2 intention items named · 3 updates".
+     - *Words.* Home's card, the nav, empty states, toasts, the dream cards and dream page ("2 active intention
+       items"), the coach and Director dashboards and their definitions ("Active intention items", follow-through "of
+       intention items named more than 30 days ago … items marked inactive (−) are not failures"), Director charts
+       ("Intention items named vs done"), Explore ("Intention items done"), the timeline ("Named intention item …",
+       "Done: …", "Marked inactive: …"), privacy explanations, sign-in and role blurbs, the sample survey's option and
+       the seeded session notes ("Intention items named: …") all say intention items; "Set aside" is "inactive".
+       Unrelated uses stay ("Recent assistant actions", a table's hidden "Actions" column for row buttons in Dream
+       Credits).
+     - *Tested* in `tests/e2e/intention-items-list.spec.ts` (the dreamer's page and the staff tab: the name, old links,
+       no "action" or "set aside" on screen, updates to the right of the title, the newest bold, Enter / Shift + Enter,
+       − and back, done, the coach's update reading as the newest, no Remove on someone else's item, and a phone at
+       390px: no sideways scroll, each short update on one line, "Intentions" whole in the bar), with the journey,
+       action-timeline, dream-editor, credits, dreamer-flows and mobile specs moved to the new paths and rows.

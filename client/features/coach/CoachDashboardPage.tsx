@@ -248,8 +248,8 @@ function CoachedDreamersTable({ rows, sort, onSort }: { rows: DreamerEntry[]; so
             <SortHeader k="lastActivity" sort={sort} onSort={onSort}>Last self activity</SortHeader>
             <th scope="col">CARE</th>
             <th scope="col">Dreams</th>
-            <th scope="col" className="num cv-th-wrap">Active actions</th>
-            <th scope="col"><span className="sr-only">Actions</span></th>
+            <th scope="col" className="num cv-th-wrap">Active intention items</th>
+            <th scope="col"><span className="sr-only">Options</span></th>
           </tr>
         </thead>
         <tbody>
@@ -307,7 +307,7 @@ function CoachedDreamersCards({ rows }: { rows: DreamerEntry[] }) {
             <div><dt>Last self activity</dt><dd><LastSelfCell entry={e} /></dd></div>
             <div><dt>CARE</dt><dd><CareCell entry={e} /></dd></div>
             <div><dt>Dreams</dt><dd><DreamsCell entry={e} /></dd></div>
-            <div><dt>Active actions</dt><dd className="tnum">{e.snapshot.activeActions}</dd></div>
+            <div><dt>Active intention items</dt><dd className="tnum">{e.snapshot.activeActions}</dd></div>
           </dl>
           <div className="cv-card-foot"><RowActions entry={e} size="md" /></div>
         </Card>

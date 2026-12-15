@@ -119,7 +119,7 @@ const run = (c: a.Ctx, name: string, input: unknown) => { const r = runTool(c, n
 const coachRow = (out: any, name: string) => out.coaches.find((c: any) => c.name === name);
 const inTz = (offset: number): a.Ctx => ({ db, viewer: { ...real, tzOffsetMin: offset }, now: NOW });
 
-test('coach activity: one-on-ones credited to whoever ran them, who coaches whom as it is now, groups and actions', () => {
+test('coach activity: one-on-ones credited to whoever ran them, who coaches whom as it is now, groups and intention items', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-04-01', to: '2026-06-30' });
   const m = out.forModel as any;
   assert.deepEqual([m.period.from, m.period.to], ['2026-04-01', '2026-06-30']);

@@ -32,8 +32,9 @@ one `npm start`, no external services.
 │  SQLite  data/dreamcoach.db                                      │
 │  programs · users · dreamers · dreams · coaching_sessions ·      │
 │  check_ins · ratings · dream_progress · journal_entries ·        │
-│  actions · auth_sessions · login_attempts · groups ·             │
-│  group_sessions · group_session_attendees · session_plans ·      │
+│  actions (intention items) · action_updates · auth_sessions ·    │
+│  login_attempts · groups · group_sessions ·                      │
+│  group_session_attendees · session_plans ·                       │
 │  group_poll_answers (and orgs, surveys, KPIs, projects)          │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -114,7 +115,9 @@ one `npm start`, no external services.
 - **action_updates** — the "→" updates under an intention item: words, who wrote them, the session
   (nullable), when (`POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`). No privacy flag:
   visible exactly when their item is. The separate `intentions` / `intention_updates` tables of #177 were
-  folded into these two at startup (#179) and dropped.
+  folded into these two at startup (#179) and dropped. On screen every list of them (the dreamer's
+  `/intentions` page, the staff *Intention items* tab, a dream's page, Home, the session grid) draws the same row,
+  `IntentionItem` in `client/features/shared/Intentions.tsx` (#180, #181).
 - **auth_sessions** — opaque token (httpOnly cookie), idle expiry,
   `private_unlocked_until`.
 - **login_attempts** — failure counter and lockout per email / per unlock.

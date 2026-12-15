@@ -27,7 +27,7 @@ test.describe.configure({ mode: 'serial' });
 let hanaId: number;
 let sessionId: number;
 
-test('the session takes the whole width: no sidebar, no review or new-actions cards, no grid heading', async ({ browser }) => {
+test('the session takes the whole width: no sidebar, no review or new-items cards, no grid heading', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const page = await ctx.newPage();
   await login(page, 'daniel@dreamcoach.demo');

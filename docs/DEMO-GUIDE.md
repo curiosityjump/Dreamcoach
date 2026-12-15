@@ -31,23 +31,25 @@ to fill the form.
 
 1. **Home** — greeting, the focus dreams with progress and how far each has moved
    since a coaching session (labelled, e.g. "▲ 6 pts vs S8"; after a newer self update it reads "since S9"), the CARE wheel
-   from her latest readings, active actions (check one off right here), the last
+   from her latest readings, active intention items with their latest update in bold (mark one done right here), the last
    coaching session with Maya's focus and notes, and a recent activity feed.
 2. **Dreams** — click *Run the Riverfront Half Marathon*: its editor opens right over the list (a dream's
-   title opens it the same way on Home, Actions, Sessions and the timeline, without leaving the page). Choose
+   title opens it the same way on Home, Intention items, Sessions and the timeline, without leaving the page). Choose
    **Open this dream’s journal** in it (or *Open journal* in the card's More menu) to see the dream's page:
    edit the title or description, read the progress history (solid dots = coaching sessions,
    hollow = self check-ins), hover points for the notes behind the numbers (the reflections about this dream sit beside them), and use
    **Update progress** to record a new percentage with an optional note — each with
    its own Shared/Private switch.
-3. **Actions** — Active / Completed / Set aside. Add an action, link it to a dream or
-   CARE area, complete it (gentle "Done — nicely."), reopen it, set one aside and
-   restore it. Use the ⋯ menu to make an action private. Under the title, the quiet
-   *Today*, *This weekend* and *Date & time* chips give it an optional timeline (This
-   weekend works out the coming Saturday by itself; press a chosen chip again to clear
-   it). Rows say when each is planned ("This weekend (Sat, Dec 19)", "Today"); one
-   planned for a day gone by reads "Was planned for …". **Sort → By timeline** lists what
-   is coming up soonest first, then the days gone by, and the ones without a timeline last.
+3. **Intention items** — Active + / Done ✓ / Inactive −. Each item is one line, as in a coaching session: its
+   mark, its words, the dream or area it is about, a timeline chip, and its updates to the right after small
+   arrows, the most recent in bold. Add an intention item, link it to a dream or area, give it an update with
+   **→ update** (Enter saves; Shift + Enter saves and opens another), mark it done with the check (gentle "Done —
+   nicely."), click its **+** to make it inactive (**−**) and click again to bring it back. Use the ⋯ menu to edit
+   it or make it private. In the composer, the quiet *Today*, *This weekend* and *Date & time* chips give it an
+   optional timeline (This weekend works out the coming Saturday by itself; press a chosen chip again to clear
+   it); on a row, the small calendar chip does the same. Rows say when each is planned ("This weekend (Sat, Dec
+   19)", "Today"); one planned for a day gone by reads "Was planned for …". **Sort → By timeline** lists what is
+   coming up soonest first, then the days gone by, and the ones without a timeline last.
 4. **CARE** — click or drag inside a quadrant of the wheel (on a phone: tap; a
    vertical swipe still scrolls) to set a new rating; a save panel appears so you
    can add a note and choose what to share — on phones a bar at the bottom keeps
@@ -65,15 +67,16 @@ to fill the form.
 7. **Reflections** (formerly Journal) — write a reflection (tag it with a dream or area), switch between
    *Reflections* and *Everything*, search and filter.
 8. **Sessions** (in the navigation) — the months-side-by-side grid of every
-   coaching session plus, for each one, its focus, the intentions named and updated in it (older sessions
-   also keep Maya's notes from before) and the actions chosen. A dream's own page shows **The journey**:
-   every intention on that dream with its updates, where Alicia can add her own.
+   coaching session plus, for each one, the intention items named and updated in it (older sessions
+   also keep Maya's focus and notes from before). A dream's own page has one **Intention items** card:
+   every item on that dream with its updates to the right, where Alicia can add her own (Enter adds,
+   Shift + Enter adds and starts an update).
 
 ### Privacy, hands-on
 - Notice the top bar says **Show private** — private entries are hidden by default
   after sign-in. The lists you see are exactly what Maya sees.
 - Click **Show private**, enter a wrong password (refused), then `dream2026`. Private
-  entries appear with a purple lock chip — including a private action, a private
+  entries appear with a purple lock chip — including a private intention item, a private
   reflection, a private rating, and a *shared* rating whose note is private (in
   the last week or two, after her latest session). Current values that come from
   a private entry carry the same chip on Home and CARE.
@@ -90,13 +93,13 @@ to fill the form.
 ## Tour 2 — the coach (sign in as Maya)
 
 1. **My dreamers** — your dreamers at a glance: last session, last self activity,
-   CARE average with the four values, dream progress, active actions.
+   CARE average with the four values, dream progress, active intention items.
 2. Open **Alicia Moreno** — Overview (dreams, the wheel for her latest session against the one before, latest
    ratings, facts about engagement, recent shared activity), **Sessions** (the
-   spreadsheet-style grid), **Actions** (Sort → By timeline shows what is planned soonest), **History** (any area or dream, with the
-   shared notes; a dream also shows its journey of intentions and updates), **Reflections** (shared only). You will find no trace of her
+   spreadsheet-style grid), **Intention items** (the same rows as Alicia's list, updates to the right; Sort → By timeline shows what is planned soonest), **History** (any area or dream, with the
+   shared notes; a dream also shows its journey of intention items and updates), **Reflections** (shared only). You will find no trace of her
    private entries anywhere — not even a count. Click any of her dreams (an overview card, a grid row, an
-   action's dream tag) and its editor opens over the page you are on.
+   intention item's dream tag) and its editor opens over the page you are on.
 3. **Start session** — the live workspace. Type numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
    edit). The grid takes the whole width. Under each CARE area, dream and Commitment/Satisfaction row sit Alicia's
@@ -274,9 +277,9 @@ Hana, Tamsin, Theo, Lena, Grace and Sam; Darnell and Owen are in the program wit
 ## The complete journey (as in the brief)
 
 1. As **Maya**, open Alicia → **Start session**; enter CARE, dream progress,
-   commitment and satisfaction; add an action; name an intention under a dream; **Complete session**.
-2. As **Alicia**, Home shows the new values and the new action.
-3. Add an action on **Actions** and complete it.
+   commitment and satisfaction; name an intention item under a dream and give it an update; **Complete session**.
+2. As **Alicia**, Home shows the new values and the new intention item.
+3. Add an intention item on **Intention items** and mark it done.
 4. **Check in**: rate Energy, add a note, write a reflection.
 5. Make the note private (lock switch under the note) and write a private journal entry.
 6. As **Maya**, open Alicia: the Energy rating is there; the note and the private

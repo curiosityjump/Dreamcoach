@@ -47,7 +47,7 @@ const kpis = (c: ExploreCatalog): Option[] => c.kpis.map((k) => ({ value: k.id, 
 const projects = (c: ExploreCatalog): Option[] => c.projects.map((p) => ({ value: p.id, label: p.archived ? `${p.name} (archived)` : p.name }));
 const reviews = (c: ExploreCatalog): Option[] => c.kpiReviews.map((r) => ({ value: r.id, label: `${r.person}, ${r.on}` }));
 const sessionsOf = (c: ExploreCatalog, input: ExploreInput): Option[] => (c.groups.find((g) => g.id === input.group_id)?.sessions ?? []).map((s) => ({ value: s.id, label: `${s.title} (${s.day})` }));
-const ACTIVITY: Record<string, string> = { coaching_sessions: 'One-on-ones (completed)', self_check_ins: 'Self check-ins', actions_completed: 'Actions completed', group_sessions_attended: 'Group sessions attended', any_check_in_or_session: 'Any check-in or session' };
+const ACTIVITY: Record<string, string> = { coaching_sessions: 'One-on-ones (completed)', self_check_ins: 'Self check-ins', actions_completed: 'Intention items done', group_sessions_attended: 'Group sessions attended', any_check_in_or_session: 'Any check-in or session' };
 const activity = (c: ExploreCatalog): Option[] => c.activityKinds.map((k) => ({ value: k, label: ACTIVITY[k] ?? k }));
 
 const period = (input: ExploreInput) => (input.period as { kind?: string } | undefined)?.kind;
@@ -140,7 +140,7 @@ export const ANALYSES: AnalysisSpec[] = [
   },
   {
     tool: 'count_activity', topic: 'Coaching', name: 'Count what happened',
-    about: 'One-on-ones, self check-ins, actions completed or group sessions attended, in total and by month.',
+    about: 'One-on-ones, self check-ins, intention items done or group sessions attended, in total and by month.',
     defaults: { kind: 'coaching_sessions' },
     fields: [
       { kind: 'select', key: 'kind', label: 'Count', options: activity, required: true },

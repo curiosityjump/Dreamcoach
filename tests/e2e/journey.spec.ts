@@ -134,7 +134,7 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   await ctx.close();
 });
 
-test('2–3. the dreamer sees the session and manages actions', async ({ browser }) => {
+test('2–3. the dreamer sees the session and manages intention items', async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await login(page, 'alicia@dreamcoach.demo');
@@ -144,19 +144,19 @@ test('2–3. the dreamer sees the session and manages actions', async ({ browser
   // The coach's values are reflected on the dreamer's home.
   await expect(page.getByTestId('home-care-energy')).toContainText('6');
   await expect(page.getByTestId('home-care-relationships')).toContainText('7.5');
-  await expect(page.getByTestId('home-actions').getByTestId('action-item').filter({ hasText: COACH_ACTION })).toBeVisible();
+  await expect(page.getByTestId('home-actions').getByTestId('intention').filter({ hasText: COACH_ACTION })).toBeVisible();
   await expect(page.getByTestId('home-dream').first()).toContainText('74%');
 
-  // Add an action and complete it.
-  await page.goto('/actions');
+  // Add an intention item and mark it done.
+  await page.goto('/intentions');
   await page.getByTestId('actions-composer').getByTestId('action-title-input').fill(DREAMER_ACTION);
   await page.getByTestId('actions-composer').getByTestId('add-action').click();
-  const row = page.getByTestId('action-item').filter({ hasText: DREAMER_ACTION });
+  const row = page.getByTestId('intention').filter({ hasText: DREAMER_ACTION });
   await expect(row).toBeVisible();
-  await row.getByTestId('action-check').click();
-  await expect(page.getByTestId('action-group-active').getByTestId('action-item').filter({ hasText: DREAMER_ACTION })).toHaveCount(0, { timeout: 10_000 }).catch(() => {});
+  await row.getByTestId('intention-done').click();
+  await expect(page.getByTestId('action-group-active').getByTestId('intention').filter({ hasText: DREAMER_ACTION })).toHaveCount(0, { timeout: 10_000 });
   await page.getByTestId('actions-tab-completed').click();
-  await expect(page.getByTestId('action-item').filter({ hasText: DREAMER_ACTION })).toBeVisible();
+  await expect(page.getByTestId('intention').filter({ hasText: DREAMER_ACTION })).toBeVisible();
   const actions = await api(ctx, 'get', `/dreamers/me/actions?status=completed`);
   expect(actions.some((a: any) => a.title === DREAMER_ACTION && a.completedAt)).toBeTruthy();
   await ctx.close();
@@ -232,7 +232,7 @@ test('6. the coach cannot detect the private entries, but sees the shared ones',
   expect(latest.note).toBeNull();
 
   // And on screen: the dreamer's pages for staff carry no trace and no privacy wording.
-  for (const tab of ['', '/dreams', '/reflections', '/history', '/actions', '/sessions']) {
+  for (const tab of ['', '/dreams', '/reflections', '/history', '/intentions', '/sessions']) {
     await page.goto(`/dreamers/${dreamerId}${tab}`);
     await page.waitForLoadState('networkidle');
     const body = (await page.locator('body').innerText()).toLowerCase();

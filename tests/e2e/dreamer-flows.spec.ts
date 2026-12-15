@@ -183,7 +183,7 @@ test('phone layout: no horizontal overflow on the main dreamer pages', async ({ 
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   await login(page, 'alicia@dreamcoach.demo');
-  for (const path of ['/home', '/dreams', '/actions', '/care', '/care/energy', '/journal', '/check-in', '/sessions']) {
+  for (const path of ['/home', '/dreams', '/intentions', '/care', '/care/energy', '/journal', '/check-in', '/sessions']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => {

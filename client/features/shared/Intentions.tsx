@@ -15,7 +15,7 @@
  * Anyone who can see an item can mark it, set its timeline and add an update; only whoever wrote an item or an update
  * can change or remove it (the server holds the same rules).
  */
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Intention, IntentionUpdate } from '@/api/intentionHooks';
 import type { RatingCategory } from '@shared/care';
 import { useAuth } from '@/auth/AuthContext';
@@ -214,9 +214,32 @@ export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, s
   );
 }
 
-function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updating, onStartUpdate, onUpdateDone, onWrote }: {
+/** What a page around an item can add to its one line (the dreamer's list and the staff tab; the session needs none). */
+export interface IntentionItemExtras {
+  /** Small things after the title: the dream or area it is about, a "details" toggle. */
+  context?: ReactNode;
+  /** A full-width part under the line: its details, or a fuller edit form. */
+  below?: ReactNode;
+  /** Replaces the line while a fuller edit form is open (shown in `below`). */
+  hideLine?: boolean;
+  /** An options menu in place of the small change/remove tools. */
+  menu?: ReactNode;
+  /** Takes over marking (+, −, done), e.g. to say so in a toast with an Undo. `control` is what was pressed. */
+  onSetStatus?: (status: Intention['status'], control: 'mark' | 'done') => void;
+  /** A change made from outside the line is on its way. */
+  busy?: boolean;
+  /** Extra words for the hover title (when it was done or made inactive). */
+  metaExtra?: string;
+}
+
+/**
+ * One intention item on one line: its mark, its words, its timeline chip and its updates to the right. The session
+ * grid, a dream's page, the dreamer's list and the staff tab all use this row.
+ */
+export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updating, onStartUpdate, onUpdateDone, onWrote, extras }: {
   dreamerRef: DreamerRef; intention: Intention; sessionId?: number | null; canWrite: boolean;
   updating: boolean; onStartUpdate: () => void; onUpdateDone: (next: 'row' | 'escape' | 'blur') => void; onWrote?: () => void;
+  extras?: IntentionItemExtras;
 }) {
   const { toast } = useToast();
   const { auth } = useAuth();
@@ -230,11 +253,17 @@ function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updatin
   const mine = canWrite && it.createdBy.id === me;
   const by = it.createdBy.id === me ? 'you' : firstName(it.createdBy.name);
   const mark = markOf(it.status);
-  const meta = `${it.status === 'completed' ? 'Done' : it.status === 'archived' ? 'Inactive' : 'Active'} · named ${whereLabel(it, sessionId) === 'This session' ? 'in this session' : `in ${whereLabel(it, sessionId)}`} by ${by}`;
+  const where = whereLabel(it, sessionId);
+  const named = it.sessionId != null ? (where === 'This session' ? 'in this session' : `in ${where}`) : `on ${fmtDate(it.createdAt)}`;
+  const meta = `${it.status === 'completed' ? 'Done' : it.status === 'archived' ? 'Inactive' : 'Active'}${extras?.metaExtra ? ` ${extras.metaExtra}` : ''} · named ${named} by ${by}`;
+  const pending = update.isPending || !!extras?.busy;
 
-  const setStatus = (status: Intention['status']) => update.mutate({ intentionId: it.id, status }, { onError: (e) => toast(errorMessage(e), 'error') });
+  const setStatus = (status: Intention['status'], control: 'mark' | 'done') => {
+    if (extras?.onSetStatus) extras.onSetStatus(status, control);
+    else update.mutate({ intentionId: it.id, status }, { onError: (e) => toast(errorMessage(e), 'error') });
+  };
   // One click between + and −; a done item goes back to +.
-  const toggle = () => setStatus(it.status === 'active' ? 'archived' : 'active');
+  const toggle = () => setStatus(it.status === 'active' ? 'archived' : 'active', 'mark');
   const rename = async (title: string) => {
     try { await update.mutateAsync({ intentionId: it.id, title }); setEditing(false); return true; } catch (e) { toast(errorMessage(e), 'error'); return false; }
   };
@@ -252,10 +281,13 @@ function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updatin
     onError: (e) => { setConfirm(false); toast(errorMessage(e), 'error'); },
   });
   const latest = it.updates.length - 1;
+  // How many small tools sit at the end of the line (on a phone they float there, and the words flow beneath them).
+  const toolCount = canWrite && !editing && !extras?.hideLine ? 1 + (extras?.menu ? 1 : mine ? 2 : 0) : 0;
 
   return (
-    <li className={`int-item is-${mark.word}`} data-testid="intention" data-intention-id={it.id} data-active={it.isActive} data-status={it.status}>
-      {canWrite ? (
+    <li className={`int-item is-${mark.word}${pending ? ' is-busy' : ''}${toolCount ? ' has-tools' : ''}`} data-testid="intention" data-intention-id={it.id} data-active={it.isActive} data-status={it.status} aria-busy={pending || undefined}
+      style={toolCount ? ({ '--int-tools-n': toolCount } as CSSProperties) : undefined}>
+      {extras?.hideLine ? null : canWrite ? (
         <button
           type="button"
           className="int-mark"
@@ -263,18 +295,19 @@ function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updatin
           aria-label={`${it.title}: ${mark.word}. ${it.status === 'active' ? 'Mark inactive' : 'Mark active'}`}
           title={`${mark.tip}. Click to mark it ${it.status === 'active' ? 'inactive' : 'active'}.`}
           onClick={toggle}
-          disabled={update.isPending}
+          disabled={pending}
           data-testid="intention-toggle"
         >{mark.sym}</button>
       ) : (
         <span className="int-mark" title={mark.tip} data-testid="intention-mark"><span aria-hidden>{mark.sym}</span><span className="sr-only">{mark.word}</span></span>
       )}
-      <div className="int-flow">
+      {!extras?.hideLine && <div className="int-flow">
         {editing ? (
           <QuickAdd placeholder="Intention item" label="Change the intention item" initial={it.title} autoFocus onSubmit={rename} onCancel={() => setEditing(false)} testId="intention-edit-input" maxLength={INTENTION_TITLE_MAX} className="int-input-inline" />
         ) : (
-          <span className="int-title" data-testid="intention-title" title={meta}>{it.title}<span className="sr-only"> ({meta})</span></span>
+          <><span className="int-title" data-testid="intention-title" title={meta}>{it.title}</span><span className="sr-only"> ({meta})</span></>
         )}
+        {extras?.context}
         {it.isPrivate && <span className="int-chip"><PrivateChip compact /></span>}
         {canWrite ? (
           <button type="button" className={`int-when${it.timeline ? '' : ' is-empty'}`} onClick={() => setPicking((v) => !v)} aria-expanded={picking}
@@ -293,17 +326,22 @@ function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updatin
             <span aria-hidden>→ </span>update
           </button>
         )}
-      </div>
-      {canWrite && !editing && (
+      </div>}
+      {canWrite && !editing && !extras?.hideLine && (
         <span className="int-tools">
-          <button type="button" className={`int-tool${it.status === 'completed' ? ' is-on' : ''}`} onClick={() => setStatus(it.status === 'completed' ? 'active' : 'completed')} disabled={update.isPending}
+          <button type="button" className={`int-tool${it.status === 'completed' ? ' is-on' : ''}`} onClick={() => setStatus(it.status === 'completed' ? 'active' : 'completed', 'done')} disabled={pending}
             aria-pressed={it.status === 'completed'} aria-label={it.status === 'completed' ? `“${it.title}” is done. Mark it active again` : `Mark “${it.title}” done`}
             title={it.status === 'completed' ? 'Done. Click to make it active again' : 'Mark done'} data-testid="intention-done"><IconCheck /></button>
-          {mine && <button type="button" className="int-tool" onClick={() => setEditing(true)} aria-label={`Change “${it.title}”`} title="Change the words" data-testid="intention-edit"><IconEdit /></button>}
-          {mine && <button type="button" className="int-tool" onClick={() => setConfirm(true)} aria-label={`Remove “${it.title}”`} title="Remove it (for a mistake; marking it inactive keeps it in the journey)" data-testid="intention-delete"><IconTrash /></button>}
+          {extras?.menu ?? (
+            <>
+              {mine && <button type="button" className="int-tool" onClick={() => setEditing(true)} aria-label={`Change “${it.title}”`} title="Change the words" data-testid="intention-edit"><IconEdit /></button>}
+              {mine && <button type="button" className="int-tool" onClick={() => setConfirm(true)} aria-label={`Remove “${it.title}”`} title="Remove it (for a mistake; marking it inactive keeps it in the journey)" data-testid="intention-delete"><IconTrash /></button>}
+            </>
+          )}
         </span>
       )}
-      {picking && canWrite && (
+      {extras?.below && <div className="int-below">{extras.below}</div>}
+      {picking && canWrite && !extras?.hideLine && (
         <div className="int-when-pick" data-testid="intention-timeline-picker">
           <ActionTimelinePicker value={it.timeline} onChange={(timeline) => update.mutate({ intentionId: it.id, timeline }, { onError: (e) => toast(errorMessage(e), 'error') })} disabled={update.isPending} idPrefix={`int-${it.id}`} />
           <button type="button" className="cs-text-btn" onClick={() => setPicking(false)} data-testid="intention-timeline-done">Done</button>

@@ -39,7 +39,7 @@ export function WhoCanSeePage() {
               <h2 className="card-title">Coach can see (shared)</h2>
               <p>{dreamer
                 ? 'Your Dream Coach can read it, and so can the Director who leads the coaching team. No one else has an account that can open your pages.'
-                : 'Shared ratings, progress, notes, reflections and actions are visible to the dreamer’s coach and to the Director. That is everything you see on a dreamer’s pages.'}</p>
+                : 'Shared ratings, progress, notes, reflections and intention items are visible to the dreamer’s coach and to the Director. That is everything you see on a dreamer’s pages.'}</p>
               {dreamer && <p className="muted small">What you and your coach record together in a coaching session is shared. You can change your own entries from shared to private, or back, at any time.</p>}
             </div>
           </div>

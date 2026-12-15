@@ -117,7 +117,7 @@ const ORDERS: readonly ActionOrder[] = ['latest', 'timeline'];
 /** The order a list of actions is shown in, remembered on this device (one choice for every list that offers it). */
 export const useActionOrder = () => useRememberedChoice<ActionOrder>('action-order', ORDERS, 'latest');
 
-/** "Latest | By timeline", next to a list of actions. */
+/** "Latest | By timeline", next to a list of intention items. */
 export function ActionOrderControl({ value, onChange }: { value: ActionOrder; onChange: (v: ActionOrder) => void }) {
   return (
     <div className="da-order" data-testid="action-order">
@@ -125,7 +125,7 @@ export function ActionOrderControl({ value, onChange }: { value: ActionOrder; on
       <Segmented<ActionOrder>
         value={value}
         onChange={onChange}
-        ariaLabel="Sort actions"
+        ariaLabel="Sort intention items"
         options={[
           { value: 'latest', label: <span data-testid="action-order-latest">Latest</span> },
           { value: 'timeline', label: <span data-testid="action-order-timeline">By timeline</span> },

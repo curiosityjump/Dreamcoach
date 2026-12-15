@@ -13,10 +13,10 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 
 | Requirement | How it works | Verified by |
 |---|---|---|
-| Own login and personal dashboard | Session cookie auth; `/home` with dreams, CARE, actions, coaching, recent activity | E2E 2, manual |
-| Dreams with description, current + historical progress, related actions/reflections (now an open-ended Dream Journal: timeline, life area, status, focus dreams, Only-me dreams; E2E `dream-journal.spec.ts`) | `dreams` table (any number per dreamer; the old four are the focus dreams); `/dreams`, `/dreams/:id` with chart, entries, actions, reflections | Manual; API tests (dreams; achieved: a fact about shared history — hiding and re-sharing a 100% changes nothing staff see, an older shared 100% still counts) |
+| Own login and personal dashboard | Session cookie auth; `/home` with dreams, CARE, intention items, coaching, recent activity | E2E 2, manual |
+| Dreams with description, current + historical progress, related intention items/reflections (now an open-ended Dream Journal: timeline, life area, status, focus dreams, Only-me dreams; E2E `dream-journal.spec.ts`) | `dreams` table (any number per dreamer; the old four are the focus dreams); `/dreams`, `/dreams/:id` with chart, entries, intention items, reflections | Manual; API tests (dreams; achieved: a fact about shared history — hiding and re-sharing a 100% changes nothing staff see, an older shared 100% still counts) |
 | Progress 0–100%, updatable outside sessions, optional note, history over time | Progress dialog → `POST /check-ins` with `progress[]`; history list + trend chart | Manual; API test ("dream progress reaching 100%") |
-| Action items: add, edit, complete, archive, review, link to dream/CARE, mark private | Shared `ActionList`/`ActionComposer` on `/actions`, Home, dream detail, coach views | E2E 2–3 (add + complete), API test (status transitions, privacy), manual (edit, set aside, restore, delete) |
+| Action items (now **intention items**, #179–#181): add, edit, mark done, mark inactive, update, review, link to dream/area, mark private | One row (`IntentionItem`) in the session grid, `/intentions` (`ActionList`/`ActionComposer`), Home, a dream's page and the staff tab | E2E `intention-items-list.spec.ts`, `session-intention-items.spec.ts`, journey 2–3; API `intention-items.test.ts` (status, updates, permissions, privacy) |
 | No punitive mechanics | No due dates / overdue; "Set aside" wording; restore/reopen | Design review |
 | CARE Wheel of Life, interactive, any subset of ratings | SVG wheel with click/drag → pending panel → check-in; `/check-in` picker | Manual (`dreamer-care-*` screenshots); E2E 4 (Energy only) |
 | Commitment & Satisfaction 0–10 | One-tap rating cards on `/care`; grid rows in sessions | E2E 1 (session), manual |
@@ -30,7 +30,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 
 | Requirement | How it works | Verified by |
 |---|---|---|
-| Any entry can be private (ratings, progress, actions, journal, notes) | `is_private` on every row; per-entry switches in every composer and ⋯ menu | API privacy test (all five kinds), E2E 4–5 |
+| Any entry can be private (ratings, progress, intention items, journal, notes) | `is_private` on every row; per-entry switches in every composer and ⋯ menu | API privacy test (all five kinds), E2E 4–5 |
 | Granular: shared rating with private note | Separate flags on rating and attached note; note requires parent visible | API test "shared rating with private note is intact…" + "private note … is absent", E2E 6 |
 | Absent from coach, director, aggregates, charts, exports — no placeholders/counts | SQL filter in every read; counts/aggregates derived from filtered reads; check-ins with no visible entries do not exist | API tests: "private entries are absent…", "a check-in whose every entry is private…", director totals byte-identical; E2E 6 & 9 scan every staff page and API for markers and the word "private" |
 | Private rating never silently changes a coach-visible current value | Latest-visible logic | API test (latest Energy unchanged, dream progress unchanged, last self activity unchanged) |
@@ -53,7 +53,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Requirement | How it works | Verified by |
 |---|---|---|
 | Dashboard of assigned dreamers, your dreamers at a glance | `/coach` via `GET /coach/dashboard` | Manual |
-| Per-dreamer: dreams, progress, CARE trends, commitment/satisfaction, actions, session history, shared reflections, engagement facts | `/dreamers/:id` tabs | Manual; E2E 6 visits every tab |
+| Per-dreamer: dreams, progress, CARE trends, commitment/satisfaction, intention items, session history, shared reflections, engagement facts | `/dreamers/:id` tabs | Manual; E2E 6 visits every tab |
 | Never sees private entries | Scope with `includePrivate=false` | API + E2E 6 |
 | Live one-on-one tool modelled on the spreadsheet, months side by side | `SessionGridView` in `/dreamers/:id/session/:sid` | E2E 1 (typed values persist), manual screenshots |
 | Six-step sequence supported, revisitable | Sidebar checklist inferred from data; all cells editable any time | Manual |
@@ -61,9 +61,9 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Attractive presentation during session | `/present` view, live-refreshing | Manual screenshot |
 | Formal sessions vs self check-ins distinguishable | `source` on every entry; solid vs hollow markers; chips | Manual; API responses carry `source` |
 | Review self check-ins between sessions | "Since last session" panel in the workspace; Reflections tab | Manual |
-| Minimal duplicate entry / admin | Notes & focus autosave; actions appear on the dreamer's list immediately | E2E 1–2 |
-| Spreadsheet-like entry that never loses work | Enter/Tab move down, arrows move between cells, Escape cancels; failed saves stay marked and retry; pending edits flush before leaving; a typed-but-unadded action is offered before completing | Manual (Playwright, incl. simulated network failures) |
-| Review of previous actions that stays accurate over time | Open-at-the-time actions plus anything completed/set aside since the previous session; correct window for past and reopened sessions; saved "reviewed" tick; previous session's focus and notes shown | API test "a session counts the actions chosen in it…"; manual |
+| Minimal duplicate entry / admin | Session values autosave; intention items named in a session appear on the dreamer's list immediately | E2E 1–2 |
+| Spreadsheet-like entry that never loses work | Enter/Tab move down, arrows move between cells, Escape cancels; failed saves stay marked and retry; pending edits flush before leaving; words typed in an intention or update box and not added are offered before completing | Manual (Playwright, incl. simulated network failures) |
+| Review of previous intention items that stays accurate over time | Done in the grid (#179, #180): every item sits under its dream, area or "Other" row with its updates, active first, then done, then inactive; the previous session's old focus and notes on one line above the grid | API test "a session counts the intention items named in it…"; E2E `session-intention-items.spec.ts` |
 | One open session per dreamer; honest crediting | Reopen refused while another is open; a session is credited to whoever completes it; future dates rejected | API tests "one open session per dreamer…", "a session is credited to the coach who completes it", "entries and sessions cannot be dated in the future" |
 
 ## Director experience
@@ -80,7 +80,7 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 ## Ask the data
 
 - [x] Figures match hand-worked values on a purpose-built fixture: mean, median, paired change, start to finish of a group, by month, by session, matched survey comparison (`tests/api/insights-analytics.test.ts`).
-- [x] Nothing marked private reaches a result or the model: private rows, notes on private values, all-private check-ins, Only-me dreams and their notes, private actions; a private value that would move an average is left out as the Director's own pages leave it out; emails never sent (same file, and `insights-api.test.ts`).
+- [x] Nothing marked private reaches a result or the model: private rows, notes on private values, all-private check-ins, Only-me dreams and their notes, private intention items; a private value that would move an average is left out as the Director's own pages leave it out; emails never sent (same file, and `insights-api.test.ts`).
 - [x] What the Director can see does reach the model: names, and every kind of shared text, matching the Director's own journal, Results and session readers; text is capped and treated as data (an instruction written into a reflection cannot widen a read).
 - [x] Sample data and real people never mix; tool arguments and the question cannot widen scope.
 - [x] Director view only (403 otherwise); hidden with no key; input, look-up, hourly and sample-data daily limits; plain errors for refusal, timeout, busy service.
@@ -100,8 +100,8 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Scenario | Verified by |
 |---|---|
 | Coach records Energy → dreamer sees it in history with source "session" | API test (sessions), E2E 1–2 |
-| Dreamer adds action → coach sees it | API test (coach sees completed action), E2E 1–2 (coach-created action on dreamer's Home) |
-| Dreamer completes action → reflected | API test, E2E 3 |
+| Dreamer adds an intention item → coach sees it | API test (coach sees a done item), E2E 1–2 (coach-named item on dreamer's Home), `intention-items-list.spec.ts` (staff tab) |
+| Dreamer marks an intention item done → reflected | API test, E2E 3 |
 | Private journal → only dreamer | API, E2E 5–7 |
 | Director aggregates from shared data only | API, E2E 9 |
 
@@ -124,9 +124,9 @@ Run everything: `npm run typecheck && npm run test:api && npm run test:e2e`.
 | Four focus dreams per dreamer, plus extra Dream Journal dreams | 44 focus dreams + 21 extras (65 on a fresh seed) |
 | Multiple months of coaching history | 9 monthly sessions for most dreamers (~87 sessions) |
 | CARE and dream-progress changes | Trajectories with noise, dips and recoveries |
-| Active, completed, archived actions | ~200 actions across states |
+| Active, done, inactive intention items, with updates | ~200 items across states |
 | Self check-ins between sessions | ~170 check-ins |
-| Public and private ratings; public ratings with private notes; private actions and journal entries | ~140 private rows incl. personal guaranteed examples for Alicia, Darnell, Grace |
+| Public and private ratings; public ratings with private notes; private intention items and journal entries | ~140 private rows incl. personal guaranteed examples for Alicia, Darnell, Grace |
 | Trend charts with enough history | 9 months |
 | Aggregated Director metrics | Yes |
 

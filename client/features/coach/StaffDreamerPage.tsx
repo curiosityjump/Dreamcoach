@@ -16,7 +16,7 @@ import { useIntentions } from '@/api/intentionHooks';
 import { IntentionList, NotesFromBefore, SessionJourney, intentionsFor } from '@/features/shared/Intentions';
 import { DreamButton } from '@/features/dreams/DreamEditor';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '@shared/care';
-import type { ActionItem, CoachingSession, Dream, DreamerOverview, JournalEntry, ProgressEntry, RatingEntry, Snapshot } from '@shared/types';
+import type { CoachingSession, Dream, DreamerOverview, JournalEntry, ProgressEntry, RatingEntry, Snapshot } from '@shared/types';
 import { useActions, useCategoryHistory, useDreamHistory, useGrid, useJournal, useOverview, useSessions, useStartSession } from '@/api/hooks';
 import { ApiRequestError, errorMessage } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -36,9 +36,9 @@ import { dayHeading, dayKey, fmtDate, fmtDateTime, plural, relativeTime } from '
 import { sessionBaseline } from '@/lib/sessionDelta';
 import type { DreamerListState } from '@/features/director/DirectorDreamersPage';
 
-const TABS = ['overview', 'dreams', 'sessions', 'actions', 'history', 'reflections'] as const;
+const TABS = ['overview', 'dreams', 'sessions', 'intentions', 'history', 'reflections'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { overview: 'Overview', dreams: 'Dreams', sessions: 'Sessions', actions: 'Actions', history: 'History', reflections: 'Reflections' };
+const TAB_LABEL: Record<Tab, string> = { overview: 'Overview', dreams: 'Dreams', sessions: 'Sessions', intentions: 'Intention items', history: 'History', reflections: 'Reflections' };
 
 const is404 = (e: unknown) => e instanceof ApiRequestError && e.status === 404;
 const newestFirst = <T extends { occurredAt: string }>(list: T[]) => [...list].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
@@ -156,7 +156,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
                 ) : (
                   <span className="muted small">{d.progressAt ? `Updated ${relativeTime(d.progressAt)}` : 'No progress recorded yet'}</span>
                 )}
-                <span className="muted small tnum">{plural(d.activeActions, 'active action')}</span>
+                <span className="muted small tnum">{plural(d.activeActions, 'active intention item')}</span>
               </div>
             </Card>
           ))}
@@ -222,19 +222,19 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
             <div><dt>Last self check-in</dt><dd>{snapshot.lastSelfCheckIn ? relativeTime(snapshot.lastSelfCheckIn) : <span className="muted">None yet</span>}</dd></div>
             <div><dt>Self check-ins <span className="muted">· 30 days</span></dt><dd className="tnum">{snapshot.selfCheckIns30d}</dd></div>
             <div><dt>Notes &amp; reflections <span className="muted">· 30 days</span></dt><dd className="tnum">{snapshot.journalEntries30d}</dd></div>
-            <div><dt>Actions completed <span className="muted">· 30 days</span></dt><dd className="tnum">{snapshot.completedActions30d}</dd></div>
-            <div><dt>Active actions</dt><dd className="tnum">{snapshot.activeActions}</dd></div>
+            <div><dt>Intention items done <span className="muted">· 30 days</span></dt><dd className="tnum">{snapshot.completedActions30d}</dd></div>
+            <div><dt>Active intention items</dt><dd className="tnum">{snapshot.activeActions}</dd></div>
           </dl>
         </Card>
 
         <Card>
           <CardHead
             title="Recent shared activity"
-            sub="Ratings, progress updates, reflections, actions and sessions. You see only what the dreamer chose to share."
+            sub="Ratings, progress updates, reflections, intention items and sessions. You see only what the dreamer chose to share."
             actions={<Link to={staffDreamerPath(id, 'reflections')} state={listState} className="cv-link" data-testid="overview-all-reflections">All reflections</Link>}
           />
           <div data-testid="overview-activity">
-            <TimelineFeed items={recentActivity} dreamerRef={id} mode="staff" compact limit={10} dreams={snapshot.dreams} emptyTitle="Nothing yet" emptyBody="Ratings, progress updates, reflections and actions will appear here as they happen." />
+            <TimelineFeed items={recentActivity} dreamerRef={id} mode="staff" compact limit={10} dreams={snapshot.dreams} emptyTitle="Nothing yet" emptyBody="Ratings, progress updates, reflections and intention items will appear here as they happen." />
           </div>
         </Card>
       </div>
@@ -246,9 +246,7 @@ function OverviewTab({ id, overview }: { id: number; overview: DreamerOverview }
    Sessions
    ====================================================================== */
 
-function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; session: CoachingSession; prev: CoachingSession | null; dreams: Dream[]; actions: ActionItem[] }) {
-  // In the order they were chosen in the conversation.
-  const own = useMemo(() => actions.filter((a) => a.sessionId === s.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id), [actions, s.id]);
+function SessionDetail({ id, session: s, prev, dreams }: { id: number; session: CoachingSession; prev: CoachingSession | null; dreams: Dream[] }) {
   const inProgress = s.status === 'in_progress';
   const intentions = useIntentions(id);
   return (
@@ -263,14 +261,17 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
         }
       />
       <div className="cv-detail-grid">
-        <section className="cv-detail-section cv-detail-focus">
-          <h3>Focus</h3>
-          {s.focus ? <p className="cv-focus">{s.focus}</p> : <p className="muted small">No focus recorded.</p>}
-        </section>
+        {/* Sessions no longer set a focus line (#180); one written before stays readable. */}
+        {s.focus && (
+          <section className="cv-detail-section cv-detail-focus" data-testid="session-detail-focus">
+            <h3>Focus</h3>
+            <p className="cv-focus">{s.focus}</p>
+          </section>
+        )}
         <section className="cv-detail-section cv-detail-notes">
-          <h3>Intentions and updates</h3>
+          <h3>Intention items and updates</h3>
           <SessionJourney dreamerRef={id} intentions={intentions.data ?? []} sessionId={s.id} dreams={dreams}
-            empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : 'No intentions were named or updated in this session.'}</p>} />
+            empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : 'No intention items were named or updated in this session.'}</p>} />
           {s.notes && <NotesFromBefore notes={s.notes} testId="session-notes" />}
         </section>
         <section className="cv-detail-section cv-detail-ratings">
@@ -307,10 +308,6 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
           </ul>
         </section>
       </div>
-      <section className="cv-detail-section cv-detail-actions">
-        <h3>Actions from this session</h3>
-        <ActionList dreamerRef={id} actions={own} dreams={dreams} mode="staff" compact filter="all" emptyTitle="No actions were chosen in this session" emptyBody="Actions chosen together in the workspace show up here." />
-      </section>
     </Card>
   );
 }
@@ -318,7 +315,6 @@ function SessionDetail({ id, session: s, prev, dreams, actions }: { id: number; 
 function SessionsTab({ id, snapshot, dreams }: { id: number; snapshot: Snapshot; dreams: Dream[] }) {
   const grid = useGrid(id);
   const sessions = useSessions(id);
-  const actions = useActions(id, 'all');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const list = useMemo(() => (sessions.data ? newestFirst(sessions.data) : []), [sessions.data]);
   const selected = list.find((s) => s.id === selectedId) ?? list[0] ?? null;
@@ -384,14 +380,14 @@ function SessionsTab({ id, snapshot, dreams }: { id: number; snapshot: Snapshot;
                   <span className="muted small">with {s.coach.name}</span>
                   {s.focus && <span className="cv-session-focus"><span className="cv-eyebrow">Focus</span><span>{s.focus}</span></span>}
                   {s.notes && <span className="cv-session-preview">{firstLine(s.notes)}</span>}
-                  <span className="muted tiny">{s.actionsCreated === 0 ? 'No actions chosen' : `${plural(s.actionsCreated, 'action')} chosen`}{s.actionsCompleted > 0 ? ` · ${s.actionsCompleted} completed` : ''}</span>
+                  <span className="muted tiny">{s.actionsCreated === 0 && s.updatesAdded === 0 ? 'No intention items named or updated' : [s.actionsCreated > 0 ? `${plural(s.actionsCreated, 'intention item')} named` : '', s.updatesAdded > 0 ? plural(s.updatesAdded, 'update') : ''].filter(Boolean).join(' · ')}{s.actionsCompleted > 0 ? ` · ${s.actionsCompleted} done` : ''}</span>
                 </button>
               </li>
             ))}
           </ol>
         </Card>
         <div ref={detailRef} className="cv-session-detail-anchor">
-          {selected && <SessionDetail id={id} session={selected} prev={prev} dreams={dreams} actions={actions.data ?? []} />}
+          {selected && <SessionDetail id={id} session={selected} prev={prev} dreams={dreams} />}
         </div>
       </div>
     </div>
@@ -399,14 +395,14 @@ function SessionsTab({ id, snapshot, dreams }: { id: number; snapshot: Snapshot;
 }
 
 /* ======================================================================
-   Actions
+   Intention items
    ====================================================================== */
 
 type ActionFilter = 'active' | 'completed' | 'archived';
 const ACTION_EMPTY: Record<ActionFilter, [string, string]> = {
-  active: ['No active actions', 'Add one above, or choose some together in the next session.'],
-  completed: ['No completed actions yet', 'Completed actions will gather here.'],
-  archived: ['Nothing set aside', 'Actions that are set aside stay here and can be restored any time.'],
+  active: ['No active intention items', 'Add one above, or name some together in the next session.'],
+  completed: ['None done yet', 'Intention items marked done gather here.'],
+  archived: ['Nothing inactive', 'Intention items marked inactive (−) stay here as part of the journey and can be made active again any time.'],
 };
 
 function ActionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
@@ -419,11 +415,11 @@ function ActionsTab({ id, dreams }: { id: number; dreams: Dream[] }) {
   return (
     <Card className="cv-actions-card">
       <CardHead
-        title="Actions"
-        sub="Steps chosen together in sessions or by the dreamer between them. Setting one aside is a neutral act."
+        title="Intention items"
+        sub="Named together in sessions or by the dreamer between them, with their updates. Marking one inactive is a neutral act."
         actions={<div className="cv-actions-controls">
           <ActionOrderControl value={order} onChange={setOrder} />
-          <div data-testid="actions-filter"><Segmented value={filter} onChange={setFilter} ariaLabel="Filter actions" options={[seg('active', 'Active'), seg('completed', 'Completed'), seg('archived', 'Set aside')]} /></div>
+          <div data-testid="actions-filter"><Segmented value={filter} onChange={setFilter} ariaLabel="Show intention items by status" options={[seg('active', 'Active +'), seg('completed', 'Done ✓'), seg('archived', 'Inactive −')]} /></div>
         </div>}
       />
       {actions.isPending ? (
@@ -712,7 +708,9 @@ export function StaffDreamerPage() {
   const params = useParams<{ dreamerId: string; tab?: string }>();
   const id = Number(params.dreamerId);
   const valid = Number.isInteger(id) && id > 0;
-  const tab: Tab = (TABS as readonly string[]).includes(params.tab ?? '') ? (params.tab as Tab) : 'overview';
+  // The tab was called "actions" before intention items (#179): old links still open it.
+  const asked = params.tab === 'actions' ? 'intentions' : params.tab;
+  const tab: Tab = (TABS as readonly string[]).includes(asked ?? '') ? (asked as Tab) : 'overview';
   const { auth } = useAuth();
   const isDirector = auth?.user.role === 'director';
   // A 404 (unknown dreamer, or one this coach does not coach) is final — don't retry it.
@@ -767,7 +765,7 @@ export function StaffDreamerPage() {
         {tab === 'overview' && <OverviewTab id={id} overview={overview.data} />}
         {tab === 'dreams' && <StaffDreamsTab id={id} dreamerName={dreamer.name} />}
         {tab === 'sessions' && <SessionsTab id={id} snapshot={snapshot} dreams={dreams} />}
-        {tab === 'actions' && <ActionsTab id={id} dreams={dreams} />}
+        {tab === 'intentions' && <ActionsTab id={id} dreams={dreams} />}
         {tab === 'history' && <HistoryTab id={id} dreams={dreams} />}
         {tab === 'reflections' && <ReflectionsTab id={id} dreams={dreams} />}
       </div>
