@@ -315,11 +315,11 @@ export function SourceChip({ source, coachName, reflection, label }: { source: E
   const text = label ?? (source === 'session' ? (coachName ? `Session · ${coachName}` : 'Coaching session') : reflection ? 'Reflection' : 'Self check-in');
   return <Chip className={source === 'session' ? 'chip-session' : 'chip-self'}>{text}</Chip>;
 }
-/** One line that spells CARE out, for under a "CARE" heading. `program` adds the two programme ratings. */
+/** One line that spells CARE out, for under a "CARE" heading. `program` adds the three programme ratings. */
 export function CareKey({ program, className = '' }: { program?: boolean; className?: string }) {
   return (
     <p className={`care-key ${className}`}>
-      <b>C</b>ontribution, <b>A</b>lignment, <b>R</b>elationships, <b>E</b>nergy{program ? ', plus Commitment and Satisfaction' : ''} — each rated 0 to 10.
+      <b>C</b>ontribution, <b>A</b>lignment, <b>R</b>elationships, <b>E</b>nergy{program ? ', plus Commitment, Follow Through and Satisfaction' : ''} — each rated 0 to 10.
     </p>
   );
 }

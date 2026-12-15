@@ -326,6 +326,7 @@ export const MEASURES = {
   relationships: { label: 'Relationships', unit: '', min: 0, max: 10, about: `CARE area, rated 0 to 10. ${CATEGORY_META.relationships.prompt}` },
   energy: { label: 'Energy', unit: '', min: 0, max: 10, about: `CARE area, rated 0 to 10. ${CATEGORY_META.energy.prompt}` },
   commitment: { label: 'Commitment', unit: '', min: 0, max: 10, about: 'Programme rating, 0 to 10: how committed the dreamer feels to their dreams.' },
+  follow_through: { label: 'Follow Through', unit: '', min: 0, max: 10, about: 'Programme rating, 0 to 10: how well the dreamer feels they follow through on what they set out to do. A rating, not the share of intention items done.' },
   satisfaction: { label: 'Satisfaction', unit: '', min: 0, max: 10, about: 'Programme rating, 0 to 10: how satisfied the dreamer feels with their progress.' },
   dream_progress: { label: 'Dream progress', unit: '%', min: 0, max: 100, about: 'Mean progress (0 to 100%) across a dreamer’s shared focus dreams, using each dream’s latest value at the time.' },
   group_session_rating: { label: 'Group session rating', unit: '', min: 0, max: 10, about: 'How valuable an attendee rated a Dream Circle or Accelerator session, 0 to 10.' },

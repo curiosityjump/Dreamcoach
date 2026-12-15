@@ -44,8 +44,11 @@ to fill the form.
    mark, its words, the dream or area it is about, a timeline chip, and its updates to the right after small
    arrows, the most recent in bold. Add an intention item, link it to a dream or area, give it an update with
    **→ update** (Enter saves; Shift + Enter saves and opens another), mark it done with the check (gentle "Done —
-   nicely."), click its **+** to make it inactive (**−**) and click again to bring it back. Use the ⋯ menu to edit
-   it or make it private. In the composer, the quiet *Today*, *This weekend* and *Date & time* chips give it an
+   nicely."), click its **+** to make it inactive (**−**) and click again to bring it back. Click the words of any
+   item or update, Maya's too, to change them where they are (Enter or clicking away saves, Escape puts them back);
+   an update's box also takes its day. Each update shows its day, dim, after it ("→ Texted Sam · Dec 12"), and
+   beside a new update's box a small *Today* button picks another day. Use the ⋯ menu to edit the rest or make it
+   private. In the composer, the quiet *Today*, *This weekend* and *Date & time* chips give it an
    optional timeline (This weekend works out the coming Saturday by itself; press a chosen chip again to clear
    it); on a row, the small calendar chip does the same. Rows say when each is planned ("This weekend (Sat, Dec
    19)", "Today"); one planned for a day gone by reads "Was planned for …". **Sort → By timeline** lists what is
@@ -54,7 +57,7 @@ to fill the form.
    vertical swipe still scrolls) to set a new rating; a save panel appears so you
    can add a note and choose what to share — on phones a bar at the bottom keeps
    the unsaved change and *Save* in view. Tick *Compare with last coaching
-   session* to overlay the dashed outline. For Commitment or Satisfaction, pick a
+   session* to overlay the dashed outline. For Commitment, Follow Through or Satisfaction, pick a
    number, optionally add a note, then *Save*. A value in between (say 7.5) goes in
    the small *In between?* box under the numbers; ratings and progress take one
    decimal, and the demo has a few (7.5, 42.5%). Scroll for all areas over time.
@@ -107,10 +110,12 @@ to fill the form.
    remembered per dreamer. *Just the numbers* / *Show intentions* sits beside the *In progress* status. Type
    numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
-   edit). The grid takes the whole width. Under each CARE area, dream and Commitment/Satisfaction row sit Alicia's
+   edit). The grid takes the whole width. Under each CARE area, dream and Commitment / Follow Through / Satisfaction row sit Alicia's
    intention items, one line each: + for the ones you'll check in on next time, ✓ for those done, − (dimmed) for those
    kept for the record, such as the running coach she priced and decided against. Their updates run to the right
-   after small arrows, the most recent in bold (hover one to see its session and day). Type a new intention under
+   after small arrows, each with its day, dim, and the most recent by day in bold (hover one to see its session and
+   who wrote it). Click the words of any item or update, in this session or an earlier one, to change them in place;
+   an update's day changes there too, and *Today* beside a new update's box picks another day. Type a new intention under
    any row and press Enter: it is added and the cursor waits in the box for the next one. Press Shift + Enter
    instead and an update box opens beside the new item; Enter saves the update and takes you back, Shift + Enter
    saves it and starts another. Click a + or − to switch it, the check to mark one done, the small calendar chip to
@@ -120,8 +125,8 @@ to fill the form.
    notes from before, a small line above the grid opens them. There is no notes box: what deserves a note goes
    into an intention item or an update.
 4. **Present** — opens a clean screen-share view in a new tab: wheel today vs last
-   session, dream progress with deltas, CARE over the program, commitment and
-   satisfaction. It catches up within a few seconds as you type in the workspace tab.
+   session, dream progress with deltas, CARE over the program, commitment, follow
+   through and satisfaction. It catches up within a few seconds as you type in the workspace tab.
 5. **Complete session** — the record is final (reopen or *Edit values* if needed;
    an empty session asks before completing and offers *Delete* instead). Sign in
    as Alicia: Home and History already show the new values with a "Coaching
@@ -130,7 +135,8 @@ to fill the form.
 ## Tour 3 — the Director (sign in as Jordan)
 
 1. **Team** — totals (dreamers, sessions, participation, engagement between
-   sessions, dreams achieved, CARE change since first session with n), CARE across
+   sessions, dreams achieved, CARE change since first session with n, the average commitment / follow through /
+   satisfaction ratings, and *Intention items done*: the share of items older than 30 days marked done), CARE across
    the team, month-by-month trends, and the coaches table. Read the caveat: these
    are context, not rankings; *How these are calculated* spells out each metric —
    sessions are credited to the coach who ran them, every other per-coach figure
@@ -282,7 +288,7 @@ Hana, Tamsin, Theo, Lena, Grace and Sam; Darnell and Owen are in the program wit
 ## The complete journey (as in the brief)
 
 1. As **Maya**, open Alicia → **Start session**; enter CARE, dream progress,
-   commitment and satisfaction; name an intention item under a dream and give it an update; **Complete session**.
+   commitment, follow through and satisfaction; name an intention item under a dream and give it an update; **Complete session**.
 2. As **Alicia**, Home shows the new values and the new intention item.
 3. Add an intention item on **Intention items** and mark it done.
 4. **Check in**: rate Energy, add a note, write a reflection.

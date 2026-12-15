@@ -156,7 +156,14 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   mark, check for done, words, the dream or area, a timeline chip and the updates to the right, each whole on a
   line, the newest bold ("→ update": Enter saves, Shift + Enter saves and opens another, Escape lets go), plus a ⋯
   menu (edit words/details/dream/area/when, mark −/+/✓, privacy for the dreamer, remove for whoever wrote it). The
-  same list serves Home and the staff *Intention items* tab. Pass extra row parts through `IntentionItem`'s `extras`
+  same list serves Home and the staff *Intention items* tab. Clicking the words of an item or an update (or Enter on
+  them: they are buttons) opens them in place (`InlineEditor`): Enter or clicking away saves, Escape puts them back;
+  an update's box also has its day. Anyone who sees an item may change its words (#185); `IntentionItem` and
+  `IntentionList` take `canEdit` (defaults to `canWrite`) so a read-only place (a completed session, the staff
+  History journey) still allows it. Each update shows its day dim after it ("→ Texted Sam · Dec 12", the year only
+  when it is not this year); `toIntention` puts updates in the order of their days (`orderUpdates`, then as written),
+  so the last is the most recent and bold. A new update's box has a small *Today* day button (`DayPick`) that opens a
+  date box for another day (sent as `occurredOn`, YYYY-MM-DD in the browser's own day). Pass extra row parts through `IntentionItem`'s `extras`
   (`context`, `below`, `menu`, `onSetStatus`) rather than building another row.
 - Timelines on intention items (`features/shared/ActionTimeline.tsx`, `shared/actionTimeline.ts`): the composer and the edit form
   show quiet chips *Today*, *This weekend* and *Date & time* (a date, then an optional time); pressing the chosen one
@@ -169,12 +176,12 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   `ActionOrderControl` + `useActionOrder()` (remembered on the device) offer it on the dreamer's Intention items page
   and the staff Intention items tab.
 - `CarePage` — interactive Wheel of Life (click a quadrant → rate), latest values
-  with deltas, Commitment & Satisfaction, trends (MultiTrendChart), links to each
+  with deltas, Commitment, Follow Through & Satisfaction (`PROGRAM_CATEGORIES`), trends (MultiTrendChart), links to each
   category history.
 - `CategoryHistoryPage` — one category: trend chart with session vs self markers,
   chronological entries with their notes and check-in reflections, edit/privacy on
   own self entries, quick "rate now".
-- `CheckInPage` — self check-in: choose categories to rate (any subset), each with
+- `CheckInPage` — self check-in: choose categories to rate (any subset of the seven), each with
   value, optional note, privacy for rating and note separately; optional dream
   progress updates; optional overall reflection. Save → toast → back home.
 - `JournalPage` — timeline of reflections and notes grouped by day; write new
@@ -198,7 +205,7 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   detail shows the intention items named and updated in it), Intention items (`/dreamers/:id/intentions`, the old
   `/actions` tab address still opens it; the same rows as the dreamer's list, with Sort: Latest / By timeline),
   History (per category/dream charts; a dream also shows **The journey**, its intention items and updates,
-  read-only), Journal (shared reflections).
+  read-only but for changing words by clicking them), Journal (shared reflections).
   Buttons: Start session / Continue session.
 - `SessionWorkspacePage` — the live one-on-one, at the page's full width (no sidebar, no separate review or
   "new items" cards; DECISIONS #179, #180): a grid laid out like a paper worksheet (DECISIONS #183): sessions as
@@ -211,7 +218,7 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   (Sessions tab, the dreamer's Sessions page) use the same order with no empty columns or column controls. The
   header has *Just the numbers* / *Show intentions* and the save state beside the status; a completed session has
   one slim bar above the grid for *Edit values*;
-  "Present" and "Complete session". Intention items sit under each CARE area, dream and Commitment/Satisfaction row
+  "Present" and "Complete session". Intention items sit under each CARE area, dream and Commitment / Follow Through / Satisfaction row
   of the grid, and under a last "Other" row for items with neither a dream row nor an area
   (`features/shared/Intentions.tsx`; a dream out of focus has a row once it holds an item). Each item is one line:
   its mark (+ active, − inactive, ✓ done; click the mark to switch + and −, the check button for done), its words,
@@ -219,7 +226,9 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   to the right after small arrows, each kept whole on a line, the most recent in bold; hover an update for its
   session and day. Keys: in a row's *New intention* box, Enter adds and stays in the box for the next one, Shift +
   Enter adds and opens an update beside it (on an empty box, an update on the row's last active item); in an
-  update, Enter saves and returns to the box, Shift + Enter saves and starts another, Escape lets go. Nothing waits
+  update, Enter saves and returns to the box, Shift + Enter saves and starts another, Escape lets go; *Today* beside
+  the update box picks another day. In a completed session too, clicking an item's or an update's words changes
+  them in place (#185). Nothing waits
   on the server (#182): the box empties and takes the next keys at once, a new item shows in its place straight
   away (dim until saved; an update typed on it waits for it), and the words come back only if a save fails. Touch has
   the same as buttons. Words typed and not saved are asked about before completing or leaving. Completing shows a
@@ -227,7 +236,7 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   focus line; a session's earlier focus and notes show read-only, and the previous session's as one small line
   above the grid that opens on demand.
 - `PresentPage` — clean full-screen view for screen-sharing: wheel now vs last,
-  dream progress bars with deltas, trend lines, commitment/satisfaction.
+  dream progress bars with deltas, trend lines, commitment / follow through / satisfaction.
 
 **Director** (`features/director`)
 - `DirectorOverviewPage` — totals, coaches table (dreamers, sessions, participation,

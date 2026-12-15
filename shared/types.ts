@@ -249,7 +249,7 @@ export interface ActionItem {
   details: string;
   status: ActionStatus;
   dreamId: number | null;
-  /** A CARE area, or Commitment / Satisfaction (the session grid's rows). */
+  /** A CARE area, or Commitment / Follow Through / Satisfaction (the session grid's rows). */
   category: RatingCategory | null;
   isPrivate: boolean;
   createdAt: string;
@@ -464,11 +464,13 @@ export interface CoachSummary {
   /** Mean change in CARE average between first and latest session (dreamers with >= 2 sessions). */
   careChange: { value: number; n: number } | null;
   avgCommitment: number | null;
+  /** Mean of each dreamer's latest Follow Through rating (#185): a rating, not the share of intention items done. */
+  avgFollowThrough: number | null;
   avgSatisfaction: number | null;
   avgDreamProgress: number | null;
   dreamsAchieved: number;
   actionsCompleted90d: number;
-  /** Among shared actions created > 30 days ago: % completed. */
+  /** Among shared intention items named > 30 days ago: % done. On screen "Intention items done" (#185), never "Follow-through". */
   followThrough: { rate: number; n: number } | null;
 }
 
@@ -504,6 +506,7 @@ export interface DirectorOverview {
     dreamsAchieved: number;
     avgDreamProgress: number | null;
     avgCommitment: number | null;
+    avgFollowThrough: number | null;
     avgSatisfaction: number | null;
     careChange: { value: number; n: number } | null;
     careLatest: Partial<Record<RatingCategory, number>>;

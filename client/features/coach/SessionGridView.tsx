@@ -1,8 +1,8 @@
 /**
  * The spreadsheet-like coaching grid: one column per coaching session, Session 1
  * next to the row names and the rest in order (a paper worksheet, DECISIONS #183),
- * rows for the four CARE categories, the focus dreams, Commitment and
- * Satisfaction. Used by the live SessionWorkspacePage (the current session's
+ * rows for the four CARE categories, the focus dreams, Commitment, Follow
+ * Through and Satisfaction. Used by the live SessionWorkspacePage (the current session's
  * column is editable; with `worksheet` it also shows empty columns for the sessions
  * still to come, a + to add one, and lets a column be hidden or an empty one
  * deleted) and read-only by StaffDreamerPage and MySessionsPage.

@@ -1,8 +1,8 @@
 /**
  * Presentation view for screen sharing during a one-on-one (BareShell: no nav).
  * Big, calm, legible: the CARE wheel today vs. last session, the focus dreams with
- * progress bars and deltas, CARE trend lines across sessions, and Commitment &
- * Satisfaction. Polls the session so edits made in the workspace tab appear live.
+ * progress bars and deltas, CARE trend lines across sessions, and Commitment,
+ * Follow Through & Satisfaction. Polls the session so edits made in the workspace tab appear live.
  *
  * Only coaching-session values are shown here (self check-ins live elsewhere), and
  * the server returns only what the coach may see — nothing is filtered client-side.
@@ -10,7 +10,7 @@
 import { useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
+import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES } from '@shared/care';
 import { timelineLabel } from '@shared/dreams';
 import type { CoachingSession, SessionGrid } from '@shared/types';
 import { useOverview, useSession } from '@/api/hooks';
@@ -178,11 +178,12 @@ export function PresentPage() {
           )}
         </section>
 
-        <section className="csp-panel csp-program" aria-label="Commitment and satisfaction">
-          <h2 className="csp-h2">Commitment & satisfaction</h2>
+        <section className="csp-panel csp-program" aria-label="Commitment, follow through and satisfaction">
+          <h2 className="csp-h2">Commitment, follow through & satisfaction</h2>
           <div className="csp-stats" data-testid="present-stats">
-            <Stat label="Commitment" value={s.ratings.commitment ?? '–'} delta={delta(s.ratings.commitment, previous?.ratings.commitment)} sub={previous ? `was ${previous.ratings.commitment ?? '–'}` : 'first session'} />
-            <Stat label="Satisfaction" value={s.ratings.satisfaction ?? '–'} delta={delta(s.ratings.satisfaction, previous?.ratings.satisfaction)} sub={previous ? `was ${previous.ratings.satisfaction ?? '–'}` : 'first session'} />
+            {PROGRAM_CATEGORIES.map((c) => (
+              <Stat key={c} label={CATEGORY_META[c].label} value={s.ratings[c] ?? '–'} delta={delta(s.ratings[c], previous?.ratings[c])} sub={previous ? `was ${previous.ratings[c] ?? '–'}` : 'first session'} />
+            ))}
           </div>
           {s.focus && (
             <div className="csp-focus" data-testid="present-focus">

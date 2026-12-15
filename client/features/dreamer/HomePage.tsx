@@ -18,7 +18,7 @@ import { WheelOfLife, type WheelValues } from '@/components/WheelOfLife';
 import { IconArrowRight, IconCalendar, IconCheck, IconChevronRight, IconCircleGroup, IconClipboard, IconCoin, IconEye, IconInfo, IconList, IconLock, IconMessage, IconPen, IconPlus, IconSparkle, IconStar } from '@/components/icons';
 import { ActionComposer, ActionList, type ActionComposerHandle } from '@/features/shared/ActionItems';
 import { TimelineFeed } from '@/features/shared/Timeline';
-import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
+import { CARE_CATEGORIES, CATEGORY_META, PROGRAM_CATEGORIES, type CareCategory } from '@shared/care';
 import { sortByTimeline, timelineLabel } from '@shared/dreams';
 import type { CoachingSession, Dream, DreamerOverview, LatestRating, Snapshot } from '@shared/types';
 import { dayKey, firstName, fmtDate, fmtDateLong, plural, relativeTime } from '@/lib/format';
@@ -272,12 +272,12 @@ function CareCard({ snapshot }: { snapshot: Snapshot }) {
       <div className="dh-care-wheel">
         <WheelOfLife values={wheel} size={260} />
       </div>
-      <HiddenPrivateLine keys={[...CARE_CATEGORIES, 'commitment', 'satisfaction'].map((c) => `rating:${c}`)} what="rating" testId="home-care-hidden" />
+      <HiddenPrivateLine keys={[...CARE_CATEGORIES, ...PROGRAM_CATEGORIES].map((c) => `rating:${c}`)} what="rating" testId="home-care-hidden" />
       <div className="dh-care-rows">
         {CARE_CATEGORIES.map((c) => <CareRow key={c} category={c} latest={latest[c]} base={latest[c] ? ratingBaseline(sessions, latest[c]) : null} />)}
       </div>
       <div className="dh-stats">
-        {(['commitment', 'satisfaction'] as const).map((c) => {
+        {PROGRAM_CATEGORIES.map((c) => {
           const l = latest[c];
           return (
             <div key={c} data-testid={`home-stat-${c}`}>

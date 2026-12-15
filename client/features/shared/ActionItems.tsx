@@ -525,9 +525,9 @@ function ActionRow({ action, dreamerRef, mode, sessionId, dreams, labels, compac
     action: { label: 'Undo', onClick: () => { void update.mutateAsync({ actionId: action.id, ...body }).then(() => toast(message), (e: unknown) => toast(errorMessage(e), 'error')); } },
   });
 
-  // Only whoever wrote an item changes its words (the server holds the same rule); anyone may move or mark it.
+  // Anyone who sees an item may change its words, move it or mark it (#185); only whoever wrote it removes it.
   const saveEdit = (body: EditBody) =>
-    update.mutateAsync({ actionId: action.id, ...body, ...(mine ? {} : { title: undefined, details: undefined }) }).then(
+    update.mutateAsync({ actionId: action.id, ...body }).then(
       () => { toast('Saved.'); setDraft(null); return true; },
       (e: unknown) => { toast(errorMessage(e), 'error'); return false; },
     );
@@ -609,7 +609,6 @@ function ActionRow({ action, dreamerRef, mode, sessionId, dreams, labels, compac
       dreams={dreams}
       labels={labels}
       pending={update.isPending}
-      wordsLocked={!mine}
       onCancel={() => setDraft(null)}
       onSave={saveEdit}
       onOpenChange={onEditChange ? onEditOpen : undefined}
@@ -667,10 +666,8 @@ type EditBody = { title: string; details: string; dreamId: number | null; catego
 type EditDraft = EditBody & { isPrivate: boolean };
 const editDraftPrivate = (d: EditDraft) => d.isPrivate;
 
-function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, labels, pending, wordsLocked, onSave, onCancel, onOpenChange }: {
+function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, labels, pending, onSave, onCancel, onOpenChange }: {
   action: ActionItem;
-  /** Someone else wrote it: its words and details are theirs, so only where it sits and when can change here. */
-  wordsLocked?: boolean;
   draft: EditDraft;
   onChange: (patch: Partial<EditDraft>) => void;
   /** The action is private and private entries went out of view: the edit waits, covered, until they're shown again. */
@@ -732,10 +729,10 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
     <form className="da-edit" onSubmit={submit} onKeyDown={onKey} data-testid="action-edit-form" aria-busy={pending || undefined}>
       {covered ? <CoveredDraft testId="action-edit-covered" /> : (
         <>
-          <Field label="Intention item" htmlFor={`${id}-title`} hint={wordsLocked ? `In ${firstName(action.createdBy.name)}’s words, so only they can change them.` : undefined}>
-            <input ref={titleRef} id={`${id}-title`} type="text" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} required disabled={pending} readOnly={wordsLocked} data-testid="action-edit-title" />
+          <Field label="Intention item" htmlFor={`${id}-title`}>
+            <input ref={titleRef} id={`${id}-title`} type="text" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} required disabled={pending} data-testid="action-edit-title" />
           </Field>
-          {(!wordsLocked || details.trim() !== '') && <Field label="Details" hint={wordsLocked ? undefined : 'Optional — why it matters, where to start.'}>
+          <Field label="Details" hint="Optional — why it matters, where to start.">
             <TextArea
               value={details}
               onChange={(e) => setDetails(e.target.value)}
@@ -743,11 +740,10 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
               rows={2}
               maxLength={4000}
               disabled={pending}
-              readOnly={wordsLocked}
               aria-label="Details"
               data-testid="action-edit-details"
             />
-          </Field>}
+          </Field>
           <LinkSelects dreams={dreams} labels={labels} dreamId={dreamId} category={category} onDreamId={setDreamId} onCategory={setCategory} disabled={pending} idPrefix={`${id}-link`} />
           {dreams.find((d) => d.id === dreamId)?.isPrivate && <div className="muted tiny" data-testid="action-edit-only-me">{ONLY_ME_DREAM_LINE}</div>}
           <Field label="When" hint="Optional — pick one, or leave it open.">

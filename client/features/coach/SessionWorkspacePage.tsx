@@ -434,6 +434,7 @@ export function SessionWorkspacePage() {
     { label: 'CARE ratings', done: careCount === CARE_CATEGORIES.length, state: careCount === CARE_CATEGORIES.length ? 'All filled in' : careCount > 0 ? `${careCount} of ${CARE_CATEGORIES.length} filled in` : 'Not filled in', testId: 'summary-care' },
     { label: 'Dream progress', done: focusRows.length > 0 && progressCount === focusRows.length, state: focusRows.length === 0 ? 'No focus dreams' : progressCount === focusRows.length ? 'All filled in' : progressCount > 0 ? `${progressCount} of ${focusRows.length} filled in` : 'Not filled in', testId: 'summary-dreams' },
     { label: 'Commitment', done: s?.ratings.commitment != null, state: s?.ratings.commitment != null ? 'Filled in' : 'Not filled in', testId: 'summary-commitment' },
+    { label: 'Follow Through', done: s?.ratings.follow_through != null, state: s?.ratings.follow_through != null ? 'Filled in' : 'Not filled in', testId: 'summary-follow_through' },
     { label: 'Satisfaction', done: s?.ratings.satisfaction != null, state: s?.ratings.satisfaction != null ? 'Filled in' : 'Not filled in', testId: 'summary-satisfaction' },
     {
       label: 'Intention items',
@@ -550,7 +551,8 @@ export function SessionWorkspacePage() {
               rowExtra={showIntentions && intentions.data ? (subject, label) => {
                 const list = intentionsFor(intentions.data!, subject, rowDreams);
                 return list.length || editable
-                  ? <IntentionList dreamerRef={id} intentions={list} subject={subject} subjectLabel={label} sessionId={sid} canWrite={editable} onWrote={onWrote} />
+                  // Words can be changed whatever the session's status (#185); adding and marking follow the grid.
+                  ? <IntentionList dreamerRef={id} intentions={list} subject={subject} subjectLabel={label} sessionId={sid} canWrite={editable} canEdit onWrote={onWrote} />
                   : null;
               } : undefined}
             />

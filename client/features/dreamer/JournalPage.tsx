@@ -158,7 +158,7 @@ function Journal() {
   }, [journal.data, filters, dreamRefs, q]);
   const items = useMemo(() => (timeline.data ?? []).filter((it) => itemMatches(it, filters, dreamRefs, q)), [timeline.data, filters, dreamRefs, q]);
 
-  // Which CARE/program categories to offer as chips: the four CARE areas always, Commitment/Satisfaction only when tagged somewhere.
+  // Which CARE/program categories to offer as chips: the four CARE areas always, Commitment / Follow Through / Satisfaction only when tagged somewhere.
   const categoryChips: RatingCategory[] = useMemo(() => {
     const used = new Set<RatingCategory>();
     for (const e of journal.data ?? []) if (e.category) used.add(e.category);

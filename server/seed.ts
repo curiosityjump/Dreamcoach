@@ -13,7 +13,7 @@ import { hashPassword } from './auth.ts';
 import { randomId } from './ids.ts';
 import { starterPlan, toPlanBlock } from './groupPlans.ts';
 import type { PlanBlock } from '../shared/types.ts';
-import { CARE_CATEGORIES, PROGRAM_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '../shared/care.ts';
+import { CARE_CATEGORIES, isCareCategory, type CareCategory, type RatingCategory } from '../shared/care.ts';
 import type { DreamArea, DreamHorizon } from '../shared/dreams.ts';
 import { addMonths, lastDayOfMonth, monthEndMs, monthOfInstant, monthStartMs, unwall, wall, zoneAt, zoneDate } from '../shared/zone.ts';
 import { computeCreditLedger, programMonths, type AdjustmentKind, type BoardAnswer, type CreditRequestStatus } from '../shared/credits.ts';
@@ -93,6 +93,8 @@ const jitter = (n: number) => Math.round((rand() * 2 - 1) * n);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** Ratings and progress take one decimal (owner decision #174); the demo uses halves, as people tend to: 7.5, 42.5%. */
 const half = (v: number) => Math.round(v * 2) / 2;
+/** The program ratings a seeded self check-in may add: Follow Through (#185) is rated in sessions only, so the draws stay as they were. */
+const SELF_PROGRAM = ['commitment', 'satisfaction'] as const;
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 /** One of `xs`, each as likely as its weight (a single draw, like pick()). */
 function pickWeighted<T>(xs: readonly T[], weight: (x: T) => number): T {
@@ -663,6 +665,11 @@ const NOTES: Record<RatingCategory, { low: string[]; mid: string[]; high: string
     low: ['Hard to stay committed when everything else is on fire.', 'Showing up, but only just. This month asked a lot of me.', 'My heart is in it more than my calendar is right now.'],
     mid: ['Still in it, but I need to re-find the why.', 'Committed, though the busy weeks test it.', 'Not every week feels like a step, but I’m staying with it.'],
     high: ['All in. This matters to me more than I expected.', 'Fully committed. I’ve stopped treating this as optional.', 'I keep choosing this, even on the hard days.'],
+  },
+  follow_through: {
+    low: ['Said I would, then didn’t. Starting smaller this week.', 'The plan was good; the weeks got away from me.', 'Following through has been patchy. Naming it helps.'],
+    mid: ['Did most of what I said I would. The rest is still on the list.', 'Getting better at doing the thing before talking about it.', 'Some weeks I follow through, some weeks I re-plan.'],
+    high: ['Did what I said I would, every week this month.', 'Following through has become a habit, not an effort.', 'When I name it in a session now, it happens.'],
   },
   satisfaction: {
     low: ['Progress feels slow. Trying to be patient with myself.', 'Not where I hoped to be by now, and that’s frustrating.', 'A harder month. I know the trend matters more than one number.'],
@@ -1345,6 +1352,9 @@ export function resetAndSeed(db: DB): SeedSummary {
           ratings.commitment = Math.max(ratings.commitment, prev.ratings.commitment);
           ratings.satisfaction = Math.max(ratings.satisfaction, prev.ratings.satisfaction);
         }
+        // Follow Through (DECISIONS #185) sits a little under commitment and climbs with the months in the program. It
+        // draws nothing from the shared stream, so every other number in the demo stays where it was.
+        ratings.follow_through = clamp(half(ratings.commitment - 1.5 + progressT + ((m % 3) - 1) * 0.5), 1, 10);
         return { m, start, end, held, ratings, progress };
       };
       for (const m of sessionMonths) {
@@ -1564,7 +1574,7 @@ export function resetAndSeed(db: DB): SeedSummary {
           // Which categories? 1–3 CARE areas, and now and then Commitment or Satisfaction for the more engaged.
           let cats: RatingCategory[] = CARE_CATEGORIES.filter(() => chance(0.45));
           if (!cats.length) cats = [pick(CARE_CATEGORIES)];
-          if (spec.engagement !== 'light' && chance(0.25)) cats.push(pick(PROGRAM_CATEGORIES));
+          if (spec.engagement !== 'light' && chance(0.25)) cats.push(pick(SELF_PROGRAM));
           // Darnell's story: Energy 4 in the first check-in after August's session, 8 by the last one.
           let scripted: { cat: RatingCategory; value: number; note: string } | null = null;
           if (story && idx === 0) scripted = { cat: 'energy', value: 4, note: ENERGY_STORY.low };
@@ -1955,7 +1965,7 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
  * whose sample data was written by an older version is reseeded (sample data only; real accounts, orgs
  * and everything real people entered are never touched).
  */
-export const DEMO_DATA_VERSION = 6;
+export const DEMO_DATA_VERSION = 7;
 
 /** Seeds an empty database, or refreshes sample data written by an older version of the seed. */
 export function seedOrRefreshDemo(db: DB, force = false): SeedSummary | null {

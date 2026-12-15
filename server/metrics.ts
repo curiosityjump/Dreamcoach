@@ -147,6 +147,7 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
   const engaged = entries.filter((e) => e.dreamer.status === 'active' && (e.snapshot.selfCheckIns30d > 0 || e.snapshot.journalEntries30d > 0)).length;
   const changes = ids.map((id) => careChangeFor(sessionCareSeries(db, viewer, id))).filter((v): v is number => v != null);
   const commitments = entries.map((e) => e.snapshot.latest.commitment?.value).filter((v): v is number => v != null);
+  const followThroughs = entries.map((e) => e.snapshot.latest.follow_through?.value).filter((v): v is number => v != null);
   const satisfactions = entries.map((e) => e.snapshot.latest.satisfaction?.value).filter((v): v is number => v != null);
   // Averages are over focus dreams; "achieved" counts every shared dream, in or out of focus.
   const dreamProgress = entries.flatMap((e) => e.snapshot.dreams.filter((d) => d.isFocus).map((d) => d.progress)).filter((v): v is number => v != null);
@@ -169,6 +170,7 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
     engagedBetweenSessions30d: engaged,
     careChange: changes.length ? { value: avg(changes)!, n: changes.length } : null,
     avgCommitment: avg(commitments),
+    avgFollowThrough: avg(followThroughs),
     avgSatisfaction: avg(satisfactions),
     avgDreamProgress: avg(dreamProgress),
     dreamsAchieved,
@@ -289,6 +291,7 @@ export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = 
       dreamsAchieved: all.dreamsAchieved,
       avgDreamProgress: all.avgDreamProgress,
       avgCommitment: all.avgCommitment,
+      avgFollowThrough: all.avgFollowThrough,
       avgSatisfaction: all.avgSatisfaction,
       careChange: all.careChange,
       careLatest,

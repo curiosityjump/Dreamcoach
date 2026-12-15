@@ -1,9 +1,9 @@
-/** CARE framework + the two program ratings (Commitment, Satisfaction). */
+/** CARE framework + the three program ratings (Commitment, Follow Through, Satisfaction). */
 
 export const CARE_CATEGORIES = ['contribution', 'alignment', 'relationships', 'energy'] as const;
 export type CareCategory = (typeof CARE_CATEGORIES)[number];
 
-export const PROGRAM_CATEGORIES = ['commitment', 'satisfaction'] as const;
+export const PROGRAM_CATEGORIES = ['commitment', 'follow_through', 'satisfaction'] as const;
 export type ProgramCategory = (typeof PROGRAM_CATEGORIES)[number];
 
 export const RATING_CATEGORIES = [...CARE_CATEGORIES, ...PROGRAM_CATEGORIES] as const;
@@ -75,6 +75,15 @@ export const CATEGORY_META: Record<RatingCategory, CategoryMeta> = {
     prompt: 'How committed are you right now to pursuing and living your dreams?',
     color: '#2a78d6',
     tint: '#e6effb',
+  },
+  follow_through: {
+    key: 'follow_through',
+    label: 'Follow Through',
+    short: 'F',
+    areas: [],
+    prompt: 'How well are you following through on what you set out to do?',
+    color: '#0e8fa8',
+    tint: '#e0f2f6',
   },
   satisfaction: {
     key: 'satisfaction',

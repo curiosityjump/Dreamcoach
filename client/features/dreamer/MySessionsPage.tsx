@@ -124,7 +124,7 @@ function SessionsIndex({ sessions, dreams, coachName, openSessionId }: { session
           </Card>
 
           <Card data-testid="sessions-grid">
-            <CardHead title="Months side by side" sub={`Scroll sideways to compare sessions. CARE ratings, dream progress, commitment and satisfaction as recorded in each session. ${touch ? 'Tap' : 'Click'} a session to open it.`} />
+            <CardHead title="Months side by side" sub={`Scroll sideways to compare sessions. CARE ratings, dream progress, commitment, follow through and satisfaction as recorded in each session. ${touch ? 'Tap' : 'Click'} a session to open it.`} />
             <CareKey program className="dh-care-key-top" />
             {grid.isLoading ? (
               <div className="stack" aria-busy><Skeleton h={28} /><Skeleton h={28} /><Skeleton h={28} w="90%" /></div>

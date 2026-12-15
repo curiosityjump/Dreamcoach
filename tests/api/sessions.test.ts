@@ -185,7 +185,7 @@ test('staff session payloads keep a fixed cell order: a private note on a sessio
   const paths = [`/dreamers/${id}/sessions`, `/dreamers/${id}/grid`, `/dreamers/${id}/overview`, `/dreamers/${id}/timeline`, `/dreamers/${id}/progress`, '/director/dreamers'];
   const capture = async () => Promise.all(paths.map(async (p) => JSON.stringify((await director.get(p)).body)));
   const sessions = (await director.get(`/dreamers/${id}/sessions`)).body;
-  for (const x of sessions) assert.deepEqual(Object.keys(x.ratings), ['contribution', 'alignment', 'relationships', 'energy', 'commitment', 'satisfaction'].filter((c) => c in x.ratings), `session ${x.number} lists cells in CARE order`);
+  for (const x of sessions) assert.deepEqual(Object.keys(x.ratings), ['contribution', 'alignment', 'relationships', 'energy', 'commitment', 'follow_through', 'satisfaction'].filter((c) => c in x.ratings), `session ${x.number} lists cells in CARE order`);
   const before = await capture();
   // A private note on the first CARE value of the first and the latest session.
   const targets = [sessions[0], sessions.filter((x: any) => x.status === 'completed').slice(-1)[0]];

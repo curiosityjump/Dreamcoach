@@ -1,6 +1,6 @@
 /**
- * Self check-in (/check-in). Rate any subset of the CARE areas (plus Commitment
- * and Satisfaction), update progress on any dream, and write an overall
+ * Self check-in (/check-in). Rate any subset of the CARE areas (plus Commitment,
+ * Follow Through and Satisfaction), update progress on any dream, and write an overall
  * reflection — each piece with its own privacy. One save creates one check-in.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';

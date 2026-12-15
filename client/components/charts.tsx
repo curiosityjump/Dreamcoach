@@ -99,7 +99,7 @@ export function TrendChart({ points, max = 10, color, height = 240, unit = '', e
 
 /** Several categories on one 0–10 axis — direct legend + consistent entity colors. */
 /** Each area keeps its colour and also its own line pattern, so the lines can be told apart without colour. */
-const DASH: Record<RatingCategory, string | undefined> = { contribution: undefined, alignment: '7 4', relationships: '2 4', energy: '10 3 2 3', commitment: '4 4', satisfaction: '12 4' };
+const DASH: Record<RatingCategory, string | undefined> = { contribution: undefined, alignment: '7 4', relationships: '2 4', energy: '10 3 2 3', commitment: '4 4', follow_through: '1 3', satisfaction: '12 4' };
 
 /**
  * Several categories on one 0–10 axis. The legend is a row of switches: turn areas off to read one line at a time.

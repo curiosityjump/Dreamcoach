@@ -1871,3 +1871,45 @@ higher layer) covered whatever floated out of it.
        right beside the row names: its box lies wholly inside the window and the grid's scroll container, and each
        button is what is on top at its centre; scrolled to just under the top bar it opens below; on a 390 px
        phone, tapping the update shows the box whole without sliding the page).
+
+## Edit any intention item in place, a Follow Through rating, and days on updates
+
+The owner asked for three things together: click any intention item's words to change them, past ones too and
+wherever they are shown; a Follow Through rating beside Commitment and Satisfaction; and a day on every update.
+
+185. **Words change where they are read; Follow Through is rated; each update has its day.**
+     - *Click to edit.* An intention item's title and an update's text are buttons: a click, a tap, or Enter /
+       Space from the keyboard turns them into an inline box. Enter saves, Esc cancels, leaving the box saves;
+       empty or unchanged text changes nothing. This works in the session grid, the dreamer's list, a dream's page,
+       the staff tabs and the journey, completed sessions included. The pencil tool is gone; the title is the way in.
+     - *Who.* Anyone who can see an item may reword it or its updates: the dreamer, their coach, the Director.
+       Only-me items stay the owner's alone (staff never receive them, so they cannot edit them). Removing an item
+       or an update stays with whoever wrote it; the server says "Only the person who wrote … can remove it."
+       This replaces the author-only rewording of #180 for words; authorship (createdBy) never changes.
+     - *Follow Through rating.* Key `follow_through`, label "Follow Through", 0–10 in half steps like the others, in
+       the program group between Commitment and Satisfaction everywhere the ratings appear: the session grid row
+       (intention items may sit under it), history, the dreamer's CARE page and home stats, charts (its own colour,
+       a teal `--c-follow-through`, and dash), Present, check-ins, CSV import / export, Ask the data, analytics,
+       Explore and the Director's averages. Old databases are rebuilt at startup to widen each CHECK that lists the
+       rating categories (ratings, journal entries, intention items) after a `.before-follow-through-<time>.bak`
+       copy; rows, indexes and triggers are kept and counted. The demo seed gives sessions a Follow Through value
+       derived from commitment and progress without new random draws, so the rest of the demo is unchanged
+       (demo data version 7); self check-ins rate it from then on.
+     - *A clearer name for the share done.* The figure that was shown as "follow-through" (the share of intention
+       items done) now reads "Intention items done" on every screen and in Ask the data, so it is never confused
+       with the rating. Internal keys (`followThrough`) stay.
+     - *Days on updates.* A new update is for today; a small "Today" button beside the box picks another day.
+       Editing an update can change its day. The day shows dim after the text ("→ Texted Sam · Dec 12", with the
+       year only when it is not this year). Updates are ordered by day, then by when they were written, and the
+       bold latest is the most recent by day. The server takes `occurredOn` as YYYY-MM-DD, from 2000 on and no
+       later than tomorrow in the writer's time zone; today is stored as the moment of writing, another day as
+       midday of that day. The day is in the API and in exports (existing `occurred_at`).
+     - *Phones.* Tapping an update now opens its inline box (with its day); the floating edit / remove of #184
+       still shows for the writer on hover or keyboard focus and still opens whole.
+     - *Tested:* `tests/api/follow-through-and-update-days.test.ts` (labels and order, a session rating through
+       seed, Director totals, exports and imports, a self check-in, an old database migrated with its backup, update
+       days through the API with the limits, the day arithmetic, who may reword and who may remove);
+       `tests/e2e/intention-edit-and-days.spec.ts` (a completed session's title edited with Enter / Esc / leaving /
+       keyboard, an update's day changed and reordered, a new update on a chosen day, the Follow Through row and
+       Present, the Director's wording, the dreamer rewording the coach's item, a 390 px phone tapping to edit);
+       `tests/api/intention-items.test.ts` and `tests/e2e/session-update-tools.spec.ts` updated to the new rules.

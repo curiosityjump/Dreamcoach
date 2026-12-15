@@ -624,9 +624,9 @@ function assertOwnSession(db: DB, scope: Scope, sessionId: number | null | undef
   if (!db.prepare('SELECT 1 FROM coaching_sessions WHERE id = ? AND dreamer_id = ?').get(sessionId, scope.dreamerId)) throw new HttpError(400, 'Unknown session.', 'invalid');
 }
 
-/** Who wrote it may change its words or remove it: an intention item or update is fixed by its author, never by someone else. */
+/** Only who wrote an intention item or update may remove it (its words are open to everyone who sees it, #185). */
 function assertAuthor(scope: Scope, createdBy: number, what: string) {
-  if (createdBy !== scope.viewer.user.id) throw new HttpError(403, `Only the person who wrote ${what} can change it.`, 'forbidden');
+  if (createdBy !== scope.viewer.user.id) throw new HttpError(403, `Only the person who wrote ${what} can remove it.`, 'forbidden');
 }
 
 function visibleAction(db: DB, scope: Scope, id: number): ActionItem {
@@ -673,9 +673,9 @@ export function updateAction(
   if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
   const timeline = checkTimeline(patch.timeline);
   if (patch.isPrivate !== undefined) assertOwner(scope, 'privacy');
-  // The words are the author's; marking it +, − or done, its timeline and where it sits are part of the conversation.
   const title = patch.title !== undefined ? checkTitle(patch.title) : undefined;
-  if (patch.title !== undefined || patch.details !== undefined) assertAuthor(scope, existing.createdBy.id, 'this intention item');
+  // Its words are open to anyone who can see it (owner decision #185): the dreamer, their coach and Directors. An Only-me
+  // item never reaches staff (visibleAction is a 404 for them), so only its owner can change it.
   assertOwnDream(db, scope, patch.dreamId);
   // Under an Only-me dream an intention item is Only me: linking makes it private in the same statement, and it
   // cannot be shared while it stays there.
@@ -746,26 +746,56 @@ function checkBody(raw: string | undefined): string {
   return body;
 }
 
-export function createActionUpdate(db: DB, scope: Scope, actionId: number, input: { body: string; sessionId?: number | null }): ActionItem | null {
-  visibleAction(db, scope, actionId);
+/** The viewer's own day (`offsetMin` minutes east of UTC) at `at`, as YYYY-MM-DD. */
+const localDayAt = (at: number, offsetMin: number) => new Date(at + offsetMin * 60000).toISOString().slice(0, 10);
+
+/**
+ * The day an update happened (owner decision #185), as the person picked it: a local YYYY-MM-DD, from 2000 to
+ * tomorrow (one day of grace for a clock a little ahead). Stored as an instant in `occurred_at`: now when it is
+ * today, else midday of that day where the viewer is, so it reads as the same day wherever it is shown.
+ */
+export function updateOccurredAt(day: string, offsetMin: number | undefined, now = Date.now()): string {
+  const off = offsetMin ?? 0;
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T12:00:00.000Z`) : NaN;
+  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== day) throw new HttpError(400, 'Choose a day for the update, like 2026-12-12.', 'invalid');
+  if (day < '2000-01-01') throw new HttpError(400, 'Choose a day from 2000 on.', 'invalid');
+  const today = localDayAt(now, off);
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
+  if (day > tomorrow) throw new HttpError(400, 'That day is still to come. Choose today or earlier.', 'invalid');
+  if (day === today) return new Date(now).toISOString();
+  return new Date(at - off * 60000).toISOString();
+}
+
+/** Anyone who can see the item may change an update's words and day (owner decision #185); removing stays with its author. */
+function assertMayWrite(scope: Scope) {
   if (!scope.isOwner && !scope.isCoachFor) throw new HttpError(403, 'Not allowed.', 'forbidden');
+}
+
+export function createActionUpdate(db: DB, scope: Scope, actionId: number, input: { body: string; sessionId?: number | null; occurredOn?: string }): ActionItem | null {
+  visibleAction(db, scope, actionId);
+  assertMayWrite(scope);
   const body = checkBody(input.body);
   assertOwnSession(db, scope, input.sessionId);
   const now = nowIso();
+  const occurredAt = input.occurredOn ? updateOccurredAt(input.occurredOn, scope.viewer.tzOffsetMin) : now;
   db.transaction(() => {
     db.prepare(
       `INSERT INTO action_updates (id, action_id, body, created_by, session_id, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(randomId(), actionId, body, scope.viewer.user.id, input.sessionId ?? null, now, now, now);
+    ).run(randomId(), actionId, body, scope.viewer.user.id, input.sessionId ?? null, occurredAt, now, now);
     db.prepare('UPDATE actions SET updated_at = ? WHERE id = ?').run(now, actionId);
   })();
   return q.getAction(db, scope, actionId);
 }
 
-export function updateActionUpdate(db: DB, scope: Scope, updateId: number, patch: { body: string }): ActionItem | null {
+export function updateActionUpdate(db: DB, scope: Scope, updateId: number, patch: { body?: string; occurredOn?: string }): ActionItem | null {
   const { update, item } = visibleUpdate(db, scope, updateId);
-  assertAuthor(scope, update.createdBy.id, 'this update');
-  const body = checkBody(patch.body);
-  db.prepare('UPDATE action_updates SET body = ?, updated_at = ? WHERE id = ?').run(body, nowIso(), updateId);
+  assertMayWrite(scope);
+  const body = patch.body !== undefined ? checkBody(patch.body) : update.body;
+  // The same day as before keeps the very moment it had (so its place among that day's updates never moves).
+  const off = scope.viewer.tzOffsetMin ?? 0;
+  const sameDay = patch.occurredOn === undefined || patch.occurredOn === localDayAt(Date.parse(update.occurredAt), off);
+  const occurredAt = sameDay ? update.occurredAt : updateOccurredAt(patch.occurredOn!, scope.viewer.tzOffsetMin);
+  db.prepare('UPDATE action_updates SET body = ?, occurred_at = ?, updated_at = ? WHERE id = ?').run(body, occurredAt, nowIso(), updateId);
   return q.getAction(db, scope, item.id);
 }
 

@@ -82,7 +82,8 @@ Upgrading a database from before the Dream Journal happens by itself at startup.
 writes a full copy next to the database (`<database>.before-dream-journal-<time>.bak`; the volume
 needs room for it) and existing dreams, progress, notes and intention items are kept as they were. Later
 one-way steps do the same with their own copy (for example `.before-intention-items-<time>.bak`, when the
-separate intentions of an earlier release are folded into intention items). See
+separate intentions of an earlier release are folded into intention items, or `.before-follow-through-<time>.bak`,
+when the Follow Through rating joins the rating categories). See
 [docs/VERIFICATION.md](docs/VERIFICATION.md) for the rollback steps.
 
 Coaches and Directors each keep **KPIs** for their own role and log them over time. A Director

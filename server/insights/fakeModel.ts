@@ -36,7 +36,7 @@ export function resultsSince(req: ModelRequest): { ok: boolean; data: any }[] {
   return req.messages.slice(from + 1).flatMap((m) => (m.role === 'user' && Array.isArray(m.content) ? (m.content as { type: string; content: string; is_error?: boolean }[]).filter((b) => b.type === 'tool_result').map((b) => ({ ok: !b.is_error, data: JSON.parse(b.content) })) : []));
 }
 
-const MEASURE_WORDS: [RegExp, MeasureKey][] = [[/care/i, 'care_average'], [/commitment/i, 'commitment'], [/satisf/i, 'satisfaction'], [/energy/i, 'energy'], [/contribution/i, 'contribution'], [/alignment/i, 'alignment'], [/relationship/i, 'relationships'], [/progress/i, 'dream_progress'], [/session rating|rated/i, 'group_session_rating']];
+const MEASURE_WORDS: [RegExp, MeasureKey][] = [[/care/i, 'care_average'], [/commitment/i, 'commitment'], [/follow[ -]?through/i, 'follow_through'], [/satisf/i, 'satisfaction'], [/energy/i, 'energy'], [/contribution/i, 'contribution'], [/alignment/i, 'alignment'], [/relationship/i, 'relationships'], [/progress/i, 'dream_progress'], [/session rating|rated/i, 'group_session_rating']];
 
 function plan(question: string, cat: Catalog): ModelToolCall[] {
   const ql = question.toLowerCase();

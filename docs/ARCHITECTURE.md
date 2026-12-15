@@ -94,7 +94,8 @@ one `npm start`, no external services.
 - **check_ins** — a grouping record for a self check-in (several entries made
   together). Sessions and check-ins are the two *sources* of entries.
 - **ratings** — one row per rating: category (`contribution | alignment |
-  relationships | energy | commitment | satisfaction`), value 0–10, `source`
+  relationships | energy | commitment | follow_through | satisfaction`; Follow Through since DECISIONS #185),
+  value 0–10, `source`
   (`session | self`), `session_id` / `check_in_id`, `recorded_by`, `is_private`.
   A unique index on (`session_id`, `category`) over *shared* rows makes session
   values upserts; a session value the dreamer has made private sits beside it,
@@ -106,15 +107,19 @@ one `npm start`, no external services.
   note is detached into a standalone entry rather than deleted with it.
 - **actions** — the intention items (DECISIONS #179; the table keeps its old name, as do the API paths
   `/dreamers/:id/actions`): title, details, status (`active` = "+", `archived` = "−" inactive,
-  `completed` = done), optional dream and/or rating category (the four CARE areas, Commitment or
+  `completed` = done), optional dream and/or rating category (the four CARE areas, Commitment, Follow Through or
   Satisfaction), `is_private` / `hidden_with_dream`, creator, originating session, `sort_order` (the order
-  named), `from_intention` (1 for an intention of #177 brought over at startup; follow-through leaves those out,
-  DECISIONS #182), and an optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
+  named), `from_intention` (1 for an intention of #177 brought over at startup; the share of intention items done,
+  `followThrough` in the payloads, leaves those out, DECISIONS #182), and an optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
   (YYYY-MM-DD, worked out in the browser), `timeline_time` (HH:MM, only with a picked date) (DECISIONS #175).
   Under an Only-me dream an item is Only me too, and is hidden with the dream when it is made Only me; the
   guard triggers refuse a shared one there.
 - **action_updates** — the "→" updates under an intention item: words, who wrote them, the session
-  (nullable), when (`POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`). No privacy flag:
+  (nullable), `occurred_at` — the day it happened (DECISIONS #185: the API takes `occurredOn`, a local YYYY-MM-DD
+  from 2000 to tomorrow, and stores now for today, else midday of that day in the writer's own zone from
+  `x-dc-tz-offset`) — and `created_at` (`POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`; a
+  PATCH may change `body`, `occurredOn` or both). The words of an item or an update may be changed by anyone who
+  can see it (the dreamer, their coach, Directors); removing stays with whoever wrote it. No privacy flag:
   visible exactly when their item is. The separate `intentions` / `intention_updates` tables of #177 were
   folded into these two at startup (#179) and dropped. On screen every list of them (the dreamer's
   `/intentions` page, the staff *Intention items* tab, a dream's page, Home, the session grid) draws the same row,
@@ -416,6 +421,13 @@ dreamer's items once by when they were named (`sort_order`, #182), then drop the
 `<db>.before-intention-items-<time>.bak` comes first; foreign keys off, one transaction, row counts and
 `foreign_key_check` compared (`migrateIntentionItems` in `server/db.ts`, tested in
 `tests/api/intention-items.test.ts`).
+
+Follow Through (DECISIONS #185) rebuilds every table whose category CHECK lists the rating categories
+(`ratings`, `journal_entries`, `actions`) once, from its own stored `CREATE` with `'follow_through'` added (detected
+the same way), keeping every row, id and column; indexes on those tables are created again from their stored SQL and
+every trigger is dropped first and created again after. A backup `<db>.before-follow-through-<time>.bak` comes first;
+foreign keys off, one transaction, row counts and `foreign_key_check` compared (`migrateFollowThrough` in
+`server/db.ts`, tested in `tests/api/follow-through-and-update-days.test.ts`).
 
 ## Team projects
 

@@ -91,7 +91,7 @@ const ACTION_TIMELINE_COLUMNS = `timeline_kind TEXT CHECK (timeline_kind IS NULL
 
 /**
  * Intention items (owner decision #179; they were "actions" and, separately, "intentions" before): the table keeps its
- * name `actions`. Under a dream, a rating category (the four CARE areas plus Commitment and Satisfaction), both or
+ * name `actions`. Under a dream, a rating category (the four CARE areas plus Commitment, Follow Through and Satisfaction), both or
  * neither. status: 'active' (+), 'archived' (− inactive) or 'completed' (done).
  */
 const ACTIONS_COLUMNS = `
@@ -101,7 +101,7 @@ const ACTIONS_COLUMNS = `
   details TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','archived')),
   dream_id INTEGER REFERENCES dreams(id),
-  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','satisfaction')),
+  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','follow_through','satisfaction')),
   is_private INTEGER NOT NULL DEFAULT 0 CHECK (is_private IN (0,1)),
   created_by INTEGER NOT NULL REFERENCES users(id),
   session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS check_ins (
 CREATE TABLE IF NOT EXISTS ratings (
   id INTEGER PRIMARY KEY,
   dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
-  category TEXT NOT NULL CHECK (category IN ('contribution','alignment','relationships','energy','commitment','satisfaction')),
+  category TEXT NOT NULL CHECK (category IN ('contribution','alignment','relationships','energy','commitment','follow_through','satisfaction')),
   value INTEGER NOT NULL CHECK (value BETWEEN 0 AND 10),
   occurred_at TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('session','self')),
@@ -244,7 +244,7 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   rating_id INTEGER UNIQUE REFERENCES ratings(id) ON DELETE CASCADE,
   progress_id INTEGER UNIQUE REFERENCES dream_progress(id) ON DELETE CASCADE,
   dream_id INTEGER REFERENCES dreams(id),
-  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','satisfaction')),
+  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','follow_through','satisfaction')),
   author_id INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -899,6 +899,7 @@ export function openDatabase(file: string): DB {
   migrateIntentionItems(db, file);
   // A database that took the #179 step before the follow-through flag existed (test builds only): add it, unset.
   if (!cols('actions').includes('from_intention')) db.exec('ALTER TABLE actions ADD COLUMN from_intention INTEGER NOT NULL DEFAULT 0 CHECK (from_intention IN (0,1))');
+  migrateFollowThrough(db, file);
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.
   if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);
@@ -977,6 +978,54 @@ function migrateIntentionItems(db: DB, file: string) {
       if (count('actions') !== actionsBefore + intentionsBefore) throw new Error('Intention items migration: the number of items changed');
       if (count('action_updates') !== updatesBefore) throw new Error('Intention items migration: the number of updates changed');
       if (brokenLinks() > brokenBefore) throw new Error('Intention items migration: foreign key check failed');
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
+/** The tables whose category CHECK lists the rating categories. */
+const RATING_CATEGORY_TABLES = ['ratings', 'journal_entries', 'actions'] as const;
+
+/**
+ * Follow Through (owner decision #185): a seventh rating category, between Commitment and Satisfaction. Every table
+ * whose CHECK lists the categories (ratings, journal_entries, actions) is rebuilt once from its own stored CREATE with
+ * 'follow_through' added to the list: create new / copy / drop old / rename, foreign keys off, in one transaction,
+ * after a full copy of the database (`.before-follow-through-<time>.bak`). Every row, id and column stays as it was;
+ * the row counts and the links into and out of each table are compared with how they stood before. Indexes on those
+ * tables are created again from their stored SQL; triggers (which read these tables) are dropped first and created
+ * again afterwards from their stored SQL (GUARD_TRIGGERS runs after this too).
+ */
+function migrateFollowThrough(db: DB, file: string) {
+  const sqlOf = (name: string) => (db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) as { sql: string } | undefined)?.sql ?? '';
+  const stale = RATING_CATEGORY_TABLES.filter((t) => sqlOf(t).includes("'satisfaction'") && !sqlOf(t).includes("'follow_through'"));
+  if (!stale.length) return;
+  backupBefore(db, file, 'follow-through', 'Follow Through migration');
+  db.pragma('foreign_keys = OFF');
+  try {
+    const tables = new Set<string>(stale);
+    const brokenLinks = () => (db.prepare('PRAGMA foreign_key_check').all() as { table: string; parent: string }[])
+      .filter((v) => tables.has(v.parent) || tables.has(v.table)).length;
+    const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+    db.transaction(() => {
+      const brokenBefore = brokenLinks();
+      const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL`).all() as { name: string; sql: string }[];
+      for (const t of triggers) db.exec(`DROP TRIGGER IF EXISTS "${t.name}"`);
+      for (const table of stale) {
+        const before = count(table);
+        const indexes = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL`).all(table) as { sql: string }[];
+        const created = sqlOf(table)
+          .replace(/^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(?:"[^"]+"|\w+)/i, `CREATE TABLE ${table}_new`)
+          .replaceAll("'commitment','satisfaction'", "'commitment','follow_through','satisfaction'");
+        if (!created.includes("'follow_through'")) throw new Error(`Follow Through migration: the category list of ${table} was not found`);
+        db.exec(`DROP TABLE IF EXISTS ${table}_new;`);
+        db.exec(created);
+        db.exec(`INSERT INTO ${table}_new SELECT * FROM ${table}; DROP TABLE ${table}; ALTER TABLE ${table}_new RENAME TO ${table};`);
+        for (const ix of indexes) db.exec(ix.sql);
+        if (count(table) !== before) throw new Error(`Follow Through migration: the number of rows in ${table} changed`);
+      }
+      for (const t of triggers) db.exec(t.sql);
+      if (brokenLinks() > brokenBefore) throw new Error('Follow Through migration: foreign key check failed');
     })();
   } finally {
     db.pragma('foreign_keys = ON');

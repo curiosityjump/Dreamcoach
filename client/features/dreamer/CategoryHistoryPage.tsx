@@ -54,7 +54,7 @@ export function CategoryHistoryPage() {
     return (
       <div className="page page-narrow">
         <EmptyState icon={<IconCompass />} title="That area doesn’t exist" action={<Link to="/care" className="btn btn-primary">Back to your wheel</Link>}>
-          CARE covers Contribution, Alignment, Relationships and Energy, plus Commitment and Satisfaction.
+          CARE covers Contribution, Alignment, Relationships and Energy, plus Commitment, Follow Through and Satisfaction.
         </EmptyState>
       </div>
     );

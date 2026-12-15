@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../auth.ts';
+import { tzOffset } from '../tzOffset.ts';
 import { resolveScope } from '../privacy.ts';
 import * as q from '../queries.ts';
 import * as cmd from '../commands.ts';
@@ -10,7 +11,7 @@ import type { DreamerOverview } from '../../shared/types.ts';
 import { scoreError, type ScoreKind } from '../../shared/score.ts';
 
 export const dreamersRouter = Router();
-dreamersRouter.use(requireAuth);
+dreamersRouter.use(requireAuth, tzOffset);
 
 const ratingCategory = z.enum(RATING_CATEGORIES);
 const idParam = z.coerce.number().int().positive();
@@ -200,6 +201,8 @@ const updateBody = z
   .string({ required_error: 'Write a few words for the update.', invalid_type_error: 'Write a few words for the update.' })
   .max(2000, 'Keep an update under 2,000 characters.');
 const itemStatus = z.enum(['active', 'completed', 'archived']);
+/** The day an update happened, in the person's own days (owner decision #185); the range is checked in commands. */
+const updateDay = z.string({ invalid_type_error: 'Choose a day for the update, like 2026-12-12.' }).regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a day for the update, like 2026-12-12.');
 
 dreamersRouter.get('/:id/actions', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
@@ -233,7 +236,7 @@ dreamersRouter.post('/:id/actions', (req, res) => {
 dreamersRouter.post('/:id/actions/:aid/updates', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ body: updateBody, sessionId: z.number().int().nullable().optional() }).safeParse(req.body ?? {});
+  const body = z.object({ body: updateBody, sessionId: z.number().int().nullable().optional(), occurredOn: updateDay.optional() }).safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
   res.status(201).json(cmd.createActionUpdate(req.db, scope, Number(req.params.aid), body.data));
 });
@@ -241,7 +244,7 @@ dreamersRouter.post('/:id/actions/:aid/updates', (req, res) => {
 dreamersRouter.patch('/:id/action-updates/:uid', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ body: updateBody }).safeParse(req.body ?? {});
+  const body = z.object({ body: updateBody.optional(), occurredOn: updateDay.optional() }).safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
   res.json(cmd.updateActionUpdate(req.db, scope, Number(req.params.uid), body.data));
 });

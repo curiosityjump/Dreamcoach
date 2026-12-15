@@ -42,9 +42,9 @@ function totalsGroups(t: DirectorOverview['totals'], coaches: CoachSummary[]): {
         { key: 'achieved', label: 'Dreams achieved', value: t.dreamsAchieved, sub: 'across the team' },
         // Said on the tile, because the monthly line below counts session entries only and can end a point or two away.
         { key: 'dream-progress', label: 'Average dream progress', value: pct(t.avgDreamProgress), sub: 'each focus dream’s latest value, from sessions and self check-ins' },
-        { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(t.avgCommitment)} <span className="dir-slash">/</span> {num(t.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
+        { key: 'commitment', label: 'Average commitment / follow through / satisfaction', value: <>{num(t.avgCommitment)} <span className="dir-slash">/</span> {num(t.avgFollowThrough)} <span className="dir-slash">/</span> {num(t.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
         { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={t.careChange} size="lg" />, sub: t.careChange ? `average across ${plural(t.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
-        { key: 'follow-through', label: 'Follow-through', value: t.followThrough ? pct(t.followThrough.rate) : '—', sub: t.followThrough ? `of ${plural(t.followThrough.n, 'intention item')} older than 30 days done` : 'no intention items older than 30 days yet' },
+        { key: 'follow-through', label: 'Intention items done', value: t.followThrough ? pct(t.followThrough.rate) : '—', sub: t.followThrough ? `of ${plural(t.followThrough.n, 'intention item')} older than 30 days done` : 'no intention items older than 30 days yet' },
       ],
     },
   ];
@@ -75,7 +75,7 @@ function CareAcrossTeam({ latest }: { latest: DirectorOverview['totals']['careLa
               </li>
             ))}
           </ul>
-          {careAvg != null && <div className="muted small">CARE average {num(careAvg)}. The monthly chart counts session ratings only, so its last point can differ a little. Commitment and Satisfaction are rated separately from the wheel.</div>}
+          {careAvg != null && <div className="muted small">CARE average {num(careAvg)}. The monthly chart counts session ratings only, so its last point can differ a little. Commitment, Follow Through and Satisfaction are rated separately from the wheel.</div>}
         </div>
       )}
     </Card>
@@ -113,9 +113,9 @@ function CoachesTable({ coaches }: { coaches: CoachSummary[] }) {
             <Th className="num" sub="last 45 days">Seen</Th>
             <Th className="num" sub="between sessions, 30 days">Active</Th>
             <Th className="num" sub="first → latest session">CARE change</Th>
-            <Th className="num" sub="latest, 0–10">Commitment&nbsp;/<br />satisfaction</Th>
+            <Th className="num" sub="latest, 0–10">Commitment&nbsp;/<br />follow through&nbsp;/<br />satisfaction</Th>
             <Th className="num" sub="avg progress">Dreams</Th>
-            <Th className="num" sub="intention items older than 30 days">Follow-through</Th>
+            <Th className="num" sub="older than 30 days">Intention items done</Th>
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -134,7 +134,7 @@ function CoachesTable({ coaches }: { coaches: CoachSummary[] }) {
               <td className="num tnum">{pct(c.participation45d)}</td>
               <td className="num"><span className="tnum">{c.engagedBetweenSessions30d}</span><span className="muted"> of {c.activeDreamers}</span></td>
               <td className="num"><CareChangeValue change={c.careChange} /></td>
-              <td className="num tnum">{num(c.avgCommitment)} <span className="dir-slash">/</span> {num(c.avgSatisfaction)}</td>
+              <td className="num tnum">{num(c.avgCommitment)} <span className="dir-slash">/</span> {num(c.avgFollowThrough)} <span className="dir-slash">/</span> {num(c.avgSatisfaction)}</td>
               <td className="num">
                 <span className="dir-cell-stack dir-cell-end">
                   <span className="tnum">{pct(c.avgDreamProgress)}</span>
@@ -171,10 +171,10 @@ function CoachCards({ coaches }: { coaches: CoachSummary[] }) {
             <dl className="dir-card-facts">
               <div><dt>Active between sessions</dt><dd className="tnum">{c.engagedBetweenSessions30d} <span className="muted">of {c.activeDreamers}</span></dd></div>
               <div><dt>CARE change</dt><dd><CareChangeValue change={c.careChange} /></dd></div>
-              <div><dt>Commitment / satisfaction</dt><dd className="tnum">{num(c.avgCommitment)} / {num(c.avgSatisfaction)}</dd></div>
+              <div><dt>Commitment / follow through / satisfaction</dt><dd className="tnum">{num(c.avgCommitment)} / {num(c.avgFollowThrough)} / {num(c.avgSatisfaction)}</dd></div>
               <div><dt>Dream progress</dt><dd className="tnum">{pct(c.avgDreamProgress)}</dd></div>
               <div><dt>Dreams achieved</dt><dd className="tnum">{c.dreamsAchieved}</dd></div>
-              <div><dt>Follow-through</dt><dd>{c.followThrough ? <RateWithN rate={c.followThrough.rate} n={c.followThrough.n} /> : <span className="muted">—</span>}</dd></div>
+              <div><dt>Intention items done</dt><dd>{c.followThrough ? <RateWithN rate={c.followThrough.rate} n={c.followThrough.n} /> : <span className="muted">—</span>}</dd></div>
             </dl>
           </MoreFacts>
         </Card>

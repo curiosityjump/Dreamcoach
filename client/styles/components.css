@@ -568,8 +568,29 @@ button.int-mark:hover { border-color: var(--accent); }
 .int-upd.is-latest .int-update-text { font-weight: 650; color: var(--ink); }
 .int-arrow { color: var(--muted); margin-right: 5px; }
 .int-update-text { color: inherit; }
-.int-upd-new { min-width: min(18em, 100%); }
-.int-upd-new .int-input { display: inline-block; width: calc(100% - 1.4em); vertical-align: middle; }
+.int-upd-new { min-width: min(24em, 100%); }
+.int-upd-new .int-input { display: inline-block; width: calc(100% - 1.4em - 5.5em); vertical-align: middle; }
+/* An update's day (#185): dim, after its words, never bold. */
+.int-upd-day { color: var(--muted); font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
+.int-upd.is-latest .int-upd-day { color: var(--muted); }
+/* Words that change in place when clicked (#185): plain text until hovered or focused. */
+.int-text-btn { border: 0; background: transparent; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: text; border-radius: 4px; overflow-wrap: anywhere; max-width: 100%; }
+.int-text-btn.int-title { margin-right: 8px; }
+.int-text-btn:hover { background: var(--surface-2); box-shadow: 0 0 0 2px var(--surface-2); }
+.int-text-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.int-edit { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; vertical-align: top; }
+.int-flow > .int-edit { width: min(30em, 100%); margin-right: 8px; }
+.int-upd-new .int-edit { width: calc(100% - 1.4em); }
+.int-upd-editing { min-width: min(34em, 100%); }
+.int-edit .int-input { flex: 1 1 12em; min-width: 0; width: auto; }
+.int-edit .int-tool { flex: none; }
+.int-day { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin-left: 4px; padding: 1px 6px; border: 1px dashed var(--border-strong); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: 0.75rem; line-height: 1.5; white-space: nowrap; cursor: pointer; }
+.int-day:hover, .int-day:focus-visible { border-color: var(--accent); color: var(--accent); }
+.int-day.is-set { border-style: solid; color: var(--ink-2); }
+.int-day svg { width: 11px; height: 11px; }
+.int-day-input { font: inherit; font-size: 0.8125rem; min-height: 28px; padding: 1px 6px; margin-left: 4px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); vertical-align: middle; }
+.int-edit .int-day-input { margin-left: 0; }
+.int-day-input:focus { outline: none; border-color: var(--accent); }
 /* An update's own tools float above it on hover or focus, so nothing on the line moves (DECISIONS #184). */
 .int-upd-tools { display: none; position: absolute; right: 0; bottom: 100%; z-index: 2; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-sm); }
 .int-upd.has-tools:hover .int-upd-tools, .int-upd.has-tools:focus-within .int-upd-tools { display: inline-flex; }
@@ -620,10 +641,11 @@ button.int-when:hover { border-color: var(--accent); }
 @media (max-width: 560px) {
   .int-below { padding-left: 0; }
   /* On a phone the tools sit over the end of the first line and the words and updates flow under them, so the
-     updates get the whole width below instead of a narrow column beside the tools. */
+     updates get the whole width below instead of a narrow column beside the tools. The space kept for them is as tall
+     as the tools (40px from 6px above the line), so words that are a button (#185) never start under them. */
   .int-item.has-tools { position: relative; }
   .int-item.has-tools > .int-tools { position: absolute; top: -6px; right: 0; }
-  .int-item.has-tools > .int-flow::before { content: ''; float: right; width: calc(var(--int-tools-n, 1) * 42px); height: 30px; }
+  .int-item.has-tools > .int-flow::before { content: ''; float: right; width: calc(var(--int-tools-n, 1) * 42px); height: 34px; }
 }
 .int-journey { display: flex; flex-direction: column; gap: 14px; }
 .int-journey-group { display: flex; flex-direction: column; gap: 6px; }

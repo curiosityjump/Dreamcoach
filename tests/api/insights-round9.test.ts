@@ -159,7 +159,7 @@ test('person_overview: who ran the one-on-ones in sessions, days since the last,
   assert.match(act.followThrough.basis, /set more than 30 days ago that are now completed, as on the coach page/);
   assert.match(act.words, /call them inactive, never “neither completed nor open”/);
   assert.equal(row('Intention items'), '6 shared: 1 active, 4 completed, 1 inactive');
-  assert.equal(row('Intention items lately'), '1 completed in the last 90 days; latest completed “Recent done” 23 Nov 2026; follow-through 80% (4 of the 5 set more than 30 days ago are completed)');
+  assert.equal(row('Intention items lately'), '1 completed in the last 90 days; latest completed “Recent done” 23 Nov 2026; intention items done 80% (4 of the 5 set more than 30 days ago are completed)');
   for (const s of PRIVATE_TEXT) assert.ok(!JSON.stringify(r).includes(s), s);
 
   // Xan: no one-on-one, no shared writing ever, no actions.
@@ -182,9 +182,9 @@ test('coach_activity: follow-through with what it is a share of, and both intent
   assert.deepEqual([ana.asOnTheirCoachPageToday.followThrough.percent, ana.asOnTheirCoachPageToday.followThrough.ofActions], [page.followThrough!.rate, page.followThrough!.n]);
   assert.match(ana.asOnTheirCoachPageToday.followThrough.basis, /^of the shared intention items \(private ones are never read\) of the dreamers coached by them now that were set more than 30 days ago/);
   const cols = out.display!.table.columns;
-  assert.deepEqual(cols.slice(-4), ['Intention items set in sessions', 'Of those, done so far', 'Follow-through (coach page)', 'One-on-ones, last 30 days']);
+  assert.deepEqual(cols.slice(-4), ['Intention items set in sessions', 'Of those, done so far', 'Intention items done (coach page)', 'One-on-ones, last 30 days']);
   const anaRow = out.display!.table.rows.find((x) => x[0] === 'Ana Cruz')!;
-  assert.equal(anaRow[cols.indexOf('Follow-through (coach page)')], `${page.followThrough!.rate}% of ${page.followThrough!.n}`);
+  assert.equal(anaRow[cols.indexOf('Intention items done (coach page)')], `${page.followThrough!.rate}% of ${page.followThrough!.n}`);
   assert.equal(anaRow[cols.indexOf('One-on-ones, last 30 days')], page.sessionsLast30d);
   // Ben ran Zed's 10 Nov one-on-one in this period; no action was set in it, so "done so far" is blank.
   const benRow = out.display!.table.rows.find((x) => x[0] === 'Ben Diaz')!;

@@ -1,8 +1,8 @@
 /**
  * CARE · Wheel of Life (/care). The dreamer's own view of the four CARE areas:
  * an interactive wheel (click or drag a quadrant to rate it, then save the
- * check-in), the latest values with deltas and sparklines, quick Commitment and
- * Satisfaction ratings (pick a number, then save), and the four lines over time.
+ * check-in), the latest values with deltas and sparklines, quick Commitment,
+ * Follow Through and Satisfaction ratings (pick a number, then save), and the four lines over time.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -65,7 +65,7 @@ export function CarePage() {
 
       {/* The page is long: these jump straight to its parts (and move focus there, for keyboards and screen readers). */}
       <nav className="dc-jump scroll-cue" aria-label="On this page" data-testid="care-jump">
-        {[['dc-areas-head', 'The four areas'], ['dc-program-head', 'Commitment and satisfaction'], ['dc-over-time-head', 'Over time']].map(([id, label]) => (
+        {[['dc-areas-head', 'The four areas'], ['dc-program-head', 'Commitment, follow through and satisfaction'], ['dc-over-time-head', 'Over time']].map(([id, label]) => (
           <a key={id} href={`#${id}`} className="dc-jump-link" onClick={(e) => {
             e.preventDefault();
             const el = document.getElementById(id!);
@@ -88,9 +88,9 @@ export function CarePage() {
       </section>
 
       <section className="dc-section" aria-labelledby="dc-program-head">
-        <h2 id="dc-program-head" tabIndex={-1} className="dc-section-title">Commitment and satisfaction</h2>
-        <p className="muted small dc-section-sub">Two program ratings, usually set together with {coachName ? coachName.split(' ')[0] : 'your coach'} in a session. Pick a number and save it to record where you are today.</p>
-        <div className="grid grid-2 dc-cards">
+        <h2 id="dc-program-head" tabIndex={-1} className="dc-section-title">Commitment, follow through and satisfaction</h2>
+        <p className="muted small dc-section-sub">Three program ratings, usually set together with {coachName ? coachName.split(' ')[0] : 'your coach'} in a session. Pick a number and save it to record where you are today.</p>
+        <div className="grid grid-3 dc-cards">
           {PROGRAM_CATEGORIES.map((c) => (
             <QuickRatingCard key={c} category={c} latest={latest[c]} refreshing={!snapshot} sessions={allSessions} />
           ))}
@@ -414,7 +414,7 @@ function CategoryCard({ category, latest, refreshing, sessions, ratings, loading
   );
 }
 
-/** Commitment / Satisfaction: picking a number starts a draft; nothing is recorded until Save. */
+/** Commitment / Follow Through / Satisfaction: picking a number starts a draft; nothing is recorded until Save. */
 function QuickRatingCard({ category, latest, refreshing, sessions }: { category: ProgramCategory; latest: LatestRating | undefined; refreshing: boolean; sessions: CoachingSession[] }) {
   const { auth } = useAuth();
   const { toast } = useToast();

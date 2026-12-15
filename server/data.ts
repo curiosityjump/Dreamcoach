@@ -16,7 +16,7 @@ import { randomId } from './ids.ts';
 import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
 import { kpiStatus } from './kpis.ts';
-import { RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
+import { CATEGORY_META, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
 import { parseScore, type ScoreKind } from '../shared/score.ts';
 import { AREA_META, DREAM_AREAS, DREAM_HORIZONS, MAX_FOCUS_DREAMS, STATUS_META, TIMEFRAME_META, isDreamArea, isDreamHorizon, isTargetMonth, timelineLabel, type DreamArea, type DreamHorizon } from '../shared/dreams.ts';
 import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowResult, Role } from '../shared/types.ts';
@@ -78,7 +78,7 @@ const DATASETS: Dataset[] = [
   {
     key: 'dreamers', label: 'Dreamer summary', description: 'One row per dreamer with their latest shared ratings, progress and activity.', filters: ['org'],
     columns: [...WHO, col('coach', 'Coach'), col('status', 'Status'), col('joined', 'Joined'), col('sessions', 'Sessions completed'), col('last_session', 'Last session'), col('last_self_activity', 'Last self activity'),
-      ...RATING_CATEGORIES.map((c) => col(c, c[0]!.toUpperCase() + c.slice(1))), col('care_average', 'CARE average'), col('care_change', 'CARE change since first session'),
+      ...RATING_CATEGORIES.map((c) => col(c, CATEGORY_META[c].label)), col('care_average', 'CARE average'), col('care_change', 'CARE change since first session'),
       col('dream_average', 'Dream progress average'), col('dreams_achieved', 'Dreams achieved'), col('active_actions', 'Active intention items'), col('self_checkins_30d', 'Self check-ins (30d)')],
     rows: (db, v, f) => metrics.directorDreamers(db, v, f.orgId ?? null).map((r) => ({
       dreamer: r.dreamer.name, email: r.dreamer.email, orgs: r.dreamer.orgs.map((o) => o.name).join('; '), coach: r.dreamer.coach?.name ?? '', status: r.dreamer.status, joined: r.dreamer.joinedOn,
@@ -110,7 +110,7 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'ratings', label: 'Ratings history', description: 'Every shared CARE, commitment and satisfaction rating, with its shared note.', filters: ['org', 'dates'],
+    key: 'ratings', label: 'Ratings history', description: 'Every shared CARE, commitment, follow through and satisfaction rating, with its shared note.', filters: ['org', 'dates'],
     columns: [...WHO, col('category', 'Category'), col('value', 'Value'), col('occurred_at', 'When'), col('source', 'Source'), col('recorded_by', 'Recorded by'), col('note', 'Note')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
@@ -169,7 +169,7 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'sessions', label: 'Coaching sessions', description: 'One row per session with the shared values recorded in it, focus and notes.', filters: ['org', 'dates'],
-    columns: [...WHO, col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, c[0]!.toUpperCase() + c.slice(1))),
+    columns: [...WHO, col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, CATEGORY_META[c].label)),
       ...FOCUS_NUMBERS.map((n) => col(`dream_${n}`, `Focus dream ${n} %`)), col('focus', 'Focus'), col('notes', 'Notes')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
@@ -448,15 +448,16 @@ const IMPORTERS: Importer[] = [
   },
   {
     key: 'intention-items', label: 'Intention items', description: 'Add shared intention items for dreamers.',
-    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Intention item', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), done or inactive' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'Area', hint: 'a CARE area, commitment or satisfaction' }, { key: 'planned_for', label: 'Planned for', hint: 'YYYY-MM-DD' }, { key: 'planned_time', label: 'Planned time', hint: 'HH:MM, with a date' }],
+    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Intention item', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), done or inactive' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'Area', hint: 'a CARE area, commitment, follow through or satisfaction' }, { key: 'planned_for', label: 'Planned for', hint: 'YYYY-MM-DD' }, { key: 'planned_time', label: 'Planned time', hint: 'HH:MM, with a date' }],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
       // "done" and "inactive" are the words on screen; the stored words (and "set aside", from before) are taken too.
       const said = (opt(row, 'status') || 'active').toLowerCase().trim();
       const status = ITEM_STATUS_FROM_WORD[said];
       if (!status) throw new Error(`Status “${said}” is not active, done or inactive.`);
-      const category = opt(row, 'category').toLowerCase();
-      if (category && !(RATING_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area, commitment or satisfaction.`);
+      // "Follow Through" as on screen, or follow_through / follow-through.
+      const category = opt(row, 'category').toLowerCase().trim().replace(/[\s-]+/g, '_');
+      if (category && !(RATING_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area, commitment, follow through or satisfaction.`);
       const dream = opt(row, 'dream_slot') ? focusDream(ctx, d.id, focusNumber(opt(row, 'dream_slot')), '.') : null;
       // A planned day comes in as a picked date (with a time if given); "Today" and "This weekend" are only chosen in the app.
       const plannedFor = opt(row, 'planned_for');
@@ -478,7 +479,7 @@ const IMPORTERS: Importer[] = [
     key: 'sessions', label: 'Coaching session history', description: 'Bring in past sessions, for example from a spreadsheet: one row per session with its ratings and dream progress.',
     columns: [
       { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
-      ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${c[0]!.toUpperCase()}${c.slice(1)} (0–10)`, hint: 'One decimal at most, like 7.5.' })),
+      ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${CATEGORY_META[c].label} (0–10)`, hint: 'One decimal at most, like 7.5.' })),
       ...FOCUS_NUMBERS.map((n) => ({ key: `dream_${n}`, label: `Focus dream ${n} progress %`, hint: 'One decimal at most, like 63.5.' })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
     ],
     run: (ctx, row) => {
@@ -492,7 +493,7 @@ const IMPORTERS: Importer[] = [
         dreamId: focusDream(ctx, d.id, n, ' yet. Import their dreams first.'),
         value: scoreIn(opt(row, `dream_${n}`), 'progress', `Focus dream ${n} progress`),
       }));
-      const ratingValues = (RATING_CATEGORIES as readonly RatingCategory[]).filter((c) => opt(row, c)).map((c) => ({ c, value: scoreIn(opt(row, c), 'rating', `${c[0]!.toUpperCase()}${c.slice(1)}`) }));
+      const ratingValues = (RATING_CATEGORIES as readonly RatingCategory[]).filter((c) => opt(row, c)).map((c) => ({ c, value: scoreIn(opt(row, c), 'rating', CATEGORY_META[c].label) }));
       const sid = Number(ctx.db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?)`).run(d.id, coachId, when, when, opt(row, 'notes'), opt(row, 'focus'), when, nowIso()).lastInsertRowid);
       let n = 0;
       for (const { c, value } of ratingValues) {

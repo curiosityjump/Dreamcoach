@@ -58,7 +58,8 @@ async function expectUnclipped(page: Page, tools: Locator) {
     expect(r.box.left).toBeGreaterThanOrEqual(c.left);
     expect(r.box.right).toBeLessThanOrEqual(c.right);
   }
-  expect(r.onTop, 'each button is on top, not under the row names').toEqual([true, true]);
+  expect(r.onTop.length).toBeGreaterThan(0);
+  expect(r.onTop, 'each button is on top, not under the row names').toEqual(r.onTop.map(() => true));
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -129,7 +130,7 @@ test('with no room above (just under the top bar), they open below the update in
   await ctx.close();
 });
 
-test('on a phone, focusing the update shows its tools whole inside the grid', async ({ browser }) => {
+test('on a phone, the tools show whole on focus, and a tap opens the update in place, whole inside the grid (#185)', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   await login(page, 'daniel@dreamcoach.demo');
@@ -137,9 +138,18 @@ test('on a phone, focusing the update shows its tools whole inside the grid', as
   const band = page.locator('[data-testid^="grid-extra-"]').first();
   const upd = band.getByTestId('intention').first().getByTestId('intention-update').filter({ hasText: 'Asked' });
   await upd.scrollIntoViewIfNeeded();
-  await upd.tap();
-  await expect(upd).toBeFocused();
+  // Its words are a button: focused (as from a keyboard), the update's own tools show whole.
+  const text = upd.getByTestId('intention-update-text');
+  await text.focus();
   await expectUnclipped(page, upd.locator('.int-upd-tools'));
+  // A tap on the words opens them in place (#185), with the day and, for whoever wrote it, remove: all inside the grid.
+  await text.tap();
+  const editBox = band.getByTestId('intention-update-edit-input-box');
+  await expect(band.getByTestId('intention-update-edit-input')).toBeFocused();
+  await expect(editBox.getByTestId('intention-update-edit-input-day')).toBeVisible();
+  await expectUnclipped(page, editBox);
+  await page.keyboard.press('Escape');
+  await expect(upd).toBeVisible();
   // Nothing slides the page sideways.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await ctx.close();

@@ -81,19 +81,22 @@ test('a coach names intention items under a dream and an area in a session, mark
   assert.equal('intentionsAdded' in sess, false);
   assert.equal((await coach.del(`/dreamers/${id}/sessions/${sid}`)).status, 400);
 
-  // The dreamer reads the same journey, and may mark items and add updates of their own, but not reword the coach's.
+  // The dreamer reads the same journey, marks items, adds updates of their own and may reword the coach's (#185).
   const mine = (await hana.get('/dreamers/me/actions')).body as any[];
   assert.equal(mine.find((x) => x.id === onDream.body.id).updates[0].body, `Found a pool near work ${marker}`);
   assert.equal((await hana.get(`/dreamers/me/actions?dreamId=${dream.id}`)).body.every((x: any) => x.dreamId === dream.id), true);
   assert.equal((await hana.get('/dreamers/me/actions?category=energy')).body.every((x: any) => x.category === 'energy'), true);
   assert.equal((await hana.patch(`/dreamers/me/actions/${idea.id}`, { status: 'active' })).body.status, 'active');
-  assert.equal((await hana.patch(`/dreamers/me/actions/${onDream.body.id}`, { title: 'Changed' })).status, 403);
-  assert.equal((await hana.patch(`/dreamers/me/actions/${onDream.body.id}`, { details: 'Changed' })).status, 403);
+  const reworded = await hana.patch(`/dreamers/me/actions/${onDream.body.id}`, { title: `Swim twice a week ${marker} (her words)`, details: 'Changed' });
+  assert.deepEqual([reworded.status, reworded.body.title, reworded.body.details], [200, `Swim twice a week ${marker} (her words)`, 'Changed'], 'anyone who sees an item may change its words (#185)');
+  assert.equal(reworded.body.createdBy.id, onDream.body.createdBy.id, 'it is still the coach’s item');
   assert.equal((await hana.patch(`/dreamers/me/actions/${onDream.body.id}`, { timeline: { kind: 'date', date: '2027-01-05', time: null } })).status, 200, 'a timeline is part of the conversation');
   const herUpdate = (await hana.post(`/dreamers/me/actions/${onDream.body.id}/updates`, { body: `Went on Tuesday ${marker}` })).body.updates.at(-1);
   assert.equal(herUpdate.sessionId, null);
-  assert.equal((await coach.patch(`/dreamers/${id}/action-updates/${herUpdate.id}`, { body: 'nope' })).status, 403);
-  assert.equal((await coach.del(`/dreamers/${id}/action-updates/${herUpdate.id}`)).status, 403);
+  const coachFix = await coach.patch(`/dreamers/${id}/action-updates/${herUpdate.id}`, { body: `Went on Tuesday morning ${marker}` });
+  assert.equal(coachFix.status, 200, 'the coach may change the words of her update (#185)');
+  assert.equal(coachFix.body.updates.find((u: any) => u.id === herUpdate.id).createdBy.id, herUpdate.createdBy.id, 'it is still her update');
+  assert.equal((await coach.del(`/dreamers/${id}/action-updates/${herUpdate.id}`)).status, 403, 'removing stays with its author');
   // The dreamer can't remove an item the coach named (it is marked inactive instead).
   assert.equal((await hana.del(`/dreamers/me/actions/${loose.id}`)).status, 403);
 

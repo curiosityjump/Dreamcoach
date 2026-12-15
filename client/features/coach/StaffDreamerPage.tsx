@@ -534,7 +534,7 @@ function DreamJourneyRead({ id, dream }: { id: number; dream: Dream }) {
   return (
     <section className="cv-journey" data-testid="history-dream-journey">
       <h3 className="cv-list-head">The journey</h3>
-      <IntentionList dreamerRef={id} intentions={list} subject={{ dreamId: dream.id }} subjectLabel={dream.title} canWrite={false} emptyText="No intentions named for this dream yet." />
+      <IntentionList dreamerRef={id} intentions={list} subject={{ dreamId: dream.id }} subjectLabel={dream.title} canWrite={false} canEdit emptyText="No intentions named for this dream yet." />
     </section>
   );
 }

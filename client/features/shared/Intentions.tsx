@@ -12,11 +12,16 @@
  * Enter adds it and opens an update beside it (on an empty box, an update on the row's last active item). In an
  * update: Enter saves and goes back to the row's box, Shift + Enter saves and starts another, Escape lets go.
  *
- * Anyone who can see an item can mark it, set its timeline and add an update; only whoever wrote an item or an update
- * can change or remove it (the server holds the same rules).
+ * Anyone who can see an item can mark it, set its timeline and add an update. Anyone who can see it may also change its
+ * words: clicking the words of an item or an update (past ones too, in a completed session as well) turns them into a
+ * box in place, where Enter or clicking away saves and Escape puts them back (owner decision #185). Only whoever wrote
+ * an item or an update can remove it (the server holds the same rules).
+ *
+ * Each update has a day (#185): today unless another is picked with the small day button beside the box; it shows
+ * dim after the update ("→ Texted Sam · Dec 12"), updates are in the order of their days, and the most recent is bold.
  */
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import type { Intention, IntentionUpdate } from '@/api/intentionHooks';
+import { updateDay, type Intention, type IntentionUpdate } from '@/api/intentionHooks';
 import type { RatingCategory } from '@shared/care';
 import { useAuth } from '@/auth/AuthContext';
 import { errorMessage } from '@/api/client';
@@ -26,6 +31,8 @@ import { useToast } from '@/components/toast';
 import { CategoryChip, ConfirmDialog, PrivateChip } from '@/components/ui';
 import { IconCalendar, IconCheck, IconEdit, IconTrash } from '@/components/icons';
 import { fmtDate, firstName } from '@/lib/format';
+import { localDay } from '@shared/actionTimeline';
+import { addDays } from '@shared/teamDates';
 import { DreamButton } from '@/features/dreams/DreamEditor';
 import { ActionTimelineLine, ActionTimelinePicker } from './ActionTimeline';
 
@@ -147,8 +154,105 @@ function QuickAdd({ placeholder, label, onSubmit, onEmptyShift, testId, autoFocu
       data-testid={testId}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={onKeyDown}
-      onBlur={() => { if (!text.trim() && onCancel) onCancel('blur'); }}
+      onBlur={(e) => {
+        // Moving to the day button beside an update box is still writing that update.
+        const to = e.relatedTarget as Node | null;
+        if (to && e.currentTarget.closest('.int-upd-new')?.contains(to)) return;
+        if (!text.trim() && onCancel) onCancel('blur');
+      }}
     />
+  );
+}
+
+/* ---------- Changing words (and an update's day) in place ---------- */
+
+/** "Dec 12", or "Dec 12, 2025" when it is not this year: the day of an update. */
+export const fmtUpdateDay = (day: string) => fmtDate(`${day}T12:00:00`);
+/** The latest day an update may have: tomorrow, for a clock a little behind the server's (the server checks too). */
+const latestDay = () => addDays(localDay(), 1);
+const EARLIEST_DAY = '2000-01-01';
+
+/**
+ * Words being changed where they are shown: Enter or moving away saves, Escape puts them back; an empty box or no
+ * change just closes. With `day`, a date box beside the words changes the update's day too. While open it reports
+ * what is typed, so the session page can ask before it is lost.
+ */
+function InlineEditor({ initial, day: initialDay, label, maxLength, testId, onSave, onCancel, tools }: {
+  initial: string;
+  /** The update's day (YYYY-MM-DD): shows a date box beside the words. */
+  day?: string;
+  label: string; maxLength: number; testId: string;
+  /** Resolves whether it saved; `day` is given only when it changed. */
+  onSave: (text: string, day: string | undefined) => Promise<boolean>;
+  onCancel: () => void;
+  /** More controls inside the box (removing an update, for its writer). */
+  tools?: ReactNode;
+}) {
+  const [text, setText] = useState(initial);
+  const [day, setDay] = useState(initialDay);
+  const [busy, setBusy] = useState(false);
+  const closed = useRef(false);
+  const report = useContext(IntentionDrafts);
+  const key = useId();
+  const dayChanged = initialDay !== undefined && !!day && day !== initialDay;
+  const dirty = text.trim() !== '' && (text.trim() !== initial.trim() || dayChanged);
+  const cancel = () => { if (closed.current) return; closed.current = true; onCancel(); };
+  const finish = async (): Promise<boolean> => {
+    if (closed.current || busy) return true;
+    if (!dirty) { cancel(); return true; }
+    setBusy(true);
+    const ok = await onSave(text.trim(), dayChanged ? day : undefined);
+    setBusy(false);
+    if (ok) closed.current = true;
+    return ok;
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => {
+    if (!report) return;
+    report(key, dirty ? { label: text.trim(), save: () => finishRef.current(), discard: () => cancel() } : null);
+  }, [report, key, dirty, text]);
+  useEffect(() => () => report?.(key, null), [report, key]);
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); void finish(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+  };
+  return (
+    <span className="int-edit" data-testid={`${testId}-box`} aria-busy={busy || undefined} onKeyDown={onKeyDown}
+      onBlur={(e) => { const to = e.relatedTarget as Node | null; if (to && e.currentTarget.contains(to)) return; void finish(); }}>
+      <input type="text" className="int-input int-input-inline" value={text} aria-label={label} maxLength={maxLength} autoFocus readOnly={busy}
+        onChange={(e) => setText(e.target.value)} onFocus={(e) => e.currentTarget.select()} data-testid={testId} />
+      {initialDay !== undefined && (
+        <input type="date" className="int-day-input" value={day ?? ''} min={EARLIEST_DAY} max={latestDay()} readOnly={busy}
+          onChange={(e) => { if (e.target.value) setDay(e.target.value); }} aria-label="Day of the update" data-testid={`${testId}-day`} />
+      )}
+      {tools}
+    </span>
+  );
+}
+
+/**
+ * The day for a new update, beside its box: "Today" until another is picked. A click opens a date box in its place
+ * (Enter or Escape goes back to the words); picking today again means today.
+ */
+function DayPick({ value, onChange, onDone }: { value: string | null; onChange: (day: string | null) => void; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const today = localDay();
+  if (open) {
+    return (
+      <input type="date" className="int-day-input" autoFocus value={value ?? today} min={EARLIEST_DAY} max={latestDay()}
+        onChange={(e) => onChange(e.target.value && e.target.value !== today ? e.target.value : null)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); onDone(); } }}
+        aria-label="Day of the update" data-testid="intention-update-day-input" />
+    );
+  }
+  return (
+    <button type="button" className={`int-day${value ? ' is-set' : ''}`} onClick={() => setOpen(true)} title="Pick another day"
+      aria-label={`Day of the update: ${value ? fmtUpdateDay(value) : 'today'}. Pick another day`} data-testid="intention-update-day">
+      <IconCalendar />{value ? fmtUpdateDay(value) : 'Today'}
+    </button>
   );
 }
 
@@ -164,6 +268,8 @@ export interface IntentionListProps {
   sessionId?: number | null;
   /** Whether the viewer may add, mark and update here. */
   canWrite: boolean;
+  /** Whether the viewer may change the words of what is here (anyone who sees it, #185); defaults to `canWrite`. */
+  canEdit?: boolean;
   /** Shown when there is nothing yet and nothing can be added. */
   emptyText?: string;
   /** Called after an item or an update was added here. */
@@ -175,7 +281,7 @@ interface PendingItem { key: string; title: string; seq: number; id: Promise<num
 let pendingSeq = 0;
 
 /** The intention items under one dream or area, with their updates to the right and the ways to add to them. */
-export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, sessionId, canWrite, emptyText, onWrote }: IntentionListProps) {
+export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, sessionId, canWrite, canEdit = canWrite, emptyText, onWrote }: IntentionListProps) {
   const { toast } = useToast();
   const { auth } = useAuth();
   const create = useCreateIntention(dreamerRef);
@@ -269,7 +375,7 @@ export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, s
             const waiting = pendingKey ? pending.find((p) => p.key === pendingKey) : undefined;
             const open = updating?.key === k;
             return (
-              <IntentionItem key={k} dreamerRef={dreamerRef} intention={it} sessionId={sessionId} canWrite={canWrite && !waiting}
+              <IntentionItem key={k} dreamerRef={dreamerRef} intention={it} sessionId={sessionId} canWrite={canWrite && !waiting} canEdit={canEdit && !waiting}
                 saving={!!waiting} resolveId={waiting ? () => waiting.id : undefined}
                 updating={open} updateInitial={open ? updating?.initial : undefined}
                 onStartUpdate={() => setUpdating({ key: k })} onUpdateDone={onUpdateDone}
@@ -311,8 +417,10 @@ export interface IntentionItemExtras {
  * One intention item on one line: its mark, its words, its timeline chip and its updates to the right. The session
  * grid, a dream's page, the dreamer's list and the staff tab all use this row.
  */
-export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updating, updateInitial, onStartUpdate, onUpdateDone, onUpdateFailed, onWrote, extras, saving, resolveId }: {
+export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, canEdit = canWrite, updating, updateInitial, onStartUpdate, onUpdateDone, onUpdateFailed, onWrote, extras, saving, resolveId }: {
   dreamerRef: DreamerRef; intention: Intention; sessionId?: number | null; canWrite: boolean;
+  /** May change the words of the item and its updates (anyone who sees it, #185); defaults to `canWrite`. */
+  canEdit?: boolean;
   updating: boolean; onStartUpdate: () => void; onUpdateDone: (next: 'row' | 'escape' | 'blur') => void; onWrote?: () => void;
   extras?: IntentionItemExtras;
   /** Words to start an update box with (an update that could not be saved, put back). */
@@ -333,7 +441,11 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
   const [picking, setPicking] = useState(false);
   const [confirm, setConfirm] = useState(false);
   // Updates typed and sent, shown until saved; they are sent one after another so they keep their order.
-  const [sending, setSending] = useState<{ k: number; body: string }[]>([]);
+  const [sending, setSending] = useState<{ k: number; body: string; day: string | null }[]>([]);
+  // The day picked for the next update (null: today); kept while the box stays open for another.
+  const [newDay, setNewDay] = useState<string | null>(null);
+  const updateRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (!updating) setNewDay(null); }, [updating]);
   const updChain = useRef<Promise<unknown>>(Promise.resolve());
   const mine = canWrite && it.createdBy.id === me;
   const by = it.createdBy.id === me ? 'you' : firstName(it.createdBy.name);
@@ -350,6 +462,7 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
   // One click between + and −; a done item goes back to +.
   const toggle = () => setStatus(it.status === 'active' ? 'archived' : 'active', 'mark');
   const rename = async (title: string) => {
+    if (title === it.title) { setEditing(false); return true; }
     try { await update.mutateAsync({ intentionId: it.id, title }); setEditing(false); return true; } catch (e) { toast(errorMessage(e), 'error'); return false; }
   };
   // The id as it is now: a line on its way to the server waits for it (read through a ref, as the line can land meanwhile).
@@ -359,12 +472,13 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
     // Shift + Enter keeps the box open (and emptied) for another; Enter goes straight back to the row's new-intention box.
     if (!shift) onUpdateDone('row');
     const k = Date.now() + Math.random();
-    setSending((list) => [...list, { k, body }]);
+    const day = newDay;
+    setSending((list) => [...list, { k, body, day }]);
     const run = updChain.current.then(async () => {
       try {
         const id = await idNow.current();
         if (id == null) throw new Error('The intention item could not be saved, so neither could its update.');
-        await addUpdate.mutateAsync({ intentionId: id, body, sessionId: sessionId ?? null });
+        await addUpdate.mutateAsync({ intentionId: id, body, sessionId: sessionId ?? null, ...(day ? { occurredOn: day } : {}) });
         onWrote?.();
         return true;
       } catch (e) {
@@ -384,7 +498,7 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
   });
   const latest = it.updates.length - 1;
   // How many small tools sit at the end of the line (on a phone they float there, and the words flow beneath them).
-  const toolCount = canWrite && !editing && !extras?.hideLine ? 1 + (extras?.menu ? 1 : mine ? 2 : 0) : 0;
+  const toolCount = canWrite && !editing && !extras?.hideLine ? 1 + (extras?.menu || mine ? 1 : 0) : 0;
 
   return (
     <li className={`int-item is-${mark.word}${pending ? ' is-busy' : ''}${toolCount ? ' has-tools' : ''}`} data-testid="intention" data-intention-id={it.id} data-active={it.isActive} data-status={it.status} aria-busy={pending || undefined}
@@ -405,7 +519,11 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
       )}
       {!extras?.hideLine && <div className="int-flow">
         {editing ? (
-          <QuickAdd placeholder="Intention item" label="Change the intention item" initial={it.title} autoFocus onSubmit={rename} onCancel={() => setEditing(false)} testId="intention-edit-input" maxLength={INTENTION_TITLE_MAX} className="int-input-inline" />
+          <InlineEditor initial={it.title} label={`Change the words of “${it.title}”`} onSave={(t) => rename(t)} onCancel={() => setEditing(false)} testId="intention-edit-input" maxLength={INTENTION_TITLE_MAX} />
+        ) : canEdit ? (
+          // The words are a button: a click (or Enter) changes them in place.
+          <><button type="button" className="int-title int-text-btn" data-testid="intention-title" title={`${meta}. Click to change the words.`}
+            aria-label={`${it.title}. Change the words`} onClick={() => setEditing(true)}>{it.title}</button><span className="sr-only"> ({meta})</span></>
         ) : (
           <><span className="int-title" data-testid="intention-title" title={meta}>{it.title}</span><span className="sr-only"> ({meta})</span></>
         )}
@@ -417,16 +535,18 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
             {it.timeline ? <ActionTimelineLine timeline={it.timeline} /> : <IconCalendar />}
           </button>
         ) : it.timeline ? <span className="int-when"><ActionTimelineLine timeline={it.timeline} /></span> : null}
-        {it.updates.map((u, i) => <UpdateSegment key={u.id} dreamerRef={dreamerRef} update={u} sessionId={sessionId} canWrite={canWrite} latest={i === latest && !sending.length} />)}
+        {it.updates.map((u, i) => <UpdateSegment key={u.id} dreamerRef={dreamerRef} update={u} sessionId={sessionId} canWrite={canWrite} canEdit={canEdit} latest={i === latest && !sending.length} />)}
         {sending.map((u) => (
           <span key={u.k} className="int-upd is-latest is-saving" data-testid="intention-update-saving">
             <span className="int-arrow" aria-hidden>→</span><span className="int-update-text">{u.body}</span>
+            <span className="int-upd-day"> · {u.day ? fmtUpdateDay(u.day) : 'today'}</span>
           </span>
         ))}
         {updating ? (
           <span className="int-upd int-upd-new">
             <span className="int-arrow" aria-hidden>→</span>
-            <QuickAdd placeholder="What happened… Enter to add" label={`Update on ${it.title}`} autoFocus initial={updateInitial} onSubmit={add} onCancel={(how) => onUpdateDone(how)} testId="intention-update-input" maxLength={INTENTION_UPDATE_MAX} className="int-input-inline" optimistic />
+            <QuickAdd inputRef={updateRef} placeholder="What happened… Enter to add" label={`Update on ${it.title}`} autoFocus initial={updateInitial} onSubmit={add} onCancel={(how) => onUpdateDone(how)} testId="intention-update-input" maxLength={INTENTION_UPDATE_MAX} className="int-input-inline" optimistic />
+            <DayPick value={newDay} onChange={setNewDay} onDone={() => updateRef.current?.focus()} />
           </span>
         ) : canWrite && (
           <button type="button" className="int-add-update" onClick={onStartUpdate} aria-label={`Add an update on “${it.title}”`} data-testid="intention-add-update">
@@ -439,12 +559,8 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
           <button type="button" className={`int-tool${it.status === 'completed' ? ' is-on' : ''}`} onClick={() => setStatus(it.status === 'completed' ? 'active' : 'completed', 'done')} disabled={pending}
             aria-pressed={it.status === 'completed'} aria-label={it.status === 'completed' ? `“${it.title}” is done. Mark it active again` : `Mark “${it.title}” done`}
             title={it.status === 'completed' ? 'Done. Click to make it active again' : 'Mark done'} data-testid="intention-done"><IconCheck /></button>
-          {extras?.menu ?? (
-            <>
-              {mine && <button type="button" className="int-tool" onClick={() => setEditing(true)} aria-label={`Change “${it.title}”`} title="Change the words" data-testid="intention-edit"><IconEdit /></button>}
-              {mine && <button type="button" className="int-tool" onClick={() => setConfirm(true)} aria-label={`Remove “${it.title}”`} title="Remove it (for a mistake; marking it inactive keeps it in the journey)" data-testid="intention-delete"><IconTrash /></button>}
-            </>
-          )}
+          {/* The words change by clicking them; removing is for whoever wrote it. */}
+          {extras?.menu ?? (mine && <button type="button" className="int-tool" onClick={() => setConfirm(true)} aria-label={`Remove “${it.title}”`} title="Remove it (for a mistake; marking it inactive keeps it in the journey)" data-testid="intention-delete"><IconTrash /></button>)}
         </span>
       )}
       {extras?.below && <div className="int-below">{extras.below}</div>}
@@ -490,9 +606,13 @@ export function toolsWouldClipAbove(el: HTMLElement): boolean {
   return top < limit;
 }
 
-/** One update, to the right of its item: "→ words", kept whole on one line when it fits; the most recent is bold. */
-function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, latest, showMeta = true }: {
-  dreamerRef: DreamerRef; update: IntentionUpdate; sessionId?: number | null; canWrite: boolean; latest: boolean; showMeta?: boolean;
+/**
+ * One update, to the right of its item: "→ words · Dec 12", kept whole on one line when it fits; the most recent is
+ * bold. Its words are a button for whoever may change them (a click opens them in place, with the day beside them);
+ * its writer also gets edit and remove, floating above it on hover or focus (below it where above would be cut off).
+ */
+function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, canEdit = canWrite, latest, showMeta = true, testId = 'intention-update' }: {
+  dreamerRef: DreamerRef; update: IntentionUpdate; sessionId?: number | null; canWrite: boolean; canEdit?: boolean; latest: boolean; showMeta?: boolean; testId?: string;
 }) {
   const { toast } = useToast();
   const { auth } = useAuth();
@@ -506,53 +626,71 @@ function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, latest, sho
   // sticky top bar), they open below it instead.
   const [below, setBelow] = useState(false);
   const placeTools = (el: HTMLElement) => setBelow(toolsWouldClipAbove(el));
+  const day = updateDay(u);
   const where = whereLabel({ ...u, createdAt: u.occurredAt }, sessionId);
-  const meta = `${where}${u.sessionId != null ? ` · ${fmtDate(u.occurredAt)}` : ''} · ${u.createdBy.id === me ? 'you' : firstName(u.createdBy.name)}`;
-  const save = async (body: string) => {
-    try { await edit.mutateAsync({ updateId: u.id, body }); setEditing(false); return true; } catch (e) { toast(errorMessage(e), 'error'); return false; }
+  const meta = `${where === fmtDate(u.occurredAt) ? '' : `${where} · `}${fmtUpdateDay(day)} · ${u.createdBy.id === me ? 'you' : firstName(u.createdBy.name)}`;
+  const save = async (body: string, newDay: string | undefined) => {
+    try {
+      await edit.mutateAsync({ updateId: u.id, ...(body !== u.body ? { body } : {}), ...(newDay ? { occurredOn: newDay } : {}) });
+      setEditing(false);
+      return true;
+    } catch (e) { toast(errorMessage(e), 'error'); return false; }
   };
+  const removeButton = (testId: string) => (
+    <button type="button" className="int-tool" onClick={() => setConfirm(true)} aria-label="Remove this update" title="Remove it" data-testid={testId}><IconTrash /></button>
+  );
+  const dialog = mine && (
+    <ConfirmDialog
+      open={confirm}
+      onClose={() => setConfirm(false)}
+      onConfirm={() => remove.mutate(u.id, { onSuccess: () => setConfirm(false), onError: (e) => { setConfirm(false); toast(errorMessage(e), 'error'); } })}
+      title="Remove this update?"
+      body={`“${u.body.length > 120 ? `${u.body.slice(0, 119)}…` : u.body}” is removed from the journey.`}
+      confirmLabel="Remove"
+      danger
+      loading={remove.isPending}
+    />
+  );
   if (editing) {
     return (
-      <span className="int-upd int-upd-new">
+      <span className="int-upd int-upd-new int-upd-editing">
         <span className="int-arrow" aria-hidden>→</span>
-        <QuickAdd placeholder="Update" label="Change the update" initial={u.body} autoFocus onSubmit={save} onCancel={() => setEditing(false)} testId="intention-update-edit-input" maxLength={INTENTION_UPDATE_MAX} className="int-input-inline" />
+        <InlineEditor initial={u.body} day={day} label="Change the update" onSave={save} onCancel={() => setEditing(false)} testId="intention-update-edit-input" maxLength={INTENTION_UPDATE_MAX}
+          tools={mine ? removeButton('intention-update-edit-delete') : undefined} />
+        {dialog}
       </span>
     );
   }
   return (
-    <span className={`int-upd${latest ? ' is-latest' : ''}${mine ? ' has-tools' : ''}${mine && below ? ' tools-below' : ''}`} data-testid="intention-update" data-latest={latest || undefined} title={meta} tabIndex={mine ? 0 : undefined}
+    <span className={`int-upd${latest ? ' is-latest' : ''}${mine ? ' has-tools' : ''}${mine && below ? ' tools-below' : ''}`} data-testid={testId} data-latest={latest || undefined} data-day={day} title={meta}
       onPointerEnter={mine ? (e) => placeTools(e.currentTarget) : undefined} onFocus={mine ? (e) => placeTools(e.currentTarget) : undefined}>
       <span className="int-arrow" aria-hidden>→</span>
-      <span className="int-update-text" data-testid="intention-update-text">{u.body}</span>
+      {canEdit ? (
+        <button type="button" className="int-update-text int-text-btn" data-testid="intention-update-text" onClick={() => setEditing(true)}
+          aria-label={`${u.body}. Change this update`}>{u.body}</button>
+      ) : <span className="int-update-text" data-testid="intention-update-text">{u.body}</span>}
+      <span className="int-upd-day" data-testid="intention-update-day-text"><span aria-hidden> · </span>{fmtUpdateDay(day)}</span>
       {showMeta && <span className="sr-only"> ({meta}{latest ? ', the most recent' : ''})</span>}
       {mine && (
         <span className="int-upd-tools">
-          <button type="button" className="int-tool" onClick={() => setEditing(true)} aria-label="Change this update" title="Change the words" data-testid="intention-update-edit"><IconEdit /></button>
-          <button type="button" className="int-tool" onClick={() => setConfirm(true)} aria-label="Remove this update" title="Remove it" data-testid="intention-update-delete"><IconTrash /></button>
+          <button type="button" className="int-tool" onClick={() => setEditing(true)} aria-label="Change this update" title="Change the words or the day" data-testid="intention-update-edit"><IconEdit /></button>
+          {removeButton('intention-update-delete')}
         </span>
       )}
-      {mine && (
-        <ConfirmDialog
-          open={confirm}
-          onClose={() => setConfirm(false)}
-          onConfirm={() => remove.mutate(u.id, { onSuccess: () => setConfirm(false), onError: (e) => { setConfirm(false); toast(errorMessage(e), 'error'); } })}
-          title="Remove this update?"
-          body={`“${u.body.length > 120 ? `${u.body.slice(0, 119)}…` : u.body}” is removed from the journey.`}
-          confirmLabel="Remove"
-          danger
-          loading={remove.isPending}
-        />
-      )}
+      {dialog}
     </span>
   );
 }
 
 /**
  * What a session added to the journey, for its record: the intention items named in it and the updates written in
- * it, under their dream or area. Read-only, laid out like the session: updates to the right, the most recent bold.
+ * it, under their dream or area, laid out like the session: updates to the right, the most recent bold. Nothing is
+ * added or marked here, but the words of an item or an update can be changed by clicking them (#185).
  */
-export function SessionJourney({ dreamerRef, intentions, sessionId, dreams, empty }: {
+export function SessionJourney({ dreamerRef, intentions, sessionId, dreams, empty, canEdit = true }: {
   dreamerRef: DreamerRef; intentions: Intention[]; sessionId: number; dreams: { id: number; title: string }[]; empty: ReactNode;
+  /** Whether the words may be changed here (anyone who sees them may, #185). */
+  canEdit?: boolean;
 }) {
   const groups = useMemo(() => {
     const out = new Map<string, { dreamId: number | null; category: RatingCategory | null; items: { it: Intention; isNew: boolean; updates: IntentionUpdate[] }[] }>();
@@ -584,15 +722,11 @@ export function SessionJourney({ dreamerRef, intentions, sessionId, dreams, empt
                 <li key={it.id} className={`int-item is-${mark.word}`} data-testid="journey-intention" data-status={it.status}>
                   <span className="int-mark" title={mark.tip}><span aria-hidden>{mark.sym}</span><span className="sr-only">{mark.word}</span></span>
                   <div className="int-flow">
-                    <span className="int-title">{it.title}</span>
+                    <ItemTitle dreamerRef={dreamerRef} intention={it} canEdit={canEdit} />
                     {isNew && <span className="int-new-tag muted tiny">named in this session</span>}
                     {it.timeline && <span className="int-when"><ActionTimelineLine timeline={it.timeline} /></span>}
                     {updates.map((u, i) => (
-                      <span key={u.id} className={`int-upd${i === updates.length - 1 ? ' is-latest' : ''}`} data-testid="journey-update" title={firstName(u.createdBy.name)}>
-                        <span className="int-arrow" aria-hidden>→</span>
-                        <span className="int-update-text">{u.body}</span>
-                        <span className="sr-only"> ({firstName(u.createdBy.name)})</span>
-                      </span>
+                      <UpdateSegment key={u.id} dreamerRef={dreamerRef} update={u} sessionId={sessionId} canWrite={false} canEdit={canEdit} latest={i === updates.length - 1} testId="journey-update" />
                     ))}
                   </div>
                 </li>
@@ -603,6 +737,19 @@ export function SessionJourney({ dreamerRef, intentions, sessionId, dreams, empt
       ))}
     </div>
   );
+}
+
+/** An item's words in a session record: a button that opens them in place for changing, when they may be changed. */
+function ItemTitle({ dreamerRef, intention: it, canEdit }: { dreamerRef: DreamerRef; intention: Intention; canEdit: boolean }) {
+  const { toast } = useToast();
+  const update = useUpdateIntention(dreamerRef);
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return <InlineEditor initial={it.title} label={`Change the words of “${it.title}”`} testId="intention-edit-input" maxLength={INTENTION_TITLE_MAX} onCancel={() => setEditing(false)}
+      onSave={async (title) => { try { await update.mutateAsync({ intentionId: it.id, title }); setEditing(false); return true; } catch (e) { toast(errorMessage(e), 'error'); return false; } }} />;
+  }
+  if (!canEdit) return <span className="int-title" data-testid="intention-title">{it.title}</span>;
+  return <button type="button" className="int-title int-text-btn" data-testid="intention-title" title="Click to change the words" aria-label={`${it.title}. Change the words`} onClick={() => setEditing(true)}>{it.title}</button>;
 }
 
 /** Notes a coach wrote in a session before intention items took their place: kept, read-only, folded away. */

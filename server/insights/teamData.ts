@@ -586,7 +586,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
         ...(x.page ? {
           asOnTheirCoachPageToday: {
             sessionsRunLast30Days: x.page.sessionsLast30d, sessionsRunLast30DaysCountsBackTo: new Date(nowOf(ctx).getTime() - 30 * 86400000).toISOString(), sessionsRunAllTime: x.page.sessionsTotal, participationLast45DaysPercent: x.page.participation45d,
-            engagedBetweenSessionsLast30Days: x.page.engagedBetweenSessions30d, careChange: x.page.careChange, averageCommitment: x.page.avgCommitment,
+            engagedBetweenSessionsLast30Days: x.page.engagedBetweenSessions30d, careChange: x.page.careChange, averageCommitment: x.page.avgCommitment, averageFollowThroughRating: x.page.avgFollowThrough,
             averageSatisfaction: x.page.avgSatisfaction, averageDreamProgressPercent: x.page.avgDreamProgress, dreamsAchieved: x.page.dreamsAchieved,
             actionsCompletedLast90Days: x.page.actionsCompleted90d,
             followThrough: x.page.followThrough ? { percent: x.page.followThrough.rate, ofActions: x.page.followThrough.n, basis: FOLLOW_THROUGH_BASIS } : null,
@@ -602,7 +602,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     display: {
       title: one ? `Coach activity: ${one.c.name}` : 'Coach activity',
       table: {
-        columns: ['Coach', 'One-on-ones run', 'Dreamers seen', 'Dreamers now', `Active, no session ${windowName}`, 'Group sessions run', 'Group attendance', 'Avg group rating', 'Intention items set in sessions', 'Of those, done so far', 'Follow-through (coach page)', 'One-on-ones, last 30 days'],
+        columns: ['Coach', 'One-on-ones run', 'Dreamers seen', 'Dreamers now', `Active, no session ${windowName}`, 'Group sessions run', 'Group attendance', 'Avg group rating', 'Intention items set in sessions', 'Of those, done so far', 'Intention items done (coach page)', 'One-on-ones, last 30 days'],
         rows: [
           ...rows.map((x) => [x.c.isDirector ? `${x.c.name} (Director)` : x.c.name, x.ran, x.seen, coachedWords(x), x.notSeen.length ? `${x.notSeen.length}: ${x.notSeen.map((n) => `${n.name} (last one-on-one ${n.lastSessionOn ? fmtDay(n.lastSessionOn) : 'never'})`).join(', ')}` : 0, x.live.length ? `${x.groupSessions} (+${x.live.length} live now)` : x.groupSessions, x.attendees, x.avgRating, x.actionsSet, x.actionsSet ? `${x.actionsDone} of ${x.actionsSet}` : null, x.page?.followThrough ? `${x.page.followThrough.rate}% of ${x.page.followThrough.n}` : null, x.page ? x.page.sessionsLast30d : null]),
           ...(noCoach.length ? [[`No coach yet: ${noCoach.map((d) => d.name).join(', ')}`, null, null, noCoach.length, null, null, null, null, null, null, null, null]] : []),
@@ -619,7 +619,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
         dates: `${dates(r)} (${plural(periodDays, 'day')}, both ends included) for sessions, group sessions and intention items${r.defaulted ? ' (the last 90 days, as no start date was given)' : ''}. Who coaches whom is as it is today.${lastBefore ? ` The most recent one-on-one before this period: ${fmtDay(lastBefore.day)} (${lastBefore.dreamer} with ${lastBefore.ranBy}).` : ''}`,
         notes: [
           '“Avg group rating” is the mean of every wrap-up rating (0 to 10) given to the ended group sessions they facilitated. A session that is live now is not counted until it ends.',
-          '“Intention items set in sessions”: shared intention items chosen in the one-on-ones they ran in this period; “Of those, done so far”: how many of them are completed today. “Follow-through (coach page)”: of the shared intention items of the dreamers coached by them now that were set more than 30 days ago, the share now completed, with how many intention items that is out of, as on each coach’s page. The two are on different bases; private intention items are not read for either.',
+          '“Intention items set in sessions”: shared intention items chosen in the one-on-ones they ran in this period; “Of those, done so far”: how many of them are completed today. “Intention items done (coach page)”: of the shared intention items of the dreamers coached by them now that were set more than 30 days ago, the share now completed, with how many intention items that is out of, as on each coach’s page. The two are on different bases; private intention items are not read for either.',
           `“One-on-ones, last 30 days”: as on each coach’s page today, whatever period this table covers. The coach page counts back exactly 30 days from this moment, so it can include a session late on ${fmtDay(addDays(today, -30))}, the day before the 30 calendar days from ${fmtDay(addDays(today, -29))} to today.`,
           ...(teamTotals ? ['“All coaches”: one-on-ones and group sessions added up across coaches; “Dreamers seen” there counts each dreamer once, even if two coaches saw them.'] : []),
           ...(coachChanges && !moved.length ? [coachChanges] : []),
@@ -631,7 +631,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
   };
 }
 
-/** What the coach page's follow-through is a share of, said with the figure so it is never quoted bare. */
+/** What the coach page's share of intention items done (`followThrough`) is a share of, said with the figure so it is never quoted bare. */
 const FOLLOW_THROUGH_BASIS = 'of the shared intention items (private ones are never read) of the dreamers coached by them now that were set more than 30 days ago, the share now completed, as on the coach page; ofActions is how many intention items that is. Say what it is a share of when you quote it; it differs from actionsSetInTheirSessions / ofThoseCompletedSoFar, which count only intention items chosen in their one-on-ones in this period.';
 
 /* ---------- KPIs ---------- */
@@ -2877,7 +2877,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
     ...(sharedWritingInThePeriod ? [[`Shared writing since ${fmtDay(sharedWritingInThePeriod.from)}`, plural(sharedWritingInThePeriod.entries, 'entry', 'entries')]] : []),
     ['Shared writing, ever', everWritten.length ? `${plural(everWritten.length, 'entry', 'entries')}, latest ${fmtDay(latestEver!)}` : 'None ever shared'],
     ['Intention items', `${actionCounts.total} shared: ${actionCounts.active} active, ${actionCounts.completed} completed${actionCounts.archived ? `, ${actionCounts.archived} inactive` : ''}`],
-    ['Intention items lately', `${actionsRecent.completedLast90Days} completed in the last 90 days${latestDone ? `; latest completed “${clip(latestDone.title, 80)}” ${fmtDay(actionsRecent.latestCompleted!.on)}` : '; none completed yet'}${actionsRecent.followThrough ? `; follow-through ${actionsRecent.followThrough.percent}% (${actionsRecent.followThrough.completed} of the ${actionsRecent.followThrough.ofActions} set more than 30 days ago are completed)` : ''}`],
+    ['Intention items lately', `${actionsRecent.completedLast90Days} completed in the last 90 days${latestDone ? `; latest completed “${clip(latestDone.title, 80)}” ${fmtDay(actionsRecent.latestCompleted!.on)}` : '; none completed yet'}${actionsRecent.followThrough ? `; intention items done ${actionsRecent.followThrough.percent}% (${actionsRecent.followThrough.completed} of the ${actionsRecent.followThrough.ofActions} set more than 30 days ago are completed)` : ''}`],
     ['Intention items, last 30 days', `${actionsRecent.completedLast30Days} completed${oldestOpen ? `; oldest open intention item “${clip(oldestOpen.title, 80)}”, set ${fmtDay(actionsRecent.oldestOpenAction!.setOn)} (${plural(actionsRecent.oldestOpenAction!.daysAgo, 'day')} ago)` : '; no open intention items'}`],
     ['Self check-ins', selfCheckIns.count ? `${selfCheckIns.count} shared, ${selfCheckIns.inTheLast30Days} in the last 30 days${selfCheckIns.inThePeriod ? `, ${selfCheckIns.inThePeriod.checkIns} since ${fmtDay(selfCheckIns.inThePeriod.from)}` : ''}; latest ${fmtDay(selfCheckIns.latest!.on)} (${selfCheckIns.latestRecorded})${noCareCheckIns.length ? `; rated no CARE area: ${noCareCheckIns.slice(0, 6).map((r) => fmtDay(r.on)).join(', ')}` : ''}` : 'None shared'],
     ['Own activity in the app', `${self ? `${self.kind} on ${fmtDay(self.on)}` : 'No check-in or written entry shared'}${lastSurvey ? `; last survey answered: ${lastSurvey.title} (${fmtDay(lastSurvey.answeredOn!)})` : ''}${lastOwnAction ? `; last intention item they added: ${lastOwnAction.title} (${fmtDay(lastOwnAction.on)})` : ''}`],

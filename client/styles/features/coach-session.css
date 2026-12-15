@@ -284,7 +284,7 @@
 .csp-dreams .bar-lg { height: 14px; }
 
 .csp-trend-empty { padding: 48px 16px; text-align: center; }
-.csp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.csp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
 .csp-stats .stat { padding: 18px 20px; }
 .csp-stats .stat-label { font-size: 0.875rem; }
 .csp-stats .stat-value { font-size: 2.75rem; }

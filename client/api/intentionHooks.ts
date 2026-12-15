@@ -7,17 +7,25 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import type { RatingCategory } from '@shared/care';
 import type { ActionItem, ActionUpdate } from '@shared/types';
 import type { ActionTimeline } from '@shared/actionTimeline';
+import { localDay } from '@shared/actionTimeline';
 import { del, get, patch, post } from './client';
 import { useDreamerMutation, type DreamerRef } from './hooks';
 
 export type IntentionUpdate = ActionUpdate & { intentionId: number };
 export type Intention = Omit<ActionItem, 'updates'> & { isActive: boolean; isDone: boolean; updates: IntentionUpdate[] };
 
+/** The day an update happened, in this browser's own days (owner decision #185). */
+export const updateDay = (u: Pick<ActionUpdate, 'occurredAt'>) => localDay(new Date(u.occurredAt));
+
+/** Updates in the order of their days, then as they were written; the last is the most recent. */
+export const orderUpdates = <U extends ActionUpdate>(list: U[]): U[] =>
+  [...list].sort((a, b) => updateDay(a).localeCompare(updateDay(b)) || a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+
 export const toIntention = (a: ActionItem): Intention => ({
   ...a,
   isActive: a.status === 'active',
   isDone: a.status === 'completed',
-  updates: a.updates.map((u) => ({ ...u, intentionId: u.actionId })),
+  updates: orderUpdates(a.updates).map((u) => ({ ...u, intentionId: u.actionId })),
 });
 const one = (a: ActionItem | null) => (a ? toIntention(a) : null);
 
@@ -55,7 +63,7 @@ export const useCreateIntention = (id: DreamerRef) => {
 };
 export const useUpdateIntention = (id: DreamerRef) => {
   const qc = useQueryClient();
-  return useDreamerMutation<{ intentionId: number; title?: string; isActive?: boolean; status?: ActionItem['status']; timeline?: ActionTimeline | null; isPrivate?: boolean }, Intention | null>(id, async ({ intentionId, isActive, ...body }) => {
+  return useDreamerMutation<{ intentionId: number; title?: string; details?: string; isActive?: boolean; status?: ActionItem['status']; timeline?: ActionTimeline | null; isPrivate?: boolean }, Intention | null>(id, async ({ intentionId, isActive, ...body }) => {
     const item = await patch<ActionItem | null>(`/dreamers/${id}/actions/${intentionId}`, { ...body, ...(isActive === undefined ? {} : { status: isActive ? 'active' : 'archived' }) });
     putInList(qc, id, item);
     return one(item);
@@ -64,7 +72,7 @@ export const useUpdateIntention = (id: DreamerRef) => {
 export const useDeleteIntention = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (intentionId) => del(`/dreamers/${id}/actions/${intentionId}`));
 export const useAddIntentionUpdate = (id: DreamerRef) => {
   const qc = useQueryClient();
-  return useDreamerMutation<{ intentionId: number; body: string; sessionId?: number | null }, Intention | null>(id, async ({ intentionId, ...body }) => {
+  return useDreamerMutation<{ intentionId: number; body: string; sessionId?: number | null; /** A day other than today (YYYY-MM-DD). */ occurredOn?: string }, Intention | null>(id, async ({ intentionId, ...body }) => {
     const item = await post<ActionItem | null>(`/dreamers/${id}/actions/${intentionId}/updates`, body);
     putInList(qc, id, item);
     return one(item);
@@ -72,7 +80,7 @@ export const useAddIntentionUpdate = (id: DreamerRef) => {
 };
 export const useEditIntentionUpdate = (id: DreamerRef) => {
   const qc = useQueryClient();
-  return useDreamerMutation<{ updateId: number; body: string }, Intention | null>(id, async ({ updateId, ...body }) => {
+  return useDreamerMutation<{ updateId: number; body?: string; occurredOn?: string }, Intention | null>(id, async ({ updateId, ...body }) => {
     const item = await patch<ActionItem | null>(`/dreamers/${id}/action-updates/${updateId}`, body);
     putInList(qc, id, item);
     return one(item);
