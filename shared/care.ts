@@ -82,8 +82,8 @@ export const CATEGORY_META: Record<RatingCategory, CategoryMeta> = {
     short: 'F',
     areas: [],
     prompt: 'How well are you following through on what you set out to do?',
-    color: '#0e8fa8',
-    tint: '#e0f2f6',
+    color: '#9c3d87',
+    tint: '#f6e8f2',
   },
   satisfaction: {
     key: 'satisfaction',

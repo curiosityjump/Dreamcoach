@@ -14,8 +14,11 @@ import { useDreamerMutation, type DreamerRef } from './hooks';
 export type IntentionUpdate = ActionUpdate & { intentionId: number };
 export type Intention = Omit<ActionItem, 'updates'> & { isActive: boolean; isDone: boolean; updates: IntentionUpdate[] };
 
-/** The day an update happened, in this browser's own days (owner decision #185). */
-export const updateDay = (u: Pick<ActionUpdate, 'occurredAt'>) => localDay(new Date(u.occurredAt));
+/**
+ * The day an update happened (owner decisions #185, #186): the day its writer picked, the same for every viewer. An
+ * update written before #186 has none stored and reads as the day of its moment in this browser's own days.
+ */
+export const updateDay = (u: Pick<ActionUpdate, 'occurredAt' | 'occurredOn'>) => u.occurredOn ?? localDay(new Date(u.occurredAt));
 
 /** Updates in the order of their days, then as they were written; the last is the most recent. */
 export const orderUpdates = <U extends ActionUpdate>(list: U[]): U[] =>

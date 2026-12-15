@@ -6,6 +6,7 @@
  *  - Anyone who can see an intention item or an update may change its words (an Only-me item: only its owner); removing
  *    stays with the author.
  *  - An update has a day: today unless another is picked (local YYYY-MM-DD, from 2000 to tomorrow), changeable later.
+ * Owner decision #186: that day is stored as picked (occurred_on), so every viewer and the export read the same day.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -118,6 +119,8 @@ test('a database from before Follow Through: ratings, notes and intention items 
     for (const ix of indexes) old.exec(ix.sql);
   }
   for (const t of triggers) old.exec(t.sql);
+  // And no stored day on updates, as before #186.
+  old.exec('ALTER TABLE action_updates DROP COLUMN occurred_on');
   old.exec(`
     INSERT INTO users (id, email, name, role, password_hash, created_at) VALUES (1, 'c@x.test', 'C', 'coach', 'x', '2026-01-01'), (2, 'd@x.test', 'D', 'dreamer', 'x', '2026-01-01');
     INSERT INTO programs (id, name, slot_labels, slot_guidance, starts_on, ends_on) VALUES (1, 'P', '[]', '[]', '2026-01-01', '2026-10-31');
@@ -143,7 +146,8 @@ test('a database from before Follow Through: ratings, notes and intention items 
     assert.deepEqual(db.prepare('SELECT id, category, value, session_id FROM ratings ORDER BY id').all(), [{ id: 50, category: 'commitment', value: 8, session_id: 5 }, { id: 51, category: 'satisfaction', value: 7.5, session_id: 5 }]);
     assert.deepEqual(db.prepare('SELECT id, rating_id, category FROM journal_entries').all(), [{ id: 60, rating_id: 50, category: 'commitment' }]);
     assert.deepEqual(db.prepare('SELECT id, category, is_private, sort_order FROM actions ORDER BY id').all(), [{ id: 70, category: 'satisfaction', is_private: 0, sort_order: 1 }, { id: 71, category: null, is_private: 1, sort_order: 2 }]);
-    assert.equal((db.prepare('SELECT action_id FROM action_updates WHERE id = 80').get() as { action_id: number }).action_id, 70);
+    assert.deepEqual(db.prepare('SELECT action_id, body, occurred_at, occurred_on FROM action_updates WHERE id = 80').get(),
+      { action_id: 70, body: 'An update', occurred_at: 't', occurred_on: null }, 'the update gains an empty day (#186) and keeps the rest');
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     // The new category is taken everywhere.
     db.prepare(`INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, recorded_by, created_at, updated_at) VALUES (52, 1, 'follow_through', 6.5, 't', 'session', 5, 1, 't', 't')`).run();
@@ -174,11 +178,16 @@ test('an update has a day: today by default, another picked in the person’s ow
 
   const plain = (await owen.post(`/dreamers/me/actions/${item.id}/updates`, { body: 'Texted', }, TZ)).body.updates.at(-1);
   assert.equal(dayAt(Date.parse(plain.occurredAt)), today, 'today by default');
+  assert.equal(plain.occurredOn, today, 'stored as the writer’s own today (#186)');
   const lastWeek = addDays(today, -7);
   const back = await owen.post(`/dreamers/me/actions/${item.id}/updates`, { body: 'Called', occurredOn: lastWeek }, TZ);
   assert.equal(back.status, 201, JSON.stringify(back.body));
   const called = back.body.updates.find((u: any) => u.body === 'Called');
   assert.equal(dayAt(Date.parse(called.occurredAt)), lastWeek, 'the day picked, in the person’s own days');
+  assert.equal(called.occurredOn, lastWeek);
+  // Someone 16 hours behind reads the very same day (#186).
+  const fromNewYork = (await coach.get(`/dreamers/${id}/actions?status=all`, { 'x-dc-tz-offset': '-300' })).body.find((a: any) => a.id === item.id);
+  assert.equal(fromNewYork.updates.find((u: any) => u.id === called.id).occurredOn, lastWeek);
   assert.equal(called.createdAt > called.occurredAt, true);
   // Kept in order of the day: last week's comes before today's although it was written after it.
   assert.deepEqual(back.body.updates.map((u: any) => u.body), ['Called', 'Texted']);
@@ -196,18 +205,40 @@ test('an update has a day: today by default, another picked in the person’s ow
   const moved = await coach.call('PATCH', `/dreamers/${id}/action-updates/${plain.id}`, { occurredOn: addDays(today, -10) }, TZ);
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   const m = moved.body.updates.find((u: any) => u.id === plain.id);
-  assert.deepEqual([m.body, dayAt(Date.parse(m.occurredAt))], ['Texted', addDays(today, -10)]);
+  assert.deepEqual([m.body, dayAt(Date.parse(m.occurredAt)), m.occurredOn], ['Texted', addDays(today, -10), addDays(today, -10)]);
   assert.equal(moved.body.updates[0].id, plain.id, 'now the earliest');
   const reworded = (await coach.call('PATCH', `/dreamers/${id}/action-updates/${plain.id}`, { body: 'Texted Sam', occurredOn: addDays(today, -10) }, TZ)).body.updates.find((u: any) => u.id === plain.id);
   assert.deepEqual([reworded.body, reworded.occurredAt], ['Texted Sam', m.occurredAt]);
   assert.equal((await coach.call('PATCH', `/dreamers/${id}/action-updates/${plain.id}`, { occurredOn: addDays(today, 3) }, TZ)).status, 400);
   assert.equal((await coach.call('PATCH', `/dreamers/${id}/action-updates/${plain.id}`, { body: '  ' }, TZ)).status, 400);
+  const empty = await coach.call('PATCH', `/dreamers/${id}/action-updates/${plain.id}`, {}, TZ);
+  assert.deepEqual([empty.status, empty.body.error], [400, 'Nothing to change.']);
+  // A change that leaves the words and the day as they were writes nothing.
+  const stamp = (s.db.prepare('SELECT updated_at FROM action_updates WHERE id = ?').get(plain.id) as { updated_at: string }).updated_at;
+  assert.equal((await coach.call('PATCH', `/dreamers/${id}/action-updates/${plain.id}`, { body: 'Texted Sam', occurredOn: addDays(today, -10) }, TZ)).status, 200);
+  assert.equal((s.db.prepare('SELECT updated_at FROM action_updates WHERE id = ?').get(plain.id) as { updated_at: string }).updated_at, stamp);
+  // An item under Follow Through, for its area in the export.
+  const ft = (await owen.post('/dreamers/me/actions', { title: `Do what I said ${marker}`, category: 'follow_through' })).body;
+  // Early morning in Sydney is still yesterday in UTC: the export gives the day as the writer has it.
+  const early = Date.parse(`${today}T07:00:00.000Z`) - OFF * 60000;
+  s.db.prepare(`INSERT INTO action_updates (id, action_id, body, created_by, occurred_at, occurred_on, created_at, updated_at) VALUES (?, ?, 'Morning check', ?, ?, ?, ?, ?)`)
+    .run(987654321, ft.id, owen.userId, new Date(early).toISOString(), today, new Date(early).toISOString(), new Date(early).toISOString());
+  // An update from before #186 has no stored day: read as the day of its moment where the viewer is.
+  s.db.prepare(`INSERT INTO action_updates (id, action_id, body, created_by, occurred_at, created_at, updated_at) VALUES (?, ?, 'Old note', ?, '2026-03-01T23:30:00.000Z', 't', 't')`)
+    .run(987654322, ft.id, owen.userId);
+  const old = (await coach.get(`/dreamers/${id}/actions?status=all`, TZ)).body.find((a: any) => a.id === ft.id).updates;
+  assert.deepEqual(old.map((u: any) => [u.body, u.occurredOn]), [['Old note', null], ['Morning check', today]]);
 
   // The export carries the day.
   const admin = await loginAsAdmin(s.base, 'director@dreamcoach.demo');
   const csv = await (await fetch(`${s.base}/api/admin/data/exports/intention-items.csv`, { headers: { cookie: admin.cookie } })).text();
   const line = csv.split('\r\n').find((l) => l.includes(`Text Sam ${marker}`))!;
-  assert.ok(line.includes(`→ Called (${new Date(Date.parse(called.occurredAt)).toISOString().slice(0, 10)}`), line);
+  assert.ok(line.includes(`→ Called (${lastWeek}, `), line);
+  const ftLine = csv.split('\r\n').find((l) => l.includes(`Do what I said ${marker}`))!;
+  assert.ok(ftLine.includes(',Follow Through,'), `the area by its label: ${ftLine}`);
+  assert.ok(ftLine.includes(`→ Morning check (${today}, `), ftLine);
+  assert.ok(ftLine.includes('→ Old note (2026-03-01, '), ftLine);
+  assert.ok(ftLine.indexOf('Old note') < ftLine.indexOf('Morning check'), 'in the order of their days');
 });
 
 test('updateOccurredAt: midday of the day picked where the person is, or now for today', () => {

@@ -462,7 +462,7 @@ export function getJournalEntry(db: DB, scope: Scope, id: number): JournalEntry 
 
 interface ActionUpdateRow {
   id: number; action_id: number; body: string; created_by: number; cb_name: string; cb_role: Role; session_id: number | null;
-  occurred_at: string; created_at: string; updated_at: string;
+  occurred_at: string; occurred_on: string | null; created_at: string; updated_at: string;
 }
 
 /** Session id -> its number in the dreamer's history (the same numbering as listSessions). */
@@ -504,7 +504,7 @@ export function listActions(
     const updates = db
       .prepare(
         `SELECT x.*, u.name AS cb_name, u.role AS cb_role FROM action_updates x JOIN users u ON u.id = x.created_by
-         WHERE x.action_id IN (${chunk.map(() => '?').join(',')}) ORDER BY x.occurred_at, x.created_at, x.id`,
+         WHERE x.action_id IN (${chunk.map(() => '?').join(',')}) ORDER BY COALESCE(x.occurred_on, substr(x.occurred_at, 1, 10)), x.created_at, x.id`,
       )
       .all(...chunk.map((r) => r.id)) as ActionUpdateRow[];
     for (const x of updates) {
@@ -512,7 +512,7 @@ export function listActions(
       list.push({
         id: x.id, actionId: x.action_id, body: x.body, createdBy: { id: x.created_by, name: x.cb_name, role: x.cb_role },
         sessionId: x.session_id, sessionNumber: x.session_id != null ? numbers.get(x.session_id) ?? null : null,
-        occurredAt: x.occurred_at, createdAt: x.created_at, updatedAt: x.updated_at,
+        occurredAt: x.occurred_at, occurredOn: x.occurred_on, createdAt: x.created_at, updatedAt: x.updated_at,
       });
       byAction.set(x.action_id, list);
     }

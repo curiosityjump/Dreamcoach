@@ -115,10 +115,12 @@ one `npm start`, no external services.
   Under an Only-me dream an item is Only me too, and is hidden with the dream when it is made Only me; the
   guard triggers refuse a shared one there.
 - **action_updates** — the "→" updates under an intention item: words, who wrote them, the session
-  (nullable), `occurred_at` — the day it happened (DECISIONS #185: the API takes `occurredOn`, a local YYYY-MM-DD
-  from 2000 to tomorrow, and stores now for today, else midday of that day in the writer's own zone from
-  `x-dc-tz-offset`) — and `created_at` (`POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`; a
-  PATCH may change `body`, `occurredOn` or both). The words of an item or an update may be changed by anyone who
+  (nullable), `occurred_on` — the day it happened as the writer picked it (DECISIONS #185, #186: the API takes
+  and returns `occurredOn`, a local YYYY-MM-DD from 2000 to tomorrow, by default the writer's own today from
+  `x-dc-tz-offset`; every viewer and the export read that same day; NULL for updates written before #186, which
+  read as the day of `occurred_at` where the viewer is), `occurred_at` (now for today, else midday of that day where
+  the writer is) and `created_at` (`POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`; a
+  PATCH changes `body`, `occurredOn` or both, and one with neither is refused). The words of an item or an update may be changed by anyone who
   can see it (the dreamer, their coach, Directors); removing stays with whoever wrote it. No privacy flag:
   visible exactly when their item is. The separate `intentions` / `intention_updates` tables of #177 were
   folded into these two at startup (#179) and dropped. On screen every list of them (the dreamer's

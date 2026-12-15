@@ -161,7 +161,8 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   an update's box also has its day. Anyone who sees an item may change its words (#185); `IntentionItem` and
   `IntentionList` take `canEdit` (defaults to `canWrite`) so a read-only place (a completed session, the staff
   History journey) still allows it. Each update shows its day dim after it ("→ Texted Sam · Dec 12", the year only
-  when it is not this year); `toIntention` puts updates in the order of their days (`orderUpdates`, then as written),
+  when it is not this year; `updateDay` reads `occurredOn`, the day as its writer picked it, #186); its words are an
+  inline span with `role="button"` (not a `<button>`, so they wrap after the arrow on a phone); `toIntention` puts updates in the order of their days (`orderUpdates`, then as written),
   so the last is the most recent and bold. A new update's box has a small *Today* day button (`DayPick`) that opens a
   date box for another day (sent as `occurredOn`, YYYY-MM-DD in the browser's own day). Pass extra row parts through `IntentionItem`'s `extras`
   (`context`, `below`, `menu`, `onSetStatus`) rather than building another row.

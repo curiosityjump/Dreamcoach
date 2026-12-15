@@ -1889,7 +1889,7 @@ wherever they are shown; a Follow Through rating beside Commitment and Satisfact
      - *Follow Through rating.* Key `follow_through`, label "Follow Through", 0–10 in half steps like the others, in
        the program group between Commitment and Satisfaction everywhere the ratings appear: the session grid row
        (intention items may sit under it), history, the dreamer's CARE page and home stats, charts (its own colour,
-       a teal `--c-follow-through`, and dash), Present, check-ins, CSV import / export, Ask the data, analytics,
+       a plum `--c-follow-through`, chosen to sit well apart from Energy's green and Commitment's blue, and dash), Present, check-ins, CSV import / export, Ask the data, analytics,
        Explore and the Director's averages. Old databases are rebuilt at startup to widen each CHECK that lists the
        rating categories (ratings, journal entries, intention items) after a `.before-follow-through-<time>.bak`
        copy; rows, indexes and triggers are kept and counted. The demo seed gives sessions a Follow Through value
@@ -1902,8 +1902,8 @@ wherever they are shown; a Follow Through rating beside Commitment and Satisfact
        Editing an update can change its day. The day shows dim after the text ("→ Texted Sam · Dec 12", with the
        year only when it is not this year). Updates are ordered by day, then by when they were written, and the
        bold latest is the most recent by day. The server takes `occurredOn` as YYYY-MM-DD, from 2000 on and no
-       later than tomorrow in the writer's time zone; today is stored as the moment of writing, another day as
-       midday of that day. The day is in the API and in exports (existing `occurred_at`).
+       later than tomorrow in the writer's time zone. The day is in the API (`occurredOn`) and in exports; how it
+       is stored is #186.
      - *Phones.* Tapping an update now opens its inline box (with its day); the floating edit / remove of #184
        still shows for the writer on hover or keyboard focus and still opens whole.
      - *Tested:* `tests/api/follow-through-and-update-days.test.ts` (labels and order, a session rating through
@@ -1913,3 +1913,23 @@ wherever they are shown; a Follow Through rating beside Commitment and Satisfact
        keyboard, an update's day changed and reordered, a new update on a chosen day, the Follow Through row and
        Present, the Director's wording, the dreamer rewording the coach's item, a 390 px phone tapping to edit);
        `tests/api/intention-items.test.ts` and `tests/e2e/session-update-tools.spec.ts` updated to the new rules.
+
+186. **An update's day is kept as the day picked, the same for every viewer.**
+     - *Why.* Storing only an instant (midday where the writer is) and reading it in each viewer's own days moved
+       the day for anyone more than 12 hours away (a day picked in Sydney read as the day before in New York), and
+       the export printed the UTC date, so an update written early in the morning east of UTC exported as yesterday.
+     - *What.* `action_updates.occurred_on` (YYYY-MM-DD) holds the day as the writer picked it, or the writer's own
+       today by default; every screen, the order of updates (day, then when written) and the export read it.
+       `occurred_at` still holds an instant (the moment of writing for today, midday where the writer is for another
+       day). Old databases gain the column at startup with no rebuild (nothing is copied, so no backup is needed);
+       updates written before it keep it empty and read, as they did, as the day of their moment where the viewer is
+       (the export, a plain download with no time zone, gives UTC's day for those). The demo's updates are written that way too.
+     - *Also.* An update's words are an inline text that acts as a button (role, focus, Enter / Space), not a
+       `<button>` box, so on a phone they wrap straight after the arrow; a no-break space keeps the day with the last
+       word. Changing an update with nothing in the request is refused ("Nothing to change."), and a change that
+       leaves the words and the day as they were writes nothing. The intention items export names the area by its
+       label ("Follow Through"). Ask the data's tool descriptions name the Follow Through rating among the measures.
+     - *Tested:* `tests/api/follow-through-and-update-days.test.ts` (a day picked far east reads the same far west and
+       in the export; today's default is the writer's own day; an old database gains the column with its updates
+       left as they were; an empty change refused; the area label in the export); `tests/e2e/intention-edit-and-days.spec.ts`
+       (on a 390 px phone a long update's first words sit on the arrow's line).

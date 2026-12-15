@@ -126,7 +126,8 @@ const ACTION_UPDATES_COLUMNS = `
   session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
   occurred_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  occurred_on TEXT
 `;
 
 export const SCHEMA = `
@@ -900,6 +901,9 @@ export function openDatabase(file: string): DB {
   // A database that took the #179 step before the follow-through flag existed (test builds only): add it, unset.
   if (!cols('actions').includes('from_intention')) db.exec('ALTER TABLE actions ADD COLUMN from_intention INTEGER NOT NULL DEFAULT 0 CHECK (from_intention IN (0,1))');
   migrateFollowThrough(db, file);
+  // The day an update happened, as its writer picked it (owner decision #186). Additive: updates written before it
+  // keep NULL and are read as the day of their moment where the viewer is, as they were shown until now.
+  if (!cols('action_updates').includes('occurred_on')) db.exec('ALTER TABLE action_updates ADD COLUMN occurred_on TEXT');
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.
   if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);

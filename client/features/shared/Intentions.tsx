@@ -666,10 +666,14 @@ function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, canEdit = c
       onPointerEnter={mine ? (e) => placeTools(e.currentTarget) : undefined} onFocus={mine ? (e) => placeTools(e.currentTarget) : undefined}>
       <span className="int-arrow" aria-hidden>→</span>
       {canEdit ? (
-        <button type="button" className="int-update-text int-text-btn" data-testid="intention-update-text" onClick={() => setEditing(true)}
-          aria-label={`${u.body}. Change this update`}>{u.body}</button>
+        // A span acting as a button (not a <button>, which is one unbreakable box): the words wrap straight after the
+        // arrow like any text, on a phone too.
+        <span role="button" tabIndex={0} className="int-update-text int-text-btn" data-testid="intention-update-text" onClick={() => setEditing(true)}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditing(true); } }}
+          aria-label={`${u.body}. Change this update`}>{u.body}</span>
       ) : <span className="int-update-text" data-testid="intention-update-text">{u.body}</span>}
-      <span className="int-upd-day" data-testid="intention-update-day-text"><span aria-hidden> · </span>{fmtUpdateDay(day)}</span>
+      {/* A no-break space keeps the day with the last word. */}
+      <span className="int-upd-day" data-testid="intention-update-day-text"><span aria-hidden>{'\u00a0· '}</span>{fmtUpdateDay(day)}</span>
       {showMeta && <span className="sr-only"> ({meta}{latest ? ', the most recent' : ''})</span>}
       {mine && (
         <span className="int-upd-tools">

@@ -750,9 +750,10 @@ function checkBody(raw: string | undefined): string {
 const localDayAt = (at: number, offsetMin: number) => new Date(at + offsetMin * 60000).toISOString().slice(0, 10);
 
 /**
- * The day an update happened (owner decision #185), as the person picked it: a local YYYY-MM-DD, from 2000 to
- * tomorrow (one day of grace for a clock a little ahead). Stored as an instant in `occurred_at`: now when it is
- * today, else midday of that day where the viewer is, so it reads as the same day wherever it is shown.
+ * The day an update happened (owner decisions #185, #186), as the person picked it: a local YYYY-MM-DD, from 2000 to
+ * tomorrow (one day of grace for a clock a little ahead). The day itself is kept in `occurred_on` and is what every
+ * viewer and the export read. `occurred_at` keeps an instant for it too: now when it is today, else midday of that
+ * day where the writer is.
  */
 export function updateOccurredAt(day: string, offsetMin: number | undefined, now = Date.now()): string {
   const off = offsetMin ?? 0;
@@ -778,10 +779,11 @@ export function createActionUpdate(db: DB, scope: Scope, actionId: number, input
   assertOwnSession(db, scope, input.sessionId);
   const now = nowIso();
   const occurredAt = input.occurredOn ? updateOccurredAt(input.occurredOn, scope.viewer.tzOffsetMin) : now;
+  const occurredOn = input.occurredOn ?? localDayAt(Date.parse(now), scope.viewer.tzOffsetMin ?? 0);
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO action_updates (id, action_id, body, created_by, session_id, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(randomId(), actionId, body, scope.viewer.user.id, input.sessionId ?? null, occurredAt, now, now);
+      `INSERT INTO action_updates (id, action_id, body, created_by, session_id, occurred_at, occurred_on, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(randomId(), actionId, body, scope.viewer.user.id, input.sessionId ?? null, occurredAt, occurredOn, now, now);
     db.prepare('UPDATE actions SET updated_at = ? WHERE id = ?').run(now, actionId);
   })();
   return q.getAction(db, scope, actionId);
@@ -790,12 +792,15 @@ export function createActionUpdate(db: DB, scope: Scope, actionId: number, input
 export function updateActionUpdate(db: DB, scope: Scope, updateId: number, patch: { body?: string; occurredOn?: string }): ActionItem | null {
   const { update, item } = visibleUpdate(db, scope, updateId);
   assertMayWrite(scope);
+  if (patch.body === undefined && patch.occurredOn === undefined) throw new HttpError(400, 'Nothing to change.', 'invalid');
   const body = patch.body !== undefined ? checkBody(patch.body) : update.body;
   // The same day as before keeps the very moment it had (so its place among that day's updates never moves).
-  const off = scope.viewer.tzOffsetMin ?? 0;
-  const sameDay = patch.occurredOn === undefined || patch.occurredOn === localDayAt(Date.parse(update.occurredAt), off);
+  const day = update.occurredOn ?? localDayAt(Date.parse(update.occurredAt), scope.viewer.tzOffsetMin ?? 0);
+  const sameDay = patch.occurredOn === undefined || patch.occurredOn === day;
   const occurredAt = sameDay ? update.occurredAt : updateOccurredAt(patch.occurredOn!, scope.viewer.tzOffsetMin);
-  db.prepare('UPDATE action_updates SET body = ?, occurred_at = ?, updated_at = ? WHERE id = ?').run(body, occurredAt, nowIso(), updateId);
+  const occurredOn = sameDay ? update.occurredOn : patch.occurredOn!;
+  if (body === update.body && sameDay) return item;
+  db.prepare('UPDATE action_updates SET body = ?, occurred_at = ?, occurred_on = ?, updated_at = ? WHERE id = ?').run(body, occurredAt, occurredOn, nowIso(), updateId);
   return q.getAction(db, scope, item.id);
 }
 

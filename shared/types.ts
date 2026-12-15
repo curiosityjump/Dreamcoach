@@ -277,6 +277,11 @@ export interface ActionUpdate {
   sessionId: number | null;
   sessionNumber: number | null;
   occurredAt: string;
+  /**
+   * The day it happened as its writer picked it, YYYY-MM-DD (owner decisions #185, #186): the same day for every
+   * viewer. Null for updates written before #186, which read as the day of `occurredAt` where the viewer is.
+   */
+  occurredOn: string | null;
   createdAt: string;
   updatedAt: string;
 }

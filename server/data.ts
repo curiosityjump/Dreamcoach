@@ -146,14 +146,19 @@ const DATASETS: Dataset[] = [
         FROM actions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by
           LEFT JOIN dreams dr ON dr.id = x.dream_id LEFT JOIN coaching_sessions cs ON cs.id = x.session_id
         WHERE x.is_private = 0 AND (dr.id IS NULL OR dr.is_private = 0) AND ${s.sql} ORDER BY x.created_at, u.name, x.id`).all(...s.params) as (Row & { id: number; status: string; category: string | null; session_number: number | null })[];
-      const ups = db.prepare(`SELECT up.body, up.occurred_at, w.name AS by_name FROM action_updates up JOIN users w ON w.id = up.created_by WHERE up.action_id = ? ORDER BY up.occurred_at, up.id`);
+      // Each update's day as its writer picked it (#186); one written before that has only its moment, read as UTC's day.
+      const dayOf = (x: { occurred_on: string | null; occurred_at: string }) => x.occurred_on ?? x.occurred_at.slice(0, 10);
+      const ups = db.prepare(`SELECT up.body, up.occurred_at, up.occurred_on, up.created_at, up.id, w.name AS by_name FROM action_updates up JOIN users w ON w.id = up.created_by WHERE up.action_id = ?`);
       return rows.map(({ id, session_number, ...r }) => ({
         ...r,
         status: ITEM_STATUS_WORD[r.status] ?? r.status,
         dream: r.dream ?? '',
-        category: r.category ? r.category[0]!.toUpperCase() + r.category.slice(1) : '',
+        category: r.category ? CATEGORY_META[r.category as RatingCategory].label : '',
         session: session_number || '',
-        updates: (ups.all(id) as { body: string; occurred_at: string; by_name: string }[]).map((x) => `→ ${x.body} (${x.occurred_at.slice(0, 10)}, ${x.by_name})`).join('\n'),
+        updates: (ups.all(id) as { body: string; occurred_at: string; occurred_on: string | null; created_at: string; id: number; by_name: string }[])
+          .map((x) => ({ ...x, day: dayOf(x) }))
+          .sort((a, b) => a.day.localeCompare(b.day) || a.created_at.localeCompare(b.created_at) || a.id - b.id)
+          .map((x) => `→ ${x.body} (${x.day}, ${x.by_name})`).join('\n'),
       }));
     },
   },

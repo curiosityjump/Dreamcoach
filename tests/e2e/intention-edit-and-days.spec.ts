@@ -212,3 +212,38 @@ test('on a phone, tapping an item’s words opens them in place without sliding 
   await page.keyboard.press('Escape');
   await ctx.close();
 });
+
+test('on a phone, an update’s words wrap straight after its arrow and its day stays with the last word (#186)', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  // Alicia's list has long updates beside long item titles, the ones that once left the arrow alone on its line.
+  await login(page, 'alicia@dreamcoach.demo');
+  await page.goto('/intentions');
+  const updates = page.getByTestId('intention-update');
+  await expect(updates.first()).toBeVisible();
+  const lines = await updates.evaluateAll((els) => els.map((el) => {
+    const arrow = el.querySelector('.int-arrow')!.getBoundingClientRect();
+    const rects = [...el.querySelector('[data-testid="intention-update-text"]')!.getClientRects()];
+    const day = el.querySelector('[data-testid="intention-update-day-text"]')!.getBoundingClientRect();
+    return { text: el.textContent, lines: rects.length, arrowTop: arrow.top, firstTop: rects[0]!.top, lastTop: rects.at(-1)!.top, dayTop: day.top };
+  }));
+  expect(lines.length).toBeGreaterThan(3);
+  expect(lines.some((l) => l.lines > 1), 'at least one update wraps here').toBe(true);
+  for (const l of lines) {
+    expect(Math.abs(l.arrowTop - l.firstTop), `arrow on the first line: ${JSON.stringify(l)}`).toBeLessThan(5);
+    expect(Math.abs(l.dayTop - l.lastTop), `day on the last line: ${JSON.stringify(l)}`).toBeLessThan(5);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Still a button for the keyboard: Enter opens the words in place, Escape puts them back.
+  const first = updates.first().getByTestId('intention-update-text');
+  const words = (await first.textContent())!;
+  await expect(first).toHaveAttribute('role', 'button');
+  await first.focus();
+  await page.keyboard.press('Enter');
+  const input = page.getByTestId('intention-update-edit-input');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(words);
+  await input.press('Escape');
+  await expect(updates.first().getByTestId('intention-update-text')).toHaveText(words);
+  await ctx.close();
+});

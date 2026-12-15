@@ -576,6 +576,8 @@ button.int-mark:hover { border-color: var(--accent); }
 /* Words that change in place when clicked (#185): plain text until hovered or focused. */
 .int-text-btn { border: 0; background: transparent; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: text; border-radius: 4px; overflow-wrap: anywhere; max-width: 100%; }
 .int-text-btn.int-title { margin-right: 8px; }
+/* An update's words are an inline span (role="button"), so they wrap like text; the hover shade follows each line. */
+.int-update-text.int-text-btn { display: inline; max-width: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .int-text-btn:hover { background: var(--surface-2); box-shadow: 0 0 0 2px var(--surface-2); }
 .int-text-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .int-edit { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; vertical-align: top; }
