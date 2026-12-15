@@ -290,7 +290,10 @@ export interface CoachingSession {
   id: number;
   dreamerId: number;
   coach: { id: number; name: string; initials: string };
-  /** Sequence number within the dreamer's history (1 = first session). */
+  /**
+   * "Session N": the numbered worksheet column this session fills (owner decision #187). Fixed once set; after a
+   * missed meeting the numbers skip (a blank column is not a session).
+   */
   number: number;
   status: CoachingSessionStatus;
   occurredAt: string;

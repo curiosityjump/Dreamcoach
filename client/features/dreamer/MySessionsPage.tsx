@@ -28,7 +28,8 @@ import { SessionJourney } from '@/features/shared/Intentions';
 
 type DreamRef = Pick<Dream, 'id' | 'title' | 'horizon' | 'targetMonth' | 'achievedAt'>;
 
-const newestFirst = (a: CoachingSession, b: CoachingSession) => (a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : b.id - a.id);
+/** Newest first by number, as the session grid's columns read (DECISIONS #187). */
+const newestFirst = (a: CoachingSession, b: CoachingSession) => b.number - a.number;
 const firstLine = (s: string) => s.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
 /** What a session added to the journey, in a few words. */
 const journeyLine = (s: CoachingSession) => {

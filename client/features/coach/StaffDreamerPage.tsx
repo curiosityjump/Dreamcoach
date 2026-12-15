@@ -316,9 +316,11 @@ function SessionsTab({ id, snapshot, dreams }: { id: number; snapshot: Snapshot;
   const grid = useGrid(id);
   const sessions = useSessions(id);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const list = useMemo(() => (sessions.data ? newestFirst(sessions.data) : []), [sessions.data]);
+  // Newest first by number, as the grid's columns read (DECISIONS #187); the one before is the session held before it,
+  // so a missed meeting in between is skipped.
+  const list = useMemo(() => (sessions.data ? [...sessions.data].sort((a, b) => b.number - a.number) : []), [sessions.data]);
   const selected = list.find((s) => s.id === selectedId) ?? list[0] ?? null;
-  const prev = selected ? (sessions.data ?? []).find((s) => s.number === selected.number - 1) ?? null : null;
+  const prev = selected ? list.find((s) => s.number < selected.number) ?? null : null;
   const listRef = useRef<HTMLOListElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 

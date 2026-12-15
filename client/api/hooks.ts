@@ -127,9 +127,9 @@ export const useEditActionUpdate = (id: DreamerRef) =>
   useDreamerMutation<{ updateId: number; body: string }, ActionItem | null>(id, ({ updateId, ...body }) => patch(`/dreamers/${id}/action-updates/${updateId}`, body));
 export const useDeleteActionUpdate = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (updateId) => del(`/dreamers/${id}/action-updates/${updateId}`));
 
-export const useStartSession = (id: DreamerRef) => useDreamerMutation<{ occurredAt?: string } | void, CoachingSession>(id, (input) => post(`/dreamers/${id}/sessions`, input ?? {}));
+export const useStartSession = (id: DreamerRef) => useDreamerMutation<{ occurredAt?: string; slot?: number; status?: 'in_progress' | 'completed' } | void, CoachingSession>(id, (input) => post(`/dreamers/${id}/sessions`, input ?? {}));
 export const useUpdateSession = (id: DreamerRef) =>
-  useDreamerMutation<{ sessionId: number; notes?: string; focus?: string; occurredAt?: string; status?: 'in_progress' | 'completed'; actionsReviewed?: boolean }, CoachingSession>(id, ({ sessionId, ...body }) => patch(`/dreamers/${id}/sessions/${sessionId}`, body));
+  useDreamerMutation<{ sessionId: number; notes?: string; focus?: string; occurredAt?: string; status?: 'in_progress' | 'completed'; actionsReviewed?: boolean; slot?: number }, CoachingSession>(id, ({ sessionId, ...body }) => patch(`/dreamers/${id}/sessions/${sessionId}`, body));
 export const useDeleteSession = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (sessionId) => del(`/dreamers/${id}/sessions/${sessionId}`));
 export const useSetSessionRating = (id: DreamerRef) =>
   useDreamerMutation<{ sessionId: number; category: RatingCategory; value: number | null }, CoachingSession>(id, ({ sessionId, ...body }) => put(`/dreamers/${id}/sessions/${sessionId}/ratings`, body));

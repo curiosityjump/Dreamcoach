@@ -4,7 +4,8 @@ A connected coaching tool for **Dreamers**, **Dream Coaches**, the **Director**
 of a Dream Team, and the **Admin** who looks after the platform. Dreamers keep a Dream Journal (as many dreams as they like, each with a
 timeline, progress and its own notes), intention items (with short updates that make up the journey), CARE / Wheel of Life
 ratings, and reflections — with granular, server-enforced privacy. Coaches run live
-one-on-one sessions in a spreadsheet-like workspace. The Director sees honest
+one-on-one sessions in a spreadsheet-like workspace laid out like a paper worksheet (numbered session columns, any
+cell editable, a missed meeting left blank). The Director sees honest
 team-level metrics derived only from shared information.
 
 > Dreams belong to the dreamer. Coaches help people understand themselves, explore

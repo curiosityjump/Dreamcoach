@@ -75,11 +75,16 @@ test('the input column sits right after the sessions held, with empty ones after
   const curBox = await cur.boundingBox();
   expect(inputBox!.x).toBeGreaterThanOrEqual(curBox!.x);
   expect(inputBox!.x + inputBox!.width).toBeLessThanOrEqual(curBox!.x + curBox!.width);
-  // Empty columns are placeholders, not inputs; the grid has inputs only in the open column.
+  // Every cell is a box to type in (#187): the open column, each past session's (holding its value) and each empty
+  // column's (blank, dashed). Each row has one per column.
   await expect(page.getByTestId('grid-future-col')).toHaveCount(6 - n);
   await expect(page.getByTestId('grid-future-cell').first()).toBeVisible();
-  await expect(page.getByTestId('grid-future-cell').locator('input')).toHaveCount(0);
-  await expect(page.locator('[data-testid=session-grid] input[data-cs-cell]')).toHaveCount(await page.locator('[data-testid=session-grid] td.cs-cur input[data-cs-cell]').count());
+  await expect(page.getByTestId('grid-row-r-energy').getByTestId('grid-future-cell').locator('input')).toHaveCount(6 - n);
+  await expect(page.getByTestId('grid-row-r-energy').locator('input[data-cs-cell]')).toHaveCount(6);
+  await expect(page.locator('[data-testid=session-grid] .cs-cell-edit.is-blank input').first()).toHaveValue('');
+  const past = held.find((x) => x.id !== sessionId)!;
+  const pastValue = (past as unknown as { ratings: Record<string, number> }).ratings.energy;
+  if (pastValue != null) await expect(page.getByTestId(`grid-rating-energy-s${past.number}`)).toHaveValue(String(pastValue));
   // A past session's value is shown in its own column, the open one is the editable one, and the whole grid fits.
   await expect(cur.getByTestId('grid-hide-' + sessionId)).toHaveCount(0);
   await expect(page.getByTestId('grid-add-column')).toBeVisible();
@@ -172,8 +177,10 @@ test('+ adds a column, × deletes an empty one, a past session hides and comes b
   await expect(page.getByTestId('session-grid')).toBeVisible();
   expect((await headers(page)).length).toBeGreaterThanOrEqual(6);
   await expect(page.getByTestId('grid-show-hidden')).toHaveCount(0);
-  // A completed session keeps its one slim bar, for Edit values.
-  await expect(page.getByTestId('grid-toolbar').getByTestId('grid-edit-toggle')).toBeVisible();
+  // A completed session has no bar and no edit step: its own column is a box to type in, like every other (#187).
+  await expect(page.getByTestId('grid-toolbar')).toHaveCount(0);
+  await expect(page.getByTestId('grid-edit-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('grid-rating-energy')).toBeEditable();
   await ctx.close();
 });
 

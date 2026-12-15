@@ -105,6 +105,7 @@ interface ActionRow {
 
 interface SessionRow {
   id: number;
+  slot: number;
   dreamer_id: number;
   coach_user_id: number;
   coach_name: string;
@@ -260,7 +261,7 @@ const ACTION_SELECT = `
   FROM actions x JOIN users u ON u.id = x.created_by`;
 
 const SESSION_SELECT = `
-  SELECT s.id, s.dreamer_id, s.coach_user_id, c.name AS coach_name, s.status, s.occurred_at, s.completed_at, s.notes, s.focus, s.actions_reviewed
+  SELECT s.id, s.dreamer_id, s.coach_user_id, c.name AS coach_name, s.status, s.occurred_at, s.completed_at, s.notes, s.focus, s.actions_reviewed, s.slot
   FROM coaching_sessions s JOIN users c ON c.id = s.coach_user_id`;
 
 /* ---------- Program & profile ---------- */
@@ -465,10 +466,10 @@ interface ActionUpdateRow {
   occurred_at: string; occurred_on: string | null; created_at: string; updated_at: string;
 }
 
-/** Session id -> its number in the dreamer's history (the same numbering as listSessions). */
+/** Session id -> its number ("Session N"): the worksheet column it fills (owner decision #187). */
 function sessionNumbers(db: DB, dreamerId: number): Map<number, number> {
-  const rows = db.prepare('SELECT id FROM coaching_sessions WHERE dreamer_id = ? ORDER BY occurred_at ASC, id ASC').all(dreamerId) as { id: number }[];
-  return new Map(rows.map((r, i) => [r.id, i + 1]));
+  const rows = db.prepare('SELECT id, slot FROM coaching_sessions WHERE dreamer_id = ?').all(dreamerId) as { id: number; slot: number }[];
+  return new Map(rows.map((r) => [r.id, r.slot]));
 }
 
 /**
@@ -527,7 +528,7 @@ export function getAction(db: DB, scope: Scope, id: number): ActionItem | null {
 
 /* ---------- Coaching sessions ---------- */
 
-function mapSession(db: DB, scope: Scope, s: SessionRow, number: number): CoachingSession {
+function mapSession(db: DB, scope: Scope, s: SessionRow): CoachingSession {
   // Cells come in CARE order / dream order, never in an order a private write could move. Within a cell,
   // shared rows win over private ones (a coach may re-enter a value the dreamer privatised).
   const ratings = db
@@ -563,7 +564,7 @@ function mapSession(db: DB, scope: Scope, s: SessionRow, number: number): Coachi
     id: s.id,
     dreamerId: s.dreamer_id,
     coach: { id: s.coach_user_id, name: s.coach_name, initials: initials(s.coach_name) },
-    number,
+    number: s.slot,
     status: s.status,
     occurredAt: s.occurred_at,
     // A reopened session keeps its original completion time for when it is completed again.
@@ -580,9 +581,13 @@ function mapSession(db: DB, scope: Scope, s: SessionRow, number: number): Coachi
   };
 }
 
+/**
+ * A dreamer's sessions in worksheet order: by their numbered column (owner decision #187). `number` is that column,
+ * so after a missed meeting the numbers skip one ("Session 3" is blank, the next is "Session 4").
+ */
 export function listSessions(db: DB, scope: Scope): CoachingSession[] {
-  const rows = db.prepare(`${SESSION_SELECT} WHERE s.dreamer_id = ? ORDER BY s.occurred_at ASC, s.id ASC`).all(scope.dreamerId) as SessionRow[];
-  return rows.map((s, i) => mapSession(db, scope, s, i + 1));
+  const rows = db.prepare(`${SESSION_SELECT} WHERE s.dreamer_id = ? ORDER BY s.slot ASC, s.occurred_at ASC, s.id ASC`).all(scope.dreamerId) as SessionRow[];
+  return rows.map((s) => mapSession(db, scope, s));
 }
 
 export function getSession(db: DB, scope: Scope, sessionId: number): CoachingSession | null {

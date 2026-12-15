@@ -104,13 +104,16 @@ to fill the form.
    private entries anywhere — not even a count. Click any of her dreams (an overview card, a grid row, an
    intention item's dream tag) and its editor opens over the page you are on.
 3. **Start session** — the live workspace, laid out like a paper worksheet: Session 1 next to the row names, then
-   each session in order, the highlighted one open for today, and empty columns for the sessions to come (six in
-   all by default). **+** at the end of the header adds a column; hover a header for × (an empty column) or the
+   each numbered column in order, the highlighted one open for today, and empty columns for the sessions to come (six in
+   all by default). Any number in any session can be clicked and changed where it is. If Alicia missed a meeting,
+   leave that column blank and type into the next one: today's session moves there and the blank column reads
+   *Missed*; the session after it is that number everywhere. Typing into a blank column once today's session has
+   values records a session for that column instead (completed, dated today; open it from its header to set its date). **+** at the end of the header adds a column; hover a header for × (an empty column) or the
    hide control (any other session but today's), and the corner's *1 hidden · Show* brings it back. The sheet is
    remembered per dreamer. *Just the numbers* / *Show intentions* sits beside the *In progress* status. Type
    numbers into the highlighted
-   column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
-   edit). The grid takes the whole width. Under each CARE area, dream and Commitment / Follow Through / Satisfaction row sit Alicia's
+   column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, the up and down arrows
+   move in a column and left and right to the next session, Escape cancels an edit). The grid takes the whole width. Under each CARE area, dream and Commitment / Follow Through / Satisfaction row sit Alicia's
    intention items, one line each: + for the ones you'll check in on next time, ✓ for those done, − (dimmed) for those
    kept for the record, such as the running coach she priced and decided against. Their updates run to the right
    after small arrows, each with its day, dim, and the most recent by day in bold (hover one to see its session and
@@ -127,7 +130,7 @@ to fill the form.
 4. **Present** — opens a clean screen-share view in a new tab: wheel today vs last
    session, dream progress with deltas, CARE over the program, commitment, follow
    through and satisfaction. It catches up within a few seconds as you type in the workspace tab.
-5. **Complete session** — the record is final (reopen or *Edit values* if needed;
+5. **Complete session** — the record is final (its numbers can still be changed right in the grid, or reopen it;
    an empty session asks before completing and offers *Delete* instead). Sign in
    as Alicia: Home and History already show the new values with a "Coaching
    session" label.

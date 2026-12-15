@@ -812,27 +812,87 @@ export function deleteActionUpdate(db: DB, scope: Scope, updateId: number): void
 
 /* ---------- Coaching sessions ---------- */
 
-export function startSession(db: DB, scope: Scope, occurredAt?: string): CoachingSession {
+/** The highest worksheet column a dreamer's sessions use (0 when there are none). */
+function highestSlot(db: DB, dreamerId: number): number {
+  return (db.prepare('SELECT COALESCE(MAX(slot), 0) AS m FROM coaching_sessions WHERE dreamer_id = ?').get(dreamerId) as { m: number }).m;
+}
+
+/** Highest column a session may be put in: a few past the last one used, so a typo never makes "Session 900". */
+export const SLOT_REACH = 50;
+
+function checkedSlot(db: DB, dreamerId: number, slot: number, exceptId?: number): number {
+  if (!Number.isInteger(slot) || slot < 1 || slot > highestSlot(db, dreamerId) + SLOT_REACH) throw new HttpError(400, 'That session column is out of reach.', 'invalid');
+  const taken = db.prepare('SELECT id FROM coaching_sessions WHERE dreamer_id = ? AND slot = ?').get(dreamerId, slot) as { id: number } | undefined;
+  if (taken && taken.id !== exceptId) throw new HttpError(409, `Session ${slot} is already recorded.`, 'conflict');
+  return slot;
+}
+
+/** A second write to the same column at the same moment: the unique index answers, and so does this. */
+function slotTaken(e: unknown, slot: number): never {
+  if (e instanceof Error && /UNIQUE constraint failed: coaching_sessions/.test(e.message)) throw new HttpError(409, `Session ${slot} is already recorded.`, 'conflict');
+  throw e;
+}
+
+/**
+ * Starts a session (in progress), or returns the one already open. It takes the column after the highest one used
+ * unless `slot` names a free one (owner decision #187).
+ */
+export function startSession(db: DB, scope: Scope, occurredAt?: string, slot?: number): CoachingSession {
   if (!scope.isCoachFor) throw new HttpError(403, 'Only the assigned coach or the Director can run a session.', 'forbidden');
   const open = db.prepare(`SELECT id FROM coaching_sessions WHERE dreamer_id = ? AND status = 'in_progress'`).get(scope.dreamerId) as { id: number } | undefined;
   if (open) return q.getSession(db, scope, open.id)!;
   const now = nowIso();
   const at = occurredAt ? pastDate(occurredAt) : now;
-  const res = db
-    .prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'in_progress', ?, '', '', ?, ?)`)
-    .run(scope.dreamerId, scope.viewer.user.id, at, now, now);
-  return q.getSession(db, scope, Number(res.lastInsertRowid))!;
+  const id = db.transaction(() => {
+    const col = slot != null ? checkedSlot(db, scope.dreamerId, slot) : highestSlot(db, scope.dreamerId) + 1;
+    try {
+      return Number(db
+        .prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, notes, focus, created_at, updated_at, slot) VALUES (?, ?, 'in_progress', ?, '', '', ?, ?, ?)`)
+        .run(scope.dreamerId, scope.viewer.user.id, at, now, now, col).lastInsertRowid);
+    } catch (e) { return slotTaken(e, col); }
+  })();
+  return q.getSession(db, scope, id)!;
+}
+
+/**
+ * A session held but not logged at the time: typed straight into a blank worksheet column (owner decision #187).
+ * It is completed at once, by whoever records it, dated now unless `occurredAt` says otherwise (the session date can
+ * be changed afterwards). A column already holding a session answers 409, so two quick entries never make two.
+ */
+export function recordSessionInSlot(db: DB, scope: Scope, slot: number, occurredAt?: string): CoachingSession {
+  if (!scope.isCoachFor) throw new HttpError(403, 'Only the assigned coach or the Director can record a session.', 'forbidden');
+  const now = nowIso();
+  const at = occurredAt ? pastDate(occurredAt) : now;
+  const id = db.transaction(() => {
+    const col = checkedSlot(db, scope.dreamerId, slot);
+    try {
+      return Number(db
+        .prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at, slot) VALUES (?, ?, 'completed', ?, ?, '', '', ?, ?, ?)`)
+        .run(scope.dreamerId, scope.viewer.user.id, at, now, now, now, col).lastInsertRowid);
+    } catch (e) { return slotTaken(e, col); }
+  })();
+  return q.getSession(db, scope, id)!;
 }
 
 export function updateSession(
   db: DB,
   scope: Scope,
   sessionId: number,
-  patch: { notes?: string; focus?: string; occurredAt?: string; status?: 'in_progress' | 'completed'; actionsReviewed?: boolean },
+  patch: { notes?: string; focus?: string; occurredAt?: string; status?: 'in_progress' | 'completed'; actionsReviewed?: boolean; slot?: number },
 ): CoachingSession {
   const s = q.getSession(db, scope, sessionId);
   if (!s) throw new HttpError(404, 'Session not found.', 'not_found');
   if (!scope.isCoachFor) throw new HttpError(403, 'Only the coach can edit a session.', 'forbidden');
+  if (patch.slot != null && patch.slot !== s.number) {
+    // Only a session still open moves to another column (the one held after a missed meeting); a completed session
+    // keeps its number, which the dreamer has already seen.
+    if (s.status !== 'in_progress' || patch.status === 'completed') throw new HttpError(400, 'Only a session in progress can move to another column.', 'invalid');
+    const slot = patch.slot;
+    db.transaction(() => {
+      checkedSlot(db, scope.dreamerId, slot, sessionId);
+      try { db.prepare('UPDATE coaching_sessions SET slot = ?, updated_at = ? WHERE id = ?').run(slot, nowIso(), sessionId); } catch (e) { slotTaken(e, slot); }
+    })();
+  }
   const now = nowIso();
   const status = patch.status ?? s.status;
   if (status === 'in_progress' && s.status === 'completed') {

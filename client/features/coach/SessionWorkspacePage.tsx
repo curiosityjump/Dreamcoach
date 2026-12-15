@@ -1,7 +1,8 @@
 /**
- * The live one-on-one workspace. Modelled on the coach's paper worksheet: sessions sit side by side in the grid,
- * Session 1 next to the row names, then empty columns for the sessions to come (DECISIONS #183), and the current
- * session's column is editable. It takes the page's whole width (owner decision #179): no sidebar, no separate
+ * The live one-on-one workspace. Modelled on the coach's paper worksheet: numbered columns side by side in the grid,
+ * Session 1 next to the row names, then empty columns for the sessions to come (DECISIONS #183), and every cell can be
+ * changed where it is, past sessions too (#187). A column left blank is a missed meeting: typing into a later blank
+ * column moves an empty open session there, and typing into any other blank column records a session for it. It takes the page's whole width (owner decision #179): no sidebar, no separate
  * review or "new actions" cards. Every intention item sits under its dream or area row of the grid (or a last "Other"
  * row), where it is reviewed, marked (+ active, − inactive, ✓ done), given a timeline and updated, and where new ones
  * are named. The coach can enter anything in any order during a 15-minute conversation.
@@ -18,16 +19,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
 import { DreamDialogs, useDreamActions } from '@/features/dreams/DreamMenu';
 import type { CoachingSession, Dream, SessionGrid } from '@shared/types';
-import { useDeleteSession, useDreams, useGrid, useJournal, useOverview, useSession, useSetSessionProgress, useSetSessionRating, useUpdateSession } from '@/api/hooks';
+import { useDeleteSession, useDreams, useGrid, useJournal, useOverview, useSession, useSetSessionProgress, useSetSessionRating, useStartSession, useUpdateSession } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
-import { presentPath, staffDreamerPath } from '@/app/routes';
+import { presentPath, sessionPath, staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
 import { Avatar, Button, Card, Chip, ConfirmDialog, LoadingPage, Modal } from '@/components/ui';
-import { IconArrowLeft, IconCalendar, IconCheck, IconEdit, IconInfo, IconPresent, IconRotate, IconStar, IconTrash } from '@/components/icons';
+import { IconArrowLeft, IconCalendar, IconCheck, IconInfo, IconPresent, IconRotate, IconStar, IconTrash } from '@/components/icons';
 import { isTouch } from '@/lib/page';
 import { fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, toLocalInputValue } from '@/lib/format';
-import { SessionGridView } from './SessionGridView';
-import { worksheetStorageKey } from './worksheetColumns';
+import { SessionGridView, type GridTarget } from './SessionGridView';
+import { slotWrite, worksheetStorageKey } from './worksheetColumns';
 import { useIntentions } from '@/api/intentionHooks';
 import { IntentionDrafts, IntentionList, NotesFromBefore, intentionsFor, type IntentionDraft } from '@/features/shared/Intentions';
 
@@ -78,7 +79,7 @@ function SessionDateEditor({ value, onChange, busy }: { value: string; onChange:
 
   if (!editing) {
     return (
-      <button type="button" className="cs-date-btn" onClick={() => setEditing(true)} title="Change the session date and time. Sessions are numbered by date." aria-label={`Session date ${fmtDateTime(value)}. Change`} data-testid="session-date" disabled={busy}>
+      <button type="button" className="cs-date-btn" onClick={() => setEditing(true)} title="Change the session date and time. The session keeps its number." aria-label={`Session date ${fmtDateTime(value)}. Change`} data-testid="session-date" disabled={busy}>
         <IconCalendar />
         <span>{fmtDate(value, { weekday: 'short', month: 'short', day: 'numeric' })} · {fmtTime(value)}</span>
       </button>
@@ -109,7 +110,13 @@ const NO_DREAMS: Dream[] = [];
 /** Where the choice between intention items and just the numbers is remembered (this device only). */
 const INTENTIONS_KEY = 'dc.session.intentions';
 
+/** Opening another session from a column header starts afresh: nothing typed or decided here carries over. */
 export function SessionWorkspacePage() {
+  const { dreamerId, sessionId } = useParams();
+  return <SessionWorkspace key={`${dreamerId}/${sessionId}`} />;
+}
+
+function SessionWorkspace() {
   const params = useParams();
   const id = Number(params.dreamerId);
   const sid = Number(params.sessionId);
@@ -141,8 +148,8 @@ export function SessionWorkspacePage() {
   const setProgress = useSetSessionProgress(id);
   const updateSession = useUpdateSession(id);
   const deleteSession = useDeleteSession(id);
+  const recordSession = useStartSession(id);
 
-  const [editValues, setEditValues] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
@@ -155,11 +162,16 @@ export function SessionWorkspacePage() {
   if (session.data) lastSession.current = session.data;
   const s = deleting ? lastSession.current : session.data;
 
-  // Put the server's answer straight into the cache so the summary and grid update at once.
+  // Put the server's answer straight into the cache so the summary and grid update at once. Any column's session
+  // can be written to (#187); a session recorded into a blank column joins the grid, and the grid stays in column order.
   const applySession = useCallback((data: CoachingSession) => {
-    qc.setQueryData(['dreamer', id, 'session', sid], data);
-    qc.setQueryData<SessionGrid>(['dreamer', id, 'grid'], (g) => (g ? { ...g, sessions: g.sessions.map((x) => (x.id === data.id ? data : x)) } : g));
-  }, [qc, id, sid]);
+    qc.setQueryData(['dreamer', id, 'session', data.id], data);
+    qc.setQueryData<SessionGrid>(['dreamer', id, 'grid'], (g) => {
+      if (!g) return g;
+      const rest = g.sessions.filter((x) => x.id !== data.id);
+      return { ...g, sessions: [...rest, data].sort((a, b) => a.number - b.number) };
+    });
+  }, [qc, id]);
 
   // Each grid write reports on its own, so in fast entry a failure is never hidden behind the next save.
   // A value that didn't save stays marked on its cell until it goes through, and Complete sends it again.
@@ -199,10 +211,60 @@ export function SessionWorkspacePage() {
     w.inflight.add(p);
     return p;
   };
-  const onRating = (category: RatingCategory, value: number | null) =>
-    writeGrid(`rating-${category}`, () => setRating.mutateAsync({ sessionId: sid, category, value }));
-  const onProgress = (dreamId: number, value: number | null) =>
-    writeGrid(`progress-${dreamId}`, () => setProgress.mutateAsync({ sessionId: sid, dreamId, value }));
+  // A value typed into a blank column needs a session there first (#187). One at a time, so two quick entries never make
+  // two sessions, and each decision sees the one before it: the first moves an empty open session, the next writes into
+  // it. A column whose session is on its way is waited for, not asked for again (the server refuses a second anyway).
+  const slotQueue = useRef<{ chain: Promise<unknown>; bySlot: Map<number, Promise<number>> }>({ chain: Promise.resolve(), bySlot: new Map() });
+  // A value written into the open session here: it is no longer empty, even before the server says so.
+  const touchedOpen = useRef(false);
+  const sessionInSlot = (slot: number): Promise<number> => {
+    const q = slotQueue.current;
+    const pending = q.bySlot.get(slot);
+    if (pending) return pending;
+    const p = q.chain.catch(() => undefined).then(async () => {
+      const g = qc.getQueryData<SessionGrid>(['dreamer', id, 'grid']);
+      const held = g?.sessions ?? [];
+      const there = held.find((x) => x.number === slot);
+      if (there) return there.id;
+      const open = qc.getQueryData<CoachingSession>(['dreamer', id, 'session', sid]) ?? held.find((x) => x.id === sid) ?? null;
+      const what = slotWrite(slot, held, open ? { number: open.number, status: open.status, empty: !touchedOpen.current && !addedHere.current && recordedNothing(open) } : null);
+      if (what === 'move') {
+        const before = open!.number;
+        const data = await updateSession.mutateAsync({ sessionId: sid, slot });
+        touchedOpen.current = true;
+        applySession(data);
+        const blank = data.number - 1 === before ? `Session ${before} stays blank` : `Sessions ${before} to ${data.number - 1} stay blank`;
+        toast(`This is now Session ${data.number}. ${blank}, marked missed.`, 'info');
+        return data.id;
+      }
+      const data = await recordSession.mutateAsync({ slot, status: 'completed' });
+      applySession(data);
+      toast(`Session ${data.number} recorded, dated today. Open it from its column header to change the date.`, 'info');
+      return data.id;
+    });
+    q.chain = p;
+    q.bySlot.set(slot, p);
+    // Refused (someone else filled the column a moment ago, or the connection): the grid is fetched again, so the
+    // retry finds the session that is there now.
+    p.catch(() => qc.invalidateQueries({ queryKey: ['dreamer', id, 'grid'] }));
+    // A failure is not kept: the next try asks again. A success is dropped once the grid holds the session.
+    p.then(() => { window.setTimeout(() => q.bySlot.delete(slot), 0); }, () => q.bySlot.delete(slot));
+    return p;
+  };
+  const sessionFor = (col: GridTarget) => (col.sessionId != null ? Promise.resolve(col.sessionId) : sessionInSlot(col.slot));
+  const markOpen = (col: GridTarget) => { if (col.sessionId === sid) touchedOpen.current = true; };
+  // Clearing a blank cell has nothing to clear: no session is made for it.
+  const nothingToDo = (col: GridTarget, value: number | null) => col.sessionId == null && value === null;
+  const onRating = (col: GridTarget, category: RatingCategory, value: number | null) => {
+    if (nothingToDo(col, value)) return Promise.resolve();
+    markOpen(col);
+    return writeGrid(`${col.slot}:rating-${category}`, () => sessionFor(col).then((sessionId) => setRating.mutateAsync({ sessionId, category, value })));
+  };
+  const onProgress = (col: GridTarget, dreamId: number, value: number | null) => {
+    if (nothingToDo(col, value)) return Promise.resolve();
+    markOpen(col);
+    return writeGrid(`${col.slot}:progress-${dreamId}`, () => sessionFor(col).then((sessionId) => setProgress.mutateAsync({ sessionId, dreamId, value })));
+  };
   /** Waits for every grid value on its way, then sends again any that failed; resolves whether all of them saved. */
   const settleGrid = async () => {
     const w = gridWrites.current;
@@ -271,13 +333,13 @@ export function SessionWorkspacePage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [qc]);
 
+  // A session keeps its column, and so its number, whatever its date (#187).
   const onDate = (iso: string) => {
-    const before = s?.number;
     setDateBusy(true);
     updateSession.mutate({ sessionId: sid, occurredAt: iso }, {
       onSuccess: (data) => {
         applySession(data);
-        toast(data.number !== before ? `Session date updated. Sessions are numbered by date, so this one is now Session ${data.number}.` : 'Session date updated.');
+        toast('Session date updated.');
       },
       onError: (e) => toast(errorMessage(e), 'error'),
       onSettled: () => setDateBusy(false),
@@ -374,7 +436,7 @@ export function SessionWorkspacePage() {
   };
   const reopen = () => {
     updateSession.mutate({ sessionId: sid, status: 'in_progress' }, {
-      onSuccess: (data) => { applySession(data); setEditValues(false); toast('Session reopened.'); },
+      onSuccess: (data) => { applySession(data); toast('Session reopened.'); },
       onError: (e) => toast(errorMessage(e), 'error'),
     });
   };
@@ -416,7 +478,7 @@ export function SessionWorkspacePage() {
     autoFocused.current = true;
     if (s.status !== 'in_progress' || !window.matchMedia('(pointer: fine)').matches) return;
     const first = CARE_CATEGORIES.find((c) => s.ratings[c] == null);
-    if (first) gridRef.current?.querySelector<HTMLInputElement>(`input[data-cs-cell="rating-${first}"]`)?.focus({ preventScroll: true });
+    if (first) gridRef.current?.querySelector<HTMLInputElement>(`input[data-cs-slot="${s.number}"][data-cs-cell="rating-${first}"]`)?.focus({ preventScroll: true });
   }, [s, grid.data, overview.data]);
 
   // What this session holds, for the short summary before completing.
@@ -445,7 +507,8 @@ export function SessionWorkspacePage() {
   ];
   const allFilled = summary.every((x) => x.done);
   const isCompleted = s?.status === 'completed';
-  const editable = !!s && (!isCompleted || editValues);
+  // Every cell can be changed where it is, completed sessions included: there is no separate edit step (#187).
+  const editable = !!s;
 
   /* ---- states ---- */
   if (!valid) {
@@ -530,14 +593,7 @@ export function SessionWorkspacePage() {
       <div className="cs-main">
         <div ref={gridRef} className="cs-anchor" data-testid="section-grid">
         <Card className="cs-card cs-grid-card">
-          {/* No heading: the grid speaks for itself. A completed session has one slim bar, for changing its numbers. */}
-          {isCompleted && (
-            <div className="cs-grid-bar" data-testid="grid-toolbar">
-              <Button variant={editValues ? 'secondary' : 'ghost'} size="sm" onClick={() => setEditValues((v) => !v)} data-testid="grid-edit-toggle">
-                <IconEdit /> {editValues ? 'Done editing' : 'Edit values'}
-              </Button>
-            </div>
-          )}
+          {/* No heading and no bar: the grid speaks for itself, and any number in it is changed where it is (#187). */}
           <IntentionDrafts.Provider value={reportDraft}>
             <SessionGridView
               grid={grid.data}
@@ -547,6 +603,8 @@ export function SessionWorkspacePage() {
               showDeltas
               onRating={onRating}
               onProgress={onProgress}
+              // Another session's header opens it here, with its own date and status (#187).
+              onSelectSession={(other) => { if (other !== sid) nav(sessionPath(id, other)); }}
               worksheet={worksheet}
               rowExtra={showIntentions && intentions.data ? (subject, label) => {
                 const list = intentionsFor(intentions.data!, subject, rowDreams);
@@ -563,14 +621,10 @@ export function SessionWorkspacePage() {
           </div>
           <DreamDialogs actions={dreamActions} dreams={dreams.data ?? NO_DREAMS} onAdded={() => toast('Dream added.', 'success')} />
           <p className="cs-hint muted small" data-testid="grid-hint">
-            {editable ? (
-              <>
-                <span className="cs-hint-keys">Type a number, then <span className="kbd">Enter</span> or <span className="kbd">↓</span> moves down. </span>
-                <span className="cs-hint-touch">Tap a cell to enter a number. </span>
-                Changes save instantly. The small figure beside a number is the change since the session before (pts = percentage points).
-                {showIntentions && ' Under each row: + is an intention item you’ll check in on next time, − one kept for the record, ✓ one that’s done. Click the mark to switch between + and −.'}
-              </>
-            ) : 'Reopen the session or choose “Edit values” to change a number.'}
+            <span className="cs-hint-keys">Type a number, then <span className="kbd">Enter</span> or <span className="kbd">↓</span> moves down, <span className="kbd">←</span> <span className="kbd">→</span> to the next session. </span>
+            <span className="cs-hint-touch">Tap a cell to enter a number. </span>
+            Changes save instantly, in any session. A missed meeting leaves its column blank: type into the next one. The small figure beside a number is the change since the session before (pts = percentage points).
+            {showIntentions && ' Under each row: + is an intention item you’ll check in on next time, − one kept for the record, ✓ one that’s done. Click the mark to switch between + and −.'}
           </p>
           {editable && showIntentions && (
             <p className="cs-hint cs-hint-keys muted small" data-testid="intention-keys-hint">

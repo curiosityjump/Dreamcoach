@@ -273,9 +273,15 @@ dreamersRouter.get('/:id/grid', (req, res) => {
 dreamersRouter.post('/:id/sessions', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ occurredAt: z.string().datetime().optional() }).safeParse(req.body ?? {});
+  // `slot` picks a blank worksheet column; with `status: 'completed'` the session is one held but not logged at the
+  // time, recorded straight into that column (owner decision #187). Otherwise the open session, or a new one.
+  const body = z
+    .object({ occurredAt: z.string().datetime().optional(), slot: z.number().int().min(1).optional(), status: z.enum(['in_progress', 'completed']).optional() })
+    .refine((b) => b.status !== 'completed' || b.slot != null, { message: 'A completed session needs its column (slot).', path: ['slot'] })
+    .safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
-  res.status(201).json(cmd.startSession(req.db, scope, body.data.occurredAt));
+  const { occurredAt, slot, status } = body.data;
+  res.status(201).json(status === 'completed' ? cmd.recordSessionInSlot(req.db, scope, slot!, occurredAt) : cmd.startSession(req.db, scope, occurredAt, slot));
 });
 
 dreamersRouter.get('/:id/sessions/:sid', (req, res) => {
@@ -291,7 +297,7 @@ dreamersRouter.patch('/:id/sessions/:sid', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
   const body = z
-    .object({ notes: z.string().max(20000).optional(), focus: z.string().max(2000).optional(), occurredAt: z.string().datetime().optional(), status: z.enum(['in_progress', 'completed']).optional(), actionsReviewed: z.boolean().optional() })
+    .object({ notes: z.string().max(20000).optional(), focus: z.string().max(2000).optional(), occurredAt: z.string().datetime().optional(), status: z.enum(['in_progress', 'completed']).optional(), actionsReviewed: z.boolean().optional(), slot: z.number().int().min(1).optional() })
     .safeParse(req.body);
   if (!body.success) return bad(res, body.error);
   res.json(cmd.updateSession(req.db, scope, Number(req.params.sid), body.data));

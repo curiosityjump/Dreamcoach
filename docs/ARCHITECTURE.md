@@ -89,7 +89,13 @@ one `npm start`, no external services.
   it), status (`in_progress` → `completed`), `occurred_at`, `focus` (visible to the
   dreamer; no longer written in the workspace since DECISIONS #179/#180, kept read-only), `notes` (no longer written in the workspace since DECISIONS #177: kept,
   read-only, as "Notes from before"; the API and import still accept it), and
-  `actions_reviewed` (kept from the old session flow; nothing sets it since DECISIONS #179).
+  `actions_reviewed` (kept from the old session flow; nothing sets it since DECISIONS #179), and `slot`: the
+  numbered worksheet column the session fills, its "Session N" everywhere (DECISIONS #187). Unique per dreamer
+  (`idx_sessions_slot`); a row written without one takes the column after the dreamer's highest
+  (`trg_session_slot_default`). It never changes with the date; an empty open session may move to a free later
+  column (`PATCH …/sessions/:sid` with `slot`), and `POST …/sessions` with `slot` and `status: 'completed'` records
+  a session straight into a blank column (409 when the column is taken). A blank column is not a row, so no figure
+  counts it. Older databases gain the column at startup, numbered 1..N in date order (no rebuild, no copy).
   What a session records in words now goes into intention items and their updates.
 - **check_ins** — a grouping record for a self check-in (several entries made
   together). Sessions and check-ins are the two *sources* of entries.

@@ -179,7 +179,9 @@ CREATE TABLE IF NOT EXISTS coaching_sessions (
   focus TEXT NOT NULL DEFAULT '',
   actions_reviewed INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  -- The worksheet column this session fills, "Session N" everywhere (owner decision #187); unique per dreamer.
+  slot INTEGER CHECK (slot IS NULL OR slot >= 1)
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_dreamer ON coaching_sessions(dreamer_id, occurred_at);
 
@@ -904,6 +906,9 @@ export function openDatabase(file: string): DB {
   // The day an update happened, as its writer picked it (owner decision #186). Additive: updates written before it
   // keep NULL and are read as the day of their moment where the viewer is, as they were shown until now.
   if (!cols('action_updates').includes('occurred_on')) db.exec('ALTER TABLE action_updates ADD COLUMN occurred_on TEXT');
+  // Numbered session columns (owner decision #187): after every step that copies the database first, so each copy
+  // holds the database exactly as it stood.
+  migrateSessionSlots(db, cols('coaching_sessions'));
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.
   if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);
@@ -916,6 +921,37 @@ export function openDatabase(file: string): DB {
   // left untouched, and updated_at never moves for a derived badge).
   db.exec(`UPDATE dreams SET achieved_at = ${ACHIEVED_AT_SQL} WHERE achieved_at IS NOT ${ACHIEVED_AT_SQL}`);
   return db;
+}
+
+/**
+ * Numbered session columns (owner decision #187): each coaching session keeps the worksheet column it fills in
+ * `coaching_sessions.slot`, so a missed meeting leaves its column blank and the next one stays "Session 4".
+ * Additive (one nullable column, no rebuild, nothing copied, so no backup is needed): existing sessions take the
+ * number they had, 1..N per dreamer in date order. A unique index keeps two sessions out of one column, and any row
+ * written without a slot (an import, the demo seed, an older script) takes the column after the dreamer's highest.
+ */
+function migrateSessionSlots(db: DB, sessionCols: string[]) {
+  db.transaction(() => {
+    if (!sessionCols.includes('slot')) db.exec('ALTER TABLE coaching_sessions ADD COLUMN slot INTEGER CHECK (slot IS NULL OR slot >= 1)');
+    // Numbered exactly as "Session N" was derived until now: date, then id. Only rows without a slot are touched,
+    // after the highest slot the dreamer already has.
+    const unslotted = db.prepare('SELECT id, dreamer_id FROM coaching_sessions WHERE slot IS NULL ORDER BY dreamer_id, occurred_at, id').all() as { id: number; dreamer_id: number }[];
+    if (unslotted.length) {
+      const highest = new Map((db.prepare('SELECT dreamer_id, MAX(slot) AS m FROM coaching_sessions WHERE slot IS NOT NULL GROUP BY dreamer_id').all() as { dreamer_id: number; m: number }[]).map((r) => [r.dreamer_id, r.m]));
+      const set = db.prepare('UPDATE coaching_sessions SET slot = ? WHERE id = ?');
+      for (const r of unslotted) {
+        const next = (highest.get(r.dreamer_id) ?? 0) + 1;
+        highest.set(r.dreamer_id, next);
+        set.run(next, r.id);
+      }
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_slot ON coaching_sessions(dreamer_id, slot);
+      CREATE TRIGGER IF NOT EXISTS trg_session_slot_default AFTER INSERT ON coaching_sessions WHEN NEW.slot IS NULL
+      BEGIN
+        UPDATE coaching_sessions SET slot = (SELECT COALESCE(MAX(slot), 0) + 1 FROM coaching_sessions WHERE dreamer_id = NEW.dreamer_id)
+        WHERE id = NEW.id;
+      END;`);
+  })();
 }
 
 /**

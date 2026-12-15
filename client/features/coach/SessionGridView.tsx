@@ -2,10 +2,11 @@
  * The spreadsheet-like coaching grid: one column per coaching session, Session 1
  * next to the row names and the rest in order (a paper worksheet, DECISIONS #183),
  * rows for the four CARE categories, the focus dreams, Commitment, Follow
- * Through and Satisfaction. Used by the live SessionWorkspacePage (the current session's
- * column is editable; with `worksheet` it also shows empty columns for the sessions
- * still to come, a + to add one, and lets a column be hidden or an empty one
- * deleted) and read-only by StaffDreamerPage and MySessionsPage.
+ * Through and Satisfaction. Used by the live SessionWorkspacePage (every cell is
+ * editable, past sessions and blank columns too, DECISIONS #187; with `worksheet` the
+ * columns are numbered slots: a blank one before the last used reads "Missed", empty
+ * ones for the sessions still to come follow, a + adds one, and a column can be hidden
+ * or an empty one deleted) and read-only by StaffDreamerPage and MySessionsPage.
  *
  * Only coaching-session values live here — self check-ins are shown elsewhere so
  * the two sources never blur together. The server already returns only what the
@@ -22,22 +23,23 @@ import { fmtDate, fmtMonth } from '@/lib/format';
 import type { DreamerRef } from '@/api/hooks';
 import type { IntentionSubject } from '@/api/intentionHooks';
 import { DreamButton } from '@/features/dreams/DreamEditor';
-import { DEFAULT_WORKSHEET_PREFS, changeFuture, futureColumns, hiddenNow, loadWorksheetPrefs, saveWorksheetPrefs, setHidden, type WorksheetPrefs } from './worksheetColumns';
+import { DEFAULT_WORKSHEET_PREFS, changeFuture, hiddenNow, loadWorksheetPrefs, saveWorksheetPrefs, setHidden, worksheetColumns, type WorksheetPrefs } from './worksheetColumns';
 
 export interface SessionGridViewProps {
   grid: SessionGrid;
   /** Whose grid this is: a dream's title then opens its editor over the page. */
   dreamerRef?: DreamerRef;
-  /** The session being edited (its column is highlighted and editable when `editable`). */
+  /** The session open on the page (its column is highlighted). */
   currentSessionId?: number | null;
+  /** Every cell can be changed where it is: each session's column and, in the worksheet, each blank one (#187). */
   editable?: boolean;
   /**
-   * Called when the coach edits a value in the current session column. `null` clears a cell. Return the
-   * save's promise so a value that didn't save stays marked on its cell and goes again on the next
+   * Called when the coach edits a value in a column (`sessionId` null for a blank column). `null` clears a cell.
+   * Return the save's promise so a value that didn't save stays marked on its cell and goes again on the next
    * Enter, Tab or blur.
    */
-  onRating?: (category: RatingCategory, value: number | null) => Promise<unknown> | void;
-  onProgress?: (dreamId: number, value: number | null) => Promise<unknown> | void;
+  onRating?: (col: GridTarget, category: RatingCategory, value: number | null) => Promise<unknown> | void;
+  onProgress?: (col: GridTarget, dreamId: number, value: number | null) => Promise<unknown> | void;
   /** Clicking a column header selects that session (e.g. to open/edit it). */
   onSelectSession?: (sessionId: number) => void;
   /** Show at most the last N sessions (default: all; the grid scrolls horizontally). */
@@ -60,9 +62,15 @@ export interface SessionGridViewProps {
   worksheet?: { storageKey: string };
 }
 
+/** The column a value is typed into: its number, and the session in it (null while the column is blank). */
+export interface GridTarget { slot: number; sessionId: number | null }
+
 type RowDef =
   | { kind: 'rating'; key: string; category: RatingCategory }
   | { kind: 'progress'; key: string; dreamId: number; slotLabel: string; title: string; isFocus: boolean };
+
+/** One column of the sheet: a session held in it, or a blank one (missed, or still to come). */
+type GridCol = { slot: number; kind: 'held'; session: CoachingSession } | { slot: number; kind: 'missed' | 'later'; session: null };
 
 const ratingOf = (s: CoachingSession, c: RatingCategory): number | null => s.ratings[c] ?? null;
 const progressOf = (s: CoachingSession, dreamId: number): number | null => s.progress[dreamId] ?? null;
@@ -106,7 +114,7 @@ function PrivateMark() {
  * didn't save keeps its number, is marked on the cell, and is sent again on the
  * next Enter, Tab or blur — even when the number typed is the same.
  */
-function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testId, cellId, trailing }: {
+function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testId, cellId, slot, look, trailing }: {
   kind: ScoreKind;
   value: number | null;
   min: number;
@@ -116,6 +124,10 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
   suffix?: string;
   testId: string;
   cellId: string;
+  /** The column's number: ↑ ↓ Enter stay in it, ← → go to the same row of the next one. */
+  slot: number;
+  /** `quiet`: a past session's value, which reads as a number until it is pointed at; `blank`: a column with no session. */
+  look?: 'open' | 'quiet' | 'blank';
   /** Rendered after the input (e.g. the delta vs. the previous session). */
   trailing?: ReactNode;
 }) {
@@ -216,6 +228,20 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
       commit(text);
       setText(show(parse(text) ?? null));
       moveBy(e.currentTarget, e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey) ? -1 : 1);
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      // ← → go to the next column, as in a spreadsheet, when the whole value is selected (as it is on arriving) or
+      // the caret is already at that edge; otherwise they move the caret inside the number.
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      const all = start === 0 && end === el.value.length;
+      const atEdge = start === end && (e.key === 'ArrowLeft' ? start === 0 : end === el.value.length);
+      if (!all && !atEdge) return;
+      e.preventDefault();
+      if (outOfRange) { el.select(); return; }
+      commit(text);
+      setText(show(parse(text) ?? null));
+      moveAcross(el, e.key === 'ArrowLeft' ? -1 : 1);
     } else if (e.key === 'Escape') {
       // Cancel the edit, as in a spreadsheet: the cell gets back the value it had when editing began
       // and stays selected. Nothing is sent unless a pause already saved the typed value, in which
@@ -240,7 +266,7 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
 
   const describedBy = outOfRange || failed ? errorId : undefined;
   return (
-    <span className={`cs-cell-edit${failed ? ' is-failed' : ''}${outOfRange ? ' is-out-of-range' : ''}`}>
+    <span className={`cs-cell-edit${look && look !== 'open' ? ` is-${look}` : ''}${failed ? ' is-failed' : ''}${outOfRange ? ' is-out-of-range' : ''}`}>
       <input
         type="text"
         inputMode="decimal"
@@ -253,6 +279,7 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
         aria-describedby={describedBy}
         data-testid={testId}
         data-cs-cell={cellId}
+        data-cs-slot={slot}
         data-save-failed={failed || undefined}
         data-out-of-range={outOfRange || undefined}
         onFocus={(e) => { focused.current = true; atFocus.current = lastSent.current; e.currentTarget.select(); }}
@@ -277,9 +304,16 @@ function GridNumberInput({ kind, value, min, max, onCommit, label, suffix, testI
   );
 }
 
-/** Enter and ↓ behave like Tab (↑ and Shift+Enter like Shift+Tab): move to the next editable cell in the column. */
+/** Enter and ↓ (↑ and Shift+Enter back): move to the next editable cell in the same column. */
 function moveBy(from: HTMLInputElement, delta: 1 | -1) {
-  const all = Array.from(from.closest('table')?.querySelectorAll<HTMLInputElement>('input[data-cs-cell]') ?? []);
+  const all = Array.from(from.closest('table')?.querySelectorAll<HTMLInputElement>(`input[data-cs-slot="${from.dataset.csSlot}"]`) ?? []);
+  const next = all[all.indexOf(from) + delta];
+  if (next) next.focus();
+}
+
+/** ← and →: the same row in the column before or after (hidden columns are not on the sheet, so they are skipped). */
+function moveAcross(from: HTMLInputElement, delta: 1 | -1) {
+  const all = Array.from(from.closest('tr')?.querySelectorAll<HTMLInputElement>('input[data-cs-cell]') ?? []);
   const next = all[all.indexOf(from) + delta];
   if (next) next.focus();
 }
@@ -302,12 +336,17 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
     [storageKey, prefs, allSessions, currentSessionId],
   );
   const sessions = useMemo(() => (hidden.size ? recent.filter((s) => !hidden.has(s.id)) : recent), [recent, hidden]);
-  // Empty columns for the sessions still to come, numbered on from the last one held.
-  const lastNumber = allSessions[allSessions.length - 1]?.number ?? 0;
-  const future = storageKey ? Array.from({ length: futureColumns(allSessions.length, prefs) }, (_, i) => lastNumber + i + 1) : [];
-  // Every column after the row names: sessions shown, empty ones, the + at the end and, in the worksheet, a
-  // blank filler that takes any width left over so the columns stay their own size, flush with the names.
-  const cols = sessions.length + future.length + (storageKey ? 2 : 0);
+  // The columns on the sheet. In the worksheet: numbered slots, 1 up to the last used (a blank one is a missed
+  // meeting), then empty ones for the sessions still to come (#183, #187). Elsewhere: the sessions held.
+  const lastNumber = allSessions.reduce((m, s) => Math.max(m, s.number), 0);
+  const columns: GridCol[] = useMemo(() => {
+    if (!storageKey) return sessions.map((s) => ({ slot: s.number, kind: 'held' as const, session: s }));
+    const byId = new Map(allSessions.map((s) => [s.id, s]));
+    return worksheetColumns(allSessions, prefs, hidden).map((c) => (c.kind === 'held' ? { slot: c.slot, kind: 'held' as const, session: byId.get(c.sessionId)! } : { slot: c.slot, kind: c.kind, session: null }));
+  }, [storageKey, sessions, allSessions, prefs, hidden]);
+  // Every column after the row names: the numbered ones, the + at the end and, in the worksheet, a blank filler
+  // that takes any width left over so the columns stay their own size, flush with the names.
+  const cols = columns.length + (storageKey ? 2 : 0);
 
   // After a column goes, the keyboard lands on what took its place rather than on the page.
   const addRef = useRef<HTMLButtonElement>(null);
@@ -317,10 +356,11 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   const showRef = useRef<HTMLButtonElement>(null);
   // (The grid's own scrolling decides what is in view, so focusing doesn't scroll.)
   const focusSoon = (ref: { current: HTMLElement | null }) => window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
-  const addColumn = () => { revealAdd.current = true; setPrefs(changeFuture(allSessions.length, prefs, 1)); };
-  const deleteColumn = () => { revealAdd.current = true; setPrefs(changeFuture(allSessions.length, prefs, -1)); focusSoon(addRef); };
+  const addColumn = () => { revealAdd.current = true; setPrefs(changeFuture(lastNumber, prefs, 1)); };
+  const deleteColumn = () => { revealAdd.current = true; setPrefs(changeFuture(lastNumber, prefs, -1)); focusSoon(addRef); };
   const hideColumn = (id: number) => { revealAdd.current = false; setPrefs(setHidden(prefs, id, true)); focusSoon(showRef); };
   const showHidden = () => { revealAdd.current = false; setPrefs({ ...prefs, hidden: prefs.hidden.filter((id) => !hidden.has(id)) }); focusSoon(addRef); };
+  // The change beside a value is measured against the session held before it (a blank column is not a session).
   const prevOf = useMemo(() => {
     const m = new Map<number, CoachingSession | null>();
     allSessions.forEach((s, i) => m.set(s.id, i > 0 ? allSessions[i - 1]! : null));
@@ -446,11 +486,11 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
     else if (wrap.scrollLeft < right) wrap.scrollLeft = right;
   }, [targetId]);
 
-  if (sessions.length === 0) {
+  if (allSessions.length === 0) {
     return <div className="cs-grid-empty muted small" data-testid="session-grid-empty">No coaching sessions yet. The first session starts the grid.</div>;
   }
 
-  const canEdit = !!editable && currentSessionId != null;
+  const canEdit = !!editable;
   const sectionHead = (label: string, cols: number): ReactNode => (
     <tr className="cs-section-row">
       <th scope="rowgroup" className="cs-sticky cs-section">{label}</th>
@@ -458,23 +498,31 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
     </tr>
   );
 
-  const renderCell = (row: RowDef, s: CoachingSession) => {
-    const isCur = s.id === currentSessionId;
-    const prev = prevOf.get(s.id) ?? null;
+  const renderCell = (row: RowDef, col: GridCol) => {
+    const s = col.session;
+    const isCur = s != null && s.id === currentSessionId;
+    const prev = s ? prevOf.get(s.id) ?? null : null;
+    const target: GridTarget = { slot: col.slot, sessionId: s?.id ?? null };
+    // The open session's cells keep their plain test ids; every other column's carry its number.
+    const at = isCur ? '' : `-s${col.slot}`;
+    const look = isCur ? 'open' : s ? 'quiet' : 'blank';
+    if (!s && !canEdit) return <span className="cs-placeholder" aria-hidden>·</span>;
     if (row.kind === 'rating') {
-      const v = ratingOf(s, row.category);
+      const v = s ? ratingOf(s, row.category) : null;
       const pv = prev ? ratingOf(prev, row.category) : null;
-      if (isCur && canEdit) {
+      if (canEdit) {
         return (
           <GridNumberInput
             kind="rating"
             value={v}
             min={RATING_MIN}
             max={RATING_MAX}
-            label={`${CATEGORY_META[row.category].label} rating, session ${s.number}`}
-            onCommit={(nv) => onRating?.(row.category, nv)}
-            testId={`grid-rating-${row.category}`}
+            label={`${CATEGORY_META[row.category].label} rating, session ${col.slot}`}
+            onCommit={(nv) => onRating?.(target, row.category, nv)}
+            testId={`grid-rating-${row.category}${at}`}
             cellId={`rating-${row.category}`}
+            slot={col.slot}
+            look={look}
             trailing={showDeltas ? <TinyDelta now={v} prev={pv} /> : null}
           />
         );
@@ -483,13 +531,13 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
         <span className="cs-val tnum" data-testid={isCur ? `grid-rating-${row.category}` : undefined}>
           {v == null ? <span className="cs-none" aria-label="not recorded">–</span> : v}
           {showDeltas && <TinyDelta now={v} prev={pv} />}
-          {s.privateRatings?.includes(row.category) && <PrivateMark />}
+          {s?.privateRatings?.includes(row.category) && <PrivateMark />}
         </span>
       );
     }
-    const v = progressOf(s, row.dreamId);
+    const v = s ? progressOf(s, row.dreamId) : null;
     const pv = prev ? progressOf(prev, row.dreamId) : null;
-    if (isCur && canEdit) {
+    if (canEdit) {
       return (
         <GridNumberInput
           kind="progress"
@@ -497,10 +545,12 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
           min={PROGRESS_MIN}
           max={PROGRESS_MAX}
           suffix="%"
-          label={`Progress on ${row.title}, session ${s.number}`}
-          onCommit={(nv) => onProgress?.(row.dreamId, nv)}
-          testId={`grid-progress-${row.dreamId}`}
+          label={`Progress on ${row.title}, session ${col.slot}`}
+          onCommit={(nv) => onProgress?.(target, row.dreamId, nv)}
+          testId={`grid-progress-${row.dreamId}${at}`}
           cellId={`progress-${row.dreamId}`}
+          slot={col.slot}
+          look={look}
           trailing={showDeltas ? <TinyDelta now={v} prev={pv} points /> : null}
         />
       );
@@ -509,7 +559,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
       <span className="cs-val tnum" data-testid={isCur ? `grid-progress-${row.dreamId}` : undefined}>
         {v == null ? <span className="cs-none" aria-label="not recorded">–</span> : `${v}%`}
         {showDeltas && <TinyDelta now={v} prev={pv} points />}
-        {s.privateProgress?.includes(row.dreamId) && <PrivateMark />}
+        {s?.privateProgress?.includes(row.dreamId) && <PrivateMark />}
       </span>
     );
   };
@@ -529,14 +579,21 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   // The last row: intention items about neither a dream with a row nor an area.
   const otherExtra = rowExtra ? rowExtra({ other: true }, 'Other') : null;
 
-  // An empty column waits for a later session: a faint mark, nothing to type into yet. The + column stays empty.
-  const laterCells = (
+  // A row's cells, one per column (keyed by the column's number, so a cell being typed into stays put when a
+  // session arrives in its column), then the + column and the filler.
+  const cells = (row: RowDef) => (
     <>
-      {future.map((n) => <td key={`f${n}`} className="cs-cell cs-future" data-testid="grid-future-cell"><span className="cs-placeholder" aria-hidden>·</span></td>)}
+      {columns.map((col) => {
+        const isCur = col.session != null && col.session.id === currentSessionId;
+        const blank = col.kind === 'missed' ? ' cs-missed' : col.kind === 'later' ? ' cs-future' : '';
+        const testId = col.kind === 'missed' ? 'grid-missed-cell' : col.kind === 'later' ? 'grid-future-cell' : undefined;
+        return <td key={`c${col.slot}`} className={`cs-cell${isCur ? ' cs-cur' : ''}${blank}`} data-testid={testId}>{renderCell(row, col)}</td>;
+      })}
       {storageKey && <><td className="cs-add-cell" aria-hidden /><td className="cs-fill" aria-hidden /></>}
     </>
   );
 
+  const colName = (n: number) => <span className="cs-col-num tnum"><span className="cs-col-num-short" aria-hidden>S{n}</span><span className="cs-col-num-full">Session {n}</span></span>;
   const cls = ['cs-grid-wrap', compact && 'cs-compact', canEdit && 'cs-editing', rowExtra && 'cs-with-extra', storageKey && 'cs-worksheet'].filter(Boolean).join(' ');
   const frameCls = ['cs-grid-frame', more.start && 'has-more-start', more.end && 'has-more-end'].filter(Boolean).join(' ');
 
@@ -554,11 +611,38 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
                 </button>
               )}
             </th>
-            {sessions.map((s) => {
+            {columns.map((col) => {
+              const n = col.slot;
+              if (col.kind === 'missed') {
+                // A blank column before the last one used: a meeting that didn't happen. Typing into it records one.
+                return (
+                  <th key={`c${n}`} scope="col" className="cs-col cs-missed" data-testid="grid-missed-col" data-session-number={n} title={`Session ${n} · missed${canEdit ? '. Type a value to record a session here.' : ''}`}>
+                    <span className="cs-col-label">
+                      {colName(n)}
+                      <span className="cs-col-meta">Missed</span>
+                    </span>
+                  </th>
+                );
+              }
+              if (col.kind === 'later') {
+                return (
+                  <th key={`c${n}`} scope="col" className="cs-col cs-future" data-testid="grid-future-col" data-session-number={n} title={`Session ${n} · not held yet`}>
+                    <span className="cs-col-label">
+                      {colName(n)}
+                      <span className="cs-col-meta">Later</span>
+                    </span>
+                    <button type="button" className="cs-col-tool" onClick={deleteColumn} aria-label={`Delete the empty Session ${n} column`} title="Delete this empty column" data-testid="grid-future-delete">
+                      <IconX />
+                    </button>
+                  </th>
+                );
+              }
+              const s = col.session;
+              if (!s) return null;
               const isCur = s.id === currentSessionId;
               const inner = (
                 <>
-                  <span className="cs-col-num tnum"><span className="cs-col-num-short" aria-hidden>S{s.number}</span><span className="cs-col-num-full">Session {s.number}</span></span>
+                  {colName(n)}
                   <span className="cs-col-meta">
                     <span className="cs-col-month">{fmtMonth(s.occurredAt)}</span>
                     {s.status === 'in_progress' && <span className="cs-col-dot" title="In progress" aria-label="in progress" />}
@@ -566,7 +650,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
                 </>
               );
               return (
-                <th key={s.id} scope="col" className={`cs-col${isCur ? ' cs-cur' : ''}`} data-cs-col={s.id} data-session-number={s.number} title={`Session ${s.number} · ${fmtDate(s.occurredAt, { month: 'short', day: 'numeric', year: 'numeric' })}${s.status === 'in_progress' ? ' · in progress' : ''}`}>
+                <th key={`c${n}`} scope="col" className={`cs-col${isCur ? ' cs-cur' : ''}`} data-cs-col={s.id} data-session-number={n} title={`Session ${n} · ${fmtDate(s.occurredAt, { month: 'short', day: 'numeric', year: 'numeric' })}${s.status === 'in_progress' ? ' · in progress' : ''}`}>
                   {onSelectSession ? (
                     <button type="button" className="cs-col-btn" onClick={() => onSelectSession(s.id)} aria-current={isCur ? 'true' : undefined} data-testid={`grid-col-${s.id}`}>
                       {inner}
@@ -576,24 +660,13 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
                   )}
                   {/* Any session but the one open now can be folded away; the corner brings it back. */}
                   {storageKey && !isCur && (
-                    <button type="button" className="cs-col-tool" onClick={() => hideColumn(s.id)} aria-label={`Hide session ${s.number}`} title="Hide this column" data-testid={`grid-hide-${s.id}`}>
+                    <button type="button" className="cs-col-tool" onClick={() => hideColumn(s.id)} aria-label={`Hide session ${n}`} title="Hide this column" data-testid={`grid-hide-${s.id}`}>
                       <IconEyeOff />
                     </button>
                   )}
                 </th>
               );
             })}
-            {future.map((n) => (
-              <th key={`f${n}`} scope="col" className="cs-col cs-future" data-testid="grid-future-col" data-session-number={n} title={`Session ${n} · not held yet`}>
-                <span className="cs-col-label">
-                  <span className="cs-col-num tnum"><span className="cs-col-num-short" aria-hidden>S{n}</span><span className="cs-col-num-full">Session {n}</span></span>
-                  <span className="cs-col-meta">Later</span>
-                </span>
-                <button type="button" className="cs-col-tool" onClick={deleteColumn} aria-label={`Delete the empty Session ${n} column`} title="Delete this empty column" data-testid="grid-future-delete">
-                  <IconX />
-                </button>
-              </th>
-            ))}
             {storageKey && (
               <th scope="col" className="cs-col-add-cell">
                 <button type="button" ref={addRef} className="cs-col-add" onClick={addColumn} aria-label="Add a column for a later session" title="Add a column for a later session" data-testid="grid-add-column">
@@ -610,8 +683,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
             <Fragment key={row.key}>
             <tr className="cs-row" data-testid={`grid-row-${row.key}`}>
               <th scope="row" className="cs-sticky cs-label">{row.kind === 'rating' && <CategoryChip category={row.category} short={compact} />}</th>
-              {sessions.map((s) => <td key={s.id} className={`cs-cell${s.id === currentSessionId ? ' cs-cur' : ''}`}>{renderCell(row, s)}</td>)}
-              {laterCells}
+              {cells(row)}
             </tr>
             {extraRow(row)}
             </Fragment>
@@ -633,8 +705,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
                   </span>
                 )}
               </th>
-              {sessions.map((s) => <td key={s.id} className={`cs-cell${s.id === currentSessionId ? ' cs-cur' : ''}`}>{renderCell(row, s)}</td>)}
-              {laterCells}
+              {cells(row)}
             </tr>
             {extraRow(row)}
             </Fragment>
@@ -644,8 +715,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
             <Fragment key={row.key}>
             <tr className="cs-row" data-testid={`grid-row-${row.key}`}>
               <th scope="row" className="cs-sticky cs-label">{row.kind === 'rating' && <CategoryChip category={row.category} short={compact} />}</th>
-              {sessions.map((s) => <td key={s.id} className={`cs-cell${s.id === currentSessionId ? ' cs-cur' : ''}`}>{renderCell(row, s)}</td>)}
-              {laterCells}
+              {cells(row)}
             </tr>
             {extraRow(row)}
             </Fragment>

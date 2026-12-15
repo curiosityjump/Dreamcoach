@@ -1,7 +1,7 @@
 /** The coaching session's worksheet columns (DECISIONS #183): six by default, + and × relative to that, hidden sessions. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_WORKSHEET_PREFS, WORKSHEET_MIN_COLUMNS, changeFuture, futureColumns, hiddenNow, parseWorksheetPrefs, setHidden } from '../../client/features/coach/worksheetColumns.ts';
+import { DEFAULT_WORKSHEET_PREFS, WORKSHEET_MIN_COLUMNS, changeFuture, futureColumns, hiddenNow, parseWorksheetPrefs, setHidden, slotWrite, worksheetColumns } from '../../client/features/coach/worksheetColumns.ts';
 
 test('six columns by default: empty ones fill up to six, none once six sessions are held', () => {
   assert.equal(WORKSHEET_MIN_COLUMNS, 6);
@@ -46,4 +46,38 @@ test('what was stored is read carefully; anything odd gives the default', () => 
   assert.deepEqual(parseWorksheetPrefs('null'), { extra: 0, hidden: [] });
   assert.deepEqual(parseWorksheetPrefs('{"extra":2,"hidden":[4,"x",5.5,6]}'), { extra: 2, hidden: [4, 6] });
   assert.deepEqual(parseWorksheetPrefs('{"extra":1e9}'), { extra: 50, hidden: [] });
+});
+
+/* ---------- Numbered columns (DECISIONS #187) ---------- */
+
+const held = (...nums: number[]) => nums.map((number) => ({ id: 100 + number, number }));
+const kinds = (cols: ReturnType<typeof worksheetColumns>) => cols.map((c) => `${c.slot}:${c.kind}`);
+
+test('columns are numbered slots: a blank one before the last used is missed, then the ones to come up to six', () => {
+  assert.deepEqual(kinds(worksheetColumns(held(1, 2, 4), DEFAULT_WORKSHEET_PREFS)), ['1:held', '2:held', '3:missed', '4:held', '5:later', '6:later']);
+  assert.deepEqual(kinds(worksheetColumns(held(), DEFAULT_WORKSHEET_PREFS)), ['1:later', '2:later', '3:later', '4:later', '5:later', '6:later']);
+  // The default counts from the last column used, not from the sessions held: a skip never makes the sheet longer.
+  assert.deepEqual(kinds(worksheetColumns(held(2, 7), DEFAULT_WORKSHEET_PREFS)), ['1:missed', '2:held', '3:missed', '4:missed', '5:missed', '6:missed', '7:held']);
+  const plusOne = changeFuture(4, DEFAULT_WORKSHEET_PREFS, 1);
+  assert.equal(worksheetColumns(held(1, 2, 4), plusOne).length, 7);
+  // A hidden session leaves the sheet; the blank column stays (there is nothing in it to hide).
+  const cols = worksheetColumns(held(1, 2, 4), DEFAULT_WORKSHEET_PREFS, new Set([101]));
+  assert.deepEqual(kinds(cols), ['2:held', '3:missed', '4:held', '5:later', '6:later']);
+  assert.deepEqual(cols.find((c) => c.slot === 4), { slot: 4, kind: 'held', sessionId: 104 });
+});
+
+test('typing into a column: write into its session, move an empty open session on, or record a session there', () => {
+  const sessions = held(1, 2, 3);
+  const openEmpty = { number: 3, status: 'in_progress' as const, empty: true };
+  assert.equal(slotWrite(2, sessions, openEmpty), 'write', 'a past session: changed where it is');
+  assert.equal(slotWrite(3, sessions, openEmpty), 'write');
+  assert.equal(slotWrite(4, sessions, openEmpty), 'move', 'missed Session 3: the empty open one becomes Session 4');
+  assert.equal(slotWrite(6, sessions, openEmpty), 'move');
+  // Once anything is recorded in the open session, a blank column gets a session of its own.
+  assert.equal(slotWrite(4, sessions, { ...openEmpty, empty: false }), 'record');
+  // A blank column before the open one is a meeting not logged at the time: recorded, never a move backwards.
+  assert.equal(slotWrite(2, held(1, 3), { number: 3, status: 'in_progress', empty: true }), 'record');
+  // A completed session open on the page never moves.
+  assert.equal(slotWrite(4, sessions, { number: 3, status: 'completed', empty: true }), 'record');
+  assert.equal(slotWrite(4, sessions, null), 'record');
 });

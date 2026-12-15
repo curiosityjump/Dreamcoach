@@ -1816,6 +1816,7 @@ worksheet: "Columns are sessions in order, starting next to the dream/category n
        column is the first after the names; by Session 8 the sheet has grown to eight or more columns. Past
        sessions stay read-only (the existing *Edit values* changes only the session open), and the small figure
        beside each value is still the change since the session before, also when a session in between is hidden.
+       (*Superseded by #187:* every cell can be changed in place, and columns are numbered slots.)
      - *Empty columns.* After the last session held come dim columns for the sessions still to come ("Session 5 ·
        Later", faint dashed boxes, nothing to type in), so the sheet shows six sessions in all by default. From six
        sessions on there are none by default. **+** at the end of the header always adds one more; × on an empty
@@ -1933,3 +1934,60 @@ wherever they are shown; a Follow Through rating beside Commitment and Satisfact
        in the export; today's default is the writer's own day; an old database gains the column with its updates
        left as they were; an empty change refused; the area label in the export); `tests/e2e/intention-edit-and-days.spec.ts`
        (on a 390 px phone a long update's first words sit on the arrow's line).
+
+## Every cell in the session, and numbered columns for a missed meeting
+
+The owner asked: "I want to be able to click and edit any cell in the session. Sometimes a person might miss a
+session, so I would leave that column blank and go to the next one."
+
+187. **Any number in the session is changed where it is; columns are numbered like lines on paper, and a missed meeting is a blank column.**
+     - *Every cell.* In the live session workspace every cell is a box to type in: the open session's, each past
+       session's (it reads as a plain number until pointed at or tapped, then takes the click like any box) and each
+       blank column's (dashed). The *Edit values* step and its bar over a completed session's grid are gone; a
+       completed session's numbers, and its intention items, are changed in place like any other. The read-only
+       grids (a dreamer's *Sessions* tab for staff, the dreamer's own *Sessions* page) stay read-only. ↑, ↓ and
+       Enter stay in a column; ← and → cross to the same row of the next column when the whole value is selected (as
+       on arriving) or the caret is at that edge. A session's header opens that session in the workspace, where its
+       date can be changed.
+     - *Fixed numbers.* `coaching_sessions.slot` holds the column a session fills, unique per dreamer, and is its
+       "Session N" everywhere: the grid, history, the dreamer's views, Present, the journey's "Session 6 · Sep 11",
+       an intention item's session, the coach dashboard's last session, exports ("Session #" on coaching sessions,
+       "Named in session #" on intention items) and Ask the data (which reads the same session records). A new
+       session takes the column after the highest one used. Changing a session's date never renumbers it (the old
+       "this one is now Session N" toast is gone); lists of sessions read newest first by number, as the columns do.
+       A change shown beside a value is measured against the session held before it, skipping a blank column.
+     - *A missed meeting.* A blank column before the last one used is headed "Missed" (dim). If the open session has
+       nothing recorded yet and the coach types into a later blank column, the session moves there ("This is now
+       Session 4. Session 3 stays blank, marked missed."). Typing into any other blank column — once the open session
+       has values, or before it, to log a meeting forgotten at the time — records a session for that column:
+       completed at once, credited to whoever recorded it, dated today ("Session 3 recorded, dated today. Open it from
+       its column header to change the date."). Only a session still in progress moves; a completed one keeps its
+       number. Deleting or discarding an empty session frees its column; clearing a blank cell makes no session, and
+       a session recorded by mistake can be reopened and, once emptied, discarded as before.
+     - *Not a session.* A blank column is no row at all, so it never counts toward sessions held, cadence, "seen
+       lately", credits or any other figure; every figure counts the sessions held as before.
+     - *Never two in a column.* The server refuses a second session in a taken column (409 "Session 3 is already
+       recorded.", backed by a unique index) and a column more than 50 past the highest (400). The workspace makes
+       one column's session at a time and waits for it, so two quick entries into one blank column write into the
+       same session.
+     - *Sheet.* Six columns by default, counted from the highest column used, so a skip never lengthens the sheet;
+       + adds one, × deletes an empty one still to come, any session but the open one can be hidden (#183). A
+       missed column is never hidden or deleted: it is the record of the skip, and typing into it backfills it.
+     - *Import.* *Coaching session history* takes an optional "Session #"; without it a row takes the column after
+       the dreamer's highest, and a number already held is skipped.
+     - *Old databases.* The column is added at startup with no rebuild (nothing is copied, so no backup is needed),
+       after every step that copies the database first. Existing sessions take the number they had, 1..N per dreamer
+       by date, then id; a row written later without a slot (an older script, the demo seed) takes the next one.
+     - *Tested:* `tests/api/session-slots.test.ts` (a move leaves a blank column that no figure counts, and the number
+       reaches the grid, intention items, the dreamer and the coach dashboard; a completed session never moves and
+       keeps its number when redated; two simultaneous records into one column make one session; taken and
+       out-of-reach columns refused; deleting frees a column; exports and the import's "Session #"; an old database
+       numbered by date with the trigger and the unique index); `tests/unit/worksheetColumns.test.ts` (numbered
+       columns with missed and later ones, hidden sessions, and what typing into a column does);
+       `tests/e2e/session-slots.spec.ts` (a past completed session's value changed in the grid with no edit step, ←
+       and →; a skip moving the empty session, the column before reading Missed, and Session N + 1 on staff history
+       and the dreamer's phone; typing twice into the Missed column recording one completed session dated today,
+       opened from its header); `tests/e2e/session-worksheet.spec.ts`, `tests/e2e/intentions.spec.ts` (a completed
+       session's items are marked in place) and `tests/api/credits-migration.test.ts` updated to the new behaviour.
+     - *Supersedes* the read-only past sessions and *Edit values* of #183 and #180, the dim placeholders with nothing to
+       type in of #183, and numbering sessions by date.

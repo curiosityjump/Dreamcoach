@@ -190,8 +190,11 @@ test('a session’s notes from before stay readable, folded away', async ({ brow
   await expect(page.getByTestId('session-old-notes-text')).toHaveCount(0);
   await page.getByTestId('session-old-notes-toggle').click();
   await expect(page.getByTestId('session-old-notes-text')).toContainText(old.notes.split('\n')[0]);
-  // A completed session's intentions are read-only until its values are opened for editing.
-  await expect(page.getByTestId('intention-toggle')).toHaveCount(0);
+  // There is no edit step any more (#187): a completed session's intention items can be marked where they are,
+  // and its numbers are boxes to type in.
+  await expect(page.getByTestId('intention-toggle').first()).toBeVisible();
+  await expect(page.getByTestId('grid-edit-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('grid-rating-energy')).toBeEditable();
   await ctx.close();
 });
 

@@ -142,7 +142,7 @@ const DATASETS: Dataset[] = [
       // Shared rows only: an item under an Only-me dream is Only me itself, and is never read here.
       const rows = db.prepare(`SELECT x.id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.details, x.status, dr.title AS dream, x.category, x.created_at, cb.name AS created_by, x.completed_at, x.archived_at,
           x.timeline_date AS planned_for, x.timeline_time AS planned_time,
-          (SELECT COUNT(*) FROM coaching_sessions s2 WHERE s2.dreamer_id = x.dreamer_id AND (s2.occurred_at < cs.occurred_at OR (s2.occurred_at = cs.occurred_at AND s2.id <= cs.id))) AS session_number
+          cs.slot AS session_number
         FROM actions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by
           LEFT JOIN dreams dr ON dr.id = x.dream_id LEFT JOIN coaching_sessions cs ON cs.id = x.session_id
         WHERE x.is_private = 0 AND (dr.id IS NULL OR dr.is_private = 0) AND ${s.sql} ORDER BY x.created_at, u.name, x.id`).all(...s.params) as (Row & { id: number; status: string; category: string | null; session_number: number | null })[];
@@ -174,11 +174,11 @@ const DATASETS: Dataset[] = [
   },
   {
     key: 'sessions', label: 'Coaching sessions', description: 'One row per session with the shared values recorded in it, focus and notes.', filters: ['org', 'dates'],
-    columns: [...WHO, col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, CATEGORY_META[c].label)),
+    columns: [...WHO, col('session', 'Session #'), col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, CATEGORY_META[c].label)),
       ...FOCUS_NUMBERS.map((n) => col(`dream_${n}`, `Focus dream ${n} %`)), col('focus', 'Focus'), col('notes', 'Notes')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
-      const rows = db.prepare(`SELECT x.id, x.dreamer_id AS dreamer_id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, c.name AS coach, x.occurred_at, x.status, x.focus, x.notes
+      const rows = db.prepare(`SELECT x.id, x.dreamer_id AS dreamer_id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.slot AS session, c.name AS coach, x.occurred_at, x.status, x.focus, x.notes
         FROM coaching_sessions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users c ON c.id = x.coach_user_id WHERE ${s.sql} ORDER BY x.occurred_at, u.name`).all(...s.params) as (Row & { id: number; dreamer_id: number })[];
       const rat = db.prepare('SELECT category, value FROM ratings WHERE session_id = ? AND is_private = 0');
       // dream_1 … dream_4 are the dreamer's first four focus dreams as they stand now, in timeline order; values
@@ -483,7 +483,8 @@ const IMPORTERS: Importer[] = [
   {
     key: 'sessions', label: 'Coaching session history', description: 'Bring in past sessions, for example from a spreadsheet: one row per session with its ratings and dream progress.',
     columns: [
-      { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
+      { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' },
+      { key: 'session', label: 'Session #', hint: 'Default: the one after their highest. Leave a number out for a session that was missed.' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
       ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${CATEGORY_META[c].label} (0–10)`, hint: 'One decimal at most, like 7.5.' })),
       ...FOCUS_NUMBERS.map((n) => ({ key: `dream_${n}`, label: `Focus dream ${n} progress %`, hint: 'One decimal at most, like 63.5.' })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
     ],
@@ -493,13 +494,18 @@ const IMPORTERS: Importer[] = [
       const coachId = opt(row, 'coach_email') ? staffByEmail(ctx, opt(row, 'coach_email').toLowerCase())
         : ((ctx.db.prepare('SELECT coach_user_id AS c FROM dreamers WHERE id = ?').get(d.id) as { c: number | null }).c ?? ctx.viewer.user.id);
       if (ctx.db.prepare('SELECT 1 FROM coaching_sessions WHERE dreamer_id = ? AND substr(occurred_at, 1, 10) = ?').get(d.id, when.slice(0, 10))) throw new Skip('A session on that date already exists.');
+      // The worksheet column (owner decision #187): as given, or the one after the dreamer's highest.
+      const slotText = opt(row, 'session');
+      const slot = slotText ? Number(slotText.replace(/^#/, '')) : null;
+      if (slot != null && (!Number.isInteger(slot) || slot < 1 || slot > 500)) throw new Error('Session # must be a whole number from 1.');
+      if (slot != null && ctx.db.prepare('SELECT 1 FROM coaching_sessions WHERE dreamer_id = ? AND slot = ?').get(d.id, slot)) throw new Skip(`Session ${slot} already exists.`);
       // Every dream cell is checked before anything is saved for the row.
       const dreamValues = FOCUS_NUMBERS.filter((n) => opt(row, `dream_${n}`)).map((n) => ({
         dreamId: focusDream(ctx, d.id, n, ' yet. Import their dreams first.'),
         value: scoreIn(opt(row, `dream_${n}`), 'progress', `Focus dream ${n} progress`),
       }));
       const ratingValues = (RATING_CATEGORIES as readonly RatingCategory[]).filter((c) => opt(row, c)).map((c) => ({ c, value: scoreIn(opt(row, c), 'rating', CATEGORY_META[c].label) }));
-      const sid = Number(ctx.db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?)`).run(d.id, coachId, when, when, opt(row, 'notes'), opt(row, 'focus'), when, nowIso()).lastInsertRowid);
+      const sid = Number(ctx.db.prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at, slot) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?)`).run(d.id, coachId, when, when, opt(row, 'notes'), opt(row, 'focus'), when, nowIso(), slot).lastInsertRowid);
       let n = 0;
       for (const { c, value } of ratingValues) {
         ctx.db.prepare(`INSERT INTO ratings (id, dreamer_id, category, value, occurred_at, source, session_id, check_in_id, recorded_by, is_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'session', ?, NULL, ?, 0, ?, ?)`).run(randomId(), d.id, c, value, when, sid, coachId, when, when);

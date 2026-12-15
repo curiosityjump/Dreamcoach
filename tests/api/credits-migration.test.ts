@@ -53,7 +53,9 @@ test('a database from before Dream Credits migrates: dreamers gain "dropped" wit
     return list.map((a) => ({ ...a, timeline_kind: null, timeline_date: null, timeline_time: null, from_intention: 0,
       sort_order: list.filter((b) => b.dreamer_id === a.dreamer_id && (b.created_at < a.created_at || (b.created_at === a.created_at && b.id <= a.id))).length }));
   };
-  assert.deepEqual(dump(db), { ...before, actions: named(before.actions as object[]) }, 'every row, id and value is unchanged');
+  // …and each coaching session its numbered column (#187): one session per dreamer here, so each is Session 1.
+  const slotted = (before.coaching_sessions as object[]).map((s) => ({ ...s, slot: 1 }));
+  assert.deepEqual(dump(db), { ...before, actions: named(before.actions as object[]), coaching_sessions: slotted }, 'every row, id and value is unchanged');
   recipients(db).forEach((r, i) => {
     for (const [k, v] of Object.entries(recipientsBefore[i]!)) assert.deepEqual(r[k], v, `survey_recipients.${k}`);
   });
