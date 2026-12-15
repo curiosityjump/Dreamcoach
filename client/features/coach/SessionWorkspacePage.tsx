@@ -413,7 +413,7 @@ export function SessionWorkspacePage() {
   const journalHere = (journal.data ?? []).some((j) => j.sessionId === sid && j.author.role !== 'dreamer');
   const journeyHere = (intentions.data ?? []).some((it) => it.sessionId === sid || it.updates.some((u) => u.sessionId === sid));
   const recordedNothing = (x: CoachingSession) => Object.keys(x.ratings).length === 0 && Object.keys(x.progress).length === 0 && !x.notes.trim() && !focus.text.trim()
-    && x.actionsCreated === 0 && x.intentionsAdded === 0 && x.intentionUpdatesAdded === 0 && !journeyHere && !journalHere;
+    && x.actionsCreated === 0 && x.updatesAdded === 0 && !journeyHere && !journalHere;
   const nothingRecorded = !!s && recordedNothing(s) && gridUnsaved === 0 && gridStatus !== 'saving';
   const isEmpty = nothingRecorded && !draftTitle;
   // A session opened empty (just started, perhaps by a stray tap) keeps a line under the header for as long as

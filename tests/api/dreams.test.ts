@@ -220,8 +220,8 @@ test('a database from before "During the program" migrates: the horizon check ga
 
     const db = openDatabase(file);
     assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('old.db.before-during-program-') && f.endsWith('.bak')).length, 1, 'a full copy is kept first');
-    // Actions also gain their (empty) timeline columns on the way (DECISIONS #175); nothing else changes.
-    const noTimeline = { timeline_kind: null, timeline_date: null, timeline_time: null };
+    // Actions (intention items) also gain their (empty) timeline columns (DECISIONS #175) and an order (#179); nothing else changes.
+    const noTimeline = { timeline_kind: null, timeline_date: null, timeline_time: null, sort_order: 0 };
     assert.deepEqual(dump(db), [before[0], before[1], (before[2] as object[]).map((a) => ({ ...a, ...noTimeline }))], 'every dream and the rows under it are unchanged');
     assert.match((db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'dreams'`).get() as { sql: string }).sql, /'during_program'/);
     assert.ok(!db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'dreams_new'`).get());

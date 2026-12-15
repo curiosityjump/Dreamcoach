@@ -246,7 +246,7 @@ test('the Admin view never reads what dreamers wrote or rated, or any program co
     assert.equal(file.status, 403, key);
     assert.ok(!file.text.includes(marker));
   }
-  for (const key of ['dreams', 'actions', 'sessions', 'tasks']) assert.equal((await adminOnly.post(`/admin/data/imports/${key}`, { dryRun: true, rows: [{ email: 'alicia@dreamcoach.demo' }] })).status, 403, key);
+  for (const key of ['dreams', 'intention-items', 'sessions', 'tasks']) assert.equal((await adminOnly.post(`/admin/data/imports/${key}`, { dryRun: true, rows: [{ email: 'alicia@dreamcoach.demo' }] })).status, 403, key);
   assert.equal((await csv(adminOnly, '/admin/data/exports/people.csv')).status, 200);
   assert.equal((await adminOnly.post('/admin/data/imports/orgs', { dryRun: true, rows: [{ name: 'Dry Org' }] })).body.ok, 1);
 });

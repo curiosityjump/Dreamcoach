@@ -120,7 +120,7 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   await newIntention.fill('Protect Saturday mornings for the long run');
   await newIntention.press('Enter');
   await expect(page.getByTestId(`intentions-dream-${dreamIds[0]}`).getByTestId('intention').filter({ hasText: 'Protect Saturday mornings' })).toBeVisible();
-  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).intentionsAdded, { timeout: 10_000 }).toBe(1);
+  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).actionsCreated, { timeout: 10_000 }).toBe(2);
 
   // Complete the session.
   await page.getByTestId('session-complete').click();

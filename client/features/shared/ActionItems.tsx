@@ -9,7 +9,7 @@
 import { DreamButton } from '@/features/dreams/DreamEditor';
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
-import { CARE_CATEGORIES, CATEGORY_META, isCareCategory, type CareCategory } from '@shared/care';
+import { RATING_CATEGORIES, CATEGORY_META, isRatingCategory, type RatingCategory } from '@shared/care';
 import type { ActionItem, ActionStatus, ActionTimeline } from '@shared/types';
 import { localDay, sortByActionTimeline } from '@shared/actionTimeline';
 import { useCreateAction, useDeleteAction, useUpdateAction, type DreamerRef } from '@/api/hooks';
@@ -120,9 +120,9 @@ function LinkSelects({ dreams, labels, dreamId, category, onDreamId, onCategory,
   dreams: DreamRef[];
   labels: Map<number, DreamLabel>;
   dreamId: number | null;
-  category: CareCategory | null;
+  category: RatingCategory | null;
   onDreamId: (v: number | null) => void;
-  onCategory: (v: CareCategory | null) => void;
+  onCategory: (v: RatingCategory | null) => void;
   disabled?: boolean;
   /** Pill-shaped inline selects (composer) instead of labelled fields (edit form). */
   compact?: boolean;
@@ -147,14 +147,14 @@ function LinkSelects({ dreams, labels, dreamId, category, onDreamId, onCategory,
       id={`${idPrefix}-category`}
       className={compact ? `da-select${category ? ' is-set' : ''}` : undefined}
       value={category ?? ''}
-      onChange={(e) => onCategory(isCareCategory(e.target.value) ? e.target.value : null)}
+      onChange={(e) => onCategory(isRatingCategory(e.target.value) ? e.target.value : null)}
       disabled={disabled}
       aria-label={compact ? 'CARE area' : undefined}
       style={compact && category ? ({ '--da-color': CATEGORY_META[category].color, '--da-tint': CATEGORY_META[category].tint } as React.CSSProperties) : undefined}
       data-testid="action-category-select"
     >
       <option value="">{compact ? 'CARE area' : 'No CARE area'}</option>
-      {CARE_CATEGORIES.map((c) => (
+      {RATING_CATEGORIES.map((c) => (
         <option key={c} value={c}>{CATEGORY_META[c].label}</option>
       ))}
     </select>
@@ -170,7 +170,7 @@ function LinkSelects({ dreams, labels, dreamId, category, onDreamId, onCategory,
 
 /* ---------- Composer ---------- */
 
-type ComposerDraft = { title: string; details: string; showDetails: boolean; dreamId: number | null; category: CareCategory | null; isPrivate: boolean; timeline: ActionTimeline | null };
+type ComposerDraft = { title: string; details: string; showDetails: boolean; dreamId: number | null; category: RatingCategory | null; isPrivate: boolean; timeline: ActionTimeline | null };
 type NotAdded = { key: number; draft: ComposerDraft; error: string };
 
 /** The "Add an action" form (title, optional details, dream/category link, privacy in dreamer mode). */
@@ -187,7 +187,7 @@ export function ActionComposer({ dreamerRef, dreams, mode, sessionId, defaultDre
   const [details, setDetails] = useState('');
   const [showDetails, setShowDetails] = useState(false);
   const [dreamId, setDreamId] = useState<number | null>(defaultDreamId ?? null);
-  const [category, setCategory] = useState<CareCategory | null>(defaultCategory ?? null);
+  const [category, setCategory] = useState<RatingCategory | null>(defaultCategory ?? null);
   const [timeline, setTimeline] = useState<ActionTimeline | null>(null);
   // A dreamer's new action starts with the sharing choice last saved on this device.
   const startPrivate = () => mode === 'dreamer' && privacyDefault('action');
@@ -652,7 +652,7 @@ function ActionRow({ action, dreamerRef, mode, dreams, labels, compact, onStatus
 const sameTimeline = (a: ActionTimeline | null, b: ActionTimeline | null) =>
   a === b || (!!a && !!b && a.kind === b.kind && a.date === b.date && (a.time ?? null) === (b.time ?? null));
 
-type EditBody = { title: string; details: string; dreamId: number | null; category: CareCategory | null; timeline: ActionTimeline | null };
+type EditBody = { title: string; details: string; dreamId: number | null; category: RatingCategory | null; timeline: ActionTimeline | null };
 /** What the form holds as typed, and whether the action is private (kept by a dreamer page; see `useKeptDraft`). */
 type EditDraft = EditBody & { isPrivate: boolean };
 const editDraftPrivate = (d: EditDraft) => d.isPrivate;
@@ -681,7 +681,7 @@ function ActionEditForm({ action, draft, onChange, covered, autoFocus, dreams, l
   const setTitle = (v: string) => onChange({ title: v });
   const setDetails = (v: string) => onChange({ details: v });
   const setDreamId = (v: number | null) => onChange({ dreamId: v });
-  const setCategory = (v: CareCategory | null) => onChange({ category: v });
+  const setCategory = (v: RatingCategory | null) => onChange({ category: v });
   const titleRef = useRef<HTMLInputElement>(null);
   // Found again after the list reloaded, it leaves the focus where it is (and the typed title unselected).
   const focusOnOpen = useRef(autoFocus);

@@ -120,10 +120,10 @@ test('the demo has open actions planned for today, this weekend and a day with a
 
 test('exports carry the planned day and time; imports take them as a picked date', async () => {
   const plat = await loginAsAdmin(s.base, 'director@dreamcoach.demo');
-  const preview = (await plat.get('/admin/data/exports/actions/preview')).body;
+  const preview = (await plat.get('/admin/data/exports/intention-items/preview')).body;
   assert.ok(preview.keys.includes('planned_for') && preview.keys.includes('planned_time'));
   assert.ok(preview.head.includes('Planned for') && preview.head.includes('Planned time'));
-  const res = (await plat.post('/admin/data/imports/actions', { dryRun: false, rows: [
+  const res = (await plat.post('/admin/data/imports/intention-items', { dryRun: false, rows: [
     { email: 'alicia@dreamcoach.demo', title: 'Imported with a day', planned_for: '2027-01-08', planned_time: '09:15' },
     { email: 'alicia@dreamcoach.demo', title: 'Imported with a day only', planned_for: '2027-01-09' },
     { email: 'alicia@dreamcoach.demo', title: 'Time without a day', planned_time: '09:15' },

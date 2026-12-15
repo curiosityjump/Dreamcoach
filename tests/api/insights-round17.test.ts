@@ -203,7 +203,7 @@ test('r17q17: no zero-day "start to finish" for a one-session group; start value
   assert.match(SYSTEM_PROMPT, /never widen it into a claim about the person's values in general/);
 });
 
-test('r17q20: a dream\'s linked actions, and "you" for values recorded by the Director asking', () => {
+test('r17q20: a dream\'s linked intention items, and "you" for values recorded by the Director asking', () => {
   const out = run(ctx, 'person_dream_history', { dreamer_id: f.d[0], dream_id: ids.bakery });
   const d = m(out).dreams[0];
   assert.deepEqual(d.actions, {
@@ -214,7 +214,7 @@ test('r17q20: a dream\'s linked actions, and "you" for values recorded by the Di
   // Bakery: 20 (1 Mar, self), 60 (1 May, self), 70 (1 Jun, recorded by Dana in a one-on-one).
   assert.deepEqual(d.history.map((v: any) => [v.on, v.value, v.recordedByTheDirectorAsking ?? false]), [['2026-03-01', 20, false], ['2026-05-01', 60, false], ['2026-06-01', 70, true]]);
   const shown = plainForPerson(out);
-  assert.ok(shown.method.notes.includes('Shared actions linked to “Open a bakery”: 1 completed (“R17 bakery done” 10 Mar 2026), 1 open now (“R17 bakery open”).'), shown.method.notes.join(' | '));
+  assert.ok(shown.method.notes.includes('Shared intention items linked to “Open a bakery”: 1 completed (“R17 bakery done” 10 Mar 2026), 1 open now (“R17 bakery open”).'), shown.method.notes.join(' | '));
   const notes = m(run(ctx, 'person_shared_notes', { dreamer_id: f.d[0] }));
   const byTitle = new Map(notes.actions.map((x: any) => [x.title, x]));
   assert.equal((byTitle.get('R17 bakery done') as any).linkedToDream, 'Open a bakery');

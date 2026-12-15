@@ -33,9 +33,9 @@ const newestFirst = (a: CoachingSession, b: CoachingSession) => (a.occurredAt < 
 const firstLine = (s: string) => s.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
 /** What a session added to the journey, in a few words. */
 const journeyLine = (s: CoachingSession) => {
-  const parts = [s.intentionsAdded > 0 && plural(s.intentionsAdded, 'intention') + ' named', s.intentionUpdatesAdded > 0 && plural(s.intentionUpdatesAdded, 'update')].filter(Boolean);
+  const parts = [s.actionsCreated > 0 && plural(s.actionsCreated, 'intention item') + ' named', s.updatesAdded > 0 && plural(s.updatesAdded, 'update')].filter(Boolean);
   if (parts.length) return `${parts.join(' and ')} in this session.`;
-  return s.status === 'in_progress' ? 'Nothing written down yet.' : 'No intentions were named or updated in this session.';
+  return s.status === 'in_progress' ? 'Nothing written down yet.' : 'No intention items were named or updated in this session.';
 };
 
 /* ---------- Entry ---------- */
@@ -177,7 +177,7 @@ function SessionRow({ session: s, dreams }: { session: CoachingSession; dreams: 
         </div>
       )}
       {s.focus && <div className="dh-srow-focus"><span className="dh-eyebrow">Focus</span><span>{s.focus}</span></div>}
-      {line ? <p className="dh-srow-notes">{line}</p> : (s.intentionsAdded > 0 || s.intentionUpdatesAdded > 0) && <p className="dh-srow-notes">{journeyLine(s)}</p>}
+      {line ? <p className="dh-srow-notes">{line}</p> : (s.actionsCreated > 0 || s.updatesAdded > 0) && <p className="dh-srow-notes">{journeyLine(s)}</p>}
       <div className="dh-srow-foot">
         {s.actionsCreated ? `${plural(s.actionsCreated, 'action')} chosen` : 'No actions chosen'}
         {s.actionsCompleted > 0 && ` · ${s.actionsCompleted} completed since`}
@@ -270,7 +270,7 @@ function SessionDetail({ sid, sessions, dreams, programName }: { sid: number; se
               </div>
             )}
             <SessionJourney dreamerRef="me" intentions={intentions.data ?? []} sessionId={session.id} dreams={dreams}
-              empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : open ? 'Nothing written down yet.' : 'No intentions were named or updated in this session.'}</p>} />
+              empty={<p className="muted small" data-testid="session-journey-empty">{intentions.isLoading ? 'Loading…' : open ? 'Nothing written down yet.' : 'No intention items were named or updated in this session.'}</p>} />
             {session.notes.trim() && (
               <div className="dh-focus" data-testid="session-notes">
                 <span className="dh-eyebrow">Notes from before</span>

@@ -184,8 +184,8 @@ test('imports: preview saves nothing; people, session history, actions and tasks
   assert.equal(dreams[0].progress, 100);
   assert.ok(dreams[0].achievedAt);
   assert.equal(dreams.find((d: any) => d.title === 'Open a bakery').progress, 12.5);
-  // Actions and tasks.
-  assert.equal((await plat.post('/admin/data/imports/actions', { dryRun: false, rows: [{ email: 'ana@example.org', title: 'Visit three bakeries', dream_slot: '1' }, { email: 'ana@example.org', title: 'x', status: 'someday' }] })).body.ok, 1);
+  // Intention items and tasks.
+  assert.equal((await plat.post('/admin/data/imports/intention-items', { dryRun: false, rows: [{ email: 'ana@example.org', title: 'Visit three bakeries', dream_slot: '1' }, { email: 'ana@example.org', title: 'x', status: 'someday' }] })).body.ok, 1);
   assert.ok((await ana.get('/dreamers/me/actions?status=active')).body.some((a: any) => a.title === 'Visit three bakeries' && !a.isPrivate));
   const tasks = (await plat.post('/admin/data/imports/tasks', { dryRun: false, rows: [
     { project: 'Imported project', title: 'One', status: 'Done', assignee_email: 'maya@dreamcoach.demo', due_on: '2027-01-01', due_kind: 'Deadline', priority: 'high', labels: 'A; B' },

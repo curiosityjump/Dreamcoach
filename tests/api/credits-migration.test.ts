@@ -46,8 +46,8 @@ test('a database from before Dream Credits migrates: dreamers gain "dropped" wit
   assert.deepEqual(dump(kept), before, 'the backup holds every row as it was');
   kept.close();
 
-  // Actions also gain their (empty) timeline columns on the way (DECISIONS #175); nothing else changes.
-  const noTimeline = { timeline_kind: null, timeline_date: null, timeline_time: null };
+  // Actions (intention items) also gain their (empty) timeline columns (DECISIONS #175) and an order (#179); nothing else changes.
+  const noTimeline = { timeline_kind: null, timeline_date: null, timeline_time: null, sort_order: 0 };
   assert.deepEqual(dump(db), { ...before, actions: (before.actions as object[]).map((a) => ({ ...a, ...noTimeline })) }, 'every row, id and value is unchanged');
   recipients(db).forEach((r, i) => {
     for (const [k, v] of Object.entries(recipientsBefore[i]!)) assert.deepEqual(r[k], v, `survey_recipients.${k}`);

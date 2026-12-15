@@ -134,7 +134,7 @@ before(() => {
 });
 after(() => db.close());
 
-test('person_overview: who ran the one-on-ones in sessions, days since the last, writing ever, actions lately (r9q02, r9q03, r9q22)', () => {
+test('person_overview: who ran the one-on-ones in sessions, days since the last, writing ever, intention items lately (r9q02, r9q03, r9q22)', () => {
   const out = run(ctx, 'person_overview', { dreamer_id: f.d[0] });
   const r = m(out);
   // 20 Mar and 5 May with Ana, 10 Nov with Ben (the open 1 Jun session is not completed). 10 Nov to 4 Dec: 24 days.
@@ -157,9 +157,9 @@ test('person_overview: who ran the one-on-ones in sessions, days since the last,
   assert.deepEqual(act.latestCompleted, { title: { text: 'Recent done' }, on: '2026-11-23', daysAgo: 11 });
   assert.deepEqual({ ...act.followThrough, basis: undefined }, { percent: 80, completed: 4, ofActions: 5, basis: undefined });
   assert.match(act.followThrough.basis, /set more than 30 days ago that are now completed, as on the coach page/);
-  assert.match(act.words, /call them archived, never “neither completed nor open”/);
-  assert.equal(row('Actions'), '6 shared: 1 active, 4 completed, 1 archived (set aside)');
-  assert.equal(row('Actions lately'), '1 completed in the last 90 days; latest completed “Recent done” 23 Nov 2026; follow-through 80% (4 of the 5 set more than 30 days ago are completed)');
+  assert.match(act.words, /call them inactive, never “neither completed nor open”/);
+  assert.equal(row('Intention items'), '6 shared: 1 active, 4 completed, 1 inactive');
+  assert.equal(row('Intention items lately'), '1 completed in the last 90 days; latest completed “Recent done” 23 Nov 2026; follow-through 80% (4 of the 5 set more than 30 days ago are completed)');
   for (const s of PRIVATE_TEXT) assert.ok(!JSON.stringify(r).includes(s), s);
 
   // Xan: no one-on-one, no shared writing ever, no actions.
@@ -169,27 +169,27 @@ test('person_overview: who ran the one-on-ones in sessions, days since the last,
   assert.equal(x.sharedWritingEver.entries, 0);
   assert.match(x.sharedWritingEver.words, /never shared a written entry/);
   assert.equal(xan.display!.table.rows.find((y) => y[0] === 'Shared writing, ever')![1], 'None ever shared');
-  assert.equal(xan.display!.table.rows.find((y) => y[0] === 'Actions lately')![1], '0 completed in the last 90 days; none completed yet');
+  assert.equal(xan.display!.table.rows.find((y) => y[0] === 'Intention items lately')![1], '0 completed in the last 90 days; none completed yet');
 });
 
-test('coach_activity: follow-through with what it is a share of, and both action figures in the table (r9q22)', () => {
+test('coach_activity: follow-through with what it is a share of, and both intention item figures in the table (r9q22)', () => {
   const out = run(ctx, 'coach_activity', { from: '2026-09-06', to: '2026-12-04' });
   const r = m(out);
   const ana = r.coaches.find((c: any) => c.name === 'Ana Cruz');
   const page = coachSummary(db, ctx.viewer, f.coach1)!;
-  assert.ok(page.followThrough, 'Ana’s dreamers has shared actions older than 30 days');
+  assert.ok(page.followThrough, 'Ana’s dreamers has shared intention items older than 30 days');
   assert.deepEqual(Object.keys(ana.asOnTheirCoachPageToday.followThrough), ['percent', 'ofActions', 'basis']);
   assert.deepEqual([ana.asOnTheirCoachPageToday.followThrough.percent, ana.asOnTheirCoachPageToday.followThrough.ofActions], [page.followThrough!.rate, page.followThrough!.n]);
-  assert.match(ana.asOnTheirCoachPageToday.followThrough.basis, /^of the shared actions \(private ones are never read\) of the dreamers coached by them now that were set more than 30 days ago/);
+  assert.match(ana.asOnTheirCoachPageToday.followThrough.basis, /^of the shared intention items \(private ones are never read\) of the dreamers coached by them now that were set more than 30 days ago/);
   const cols = out.display!.table.columns;
-  assert.deepEqual(cols.slice(-4), ['Actions set in sessions', 'Of those, done so far', 'Follow-through (coach page)', 'One-on-ones, last 30 days']);
+  assert.deepEqual(cols.slice(-4), ['Intention items set in sessions', 'Of those, done so far', 'Follow-through (coach page)', 'One-on-ones, last 30 days']);
   const anaRow = out.display!.table.rows.find((x) => x[0] === 'Ana Cruz')!;
   assert.equal(anaRow[cols.indexOf('Follow-through (coach page)')], `${page.followThrough!.rate}% of ${page.followThrough!.n}`);
   assert.equal(anaRow[cols.indexOf('One-on-ones, last 30 days')], page.sessionsLast30d);
   // Ben ran Zed's 10 Nov one-on-one in this period; no action was set in it, so "done so far" is blank.
   const benRow = out.display!.table.rows.find((x) => x[0] === 'Ben Diaz')!;
-  assert.deepEqual([benRow[cols.indexOf('One-on-ones run')], benRow[cols.indexOf('Actions set in sessions')], benRow[cols.indexOf('Of those, done so far')]], [1, 0, null]);
-  assert.ok(out.display!.method.notes.some((n) => n.startsWith('“Actions set in sessions”: shared actions chosen in the one-on-ones they ran in this period') && n.includes('private actions are not read for either')));
+  assert.deepEqual([benRow[cols.indexOf('One-on-ones run')], benRow[cols.indexOf('Intention items set in sessions')], benRow[cols.indexOf('Of those, done so far')]], [1, 0, null]);
+  assert.ok(out.display!.method.notes.some((n) => n.startsWith('“Intention items set in sessions”: shared intention items chosen in the one-on-ones they ran in this period') && n.includes('private intention items are not read for either')));
 });
 
 test('kpi_values: ranges after each value, highest and lowest with dates (r9q06)', () => {
@@ -377,7 +377,7 @@ test('person_dream_history: one dream step by step, with which steps were record
   assert.match(m(run(ctx, 'person_shared_notes', { dreamer_id: f.d[0] })).coachingSessionsMean, /compares with the previous one-on-one, not with the dream’s value just before/);
 });
 
-test('journal entries say when the progress update they are about was made, and name an action completed before (r9q20)', () => {
+test('journal entries say when the progress update they are about was made, and name an intention item completed before (r9q20)', () => {
   const r = m(run(ctx, 'shared_writing', { cohort: { dreamer_id: f.d[0] }, from: '2026-09-01' }));
   assert.equal(r.entries.length, 1);
   const e = r.entries[0];

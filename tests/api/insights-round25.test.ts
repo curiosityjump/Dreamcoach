@@ -207,7 +207,7 @@ test('r25q16: a figure no result gives is sent back once, and the answer that co
 test('r25q19/r25q20: person_shared_notes titles a table with coaches’ notes neutrally; shared_writing says what it covers', () => {
   // Zed has one-on-ones with Ana's notes: the table is not titled "Shared by Zed".
   const notes = run(ctx, 'person_shared_notes', { dreamer_id: f.d[0] });
-  assert.equal(notes.display!.title, 'Zed Alphason: shared writing, with coaches’ one-on-one notes');
+  assert.equal(notes.display!.title, 'Zed Alphason: shared writing, with coaches’ one-on-one notes and intention items');
   noPrivate(notes);
   // A period read with no word search still says what it covers and what it leaves out.
   const read = run(ctx, 'shared_writing', { cohort: {}, from: '2026-01-01' });

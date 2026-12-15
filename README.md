@@ -2,7 +2,7 @@
 
 A connected coaching tool for **Dreamers**, **Dream Coaches**, the **Director**
 of a Dream Team, and the **Admin** who looks after the platform. Dreamers keep a Dream Journal (as many dreams as they like, each with a
-timeline, progress and its own notes), action items, CARE / Wheel of Life
+timeline, progress and its own notes), intention items (with short updates that make up the journey), CARE / Wheel of Life
 ratings, and reflections — with granular, server-enforced privacy. Coaches run live
 one-on-one sessions in a spreadsheet-like workspace. The Director sees honest
 team-level metrics derived only from shared information.
@@ -80,7 +80,9 @@ record with the 0–10 wrap-up ratings.
 
 Upgrading a database from before the Dream Journal happens by itself at startup. The server first
 writes a full copy next to the database (`<database>.before-dream-journal-<time>.bak`; the volume
-needs room for it) and existing dreams, progress, notes and actions are kept as they were. See
+needs room for it) and existing dreams, progress, notes and intention items are kept as they were. Later
+one-way steps do the same with their own copy (for example `.before-intention-items-<time>.bak`, when the
+separate intentions of an earlier release are folded into intention items). See
 [docs/VERIFICATION.md](docs/VERIFICATION.md) for the rollback steps.
 
 Coaches and Directors each keep **KPIs** for their own role and log them over time. A Director
@@ -138,7 +140,7 @@ helps, and "How this was worked out": the data, filters, people count, dates and
   look up and writes the sentence. It cannot read the database or change anything.
 - The AI service is sent what the Director can see on their own screens, including names and
   what dreamers chose to share (shared notes and reflections, shared dreams and the profile's
-  "about", action titles, coaches' session notes, intentions and their updates (shared dreams
+  "about", coaches' session notes, intention items and their updates (shared dreams
   and areas only), written survey and poll answers, comments on session ratings), so questions
   about what people wrote work too. Answers to group session polls
   go with names, as the session page shows them to a Director, even when the poll is anonymous.

@@ -155,14 +155,14 @@ test('person_measure_history: the CARE occasion without an average is said, with
   assert.equal(m(run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'energy' })).occasionsWithoutACareAverage, undefined);
 });
 
-test('person_overview: actions in the last 30 days and the oldest open action (r10q03)', () => {
+test('person_overview: intention items in the last 30 days and the oldest open intention item (r10q03)', () => {
   const out = run(ctx, 'person_overview', { dreamer_id: f.d[0] });
   const act = m(out).actions;
   // From 4 Nov 12:00: only "R10 done Nov" (20 Nov). From 5 Sep 12:00: 15 Oct and 20 Nov. Oldest open: set 5 Oct, 60 days.
   assert.deepEqual([act.completedLast30Days, act.completedLast90Days], [1, 2]);
   assert.deepEqual(act.oldestOpenAction, { title: { text: 'R10 open old' }, setOn: '2026-10-05', daysAgo: 60 });
   assert.match(act.words, /give completedLast30Days beside completedLast90Days/);
-  assert.equal(out.display!.table.rows.find((x) => x[0] === 'Actions, last 30 days')![1], '1 completed; oldest open action “R10 open old”, set 5 Oct 2026 (60 days ago)');
+  assert.equal(out.display!.table.rows.find((x) => x[0] === 'Intention items, last 30 days')![1], '1 completed; oldest open intention item “R10 open old”, set 5 Oct 2026 (60 days ago)');
 });
 
 test('kpi_overview: a value logged at the start of its period is not called that period’s final figure (r10q04, r10q23)', () => {

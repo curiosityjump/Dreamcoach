@@ -40,7 +40,7 @@ const clean = (t: string) => {
   return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s;
 };
 
-/** clean, then cut to 300 characters (an intention or one of its updates). */
+/** clean, then cut to 300 characters (an intention item or one of its updates). */
 const shortText = (t: string) => { const c = clean(t); return c.length > 300 ? `${c.slice(0, 299)}…` : c; };
 
 /** Keeps items until a cap is reached; says how many were left out. */
@@ -57,10 +57,10 @@ function capped<T extends { text: string }>(items: T[], budget = MAX_TOTAL, maxI
 /**
  * One person's look-up shares ONE budget of MAX_TOTAL characters across every kind of text, so a person with a
  * lot written cannot make a look-up larger than any other. The profile, dreams, sessions and actions each get a
- * share (intentions and their updates since #177, taking part of what session notes had); written entries get whatever
+ * share (intention items with their updates since #177 and #179, taking part of what session notes had); written entries get whatever
  * is left (at least 12,000).
  */
-const PERSON_SHARE = { dreams: 4_000, sessions: 3_500, intentions: 2_500, actions: 1_300 } as const;
+const PERSON_SHARE = { dreams: 4_000, sessions: 3_500, actions: 3_800 } as const;
 /** Plurals that are not "add an s". */
 const PLURALS: Record<string, string> = { entry: 'entries', 'comment or answer': 'comments or answers' };
 const capNote = (leftOut: number, what: string) => (leftOut > 0 ? [`${plural(leftOut, what, PLURALS[what])} more ${leftOut === 1 ? 'is' : 'are'} not included, to keep this to a readable size. Narrow the dates or the group to see them.`] : []);
@@ -146,7 +146,7 @@ function journalOf(ctx: Ctx, p: Person, from: string | null, to: string | null, 
       who: p.name, dreamerId: p.dreamerId, on, at: q.activityAt(j), ...describeEntry(j, dreams), dream: j.dreamId != null ? dreams.get(j.dreamId) ?? null : null, by: j.author.id === p.userId ? 'the dreamer' : `${j.author.name} (${j.author.role})`, text: clean(j.body),
       ...(pr && prOn ? { progressUpdate: { on: prOn, value: pr.value, recordedBy: pr.recordedBy.id === p.userId ? 'the dreamer' : `${pr.recordedBy.name} (${pr.recordedBy.role}${pr.source === 'session' ? ', in a one-on-one' : ''})`, words: prOn !== on ? `a note written on ${on} about a progress update made on ${prOn}${pr.source === 'session' ? ` in a one-on-one, recorded by ${pr.recordedBy.name}` : ''}: say what they wrote and when they wrote it, and that it is about the progress recorded on ${prOn}${pr.source === 'session' ? ' in that one-on-one' : ''} (“wrote on ${on} about the progress recorded in their ${prOn} one-on-one”), not that something happened on ${on}` : 'a note written the same day as the progress update' } } : {}),
       ...(j.sessionId != null && !pr && sessionDay.get(j.sessionId) && sessionDay.get(j.sessionId) !== on ? { onAOneOnOne: { sessionOn: sessionDay.get(j.sessionId)!, addedOn: on, words: `a note on the one-on-one of ${sessionDay.get(j.sessionId)}, added on ${on}: when you date it, say both (“a note on the ${sessionDay.get(j.sessionId)} one-on-one, added ${on}”)` } } : {}),
-      ...(act ? { actionCompletedEarlier: { title: clean(act.title), completedOn: act.completedAt!.slice(0, 10), words: `the text names the action “${clean(act.title)}”, completed on ${act.completedAt!.slice(0, 10)}, before this entry was written: say they wrote that it was done, not that they did it on ${on}` } } : {}),
+      ...(act ? { actionCompletedEarlier: { title: clean(act.title), completedOn: act.completedAt!.slice(0, 10), words: `the text names the intention item “${clean(act.title)}”, completed on ${act.completedAt!.slice(0, 10)}, before this entry was written: say they wrote that it was done, not that they did it on ${on}` } } : {}),
     };
   });
 }
@@ -276,7 +276,7 @@ export function sharedWriting(ctx: Ctx, args: SharedWritingArgs): ToolOutput {
       notCoveredWords: 'A “nobody wrote about X” statement covers only the written entries read here: say so in the same sentence (“in their shared journal-type writing, nobody…”), and name what was not looked at once: every item in notCovered that no other look-up in this answer read (group application notes and coaches’ one-on-one notes included), even when you read some of the others (survey answers, polls, rating comments) with other look-ups. For what applicants or one person wrote when applying to a group, use groups_overview or person_overview, which give the note as their own words. For a wellbeing theme (tired, sleep, stress), group session polls are read with the group session look-ups; an anonymous poll answer is one unnamed answer.',
       ...(silent.length ? { sharedNothingInLeavingOrAbsenceAnswers: 'In an answer about leaving, dropping out, staying to the end, absence or sickness, do not name only the people who shared nothing in writing (that singles them out): give it as a count (“2 of the 10 shared nothing in writing”) or not at all.' } : {}),
       ...(silent.length ? { peopleWhoSharedNothingInThisPeriod: nameSilent ? silent.map((x) => ({ name: x.name, dreamerId: x.dreamerId })) : silent.length } : {}),
-      themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an action the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
+      themesAndQuotes: 'Put each quote under a theme it fits, so the people counted for a theme are the people quoted under it. Describe an entry by its kind (a check-in reflection is not a session note; do not say it was written after a session unless its kind says so). An entry’s date ("on") is the day it was written, not when the thing it describes happened: say what the person wrote on that day ("on 8 Nov she wrote that X was done"), never turn the text into something they did that day. progressUpdate gives the day of the progress update a note is about and who recorded it: when its day differs from the day the note was written, say both days. actionCompletedEarlier gives an intention item the text names that was completed before: give its completion date for every entry that has one, not only some. Every quoted entry about a dream (about) names that dream in your sentence, not only in the table. This is shared writing, not a record of check-ins: never present the people who wrote as the people who checked in (only an entry whose kind is a check-in reflection comes from a check-in; count_activity names who checked in).',
       ...(after ? { afterThisPeriod: { ...after, words: 'This look-up stopped before today. Claims about after its last day (“since then”, “most recent”, “has not shared since”) rest only on these figures.' } } : {}),
       entriesIncluded: kept.length, ...(leftOut ? { entriesLeftOut: leftOut, leftOutWereWritten: leftOutRange, readTheRestWith: `the same look-up with to: ${leftOutRange!.to}${from ? ` and from: ${from}` : ''}` } : {}), from, to,
       periodRead: { from: from ?? 'the first entry', to: to ?? today, words: `The dates read: ${from ? fmtDay(from) : 'from the first entry'} to ${fmtDay(to ?? today)}. When the question gives a relative period (“since September”, “this year”), state both ends as dates (“${from ? fmtDay(from) : '…'} to ${fmtDay(to ?? today)}”). Quote entries word for word and whole, with their own punctuation (curly apostrophes and dashes as written); if you shorten one, mark the cut with “…”. A headline count of people for a theme counts only entries on that theme; give entries near it (tiredness beside sleep) under their own label, outside that count, and give every near-theme entry you find (or none), never a selection.` },
@@ -345,34 +345,31 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
     const chosen = sessionActions.filter((a) => a.sessionId === id).map((a) => { const dream = a.dreamId != null ? dreamTitles.get(a.dreamId) ?? null : null; return { title: clean(a.title), ...(dream ? { linkedToDream: dream } : {}) }; });
     return { ...s, ...(chosen.length ? { actionsChosenInIt: chosen } : {}), text: `${s.focus}${s.notes}` };
   });
-  // Intentions and their updates (#177): the journey toward each shared dream or area, named in one-on-ones, as the
-  // session and the dreamer's page show it to staff (staffScope: nothing on an Only-me dream). In a period, an intention
-  // counts when it was named or updated then, with the updates written then.
+  // Intention items and their updates (#177, #179): the journey toward each shared dream or area (or neither), named in
+  // one-on-ones or added by the dreamer, as the session and the dreamer's page show it to staff (staffScope: nothing on
+  // an Only-me dream). In a period, an item counts when it was added, completed or updated then, with the updates
+  // written then. Updates are short by nature; each is cut to 300 characters and the latest 6 are given.
   const numbers = new Map(q.listSessions(ctx.db, scope).map((x) => [x.id, x.number]));
   const byWhom = (u: { id: number; name: string }) => (u.id === p.userId ? 'the dreamer' : u.name);
-  const intentionsAll = q.listIntentions(ctx.db, scope).flatMap((it) => {
-    const about = it.dreamId != null ? dreamTitles.get(it.dreamId) ?? null : it.category ? CATEGORY_META[it.category].label : null;
-    if (!about) return [];
-    // Updates are short by nature; each is cut to 300 characters and the latest 6 are given, so one intention fits its share.
-    const updates = it.updates.filter((u) => inRange(u.occurredAt)).slice(-6).map((u) => ({
+  const MARK = { active: '+ active', archived: '− inactive', completed: 'done' } as const;
+  const actionsAll = q.listActions(ctx.db, scope, 'all').flatMap((a) => {
+    const updates = a.updates.filter((u) => inRange(u.occurredAt)).slice(-6).map((u) => ({
       on: u.occurredAt.slice(0, 10), by: byWhom(u.createdBy), ...(u.sessionId != null && numbers.has(u.sessionId) ? { inOneOnOne: numbers.get(u.sessionId)! } : {}), text: shortText(u.body),
     }));
-    if (!inRange(it.createdAt) && !updates.length) return [];
-    const title = shortText(it.title);
+    if (!inRange(a.createdAt) && !(a.completedAt != null && inRange(a.completedAt)) && !updates.length) return [];
+    const title = shortText(a.title); const dream = a.dreamId != null ? dreamTitles.get(a.dreamId) ?? null : null;
+    const about = dream ?? (a.category ? CATEGORY_META[a.category].label : null);
+    // Round 29 (r29q22): when and by whom each item was added, so one the dreamer added themselves is told apart
+    // from the ones named with their coach in a one-on-one.
+    const byThem = a.createdBy.id === p.userId;
     return [{
-      about, ...(it.dreamId != null ? { kind: 'dream' as const } : { kind: 'area' as const }), title, active: it.isActive, namedOn: it.createdAt.slice(0, 10), namedBy: byWhom(it.createdBy),
-      ...(it.sessionId != null && numbers.has(it.sessionId) ? { namedInOneOnOne: numbers.get(it.sessionId)! } : {}), updates,
+      title, status: a.status, mark: MARK[a.status], ...(about ? { about } : {}), addedOn: a.createdAt.slice(0, 10), addedBy: byThem ? 'the dreamer' : a.createdBy.name, ...(byThem ? { addedByThemselves: true } : {}),
+      ...(lastOneOnOne && a.sessionId === lastOneOnOne.id ? { setInTheLastOneOnOne: true } : a.sessionId != null ? { setInAOneOnOne: true } : {}),
+      ...(a.sessionId != null && numbers.has(a.sessionId) ? { namedInOneOnOne: numbers.get(a.sessionId)! } : {}),
+      completedOn: a.completedAt?.slice(0, 10) ?? null, ...(dream ? { linkedToDream: dream } : {}), updates,
       text: `${title}${updates.map((u) => u.text).join('')}`,
     }];
-  }).sort((a, b) => (a.namedOn < b.namedOn ? 1 : a.namedOn > b.namedOn ? -1 : 0)).slice(0, 20);
-  const actionsAll = q.listActions(ctx.db, scope, 'all').filter((a) => inRange(a.createdAt) || (a.completedAt != null && inRange(a.completedAt))).slice(0, 30)
-    .map((a) => {
-      const title = clean(a.title); const dream = a.dreamId != null ? dreamTitles.get(a.dreamId) ?? null : null;
-      // Round 29 (r29q22): when and by whom each action was added, so an action the dreamer added themselves is told apart
-      // from the ones their coach set in a one-on-one.
-      const byThem = a.createdBy.id === p.userId;
-      return { title, status: a.status, addedOn: a.createdAt.slice(0, 10), addedBy: byThem ? 'the dreamer' : a.createdBy.name, ...(byThem ? { addedByThemselves: true } : {}), ...(lastOneOnOne && a.sessionId === lastOneOnOne.id ? { setInTheLastOneOnOne: true } : a.sessionId != null ? { setInAOneOnOne: true } : {}), completedOn: a.completedAt?.slice(0, 10) ?? null, ...(dream ? { linkedToDream: dream } : {}), text: title };
-    });
+  }).slice(0, 30);
   const writingAll = journalOf(ctx, p, from, to, 'anyone');
   const writing = since ? writingAll.filter((w) => Date.parse(w.at) > endMs) : writingAll;
   const duringIt = lastOneOnOne ? writingAll.filter((w) => Date.parse(w.at) >= startMs && Date.parse(w.at) <= endMs) : [];
@@ -409,16 +406,14 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   const d = capped(dreamsAll, PERSON_SHARE.dreams);
   const se = capped(sessionsAll, PERSON_SHARE.sessions);
   const ac = capped(actionsAll, PERSON_SHARE.actions);
-  const ins = capped(intentionsAll, PERSON_SHARE.intentions);
-  const { kept, leftOut } = capped(writing, MAX_TOTAL - (about?.length ?? 0) - d.used - se.used - ac.used - ins.used);
+  const { kept, leftOut } = capped(writing, MAX_TOTAL - (about?.length ?? 0) - d.used - se.used - ac.used);
   const strip = <T extends { text: string }>(x: T): Omit<T, 'text'> => { const { text: _t, ...rest } = x; return rest; };
   const dreams = d.kept.map(strip);
   const sessions = se.kept.map(strip);
   const actions = ac.kept.map(strip);
-  const intentions = ins.kept.map(strip);
   const caveats = [
-    ...capNote(leftOut, 'entry'), ...capNote(d.leftOut, 'dream'), ...capNote(se.leftOut, 'session'), ...capNote(ac.leftOut, 'action'), ...capNote(ins.leftOut, 'intention'),
-    ...(!writing.length && !sessionsAll.length && !groupComments.length && !intentionsAll.length ? [`${p.name} has nothing shared in writing${from || to ? ' in this period' : ''}.`] : []),
+    ...capNote(leftOut, 'entry'), ...capNote(d.leftOut, 'dream'), ...capNote(se.leftOut, 'session'), ...capNote(ac.leftOut, 'intention item'),
+    ...(!writing.length && !sessionsAll.length && !groupComments.length && !actionsAll.length ? [`${p.name} has nothing shared in writing${from || to ? ' in this period' : ''}.`] : []),
     ...(outside.length ? [`${p.name} has ${plural(outside.length, 'shared entry', 'shared entries')} of their own outside this period, the latest on ${fmtDay(outsideLatest!)}; they are not listed here.`] : []),
     ...(ranged && groupSessions.allTime && groupSessions.allTime.sessionsAttended ? [`Group sessions: ${groupSessions.inThisPeriod.sessionsAttended ? `attended ${groupSessions.inThisPeriod.sessionsAttended} in this period, with ${plural(groupSessions.inThisPeriod.commentsLeft, 'comment')} left with their ratings` : `none attended in this period (the last on ${fmtDay(groupSessions.allTime.lastAttendedOn!)})`}; over all time, ${plural(groupSessions.allTime.sessionsAttended, 'session')} attended, ${plural(groupSessions.allTime.ratingsGiven, 'rating')} given and ${plural(groupSessions.allTime.commentsLeft, 'comment')} left.`] : []),
   ];
@@ -427,10 +422,12 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
     ...dreams.map((d) => ['Dream', d.status, `${d.title} (${[d.progress != null ? `${d.progress}%` : null, timelineCell(d.timeline)].filter(Boolean).join(', ')})${d.description ? ` — ${d.description}` : ''}`]),
     ...kept.map((w) => [`${w.about ? `${w.kind} · ${w.about}` : w.kind}${lastOneOnOne && w.on === lastDay ? (Date.parse(w.at) < startMs ? ' (before that day’s one-on-one)' : Date.parse(w.at) <= endMs ? ' (during that day’s one-on-one)' : ' (after that day’s one-on-one)') : ''}`, fmtDay(w.on), `${w.by === 'the dreamer' ? w.text : `${w.text} (by ${w.by})`}${w.dream ? '' : ' (not attached to a dream)'}`]),
     ...sessions.map((s) => [`One-on-one ${s.number} · notes by ${s.coach}`, fmtDay(s.on), [s.focus && `Focus: ${s.focus}`, s.notes && `Notes: ${s.notes}`].filter(Boolean).join(' · ')]),
-    ...intentions.map((it) => [`Intention (${it.active ? '+ active' : '− inactive'}) · ${it.about}`, fmtDay(it.namedOn),
-      [`${it.title}${it.namedInOneOnOne ? ` (one-on-one ${it.namedInOneOnOne})` : ''}`, ...it.updates.map((u) => `→ ${u.text} (${fmtDay(u.on)}, ${u.by})`)].join(' ')]),
     ...groupComments.map((c) => [`Group session rating comment · ${c.group}, ${c.session}`, fmtDay(c.on), `${c.text}${c.rating != null ? ` (rated ${c.rating})` : ''}`]),
-    ...actions.filter((a) => a.addedByThemselves && (!since || Date.parse(`${a.addedOn}T23:59:59Z`) > endMs)).map((a) => ['Action they added', fmtDay(a.addedOn), `${a.title}${a.status === 'completed' && a.completedOn ? ` (done ${fmtDay(a.completedOn)})` : ''}`]),
+    // One row per intention item: what the dreamer added themselves (after the last one-on-one, when asked "since"), and
+    // every item on the journey (named in a one-on-one, or with updates), with its updates as "→" segments.
+    ...actions.filter((a) => (a.addedByThemselves && (!since || Date.parse(`${a.addedOn}T23:59:59Z`) > endMs)) || (!a.addedByThemselves && ('setInAOneOnOne' in a || 'setInTheLastOneOnOne' in a)) || a.updates.length > 0)
+      .map((a) => [a.addedByThemselves && !a.updates.length ? 'Intention item they added' : `Intention item (${a.mark})${a.about ? ` · ${a.about}` : ''}`, fmtDay(a.addedOn),
+        [`${a.title}${a.status === 'completed' && a.completedOn ? ` (done ${fmtDay(a.completedOn)})` : ''}${a.namedInOneOnOne ? ` (one-on-one ${a.namedInOneOnOne})` : ''}`, ...a.updates.map((u) => `→ ${u.text} (${fmtDay(u.on)}, ${u.by})`)].join(' ')]),
   ];
   return {
     forModel: {
@@ -439,7 +436,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       from, to, dreams,
       dreamTimelinesMean: 'Each dream’s timeline is the target month (or rough timeframe) the dreamer chose, as the dream page shows it. A target month that has passed is “target month passed”, never overdue or late. Say “no target month set” only when timeline.targetMonth is null.',
       writing: kept.map((w) => ({ on: w.on, kind: w.kind, about: w.about, ...(w.dream ? { attachedToDream: w.dream } : { notAttachedToADream: true }), by: w.by, ...relative(w), ...whenItHappened(w), text: w.text })), writingFound: writing.length,
-      everyEntryCounts: `For “what has ${p.name} said” or “has ${p.name} said anything”, give every entry here in the period (${plural(kept.length, 'entry', 'entries')}${writing.length > kept.length ? ` listed of ${writing.length} found` : ''}), of every kind (notes on dream progress and action notes as well as check-in reflections and journal entries), or say how many you left out and of what kind; never present part of them as everything they said. For “what has ${p.name} shared or done since”, also give each action they added themselves in the period (actions with addedByThemselves, with addedOn), apart from actions their coach set in a one-on-one (setInTheLastOneOnOne, setInAOneOnOne); say “written entries” when you count only the writing.`,
+      everyEntryCounts: `For “what has ${p.name} said” or “has ${p.name} said anything”, give every entry here in the period (${plural(kept.length, 'entry', 'entries')}${writing.length > kept.length ? ` listed of ${writing.length} found` : ''}), of every kind (notes on dream progress and intention item notes as well as check-in reflections and journal entries), or say how many you left out and of what kind; never present part of them as everything they said. For “what has ${p.name} shared or done since”, also give each intention item they added themselves in the period (intention items with addedByThemselves, with addedOn), apart from actions their coach set in a one-on-one (setInTheLastOneOnOne, setInAOneOnOne); say “written entries” when you count only the writing.`,
       ...(lastOneOnOne ? {
         lastOneOnOne: {
           on: lastDay, coach: lastOneOnOne.coach.name, ...(since ? { onlyAfterIt: true } : {}),
@@ -461,20 +458,19 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
       ...(outside.length ? { sharedWritingOutsideThisPeriod: { entries: outside.length, latestOn: outsideLatest, words: `Their own shared entries outside the dates read here. When the question is about what they have said in their own words and this period has few or none, call person_shared_notes again with no dates (or dates that reach ${outsideLatest}) and quote those entries with their dates; never say they have shared nothing.` } } : {}),
       groupSessions: { ...groupSessions, words: 'Group sessions they were let in to that have ended: attended, ratings given and comments left, in this period and over all time. Say these as separate facts (“no group sessions since 14 Oct; no comment at any of the 5 they attended”); never say they left no comments “from <date>” when they attended no session then.' },
       groupSessionRatingComments: groupComments, groupSessionRatingCommentsMean: 'What they wrote with their wrap-up rating at a group session (the group, the session and its day): their own words, shared with the group’s facilitator and Directors. Include these when asked what they have been saying or sharing; a list without them is not everything they shared.',
-      intentions, intentionsMean: 'The journey toward each shared dream or area (about), named in one-on-ones by the dreamer and their coach together: active intentions are the ones they will check in on next time; inactive ones are kept as part of the record, including ideas they talked about and did not act on. Never call an inactive intention a failure or overdue. Each update says who wrote it (by: the dreamer or the coach named) and when; namedInOneOnOne and inOneOnOne give the one-on-one’s number. Attribute every update to whoever wrote it.',
-      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. actionsChosenInIt lists the shared actions chosen in that one-on-one, with the dream each is linked to: before you say a note “does not mention” a dream or a measure, check its text and these actions; when an action on that dream was set in that one-on-one, say so neutrally (“an action on that dream was set in the same session”), never as a cause. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, actionsMean: 'Shared actions only. linkedToDream is the shared dream an action is linked to in the data: say plainly that it is linked to that dream, never guess a link from its title; an action without it is not linked to any dream you can see.', caveats,
+      coachingSessions: sessions, coachingSessionsMean: 'Focus and notes of one-on-ones are written by the coach named, not the dreamer: attribute them to the coach. actionsChosenInIt lists the shared intention items chosen in that one-on-one, with the dream each is linked to: before you say a note “does not mention” a dream or a measure, check its text and these intention items; when an intention item on that dream was set in that one-on-one, say so neutrally (“an intention item on that dream was set in the same session”), never as a cause. A figure in a coach’s note (“up N points to V%”) compares with the previous one-on-one, not with the dream’s value just before: never use it to say when or where a dream moved (person_dream_history gives each step and who recorded it).', actions, actionsMean: 'Shared intention items only (the data calls them actions; always call them intention items): the journey toward each shared dream or area (about), named in one-on-ones by the dreamer and their coach together, or added by the dreamer. mark: “+ active” ones are the ones they will check in on next time; “− inactive” ones are kept as part of the record, including ideas they talked about and did not act on; “done” ones were completed. Never call an inactive intention item a failure or overdue. Each update says who wrote it (by: the dreamer or the coach named) and when; namedInOneOnOne and inOneOnOne give the one-on-one’s number; attribute every update to whoever wrote it. linkedToDream is the shared dream an intention item is linked to in the data: say plainly that it is linked to that dream, never guess a link from its title; an intention item without it is not linked to any dream you can see.', caveats,
     },
     display: {
       // Coaches' one-on-one notes sit in this table too: the title does not name the dreamer as the author of every row.
-      title: sessions.length || intentions.length ? `${p.name}: shared writing, with ${sessions.length && intentions.length ? 'coaches’ one-on-one notes and intentions' : sessions.length ? 'coaches’ one-on-one notes' : 'one-on-one intentions'}` : `Shared by ${p.name}`,
+      title: sessions.length || actions.length ? `${p.name}: shared writing, with ${sessions.length && actions.length ? 'coaches’ one-on-one notes and intention items' : sessions.length ? 'coaches’ one-on-one notes' : 'intention items'}` : `Shared by ${p.name}`,
       table: { columns: ['What', 'Date', 'Text'], rows },
       chart: null,
       method: {
-        data: `What ${p.name}’s page shows staff: their profile, shared dreams, written entries, notes from coaching sessions, intentions and their updates, and action titles, with the comments they left with their ratings at group sessions (as each session page shows them). ${PRIVATE_LINE}`,
+        data: `What ${p.name}’s page shows staff: their profile, shared dreams, written entries, notes from coaching sessions, and intention items with their updates, with the comments they left with their ratings at group sessions (as each session page shows them). ${PRIVATE_LINE}`,
         filters: [realmLine(ctx), `Dreamer: ${p.name}`],
         people: 'One person.',
         dates: since && lastOneOnOne ? `Since the last one-on-one (${fmtDay(lastDay!)}, with ${lastOneOnOne.coach.name}): only what was written or held after it, ${to ? `to ${fmtDay(to)}` : 'to today'} (dreams and the profile are as they are today).` : from || to ? `${from ? `From ${fmtDay(from)}` : 'From the beginning'} ${to ? `to ${fmtDay(to)}` : 'to today'} (dreams and the profile are as they are today).` : 'All dates, newest first.',
-        notes: [`At most ${MAX_ITEMS} written entries, 20 dreams, 20 sessions, 20 intentions (the latest 6 updates each, 300 characters each) and 30 actions, ${MAX_TEXT} characters each and ${MAX_TOTAL.toLocaleString('en-GB')} characters of text in all.`],
+        notes: [`At most ${MAX_ITEMS} written entries, 20 dreams, 20 sessions and 30 intention items (the latest 6 updates each, 300 characters each), ${MAX_TEXT} characters each and ${MAX_TOTAL.toLocaleString('en-GB')} characters of text in all.`],
       },
       caveats,
     },

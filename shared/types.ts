@@ -235,6 +235,13 @@ export interface JournalEntry {
   parentPrivate?: boolean;
 }
 
+/**
+ * An intention item (owner decision #179): what the dreamer and their coach mean to do or keep in mind toward a dream
+ * or an area, named in a session or by the dreamer in between, with short updates that make up the journey. The type
+ * keeps its old name `ActionItem` (and the table `actions`); on screen it is always an "intention item".
+ * status: 'active' shows as "+" (we check in on it next time), 'archived' as "−" (inactive, kept for the record),
+ * 'completed' as a check (done).
+ */
 export interface ActionItem {
   id: number;
   dreamerId: number;
@@ -242,17 +249,36 @@ export interface ActionItem {
   details: string;
   status: ActionStatus;
   dreamId: number | null;
-  category: CareCategory | null;
+  /** A CARE area, or Commitment / Satisfaction (the session grid's rows). */
+  category: RatingCategory | null;
   isPrivate: boolean;
   createdAt: string;
   createdBy: { id: number; name: string; role: Role };
-  /** The coaching session this action was chosen in, if any. */
+  /** The coaching session this intention item was named in, if any, and that session's number. */
   sessionId: number | null;
+  sessionNumber: number | null;
   completedAt: string | null;
   archivedAt: string | null;
   updatedAt: string;
   /** When the dreamer means to do it (Today, This weekend or a picked date and time), or null. Optional, never a deadline. */
   timeline: ActionTimeline | null;
+  /** The order it was named in (a dreamer's items share one sequence). */
+  sortOrder: number;
+  /** Oldest first, as the journey happened; the last one is the most recent. */
+  updates: ActionUpdate[];
+}
+
+/** One update under an intention item (a "→" segment). Visible exactly when its item is. */
+export interface ActionUpdate {
+  id: number;
+  actionId: number;
+  body: string;
+  createdBy: { id: number; name: string; role: Role };
+  sessionId: number | null;
+  sessionNumber: number | null;
+  occurredAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CoachingSession {
@@ -271,7 +297,7 @@ export interface CoachingSession {
   notes: string;
   /** Focus for the coming period, chosen together (free text). */
   focus: string;
-  /** The coach ticked "Review previous actions" in the session flow (the one step not inferred from data). */
+  /** Kept from before #179, when a coach ticked a review step in the session flow; no screen sets it now. */
   actionsReviewed: boolean;
   ratings: Partial<Record<RatingCategory, number>>;
   progress: Record<number, number>; // dreamId -> value
@@ -282,52 +308,12 @@ export interface CoachingSession {
    */
   privateRatings?: RatingCategory[];
   privateProgress?: number[];
-  /** Visible actions chosen in this session. */
+  /** Visible intention items named in this session. */
   actionsCreated: number;
-  /** How many of the actions chosen in this session are now completed (at any time since). */
+  /** How many of the intention items named in this session are now done (at any time since). */
   actionsCompleted: number;
-  /** Visible intentions added in this session, and visible updates written under any intention in it. */
-  intentionsAdded: number;
-  intentionUpdatesAdded: number;
-}
-
-/**
- * The journey toward a dream or a rating category (owner decision #177): intentions the dreamer and their coach name
- * together, active (+, checked in on next time) or inactive (−, kept as part of the record), each with short updates.
- * Shared like the session record: the dreamer, their coach and Directors see them. An intention under an Only-me dream
- * is Only me with it (`isPrivate`), so it never reaches staff, exactly like an action linked to that dream.
- */
-export interface Intention {
-  id: number;
-  dreamerId: number;
-  /** Exactly one of dreamId and category is set. */
-  dreamId: number | null;
-  category: RatingCategory | null;
-  title: string;
-  /** True: "+", we check in on it next time. False: "−", kept for the record. */
-  isActive: boolean;
-  /** Owner-only meaning; always false for staff (private rows never reach them). */
-  isPrivate: boolean;
-  createdBy: { id: number; name: string; role: Role };
-  /** The coaching session it was named in, and that session's number, if any. */
-  sessionId: number | null;
-  sessionNumber: number | null;
-  createdAt: string;
-  updatedAt: string;
-  /** Oldest first, as the journey happened. */
-  updates: IntentionUpdate[];
-}
-
-export interface IntentionUpdate {
-  id: number;
-  intentionId: number;
-  body: string;
-  createdBy: { id: number; name: string; role: Role };
-  sessionId: number | null;
-  sessionNumber: number | null;
-  occurredAt: string;
-  createdAt: string;
-  updatedAt: string;
+  /** Visible updates written in this session, under any intention item. */
+  updatesAdded: number;
 }
 
 /** Columns of the live coaching grid: one per coaching session, oldest first. */

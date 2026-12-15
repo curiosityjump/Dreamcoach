@@ -120,6 +120,12 @@ export const useCreateAction = (id: DreamerRef) =>
 export const useUpdateAction = (id: DreamerRef) =>
   useDreamerMutation<{ actionId: number; title?: string; details?: string; dreamId?: number | null; category?: ActionItem['category'] | null; isPrivate?: boolean; status?: ActionItem['status']; timeline?: ActionTimeline | null }, ActionItem | null>(id, ({ actionId, ...body }) => patch(`/dreamers/${id}/actions/${actionId}`, body));
 export const useDeleteAction = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (actionId) => del(`/dreamers/${id}/actions/${actionId}`));
+/** Updates under an intention item (DECISIONS #179): each write answers with the item as a read would show it now. */
+export const useAddActionUpdate = (id: DreamerRef) =>
+  useDreamerMutation<{ actionId: number; body: string; sessionId?: number | null }, ActionItem | null>(id, ({ actionId, ...body }) => post(`/dreamers/${id}/actions/${actionId}/updates`, body));
+export const useEditActionUpdate = (id: DreamerRef) =>
+  useDreamerMutation<{ updateId: number; body: string }, ActionItem | null>(id, ({ updateId, ...body }) => patch(`/dreamers/${id}/action-updates/${updateId}`, body));
+export const useDeleteActionUpdate = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (updateId) => del(`/dreamers/${id}/action-updates/${updateId}`));
 
 export const useStartSession = (id: DreamerRef) => useDreamerMutation<{ occurredAt?: string } | void, CoachingSession>(id, (input) => post(`/dreamers/${id}/sessions`, input ?? {}));
 export const useUpdateSession = (id: DreamerRef) =>

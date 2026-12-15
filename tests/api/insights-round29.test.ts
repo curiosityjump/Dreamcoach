@@ -292,15 +292,15 @@ test('r29q19 and r29q20: where each unread source can be read; the "not a trend"
   assert.match(SYSTEM_PROMPT, /never "each of these" after a list that mixes rises and falls/);
 });
 
-test('r29q22: actions the dreamer added themselves are told apart from those set in a one-on-one, and shown', () => {
+test('r29q22: intention items the dreamer added themselves are told apart from those set in a one-on-one, and shown', () => {
   const out = run(ctx, 'person_shared_notes', { dreamer_id: ids.sam, since_last_one_on_one: true });
   const o = m(out);
   const act = (t: string) => o.actions.find((x: any) => x.title === t);
-  assert.deepEqual(act('R29 Walk after lunch'), { title: 'R29 Walk after lunch', status: 'active', addedOn: '2026-11-04', addedBy: 'Ana Cruz', setInTheLastOneOnOne: true, completedOn: null });
-  assert.deepEqual(act('R29 Ten quiet minutes'), { title: 'R29 Ten quiet minutes', status: 'active', addedOn: '2026-11-28', addedBy: 'the dreamer', addedByThemselves: true, completedOn: null });
-  assert.match(o.everyEntryCounts, /also give each action they added themselves in the period \(actions with addedByThemselves, with addedOn\)/);
+  assert.deepEqual(act('R29 Walk after lunch'), { title: 'R29 Walk after lunch', status: 'active', mark: '+ active', addedOn: '2026-11-04', addedBy: 'Ana Cruz', setInTheLastOneOnOne: true, namedInOneOnOne: 1, completedOn: null, updates: [] });
+  assert.deepEqual(act('R29 Ten quiet minutes'), { title: 'R29 Ten quiet minutes', status: 'active', mark: '+ active', addedOn: '2026-11-28', addedBy: 'the dreamer', addedByThemselves: true, completedOn: null, updates: [] });
+  assert.match(o.everyEntryCounts, /also give each intention item they added themselves in the period \(intention items with addedByThemselves, with addedOn\)/);
   const d = plainForPerson(out);
-  assert.deepEqual(d.table.rows.filter((r) => r[0] === 'Action they added'), [['Action they added', '28 Nov 2026', 'R29 Ten quiet minutes']]);
+  assert.deepEqual(d.table.rows.filter((r) => r[0] === 'Intention item they added'), [['Intention item they added', '28 Nov 2026', 'R29 Ten quiet minutes']]);
   const ov = m(run(ctx, 'person_overview', { dreamer_id: ids.sam }));
   assert.deepEqual(ov.ownActivityInTheApp.lastActionTheyAdded, { title: 'R29 Ten quiet minutes', on: '2026-11-28' });
 });

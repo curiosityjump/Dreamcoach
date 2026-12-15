@@ -275,7 +275,7 @@ test('r21q18: self check-in counts name the dates read; every shared entry count
   assert.deepEqual([w.from, w.ownSelfCheckInValues, w.selfCheckInValuesBeforeTheseDates], ['2026-09-01', [6], 1]);
   assert.match(w.words, /^These counts cover only values from 1 Sep 2026: .*never “both times”, “every time” or “always” as if it were all their check-ins \(they gave 1 self check-in value before these dates\)\.$/);
   const notes = m(run(ctx, 'person_shared_notes', { dreamer_id: f.d[0] }));
-  assert.match(notes.everyEntryCounts, /^For “what has Zed Alphason said” .*give every entry here in the period \(\d+ entr(y|ies)\), of every kind \(notes on dream progress and action notes as well/);
+  assert.match(notes.everyEntryCounts, /^For “what has Zed Alphason said” .*give every entry here in the period \(\d+ entr(y|ies)\), of every kind \(notes on dream progress and intention item notes as well/);
   assert.match(SYSTEM_PROMPT, /Give every entry they shared in the period, of every kind \(notes on dream progress too/);
 });
 

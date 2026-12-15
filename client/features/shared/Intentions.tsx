@@ -8,7 +8,7 @@
  * or an update can change or remove it (the server holds the same rules).
  */
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { Intention, IntentionUpdate } from '@shared/types';
+import type { Intention, IntentionUpdate } from '@/api/intentionHooks';
 import type { RatingCategory } from '@shared/care';
 import { useAuth } from '@/auth/AuthContext';
 import { errorMessage } from '@/api/client';
@@ -26,7 +26,7 @@ export function orderIntentions(list: Intention[]): Intention[] {
 }
 
 export const subjectKey = (s: IntentionSubject) => (s.dreamId != null ? `dream-${s.dreamId}` : `cat-${s.category}`);
-export const intentionsFor = (all: Intention[], s: IntentionSubject) => all.filter((i) => (s.dreamId != null ? i.dreamId === s.dreamId : i.category === s.category));
+export const intentionsFor = (all: Intention[], s: IntentionSubject) => all.filter((i) => (s.dreamId != null ? i.dreamId === s.dreamId : i.dreamId == null && i.category === s.category));
 
 /** "Session 4", "This session", or "Between sessions" — where a piece of the journey was written, and when. */
 function whereLabel(x: { sessionId: number | null; sessionNumber: number | null; createdAt: string }, currentSessionId: number | null | undefined) {

@@ -939,7 +939,7 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
       ...(ownPath && coachPath ? { eachSourceOnItsOwn: { selfCheckIns: ownPath, oneOnOnes: coachPath, words: `Values from both sources are in history. ${ownPath.words.replace(/^./, (c) => c.toUpperCase())}. ${coachPath.words.replace(/^./, (c) => c.toUpperCase())}. A step whose two values come from different sources (stepsBetweenSources: ${stepsBetweenSources.length ? stepsBetweenSources.slice(0, 6).map((x) => `${x.stepFrom.value} on ${fmtDay(x.stepFrom.on)} to ${x.to.value} on ${fmtDay(x.to.on)}`).join('; ') : 'none that changed the value'}) is not a change in their own rating nor in the coach’s reading: name both sources (“from the 6 their coach recorded in a one-on-one on <day> to their own 5 on <day>”, with the coach’s name from the value). Say “her own rating went down” only for a fall listed under their own self check-ins.` } } : {}),
       ...(incomplete.length ? { occasionsWithoutACareAverage: { count: incomplete.length, occasions: incomplete.map((o) => ({ on: o.at.slice(0, 10), from: o.source === 'self' ? 'self check-in' : `one-on-one, recorded by ${o.by}`, areasRated: o.areasRated, areasNotRated: o.areasNotRated })), words: 'These occasions rated only some of the four CARE areas, so they have no CARE average and are not among the values. When you say how many CARE averages came from check-ins or one-on-ones, say why any are missing (for example: their one self check-in rated only 3 of the 4 areas, so it has no CARE average; its area ratings count under each area).' } } : {}),
       ...(againstOtherAreas ? { againstOtherAreas } : {}),
-      ...(isArea ? { actionsTaggedWithThisArea: { actions: areaActions, words: areaActions.length ? `${p.name}’s shared actions tagged ${MEASURES[m].label} (open, completed and archived). When the question is about this area, name the ones that bear on it from here rather than actions tagged with other areas.` : `${p.name} has no shared action tagged ${MEASURES[m].label}.` } } : {}),
+      ...(isArea ? { actionsTaggedWithThisArea: { actions: areaActions, words: areaActions.length ? `${p.name}’s shared intention items tagged ${MEASURES[m].label} (open, completed and archived). When the question is about this area, name the ones that bear on it from here rather than intention items tagged with other areas.` : `${p.name} has no shared intention item tagged ${MEASURES[m].label}.` } } : {}),
       history: values.map((v, i) => (writtenWith.byIndex.get(i) ? { ...v, wordsWrittenWithIt: writtenWith.byIndex.get(i)! } : v)),
       ...(writtenWith.found ? { wordsWrittenWithTheValues: { valuesWithWords: writtenWith.byIndex.size, ...(writtenWith.leftOut ? { leftOutForLength: writtenWith.leftOut } : {}), words: 'Shared words written beside a value (wordsWrittenWithIt in history): a note on that rating, or the reflection written in the same self check-in; private notes are never read. For one person’s measure over time, quote their own words beside a dip and beside the recovery after it, with the date, attributed (“their own words”, or the coach’s note, named). Give no causes beyond what the words say.' } } : {}),
       caveats,
@@ -958,7 +958,7 @@ export function personMeasureHistory(ctx: Ctx, args: { dreamerId: number; measur
           ...(lowestPointAndRecovery ? [lowestPointAndRecovery.words] : []),
           ...(sinceHighest ? [`Up to the latest time it was at its highest (${withUnit(sinceHighest.highest, m)} on ${fmtDay(sinceHighest.lastAtTheHighestOn)}): ${plural(sinceHighest.upToTheHighest.values, 'value')} (${sinceHighest.upToTheHighest.recordedInOneOnOnes} from one-on-ones, ${sinceHighest.upToTheHighest.selfCheckIns} from self check-ins). After it: ${sinceHighest.stepsAfterTheHighest.map((x) => `${x.from} to ${x.to} on ${fmtDay(x.on)}${x.source ? ` (${x.source})` : ''}`).join('; ')}.`] : []),
           ...(againstOtherAreas ? [`Against the other three CARE areas, on the ${plural(ranks.length, 'occasion')} when all four were rated: lowest at ${againstOtherAreas.lowest}, joint lowest at ${againstOtherAreas.jointLowest}, in between at ${againstOtherAreas.inBetween}, joint highest at ${againstOtherAreas.jointHighest}, highest at ${againstOtherAreas.highest}${againstOtherAreas.allFourLevel ? `; all four level at ${againstOtherAreas.allFourLevel}` : ''}.`] : []),
-          ...(areaActions.length ? [`Shared actions tagged ${MEASURES[m].label}: ${areaActions.map((a) => `“${a.title.text}” (${a.status})`).join(', ')}.`] : [])],
+          ...(areaActions.length ? [`Shared intention items tagged ${MEASURES[m].label}: ${areaActions.map((a) => `“${a.title.text}” (${a.status})`).join(', ')}.`] : [])],
       },
       caveats,
     },
@@ -2337,11 +2337,11 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
 
 /* ---------- Activity counts ---------- */
 
-const ACTIVITY_LABEL: Record<ActivityKind, string> = { coaching_sessions: 'Completed one-on-one sessions', self_check_ins: 'Self check-ins', actions_completed: 'Actions completed', group_sessions_attended: 'Group sessions attended', any_check_in_or_session: 'Any check-in or session' };
+const ACTIVITY_LABEL: Record<ActivityKind, string> = { coaching_sessions: 'Completed one-on-one sessions', self_check_ins: 'Self check-ins', actions_completed: 'Intention items completed', group_sessions_attended: 'Group sessions attended', any_check_in_or_session: 'Any check-in or session' };
 const ACTIVITY_DATA: Record<ActivityKind, string> = {
   coaching_sessions: 'One-on-one coaching sessions marked completed, by the day they took place.',
   self_check_ins: 'Self check-ins with at least one shared entry. A check-in whose every entry is private is not counted.',
-  actions_completed: 'Shared action items marked completed, by the day they were completed. Private actions are not read.',
+  actions_completed: 'Shared intention items marked completed, by the day they were completed. Private intention items are not read.',
   group_sessions_attended: 'Dream Circle and Accelerator sessions a person was let in to, by the day the session started.',
   any_check_in_or_session: 'Any of: a self check-in with at least one shared entry, a completed one-on-one, or a group session the person was let in to, each by its day. A person counts once however many they had.',
 };

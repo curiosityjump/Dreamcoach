@@ -121,9 +121,9 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByTestId('intentions-cat-energy').getByTestId('intention').filter({ hasText: NEW_AREA_INTENTION })).toHaveCount(0);
 
-  const saved = await api(ctx, 'get', `/dreamers/${dreamerId}/intentions`);
+  const saved = await api(ctx, 'get', `/dreamers/${dreamerId}/actions`);
   const mine = saved.find((x: any) => x.title === NEW_DREAM_INTENTION);
-  expect(mine).toMatchObject({ dreamId, sessionId, isActive: true });
+  expect(mine).toMatchObject({ dreamId, sessionId, status: 'active' });
   expect(mine.updates.map((u: any) => [u.body, u.sessionId])).toEqual([[UPDATE, sessionId]]);
 
   // Step 5 is done by what was added here.
@@ -204,7 +204,7 @@ test('an intention the dreamer names on a dream out of focus reaches the coach: 
   const quiet = await api(dreamerCtx, 'post', '/dreamers/me/dreams', { title });
   expect(quiet.isFocus).toBe(false);
   const words = 'Look at train fares to the coast';
-  await api(dreamerCtx, 'post', '/dreamers/me/intentions', { title: words, dreamId: quiet.id });
+  await api(dreamerCtx, 'post', '/dreamers/me/actions', { title: words, dreamId: quiet.id });
   await dreamerCtx.close();
 
   const ctx = await browser.newContext();

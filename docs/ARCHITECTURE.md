@@ -88,8 +88,8 @@ one `npm start`, no external services.
   it), status (`in_progress` → `completed`), `occurred_at`, `focus` (visible to the
   dreamer), `notes` (no longer written in the workspace since DECISIONS #177: kept,
   read-only, as "Notes from before"; the API and import still accept it), and
-  `actions_reviewed` (the one session-flow step that can't be inferred from data).
-  What a session records in words now goes into intentions and their updates.
+  `actions_reviewed` (kept from the old session flow; nothing sets it since DECISIONS #179).
+  What a session records in words now goes into intention items and their updates.
 - **check_ins** — a grouping record for a self check-in (several entries made
   together). Sessions and check-ins are the two *sources* of entries.
 - **ratings** — one row per rating: category (`contribution | alignment |
@@ -103,18 +103,18 @@ one `npm start`, no external services.
   to one rating (`rating_id`) or one progress entry (`progress_id`), each with its
   own `is_private`. Optional dream/category tags. When staff remove an entry, its
   note is detached into a standalone entry rather than deleted with it.
-- **actions** — title, details, status (`active | completed | archived`), optional
-  dream or CARE category link, `is_private`, creator, originating session, and an
-  optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
-  (YYYY-MM-DD, worked out in the browser), `timeline_time` (HH:MM, only with a picked
-  date) (DECISIONS #175).
-- **intentions** — the journey (DECISIONS #177): under exactly one of a dream or a
-  rating category, the words, `is_active` (+ / −), who named it and in which session
-  (nullable), `sort_order`, `is_private` / `hidden_with_dream` as for actions. Under an
-  Only-me dream an intention is Only me too, and is hidden with the dream when it is
-  made Only me; the guard triggers refuse a shared one there.
-- **intention_updates** — the "→" lines under an intention: words, who wrote them, the
-  session (nullable), when. No privacy flag: visible exactly when their intention is.
+- **actions** — the intention items (DECISIONS #179; the table keeps its old name, as do the API paths
+  `/dreamers/:id/actions`): title, details, status (`active` = "+", `archived` = "−" inactive,
+  `completed` = done), optional dream and/or rating category (the four CARE areas, Commitment or
+  Satisfaction), `is_private` / `hidden_with_dream`, creator, originating session, `sort_order` (the order
+  named), and an optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
+  (YYYY-MM-DD, worked out in the browser), `timeline_time` (HH:MM, only with a picked date) (DECISIONS #175).
+  Under an Only-me dream an item is Only me too, and is hidden with the dream when it is made Only me; the
+  guard triggers refuse a shared one there.
+- **action_updates** — the "→" updates under an intention item: words, who wrote them, the session
+  (nullable), when (`POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`). No privacy flag:
+  visible exactly when their item is. The separate `intentions` / `intention_updates` tables of #177 were
+  folded into these two at startup (#179) and dropped.
 - **auth_sessions** — opaque token (httpOnly cookie), idle expiry,
   `private_unlocked_until`.
 - **login_attempts** — failure counter and lockout per email / per unlock.
@@ -130,7 +130,7 @@ one `npm start`, no external services.
   facilitator gets carries `flowRev`, which a save of edited parts must send back. Parsing and validation: `server/groupPlans.ts`; the room each
   viewer may see is built, and stripped, in `server/groups.ts`.
 
-Rows a dreamer can make private (ratings, progress, journal entries, actions,
+Rows a dreamer can make private (ratings, progress, journal entries, intention items,
 check-ins) get random ids (`server/ids.ts`), so the gaps in what staff can see
 carry no information about private rows. People, dreams and sessions keep
 sequential ids.
@@ -171,7 +171,7 @@ includePrivate = isOwner && viewer.session.private_unlocked_until > now
   staff and hidden-mode payloads. Write responses are built through the same
   Scope, so a hidden-mode response never carries a private body.
 
-- A whole dream can be Only me. Its progress, notes, milestones and linked actions are then
+- A whole dream can be Only me. Its progress, notes, milestones and intention items are then
   private rows too (`hidden_with_dream` marks the ones that were shared, so the dreamer can share
   them again in one step), so the filters above cover them with no extra condition. Dream reads
   carry `(d.is_private = 0 OR ? = 1)`; writes that name a dream check it is visible to the
@@ -282,7 +282,7 @@ question ──> ask.ts ──────────────────�
 ```
 
 - `teamData.ts` answers questions about the Dream Team in one look-up each: `coach_activity`
-  (one-on-ones by who ran them, dreamers coached now, not seen in N days, group sessions, actions, and the
+  (one-on-ones by who ran them, dreamers coached now, not seen in N days, group sessions, intention items, and the
   coach page's own figures from `metrics.coachSummary`), `kpi_overview`, `kpi_reviews` (as the review
   page shows them, never private notes), `projects_overview`, `project_tasks`, `team_workload`,
   `team_top3`, `team_ideas` (through `team.ts`, with "today" from the `x-dc-tz-offset` header),
@@ -299,7 +299,7 @@ question ──> ask.ts ──────────────────�
   request's linked dream title is never read (only the words typed in the request), so an Only-me dream stays
   private (DECISIONS #148). Explore offers it too.
 - `analytics.ts`, `sharedText.ts`, `teamData.ts` and `creditsData.ts` are the only code that reads data for this feature, and they
-  write no privacy rule of their own: ratings, progress, dreams, journal entries, sessions, actions
+  write no privacy rule of their own: ratings, progress, dreams, journal entries, sessions, intention items
   and check-ins come from `server/queries.ts` with `staffScope` (what a Director's dreamer pages
   use), surveys from `admin.surveyResults` / `admin.compareSurveys` (the Surveys pages), group
   session comments and poll answers from `groups.getSession` as a Director sees it. People and ids
@@ -403,6 +403,14 @@ transaction with a one-time backfill of an enrollment per existing dreamer (cred
 `program_enrollments` did not exist before. `survey_recipients.first_submitted_at` is added and backfilled from
 `submitted_at`; `program_enrollments.credits_gaps` is added when missing. `tests/api/credits-migration.test.ts`
 runs it twice on a database built from the previous schema (`tests/api/fixtures/schema-before-dream-credits.sql`).
+
+Intention items (DECISIONS #179) rebuild `actions` once, so its category CHECK takes Commitment and Satisfaction
+and it gains `sort_order` (detected from its stored `CREATE` statement), and move every row of `intentions` and
+`intention_updates` into `actions` and `action_updates` (`is_active` 1 → `active`, 0 → `archived`; ids kept unless
+an action already holds one; who, session, order, privacy and times kept), then drop the old tables. A backup
+`<db>.before-intention-items-<time>.bak` comes first; foreign keys off, one transaction, row counts and
+`foreign_key_check` compared (`migrateIntentionItems` in `server/db.ts`, tested in
+`tests/api/intention-items.test.ts`).
 
 ## Team projects
 

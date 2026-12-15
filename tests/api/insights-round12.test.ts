@@ -131,7 +131,7 @@ test('person_overview: a check-in that rated no CARE area is said, with what eac
   // Own activity: the check-in of 5 Oct, and the last named survey answered (Fixture: after, 11 May).
   assert.deepEqual(r.ownActivityInTheApp.lastSurveyAnswered, { title: 'Fixture: after', on: '2026-05-11' });
   // Round 29 (r29q22): the last action they added themselves is their own activity too.
-  assert.equal(row(out, 'Own activity in the app'), 'check-in on 5 Oct 2026; last survey answered: Fixture: after (11 May 2026); last action they added: R12 Volunteer at the food bank (1 Nov 2026)');
+  assert.equal(row(out, 'Own activity in the app'), 'check-in on 5 Oct 2026; last survey answered: Fixture: after (11 May 2026); last intention item they added: R12 Volunteer at the food bank (1 Nov 2026)');
   plainForPerson(out);
 });
 
@@ -271,7 +271,7 @@ test('group_session_feedback: each person’s own first-to-last rating; groups_o
   plainForPerson(fb); plainForPerson(g);
 });
 
-test('person_measure_history: one CARE area against the other three, and the actions tagged with it (r12q18)', () => {
+test('person_measure_history: one CARE area against the other three, and the intention items tagged with it (r12q18)', () => {
   // Zed's occasions with all four areas: 5 Mar (C 4, A 6, R 8, E 6) and 5 May (all 8). Contribution: lowest on 5 Mar,
   // joint lowest with the other three on 5 May. The 20 Mar session rated only three areas, so it is not compared.
   const out = run(ctx, 'person_measure_history', { dreamer_id: f.d[0], measure: 'contribution' });

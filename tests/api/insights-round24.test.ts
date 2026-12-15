@@ -189,14 +189,14 @@ test('r24q11: project_tasks says which task pages have a description or comments
   assert.match(SYSTEM_PROMPT, /For a fact the app has no field for \(an event's date, a venue, a booking, a decision\), look in the descriptions and comments/);
 });
 
-test('r24q16/r24q19: person_shared_notes gives the actions chosen in a one-on-one and labels coaches’ notes as theirs', () => {
+test('r24q16/r24q19: person_shared_notes gives the intention items chosen in a one-on-one and labels coaches’ notes as theirs', () => {
   const out = run(ctx, 'person_shared_notes', { dreamer_id: f.d[0] });
   const r = m(out);
   // Zed's completed one-on-ones with notes: 20 Mar and 5 May (both with Ana's notes); the action was chosen on 5 May.
   const may = r.coachingSessions.find((s: any) => s.on === '2026-05-05');
   assert.deepEqual(may.actionsChosenInIt, [{ title: 'R24 visit a bakery', linkedToDream: 'Open a bakery' }]);
   assert.equal(r.coachingSessions.find((s: any) => s.on === '2026-03-20').actionsChosenInIt, undefined);
-  assert.match(r.coachingSessionsMean, /before you say a note “does not mention” a dream or a measure, check its text and these actions/);
+  assert.match(r.coachingSessionsMean, /before you say a note “does not mention” a dream or a measure, check its text and these intention items/);
   // The table under "Shared by Zed Alphason" names the coach on each one-on-one row; no row is a bare "Session N".
   // Sessions with notes: 1 Jun (in progress, #3), 5 May (#2), 20 Mar (#1), newest first.
   const rows = out.display!.table.rows.filter((x) => String(x[0]).startsWith('One-on-one'));

@@ -1410,7 +1410,8 @@ The owner asked that "each action item should have a timeline option": dim "Toda
 date and time selector, all optional, with Today and This weekend worked out in the background, "so it's possible to
 sort all action items by timeline".
 
-175. **Every action can carry an optional timeline; nothing about it is a deadline.**
+175. **Every action can carry an optional timeline; nothing about it is a deadline.** (Actions are intention items since
+     #179; the timeline and *By timeline* stay, and "set aside" reads "inactive".)
      - *What is stored.* Three nullable columns on `actions`: `timeline_kind` (`today`, `weekend` or `date`, with a
        CHECK), `timeline_date` (YYYY-MM-DD) and `timeline_time` (HH:MM, 24-hour). Every action payload carries
        `timeline: { kind, date, time } | null`. Old databases gain the columns with `ALTER TABLE … ADD COLUMN` at
@@ -1544,6 +1545,9 @@ notes section, everything that deserves a note would go into the intention items
        notes from before.
      - *Not done.* Intentions are not in the CSV imports, nor in the dreamer's timeline feed. (#178 adds the grid row
        for any dream that holds an intention, the journey on the staff History tab, and an Intentions export.)
+     - *Superseded by #179:* intentions and actions are one thing, intention items, stored in `actions` with updates in
+       `action_updates`; the `intentions` tables and `/intentions` routes are gone, and the session has no *Focus and
+       new actions* card or session flow.
 
 ## After review of the coaching-session changes: the journey reaches staff, and the rough edges
 
@@ -1562,7 +1566,8 @@ words ("1 decimal on ratings and percentages", "a full picture of the journey", 
        leads) shows **The journey**: its intentions (+ first, then −) with their updates, read-only.
      - *Intentions export.* A new export, *Intentions*: dreamer, dream or CARE area, the intention, active (yes / no),
        named on, named in session #, named by, and the updates in one cell as "→ words (day, who)" lines, oldest first.
-       Shared rows only, as every export; org and date filters on the day it was named.
+       Shared rows only, as every export; org and date filters on the day it was named. (#179 folds it into one
+       *Intention items* export.)
      - *Can be seen.* The active "+" is a dark accent on the pale accent square, the inactive "−" is `--muted` (both
        at least 4.5:1); the *Just the numbers* toggle, pressed by default, is the accent colour on a pale accent
        background (it was white on white). The e2e test checks the contrast of both.
@@ -1586,3 +1591,76 @@ words ("1 decimal on ratings and percentages", "a full picture of the journey", 
      - *Smaller.* An intention's box takes at most 300 characters (what the server takes); updates 2,000. The README's
        list of what Ask the data sends names intentions and their updates; `docs/ARCHITECTURE.md` describes the new
        tables and columns.
+
+## After testing a coaching session again: intention items, one list, updates to the right
+
+The owner asked that "action items should be 'Intention Items' everywhere", with no separate "Review previous actions"
+or "Focus and new actions" sections ("this will be done in the section above"), Enter to move on to the next box and
+Shift + Enter to start an update, updates "to the right, rather than in bullets below, but wrap to the next line,
+never splitting an update across two lines", the most recent update bold, the session view's right-hand column gone
+so "the other stuff gets the whole width", and no "Session grid / Months side by side …" header text.
+
+179. **Actions and intentions are one thing: intention items, each with updates; one store, one API, one word.**
+     - *One concept.* What were "action items" (#175) and "intentions" (#177) are now **intention items** (in tight
+       spots "intentions"). The words "action", "action item" or "actions" for this are never shown: not in the app,
+       toasts, errors, empty states, CSV exports and imports, Ask the data (its instructions, tool descriptions and
+       on-screen tables), Explore, the coach and Director figures, or the guides. Internal names stay where renaming
+       would cost more than it gives: the table `actions`, the type `ActionItem`, the API paths `/dreamers/:id/actions`,
+       JSON keys such as `actionsCreated`, `activeActions` and Ask the data's `actions` (the instructions tell the model
+       to call them intention items).
+     - *Status.* `active` is "+" (we check in on it next time), `archived` is "−" (inactive, kept as part of the record;
+       it was "Set aside"), `completed` is done (a check). Done stays because the follow-through and credit figures
+       count it. An item sits under a dream, an area (the four CARE areas, now also **Commitment** and
+       **Satisfaction**, as the session grid's rows), both or neither; one with neither is reviewed under a last
+       "Other" row in the session.
+     - *What is stored.* `actions` gains `sort_order` (the order named) and an area CHECK that takes Commitment and
+       Satisfaction; the updates live in a new `action_updates` table (words, who wrote them, the session or none,
+       when; no privacy flag of their own: visible exactly when their item is). A new item can be named as inactive
+       (`status` on create). API: `GET/POST /dreamers/:id/actions` (with `?status`, `?dreamId`, `?category`),
+       `PATCH/DELETE …/actions/:aid`, `POST …/actions/:aid/updates`, `PATCH/DELETE …/action-updates/:uid`. Every item
+       payload carries `updates` (oldest first; the last is the most recent), `sessionNumber` and `sortOrder`. The
+       `/intentions` routes are gone. A session payload counts `actionsCreated` (items named in it), `actionsCompleted`
+       and `updatesAdded`; `intentionsAdded` and `intentionUpdatesAdded` are gone.
+     - *Old databases.* At startup `actions` is rebuilt once for the new CHECK and column (detected from its stored
+       `CREATE`), and every row of `intentions` becomes an intention item (`is_active` 1 → active, 0 → inactive with
+       `archived_at` its last change), keeping its id (a new random one only if an action already held it), dreamer,
+       dream or area, words, who named it, session, order, privacy, `hidden_with_dream` and times; every
+       `intention_updates` row moves to `action_updates` with its id. Then both old tables and their triggers are
+       dropped. A full copy is written first (`<db>.before-intention-items-<time>.bak`), foreign keys are off, it is
+       one transaction, and the row counts and links are compared, as for the earlier rebuilds.
+     - *Who may do what* (the #177 rules, now for every item). The dreamer, their coach and Directors see items and
+       updates, add them, mark them +, − or done, and set a timeline. Only whoever wrote an item can change its words
+       (title and details) or remove it, and nobody removes one with someone else's update under it (409, "mark it
+       inactive instead"); only whoever wrote an update can change or remove it. *Changed behaviour:* a dreamer could
+       remove any action and a coach could reword one; now a coach can remove what they named, and neither rewords the
+       other's words. Privacy is unchanged: only the dreamer can make an item Only me, and under an Only-me dream it is
+       Only me whatever was asked; staff never load it, its updates or its timeline.
+     - *In the session.* No "Review previous actions" and no "Focus and new actions" card, and no right-hand column
+       (Session flow, Since last session, Dreams at a glance): reviewing and naming happen in the grid, where every
+       intention item sits under its dream or area row, at full width. The grid has no heading text, only a slim
+       toolbar (the save state, *Just the numbers* / *Show intentions*, and *Edit values* on a completed session). Each
+       item shows its +/−/done mark, title, an optional timeline chip, and its updates to the right on the same line,
+       each after a small "→", wrapping whole (an update never breaks across lines unless it alone is wider than the
+       line); the most recent is bold. Enter in a row's new-intention box adds the item and leaves the cursor in that
+       row's (now empty) box; Shift + Enter adds it and opens an update beside it (on an empty box, an update on the
+       row's last item). In an update, Enter saves and returns to the row's box, Shift + Enter saves and starts another,
+       Escape lets go. The "Focus for the coming period" line is no longer written in a session; old focus and notes
+       stay readable where past sessions are shown. Completing asks with a short summary of what the session holds;
+       it is still fine to complete with gaps.
+     - *Exports and imports.* One export, **Intention items** (key `intention-items`): dreamer, the item, details,
+       status in screen words (active, done, inactive), dream, area, named on, named in session #, named by, done on,
+       inactive since, planned for and time, and the updates in one cell as "→ words (day, who)" lines. The import of
+       the same name takes "active", "done" or "inactive" (and the stored words, and "set aside" from before) and any
+       of the six areas. It replaces the *Action items* and *Intentions* exports and the *Action items* import.
+     - *Ask the data.* `person_shared_notes` gives one list of intention items (key `actions`) with each one's mark,
+       what it is about, who added it and when, the one-on-one it was named in, and its latest 6 updates (300
+       characters each), within one share of 3,800 characters (the 1,300 of actions and 2,500 of intentions before).
+       Tested with the scripted model only.
+     - *Demo.* The sample journeys of #177 are folded into the dreamers' intention items: where the seed already holds
+       the same item on that dream, the updates go under it (it keeps its words, status and day), otherwise it is a
+       new item (active or inactive). So each dreamer has one believable set: active, done and inactive items under
+       their dreams and areas, many with updates from past sessions and some written in between, several with a
+       timeline. Ids of the folded items use their own finer-grained draws, so no two seeded rows share an id.
+     - *Supersedes* the separate intention tables and API of #177, the review and "Focus and new actions" cards and
+       the session flow of #177 and earlier, the *Set aside* wording and the actions-only *Sort* lists of #175 (the
+       timeline itself and *By timeline* stay, now for intention items), and the *Intentions* export of #178.

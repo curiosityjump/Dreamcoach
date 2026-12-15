@@ -13,7 +13,6 @@ export const dreamersRouter = Router();
 dreamersRouter.use(requireAuth);
 
 const ratingCategory = z.enum(RATING_CATEGORIES);
-const careCategory = z.enum(CARE_CATEGORIES);
 const idParam = z.coerce.number().int().positive();
 /** Ratings 0 to 10 and progress 0 to 100%, with at most one decimal (owner decision #174). */
 const score = (kind: ScoreKind) => z.number().refine((n) => scoreError(n, kind) == null, (n) => ({ message: scoreError(n, kind) ?? '' }));
@@ -187,20 +186,29 @@ dreamersRouter.post('/:id/journal', (req, res) => {
   res.status(201).json(cmd.createJournal(req.db, scope, body.data));
 });
 
-/* ---------- Actions ---------- */
+/* ---------- Intention items and their updates (DECISIONS #177, #179; the paths keep their old name) ---------- */
 
-/** An action's timeline: its words are checked by `timelineProblem` (commands.ts), so a wrong value gets a plain reason. */
+/** An intention item's timeline: its words are checked by `timelineProblem` (commands.ts), so a wrong value gets a plain reason. */
 const actionTimeline = z
   .object({ kind: z.string().max(20), date: z.string().max(20), time: z.string().max(20).nullable().optional() })
   .nullable()
   .optional();
+const itemTitle = z
+  .string({ required_error: 'Give the intention item a few words.', invalid_type_error: 'Give the intention item a few words.' })
+  .max(300, 'Keep an intention item under 300 characters.');
+const updateBody = z
+  .string({ required_error: 'Write a few words for the update.', invalid_type_error: 'Write a few words for the update.' })
+  .max(2000, 'Keep an update under 2,000 characters.');
+const itemStatus = z.enum(['active', 'completed', 'archived']);
 
 dreamersRouter.get('/:id/actions', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
   const status = req.query.status;
   const s = status === 'active' || status === 'completed' || status === 'archived' ? status : 'all';
-  res.json(q.listActions(req.db, scope, s));
+  const dreamId = req.query.dreamId ? Number(req.query.dreamId) : undefined;
+  const category = isRatingCategory(req.query.category) ? req.query.category : undefined;
+  res.json(q.listActions(req.db, scope, s, { dreamId: Number.isInteger(dreamId) ? dreamId : undefined, category }));
 });
 
 dreamersRouter.post('/:id/actions', (req, res) => {
@@ -208,82 +216,40 @@ dreamersRouter.post('/:id/actions', (req, res) => {
   if (!scope) return;
   const body = z
     .object({
-      title: z.string().max(300),
+      title: itemTitle,
       details: z.string().max(4000).optional(),
       dreamId: z.number().int().nullable().optional(),
-      category: careCategory.nullable().optional(),
+      category: ratingCategory.nullable().optional(),
       isPrivate: z.boolean().optional(),
       sessionId: z.number().int().nullable().optional(),
       timeline: actionTimeline,
+      status: itemStatus.optional(),
     })
-    .safeParse(req.body);
+    .safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
   res.status(201).json(cmd.createAction(req.db, scope, body.data));
 });
 
-/* ---------- Intentions and their updates (DECISIONS #177) ---------- */
-
-dreamersRouter.get('/:id/intentions', (req, res) => {
+dreamersRouter.post('/:id/actions/:aid/updates', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const dreamId = req.query.dreamId ? Number(req.query.dreamId) : undefined;
-  const category = isRatingCategory(req.query.category) ? req.query.category : undefined;
-  res.json(q.listIntentions(req.db, scope, { dreamId: Number.isInteger(dreamId) ? dreamId : undefined, category }));
-});
-
-dreamersRouter.post('/:id/intentions', (req, res) => {
-  const scope = resolveScope(req, res, req.params.id as string);
-  if (!scope) return;
-  const body = z
-    .object({
-      title: z.string({ required_error: 'Give the intention a few words.', invalid_type_error: 'Give the intention a few words.' }).max(300, 'Keep an intention under 300 characters.'),
-      dreamId: z.number().int().nullable().optional(),
-      category: ratingCategory.nullable().optional(),
-      sessionId: z.number().int().nullable().optional(),
-      isActive: z.boolean().optional(),
-    })
-    .safeParse(req.body ?? {});
+  const body = z.object({ body: updateBody, sessionId: z.number().int().nullable().optional() }).safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
-  res.status(201).json(cmd.createIntention(req.db, scope, body.data));
+  res.status(201).json(cmd.createActionUpdate(req.db, scope, Number(req.params.aid), body.data));
 });
 
-dreamersRouter.patch('/:id/intentions/:iid', (req, res) => {
+dreamersRouter.patch('/:id/action-updates/:uid', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  const body = z.object({ title: z.string().max(300, 'Keep an intention under 300 characters.').optional(), isActive: z.boolean().optional(), isPrivate: z.boolean().optional() }).safeParse(req.body ?? {});
+  const body = z.object({ body: updateBody }).safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
-  res.json(cmd.updateIntention(req.db, scope, Number(req.params.iid), body.data));
+  res.json(cmd.updateActionUpdate(req.db, scope, Number(req.params.uid), body.data));
 });
 
-dreamersRouter.delete('/:id/intentions/:iid', (req, res) => {
+dreamersRouter.delete('/:id/action-updates/:uid', (req, res) => {
   const scope = resolveScope(req, res, req.params.id as string);
   if (!scope) return;
-  cmd.deleteIntention(req.db, scope, Number(req.params.iid));
-  res.json({ ok: true });
-});
-
-dreamersRouter.post('/:id/intentions/:iid/updates', (req, res) => {
-  const scope = resolveScope(req, res, req.params.id as string);
-  if (!scope) return;
-  const body = z
-    .object({ body: z.string({ required_error: 'Write a few words for the update.', invalid_type_error: 'Write a few words for the update.' }).max(2000, 'Keep an update under 2,000 characters.'), sessionId: z.number().int().nullable().optional() })
-    .safeParse(req.body ?? {});
-  if (!body.success) return bad(res, body.error);
-  res.status(201).json(cmd.createIntentionUpdate(req.db, scope, Number(req.params.iid), body.data));
-});
-
-dreamersRouter.patch('/:id/intention-updates/:uid', (req, res) => {
-  const scope = resolveScope(req, res, req.params.id as string);
-  if (!scope) return;
-  const body = z.object({ body: z.string({ required_error: 'Write a few words for the update.' }).max(2000, 'Keep an update under 2,000 characters.') }).safeParse(req.body ?? {});
-  if (!body.success) return bad(res, body.error);
-  res.json(cmd.updateIntentionUpdate(req.db, scope, Number(req.params.uid), body.data));
-});
-
-dreamersRouter.delete('/:id/intention-updates/:uid', (req, res) => {
-  const scope = resolveScope(req, res, req.params.id as string);
-  if (!scope) return;
-  cmd.deleteIntentionUpdate(req.db, scope, Number(req.params.uid));
+  cmd.deleteActionUpdate(req.db, scope, Number(req.params.uid));
   res.json({ ok: true });
 });
 
@@ -413,15 +379,15 @@ dreamersRouter.patch('/:id/actions/:aid', (req, res) => {
   if (!scope) return;
   const body = z
     .object({
-      title: z.string().max(300).optional(),
+      title: itemTitle.optional(),
       details: z.string().max(4000).optional(),
       dreamId: z.number().int().nullable().optional(),
-      category: careCategory.nullable().optional(),
+      category: ratingCategory.nullable().optional(),
       isPrivate: z.boolean().optional(),
-      status: z.enum(['active', 'completed', 'archived']).optional(),
+      status: itemStatus.optional(),
       timeline: actionTimeline,
     })
-    .safeParse(req.body);
+    .safeParse(req.body ?? {});
   if (!body.success) return bad(res, body.error);
   res.json(cmd.updateAction(req.db, scope, Number(req.params.aid), body.data));
 });

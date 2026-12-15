@@ -16,7 +16,7 @@ import { randomId } from './ids.ts';
 import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
 import { kpiStatus } from './kpis.ts';
-import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
+import { RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
 import { parseScore, type ScoreKind } from '../shared/score.ts';
 import { AREA_META, DREAM_AREAS, DREAM_HORIZONS, MAX_FOCUS_DREAMS, STATUS_META, TIMEFRAME_META, isDreamArea, isDreamHorizon, isTargetMonth, timelineLabel, type DreamArea, type DreamHorizon } from '../shared/dreams.ts';
 import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowResult, Role } from '../shared/types.ts';
@@ -56,6 +56,12 @@ const FOCUS_FULL = (n: number) => (n > MAX_FOCUS_DREAMS ? `This dreamer has ${n}
 function focusDreamIds(db: DB, dreamerId: number): number[] {
   return (db.prepare(`SELECT id FROM dreams WHERE dreamer_id = ? AND is_focus = 1 AND is_private = 0 ORDER BY ${DREAM_ORDER()}`).all(dreamerId) as { id: number }[]).map((r) => r.id);
 }
+/** How an intention item's status reads in a file (DECISIONS #179), and the words an import takes for each. */
+const ITEM_STATUS_WORD: Record<string, string> = { active: 'active', completed: 'done', archived: 'inactive' };
+const ITEM_STATUS_FROM_WORD: Record<string, 'active' | 'completed' | 'archived'> = {
+  active: 'active', '+': 'active', done: 'completed', completed: 'completed', inactive: 'archived', '−': 'archived', '-': 'archived', archived: 'archived', 'set aside': 'archived',
+};
+
 const WHO = [col('dreamer', 'Dreamer'), col('email', 'Email'), col('orgs', 'Orgs')];
 
 const DATASETS: Dataset[] = [
@@ -73,7 +79,7 @@ const DATASETS: Dataset[] = [
     key: 'dreamers', label: 'Dreamer summary', description: 'One row per dreamer with their latest shared ratings, progress and activity.', filters: ['org'],
     columns: [...WHO, col('coach', 'Coach'), col('status', 'Status'), col('joined', 'Joined'), col('sessions', 'Sessions completed'), col('last_session', 'Last session'), col('last_self_activity', 'Last self activity'),
       ...RATING_CATEGORIES.map((c) => col(c, c[0]!.toUpperCase() + c.slice(1))), col('care_average', 'CARE average'), col('care_change', 'CARE change since first session'),
-      col('dream_average', 'Dream progress average'), col('dreams_achieved', 'Dreams achieved'), col('active_actions', 'Active actions'), col('self_checkins_30d', 'Self check-ins (30d)')],
+      col('dream_average', 'Dream progress average'), col('dreams_achieved', 'Dreams achieved'), col('active_actions', 'Active intention items'), col('self_checkins_30d', 'Self check-ins (30d)')],
     rows: (db, v, f) => metrics.directorDreamers(db, v, f.orgId ?? null).map((r) => ({
       dreamer: r.dreamer.name, email: r.dreamer.email, orgs: r.dreamer.orgs.map((o) => o.name).join('; '), coach: r.dreamer.coach?.name ?? '', status: r.dreamer.status, joined: r.dreamer.joinedOn,
       sessions: r.sessionsCompleted, last_session: r.snapshot.lastSession?.occurredAt ?? '', last_self_activity: r.snapshot.lastSelfActivity?.at ?? '',
@@ -126,14 +132,29 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'actions', label: 'Action items', description: 'Shared action items in every state.', filters: ['org', 'dates'],
-    columns: [...WHO, col('title', 'Action'), col('details', 'Details'), col('status', 'Status'), col('dream', 'Dream'), col('category', 'CARE area'), col('created_at', 'Created'), col('created_by', 'Created by'), col('completed_at', 'Completed'), col('archived_at', 'Set aside'), col('planned_for', 'Planned for'), col('planned_time', 'Planned time')],
+    // Intention items (DECISIONS #179; once "actions" and "intentions"): one row per shared item in every state, its
+    // updates in one cell, oldest first, as "→" lines.
+    key: 'intention-items', label: 'Intention items', description: 'Shared intention items under each dream and area, active (+), done or inactive (−), with their updates.', filters: ['org', 'dates'],
+    columns: [...WHO, col('title', 'Intention item'), col('details', 'Details'), col('status', 'Status'), col('dream', 'Dream'), col('category', 'Area'), col('created_at', 'Named on'),
+      col('session', 'Named in session #'), col('created_by', 'Named by'), col('completed_at', 'Done on'), col('archived_at', 'Inactive since'), col('planned_for', 'Planned for'), col('planned_time', 'Planned time'), col('updates', 'Updates')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.created_at');
-      return db.prepare(`SELECT u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.details, x.status, dr.title AS dream, x.category, x.created_at, cb.name AS created_by, x.completed_at, x.archived_at,
-          x.timeline_date AS planned_for, x.timeline_time AS planned_time
-        FROM actions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by LEFT JOIN dreams dr ON dr.id = x.dream_id
-        WHERE x.is_private = 0 AND ${s.sql} ORDER BY x.created_at, u.name`).all(...s.params) as Row[];
+      // Shared rows only: an item under an Only-me dream is Only me itself, and is never read here.
+      const rows = db.prepare(`SELECT x.id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, x.title, x.details, x.status, dr.title AS dream, x.category, x.created_at, cb.name AS created_by, x.completed_at, x.archived_at,
+          x.timeline_date AS planned_for, x.timeline_time AS planned_time,
+          (SELECT COUNT(*) FROM coaching_sessions s2 WHERE s2.dreamer_id = x.dreamer_id AND (s2.occurred_at < cs.occurred_at OR (s2.occurred_at = cs.occurred_at AND s2.id <= cs.id))) AS session_number
+        FROM actions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by
+          LEFT JOIN dreams dr ON dr.id = x.dream_id LEFT JOIN coaching_sessions cs ON cs.id = x.session_id
+        WHERE x.is_private = 0 AND (dr.id IS NULL OR dr.is_private = 0) AND ${s.sql} ORDER BY x.created_at, u.name, x.id`).all(...s.params) as (Row & { id: number; status: string; category: string | null; session_number: number | null })[];
+      const ups = db.prepare(`SELECT up.body, up.occurred_at, w.name AS by_name FROM action_updates up JOIN users w ON w.id = up.created_by WHERE up.action_id = ? ORDER BY up.occurred_at, up.id`);
+      return rows.map(({ id, session_number, ...r }) => ({
+        ...r,
+        status: ITEM_STATUS_WORD[r.status] ?? r.status,
+        dream: r.dream ?? '',
+        category: r.category ? r.category[0]!.toUpperCase() + r.category.slice(1) : '',
+        session: session_number || '',
+        updates: (ups.all(id) as { body: string; occurred_at: string; by_name: string }[]).map((x) => `→ ${x.body} (${x.occurred_at.slice(0, 10)}, ${x.by_name})`).join('\n'),
+      }));
     },
   },
   {
@@ -168,29 +189,6 @@ const DATASETS: Dataset[] = [
         ...r,
         ...Object.fromEntries((rat.all(r.id) as { category: string; value: number }[]).map((x) => [x.category, x.value])),
         ...Object.fromEntries((prog.all(r.id) as { dream_id: number; value: number }[]).filter((x) => focus(r.dreamer_id).includes(x.dream_id)).map((x) => [`dream_${focus(r.dreamer_id).indexOf(x.dream_id) + 1}`, x.value])),
-      }));
-    },
-  },
-  {
-    // The journey (DECISIONS #177): one row per shared intention, its updates in one cell, oldest first, as "→" lines.
-    key: 'intentions', label: 'Intentions', description: 'Shared intentions under each dream and CARE area, active (+) or not (−), with their updates.', filters: ['org', 'dates'],
-    columns: [...WHO, col('dream', 'Dream'), col('category', 'CARE area'), col('title', 'Intention'), col('active', 'Active'), col('created_at', 'Named on'), col('session', 'Named in session #'), col('created_by', 'Named by'), col('updates', 'Updates')],
-    rows: (db, v, f) => {
-      const s = dreamerScope(v, f, 'x.created_at');
-      // Shared rows only: an intention under an Only-me dream is Only me itself, and is never read here.
-      const rows = db.prepare(`SELECT x.id, u.name AS dreamer, u.email, ${ORGS_OF} AS orgs, dr.title AS dream, x.category, x.title, x.is_active, x.created_at, cb.name AS created_by,
-          (SELECT COUNT(*) FROM coaching_sessions s2 WHERE s2.dreamer_id = x.dreamer_id AND (s2.occurred_at < cs.occurred_at OR (s2.occurred_at = cs.occurred_at AND s2.id <= cs.id))) AS session_number
-        FROM intentions x JOIN dreamers d ON d.id = x.dreamer_id JOIN users u ON u.id = d.user_id JOIN users cb ON cb.id = x.created_by
-          LEFT JOIN dreams dr ON dr.id = x.dream_id LEFT JOIN coaching_sessions cs ON cs.id = x.session_id
-        WHERE x.is_private = 0 AND (dr.id IS NULL OR dr.is_private = 0) AND ${s.sql} ORDER BY u.name COLLATE NOCASE, u.id, x.created_at, x.id`).all(...s.params) as (Row & { id: number; category: string | null; is_active: number; session_number: number | null; created_at: string })[];
-      const ups = db.prepare(`SELECT up.body, up.occurred_at, w.name AS by_name FROM intention_updates up JOIN users w ON w.id = up.created_by WHERE up.intention_id = ? ORDER BY up.occurred_at, up.id`);
-      return rows.map((r) => ({
-        ...r,
-        dream: r.dream ?? '',
-        category: r.category ? r.category[0]!.toUpperCase() + r.category.slice(1) : '',
-        active: r.is_active ? 'yes' : 'no',
-        session: r.session_number || '',
-        updates: (ups.all(r.id) as { body: string; occurred_at: string; by_name: string }[]).map((x) => `→ ${x.body} (${x.occurred_at.slice(0, 10)}, ${x.by_name})`).join('\n'),
       }));
     },
   },
@@ -449,14 +447,16 @@ const IMPORTERS: Importer[] = [
     },
   },
   {
-    key: 'actions', label: 'Action items', description: 'Add shared action items for dreamers.',
-    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Action', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), completed or archived' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'CARE area' }, { key: 'planned_for', label: 'Planned for', hint: 'YYYY-MM-DD' }, { key: 'planned_time', label: 'Planned time', hint: 'HH:MM, with a date' }],
+    key: 'intention-items', label: 'Intention items', description: 'Add shared intention items for dreamers.',
+    columns: [{ key: 'email', label: 'Dreamer email', required: true }, { key: 'title', label: 'Intention item', required: true }, { key: 'details', label: 'Details' }, { key: 'status', label: 'Status', hint: 'active (default), done or inactive' }, { key: 'dream_slot', label: `Focus dream number (1–${MAX_FOCUS_DREAMS})` }, { key: 'category', label: 'Area', hint: 'a CARE area, commitment or satisfaction' }, { key: 'planned_for', label: 'Planned for', hint: 'YYYY-MM-DD' }, { key: 'planned_time', label: 'Planned time', hint: 'HH:MM, with a date' }],
     run: (ctx, row) => {
       const d = dreamerByEmail(ctx, need(row, 'email', 'Dreamer email').toLowerCase());
-      const status = (opt(row, 'status') || 'active').toLowerCase().replace('set aside', 'archived');
-      if (!['active', 'completed', 'archived'].includes(status)) throw new Error(`Status “${status}” is not active, completed or archived.`);
+      // "done" and "inactive" are the words on screen; the stored words (and "set aside", from before) are taken too.
+      const said = (opt(row, 'status') || 'active').toLowerCase().trim();
+      const status = ITEM_STATUS_FROM_WORD[said];
+      if (!status) throw new Error(`Status “${said}” is not active, done or inactive.`);
       const category = opt(row, 'category').toLowerCase();
-      if (category && !(CARE_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area.`);
+      if (category && !(RATING_CATEGORIES as readonly string[]).includes(category)) throw new Error(`“${category}” is not a CARE area, commitment or satisfaction.`);
       const dream = opt(row, 'dream_slot') ? focusDream(ctx, d.id, focusNumber(opt(row, 'dream_slot')), '.') : null;
       // A planned day comes in as a picked date (with a time if given); "Today" and "This weekend" are only chosen in the app.
       const plannedFor = opt(row, 'planned_for');
@@ -468,10 +468,10 @@ const IMPORTERS: Importer[] = [
       }
       const now = nowIso();
       ctx.db.prepare(`INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at,
-                                           timeline_kind, timeline_date, timeline_time) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(randomId(), d.id, need(row, 'title', 'Action').slice(0, 300), opt(row, 'details'), status, dream ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now,
-          plannedFor ? 'date' : null, plannedFor || null, plannedFor ? plannedTime || null : null);
-      return 'Action added.';
+                                           timeline_kind, timeline_date, timeline_time, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM actions WHERE dreamer_id = ?))`)
+        .run(randomId(), d.id, need(row, 'title', 'Intention item').slice(0, 300), opt(row, 'details'), status, dream ?? null, category || null, ctx.viewer.user.id, now, status === 'completed' ? now : null, status === 'archived' ? now : null, now,
+          plannedFor ? 'date' : null, plannedFor || null, plannedFor ? plannedTime || null : null, d.id);
+      return 'Intention item added.';
     },
   },
   {

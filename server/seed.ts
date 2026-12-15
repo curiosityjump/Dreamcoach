@@ -1032,22 +1032,24 @@ function insertUser(db: DB, p: Person, role: 'dreamer' | 'coach' | 'director', h
 export interface SeedSummary { users: number; dreamers: number; dreams: number; sessions: number; ratings: number; progress: number; journal: number; actions: number; checkIns: number; private: number }
 
 /**
- * Intentions and their updates (DECISIONS #177): each sample dreamer's journey toward their focus dreams and a CARE
- * area, named in past one-on-ones. `at` is how many sessions back it was named (1 = the latest completed one); updates
- * follow in later sessions (by the coach, "c") or in between (by the dreamer, "d"). Inactive ones are ideas they talked
- * about and didn't act on, or that are done with; they stay as part of the record.
+ * The journey (DECISIONS #177, #179): each sample dreamer's intention items toward their focus dreams and an area, with
+ * updates. `at` is how many sessions back it was named (1 = the latest completed one); updates follow in later sessions
+ * (by the coach, "c") or in between (by the dreamer, "d"). Inactive ones (−) are ideas they talked about and didn't act
+ * on; they stay as part of the record. `same` names an intention item the seed above may already have made on that
+ * dream: when it is there, the updates go under it (it keeps its words, status and day), so the demo holds one set of
+ * intention items rather than two lists saying the same thing.
  */
 type JourneyUpdate = [by: 'c' | 'd', text: string];
-interface JourneySpec { on: string; title: string; at: number; active: boolean; updates: JourneyUpdate[] }
+interface JourneySpec { on: string; title: string; at: number; active: boolean; updates: JourneyUpdate[]; same?: string }
 const JOURNEYS: Record<string, JourneySpec[]> = {
   alicia: [
-    { on: 'Run the Riverfront Half Marathon', title: 'Long run every Saturday with the running club', at: 4, active: true,
+    { on: 'Run the Riverfront Half Marathon', title: 'Long run every Saturday with the running club', at: 4, active: true, same: 'Find a running buddy for long Saturday runs',
       updates: [['c', 'Went to the club twice. Liked the pace group at 11-minute miles.'], ['d', 'Six miles on Saturday, the longest yet.'], ['c', 'Up to eight miles. Talked about race-week sleep.']] },
     { on: 'Run the Riverfront Half Marathon', title: 'Try a running coach for a training plan', at: 5, active: false,
       updates: [['c', 'Priced two coaches. More than she wants to spend right now.'], ['c', 'Decided the club’s free plan is enough for this race.']] },
-    { on: 'Finish my bachelor’s degree', title: 'Ask about a study-friendly schedule at work', at: 3, active: true,
+    { on: 'Finish my bachelor’s degree', title: 'Ask about a study-friendly schedule at work', at: 3, active: true, same: 'Ask my supervisor about a study-friendly schedule',
       updates: [['c', 'Supervisor open to Thursdays ending at 4.'], ['d', 'HR confirmed the Thursday schedule in writing.']] },
-    { on: 'Start a community garden at Oakwood', title: 'Bring the garden idea to the resident council', at: 2, active: true,
+    { on: 'Start a community garden at Oakwood', title: 'Bring the garden idea to the resident council', at: 2, active: true, same: 'Draft a one-page proposal for the resident council',
       updates: [['c', 'Council meets on the first Tuesday. She’ll bring the one-page proposal.']] },
     { on: 'Start a community garden at Oakwood', title: 'Apply for the city’s neighborhood grant', at: 6, active: false,
       updates: [['c', 'The grant needs a nonprofit sponsor. Parked until the council says yes.']] },
@@ -1055,16 +1057,16 @@ const JOURNEYS: Record<string, JourneySpec[]> = {
       updates: [['d', 'Four nights out of five this week.'], ['c', 'Energy up since the earlier nights. Mornings feel easier.'], ['c', 'Keeping it, even on long weeks.']] },
   ],
   darnell: [
-    { on: 'Launch a youth mentoring program at Cedar Court', title: 'Find three volunteer mentors', at: 4, active: true,
+    { on: 'Launch a youth mentoring program at Cedar Court', title: 'Find three volunteer mentors', at: 4, active: true, same: 'Recruit three mentors from the maintenance team',
       updates: [['c', 'Two neighbors said yes. One more to ask.'], ['d', 'Coach Ray from the rec center is in.'], ['c', 'Three mentors. First meeting set for the community room.']] },
-    { on: 'Be fully present at dinner every night', title: 'Phones in the basket at dinner', at: 3, active: true,
+    { on: 'Be fully present at dinner every night', title: 'Phones in the basket at dinner', at: 3, active: true, same: 'Buy a basket for phones by the door',
       updates: [['c', 'Five nights out of seven. The boys remind him now.']] },
     { on: 'Complete a master’s in nonprofit leadership', title: 'Look at online programs instead of evenings on campus', at: 5, active: false,
       updates: [['c', 'Looked at two online programs. He wants the cohort in person after all.']] },
     { on: 'energy', title: 'A walk after lunch on site days', at: 2, active: true, updates: [['d', 'Walked three days this week.']] },
   ],
   grace: [
-    { on: 'Earn the SHRM-CP credential', title: 'Two practice exams before booking the test', at: 3, active: true,
+    { on: 'Earn the SHRM-CP credential', title: 'Two practice exams before booking the test', at: 3, active: true, same: 'Take a full practice exam',
       updates: [['c', 'First practice exam: 68%. Weak spots are employment law.'], ['c', 'Second one: 77%. Booking the test for spring.']] },
     { on: 'Host a monthly dinner for friends', title: 'Set a standing date: the last Friday of the month', at: 4, active: true,
       updates: [['d', 'Six people came in October. Soup and bread.'], ['c', 'Two dinners in a row now. A friend offered to host one.']] },
@@ -1073,57 +1075,59 @@ const JOURNEYS: Record<string, JourneySpec[]> = {
     { on: 'relationships', title: 'Lunch with someone outside HR every week', at: 2, active: true, updates: [['c', 'Lunches with finance and maintenance. Both asked to do it again.']] },
   ],
   hana: [
-    { on: 'Take a real two-week vacation', title: 'Pick the dates and tell the team early', at: 3, active: true,
+    { on: 'Take a real two-week vacation', title: 'Pick the dates and tell the team early', at: 3, active: true, same: 'Request two weeks off and put them on the team calendar',
       updates: [['c', 'Dates picked for late spring.'], ['d', 'Told the team. Someone already offered to cover.']] },
-    { on: 'Paint again — one canvas a month', title: 'Paint on Sunday mornings', at: 4, active: true, updates: [['c', 'Three Sundays in a row.'], ['c', 'Finished the harbor canvas.']] },
+    { on: 'Paint again — one canvas a month', title: 'Paint on Sunday mornings', at: 4, active: true, same: 'Paint on the first Sunday of the month', updates: [['c', 'Three Sundays in a row.'], ['c', 'Finished the harbor canvas.']] },
     { on: 'Paint again — one canvas a month', title: 'Take an evening watercolor class', at: 6, active: false, updates: [['c', 'The class clashes with closing shifts. Sundays work better.']] },
     { on: 'energy', title: 'Leave the office by six two days a week', at: 2, active: true, updates: [] },
   ],
   lena: [
-    { on: 'Pass the bookkeeping certification', title: 'Study Tuesday and Thursday evenings', at: 2, active: true, updates: [['c', 'Both evenings this week, on time.']] },
+    { on: 'Pass the bookkeeping certification', title: 'Study Tuesday and Thursday evenings', at: 2, active: true, same: 'Block two study hours on Tuesday and Thursday', updates: [['c', 'Both evenings this week, on time.']] },
     { on: 'Swim twice a week', title: 'Swim before work instead of after', at: 2, active: true, updates: [['d', 'Mornings are quieter at the pool.']] },
     { on: 'Start a small bakery', title: 'Sell buns at the Saturday market', at: 3, active: false, updates: [['c', 'Not this year. Baking for friends first.']] },
   ],
   marcus: [
-    { on: 'Earn my HVAC certification', title: 'Practice tests on lunch breaks', at: 3, active: true, updates: [['c', 'Doing one a day. Scores climbing.'], ['d', 'Got 85% on the refrigerant section.']] },
+    { on: 'Earn my HVAC certification', title: 'Practice tests on lunch breaks', at: 3, active: true, same: 'Take a full EPA 608 practice test', updates: [['c', 'Doing one a day. Scores climbing.'], ['d', 'Got 85% on the refrigerant section.']] },
     { on: 'Take the kids camping every month', title: 'Borrow a bigger tent from his brother', at: 4, active: false, updates: [['c', 'Bought a used one instead.']] },
-    { on: 'Buy a home for my family', title: 'Automatic transfer to the down-payment fund', at: 5, active: true, updates: [['c', 'Set up for the 1st of each month.'], ['c', 'Three months in without touching it.']] },
+    { on: 'Buy a home for my family', title: 'Automatic transfer to the down-payment fund', at: 5, active: true, same: 'Automate a monthly transfer to the down-payment fund', updates: [['c', 'Set up for the 1st of each month.'], ['c', 'Three months in without touching it.']] },
     { on: 'commitment', title: 'Name one thing each week that kept him going', at: 2, active: true, updates: [] },
   ],
   owen: [
-    { on: 'Write and perform a set of original songs', title: 'Play one song at the open mic', at: 3, active: true, updates: [['c', 'Signed up for the 14th.'], ['d', 'Played it. Hands shook, but people clapped.']] },
-    { on: 'Rebuild a weekly rhythm with my dad', title: 'Sunday call at five', at: 4, active: true, updates: [['c', 'Three Sundays in a row.']] },
+    { on: 'Write and perform a set of original songs', title: 'Play one song at the open mic', at: 3, active: true, same: 'Book a slot at the Tuesday open mic', updates: [['c', 'Signed up for the 14th.'], ['d', 'Played it. Hands shook, but people clapped.']] },
+    { on: 'Rebuild a weekly rhythm with my dad', title: 'Sunday call at five', at: 4, active: true, same: 'Put the Sunday call on both our calendars', updates: [['c', 'Three Sundays in a row.']] },
     { on: 'Live by the sea for a year', title: 'Ask about working remotely for a season', at: 5, active: false, updates: [['c', 'Not possible in this role. Keeping the dream for later.']] },
   ],
   sam: [
-    { on: 'Build a preventive maintenance program', title: 'Pilot the checklist at one site', at: 4, active: true, updates: [['c', 'Started at Oakwood.'], ['c', 'Fewer emergency calls in the first month.']] },
-    { on: 'Walk 10,000 steps a day', title: 'Walk between buildings instead of driving', at: 3, active: true, updates: [['d', 'Six days over 10,000 this week.']] },
+    { on: 'Build a preventive maintenance program', title: 'Pilot the checklist at one site', at: 4, active: true, same: 'Pilot the checklist at one site for a month', updates: [['c', 'Started at Oakwood.'], ['c', 'Fewer emergency calls in the first month.']] },
+    { on: 'Walk 10,000 steps a day', title: 'Walk between buildings instead of driving', at: 3, active: true, same: 'Walk the sites instead of driving between buildings', updates: [['d', 'Six days over 10,000 this week.']] },
     { on: 'Restore a 1968 Mustang with my daughter', title: 'Rent a garage bay for the winter', at: 5, active: false, updates: [['c', 'Too far from home. Clearing out his own garage instead.']] },
   ],
   tamsin: [
-    { on: 'Get promoted to Assistant Property Manager', title: 'Shadow month-end reporting', at: 3, active: true, updates: [['c', 'Sat in on October’s close.']] },
-    { on: 'Learn to cook ten family recipes', title: 'Cook with Abuela on Sundays', at: 4, active: true, updates: [['d', 'Arroz con pollo, written down at last.']] },
+    { on: 'Get promoted to Assistant Property Manager', title: 'Shadow month-end reporting', at: 3, active: true, same: 'Shadow the APM on month-end reporting', updates: [['c', 'Sat in on October’s close.']] },
+    { on: 'Learn to cook ten family recipes', title: 'Cook with Abuela on Sundays', at: 4, active: true, same: 'Call Abuela and write down the arroz con pollo recipe', updates: [['d', 'Arroz con pollo, written down at last.']] },
     { on: 'Own a small café', title: 'Work a weekend shift at a café to see the inside', at: 5, active: false, updates: [] },
   ],
   theo: [
-    { on: 'Earn the Network+ certification', title: 'One practice lab each weekend', at: 3, active: true, updates: [['c', 'Two labs done. Subnetting finally makes sense.']] },
-    { on: 'Climb outdoors once a month', title: 'Join the Saturday outdoor meetup', at: 4, active: true, updates: [['d', 'First outdoor climb with the group.']] },
+    { on: 'Earn the Network+ certification', title: 'One practice lab each weekend', at: 3, active: true, same: 'Do one practice lab each weekend', updates: [['c', 'Two labs done. Subnetting finally makes sense.']] },
+    { on: 'Climb outdoors once a month', title: 'Join the Saturday outdoor meetup', at: 4, active: true, same: 'Join the Saturday outdoor meetup', updates: [['d', 'First outdoor climb with the group.']] },
     { on: 'Sail across the Baltic', title: 'Crew for a local regatta', at: 5, active: false, updates: [['c', 'The season ended before he could sign up. Next spring.']] },
   ],
   victor: [
-    { on: 'Get my commercial driver’s license', title: 'Schedule the permit test', at: 3, active: true, updates: [['c', 'Booked for the end of the month.']] },
-    { on: 'Coach my son’s soccer team', title: 'Plan three drills before each practice', at: 4, active: true, updates: [['c', 'The kids liked the passing drill.'], ['d', 'Ran practice on my own.']] },
+    { on: 'Get my commercial driver’s license', title: 'Schedule the permit test', at: 3, active: true, same: 'Schedule the permit test', updates: [['c', 'Booked for the end of the month.']] },
+    { on: 'Coach my son’s soccer team', title: 'Plan three drills before each practice', at: 4, active: true, same: 'Plan three drills for the next practice', updates: [['c', 'The kids liked the passing drill.'], ['d', 'Ran practice on my own.']] },
     { on: 'Pay off the truck', title: 'Refinance the truck loan', at: 5, active: false, updates: [['c', 'The rate wasn’t better. Paying extra each month instead.']] },
   ],
 };
 
-function seedIntentions(db: DB, dreamers: { key: string; userId: number; dreamerId: number }[]): void {
+function seedJourneys(db: DB, dreamers: { key: string; userId: number; dreamerId: number }[]): void {
   const jr = mulberry32(27182818);
-  const insIntention = db.prepare(
-    `INSERT INTO intentions (id, dreamer_id, dream_id, category, title, is_active, is_private, sort_order, created_by, session_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+  // Two draws per id, so its value has finer grain than the other streams' single-draw ids and never meets one of them.
+  const fine = () => (jr() + jr() / 2 ** 32) % 1;
+  const insItem = db.prepare(
+    `INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at)
+     VALUES (?, ?, ?, '', ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?)`,
   );
-  const insUpdate = db.prepare(`INSERT INTO intention_updates (id, intention_id, body, created_by, session_id, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insUpdate = db.prepare(`INSERT INTO action_updates (id, action_id, body, created_by, session_id, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const minutesAfter = (iso: string, min: number) => new Date(Date.parse(iso) + min * MINUTE).toISOString();
   for (const who of dreamers) {
     const specs = JOURNEYS[who.key];
@@ -1131,14 +1135,23 @@ function seedIntentions(db: DB, dreamers: { key: string; userId: number; dreamer
     const sessions = db.prepare(`SELECT id, coach_user_id, occurred_at FROM coaching_sessions WHERE dreamer_id = ? AND status = 'completed' ORDER BY occurred_at, id`)
       .all(who.dreamerId) as { id: number; coach_user_id: number; occurred_at: string }[];
     if (!sessions.length) continue;
-    specs.forEach((j, order) => {
+    for (const j of specs) {
       const dream = isCareCategory(j.on) || j.on === 'commitment' || j.on === 'satisfaction' ? null
         : (db.prepare('SELECT id FROM dreams WHERE dreamer_id = ? AND title = ? AND is_private = 0').get(who.dreamerId, j.on) as { id: number } | undefined)?.id;
-      if (dream === undefined) return;
-      const named = Math.max(0, sessions.length - Math.min(j.at, sessions.length));
+      if (dream === undefined) continue;
+      // The same intention item, when the seed above already made it on this dream (shared): the journey goes under it.
+      const existing = j.same && dream != null
+        ? db.prepare(`SELECT id, status, created_at FROM actions WHERE dreamer_id = ? AND dream_id = ? AND title = ? AND is_private = 0`).get(who.dreamerId, dream, j.same) as { id: number; status: string; created_at: string } | undefined
+        : undefined;
+      let named = Math.max(0, sessions.length - Math.min(j.at, sessions.length));
+      if (existing) {
+        // Updates come after the item was named: from the last session before it, at the earliest.
+        const before = sessions.reduce((k, x, i) => (x.occurred_at <= existing.created_at ? i : k), 0);
+        named = Math.max(named, before);
+      }
       const s0 = sessions[named]!;
-      const createdAt = minutesAfter(s0.occurred_at, 25 + Math.floor(jr() * 20));
-      const id = randomId(jr);
+      const createdAt = existing ? existing.created_at : minutesAfter(s0.occurred_at, 25 + Math.floor(jr() * 20));
+      const id = existing ? existing.id : randomId(fine);
       let updatedAt = createdAt;
       let at = named;
       const rows: [string, number, number | null, string][] = [];
@@ -1157,13 +1170,25 @@ function seedIntentions(db: DB, dreamers: { key: string; userId: number; dreamer
           rows.push([text, who.userId, null, t.toISOString()]);
         }
       }
-      insIntention.run(id, who.dreamerId, dream, dream == null ? j.on : null, j.title, j.active ? 1 : 0, order + 1, s0.coach_user_id, s0.id, createdAt, createdAt);
+      const last = rows.reduce((m, r) => (r[3] > m ? r[3] : m), createdAt);
+      if (!existing) {
+        insItem.run(id, who.dreamerId, j.title, j.active ? 'active' : 'archived', dream, dream == null ? j.on : null, s0.coach_user_id, s0.id, createdAt, j.active ? null : last, createdAt);
+      } else if (!j.active && existing.status === 'active') {
+        db.prepare(`UPDATE actions SET status = 'archived', archived_at = ? WHERE id = ?`).run(last, id);
+      }
       for (const [text, by, sid, when] of rows) {
-        insUpdate.run(randomId(jr), id, text, by, sid, when, when, when);
+        if (when <= createdAt) continue;
+        insUpdate.run(randomId(fine), id, text, by, sid, when, when, when);
         if (when > updatedAt) updatedAt = when;
       }
-      db.prepare('UPDATE intentions SET updated_at = ? WHERE id = ?').run(updatedAt, id);
-    });
+      db.prepare('UPDATE actions SET updated_at = MAX(updated_at, ?) WHERE id = ?').run(updatedAt, id);
+    }
+  }
+  // Each dreamer's intention items in the order they were named (the order a new one takes its place after).
+  const order = db.prepare('UPDATE actions SET sort_order = ? WHERE id = ?');
+  for (const who of dreamers) {
+    const ids = db.prepare('SELECT id FROM actions WHERE dreamer_id = ? ORDER BY created_at, id').all(who.dreamerId) as { id: number }[];
+    ids.forEach((r, i) => order.run(i + 1, r.id));
   }
 }
 
@@ -1751,8 +1776,8 @@ export function resetAndSeed(db: DB): SeedSummary {
         });
       });
     }
+    seedJourneys(db, seeded);
     seedActionTimelines(db, seeded.map((w) => w.dreamerId));
-    seedIntentions(db, seeded);
     seedOrgsAndSurvey(db, directorId);
     return counts;
   });
@@ -1787,9 +1812,8 @@ export function clearDemoData(db: DB): void {
     DELETE FROM credit_adjustments WHERE user_id IN ${demoUsers} OR program_id IN (SELECT id FROM programs WHERE is_demo = 1);
     DELETE FROM program_enrollments WHERE user_id IN ${demoUsers} OR program_id IN (SELECT id FROM programs WHERE is_demo = 1);
     DELETE FROM journal_entries WHERE dreamer_id IN ${demoDreamers};
+    DELETE FROM action_updates WHERE action_id IN (SELECT id FROM actions WHERE dreamer_id IN ${demoDreamers});
     DELETE FROM actions WHERE dreamer_id IN ${demoDreamers};
-    DELETE FROM intention_updates WHERE intention_id IN (SELECT id FROM intentions WHERE dreamer_id IN ${demoDreamers});
-    DELETE FROM intentions WHERE dreamer_id IN ${demoDreamers};
     DELETE FROM ratings WHERE dreamer_id IN ${demoDreamers};
     DELETE FROM dream_progress WHERE dreamer_id IN ${demoDreamers};
     DELETE FROM check_ins WHERE dreamer_id IN ${demoDreamers};

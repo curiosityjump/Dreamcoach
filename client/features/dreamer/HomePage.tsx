@@ -398,8 +398,8 @@ function ActionsCard({ dreams }: { dreams: Dream[] }) {
 
 /** What a session added to the journey, for a session with no notes from before (#177). */
 const journeyCount = (s: CoachingSession) => {
-  const parts = [s.intentionsAdded > 0 && plural(s.intentionsAdded, 'intention') + ' named', s.intentionUpdatesAdded > 0 && plural(s.intentionUpdatesAdded, 'update')].filter(Boolean);
-  return parts.length ? `${parts.join(' and ')} in this session.` : 'No intentions were named or updated in this session.';
+  const parts = [s.actionsCreated > 0 && plural(s.actionsCreated, 'intention item') + ' named', s.updatesAdded > 0 && plural(s.updatesAdded, 'update')].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} in this session.` : 'No intention items were named or updated in this session.';
 };
 
 function CoachingCard({ snapshot, coachName }: { snapshot: Snapshot; coachName: string | null }) {

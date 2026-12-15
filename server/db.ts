@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { randomId } from './ids.ts';
 
 export type DB = Database.Database;
 
@@ -76,21 +77,54 @@ const GUARD_TRIGGERS = `
 ${guardPair('progress', 'dream_progress')}
 ${guardPair('action', 'actions')}
 ${guardPair('journal', 'journal_entries')}
-${guardPair('intention', 'intentions')}
 CREATE TRIGGER IF NOT EXISTS trg_dream_private_guard BEFORE UPDATE OF is_private ON dreams
   WHEN NEW.is_private = 1 AND (
        EXISTS (SELECT 1 FROM dream_progress p WHERE p.dream_id = NEW.id AND p.is_private = 0)
     OR EXISTS (SELECT 1 FROM actions a WHERE a.dream_id = NEW.id AND a.is_private = 0)
     OR EXISTS (SELECT 1 FROM journal_entries j WHERE j.dream_id = NEW.id AND j.is_private = 0))
-  BEGIN SELECT RAISE(ABORT, 'shared row under a private dream'); END;
-CREATE TRIGGER IF NOT EXISTS trg_dream_private_guard_intentions BEFORE UPDATE OF is_private ON dreams
-  WHEN NEW.is_private = 1 AND EXISTS (SELECT 1 FROM intentions i WHERE i.dream_id = NEW.id AND i.is_private = 0)
   BEGIN SELECT RAISE(ABORT, 'shared row under a private dream'); END;`;
 
 /** When a dreamer means to do an action: Today / This weekend / a picked date, the day it resolved to, an optional time. */
 const ACTION_TIMELINE_COLUMNS = `timeline_kind TEXT CHECK (timeline_kind IS NULL OR timeline_kind IN ('today','weekend','date')),
   timeline_date TEXT,
   timeline_time TEXT`;
+
+/**
+ * Intention items (owner decision #179; they were "actions" and, separately, "intentions" before): the table keeps its
+ * name `actions`. Under a dream, a rating category (the four CARE areas plus Commitment and Satisfaction), both or
+ * neither. status: 'active' (+), 'archived' (− inactive) or 'completed' (done).
+ */
+const ACTIONS_COLUMNS = `
+  id INTEGER PRIMARY KEY,
+  dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
+  title TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','archived')),
+  dream_id INTEGER REFERENCES dreams(id),
+  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','satisfaction')),
+  is_private INTEGER NOT NULL DEFAULT 0 CHECK (is_private IN (0,1)),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  archived_at TEXT,
+  updated_at TEXT NOT NULL,
+  hidden_with_dream INTEGER NOT NULL DEFAULT 0,
+  ${ACTION_TIMELINE_COLUMNS},
+  sort_order INTEGER NOT NULL DEFAULT 0
+`;
+const ACTION_COLUMN_NAMES = 'id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at, hidden_with_dream, timeline_kind, timeline_date, timeline_time';
+
+const ACTION_UPDATES_COLUMNS = `
+  id INTEGER PRIMARY KEY,
+  action_id INTEGER NOT NULL REFERENCES actions(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
+  occurred_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+`;
 
 export const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -216,59 +250,13 @@ CREATE TABLE IF NOT EXISTS journal_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_journal_dreamer ON journal_entries(dreamer_id, occurred_at);
 
-CREATE TABLE IF NOT EXISTS actions (
-  id INTEGER PRIMARY KEY,
-  dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
-  title TEXT NOT NULL,
-  details TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','archived')),
-  dream_id INTEGER REFERENCES dreams(id),
-  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy')),
-  is_private INTEGER NOT NULL DEFAULT 0 CHECK (is_private IN (0,1)),
-  created_by INTEGER NOT NULL REFERENCES users(id),
-  session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL,
-  completed_at TEXT,
-  archived_at TEXT,
-  updated_at TEXT NOT NULL,
-  hidden_with_dream INTEGER NOT NULL DEFAULT 0,
-  ${ACTION_TIMELINE_COLUMNS}
-);
+CREATE TABLE IF NOT EXISTS actions (${ACTIONS_COLUMNS});
 CREATE INDEX IF NOT EXISTS idx_actions_dreamer ON actions(dreamer_id, status);
 
--- Intentions and their updates (owner decision #177): the journey toward a dream or a rating category, named in
--- coaching sessions (or by the dreamer), active (+) or inactive (-). Shared like the session record; under an
--- Only-me dream an intention is Only me (is_private, hidden_with_dream as for actions). Updates have no flag of
--- their own: they are visible exactly when their intention is.
-CREATE TABLE IF NOT EXISTS intentions (
-  id INTEGER PRIMARY KEY,
-  dreamer_id INTEGER NOT NULL REFERENCES dreamers(id),
-  dream_id INTEGER REFERENCES dreams(id),
-  category TEXT CHECK (category IS NULL OR category IN ('contribution','alignment','relationships','energy','commitment','satisfaction')),
-  title TEXT NOT NULL,
-  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
-  is_private INTEGER NOT NULL DEFAULT 0 CHECK (is_private IN (0,1)),
-  hidden_with_dream INTEGER NOT NULL DEFAULT 0,
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  created_by INTEGER NOT NULL REFERENCES users(id),
-  session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK ((dream_id IS NULL) <> (category IS NULL))
-);
-CREATE INDEX IF NOT EXISTS idx_intentions_dreamer ON intentions(dreamer_id, dream_id, category);
-
-CREATE TABLE IF NOT EXISTS intention_updates (
-  id INTEGER PRIMARY KEY,
-  intention_id INTEGER NOT NULL REFERENCES intentions(id) ON DELETE CASCADE,
-  body TEXT NOT NULL,
-  created_by INTEGER NOT NULL REFERENCES users(id),
-  session_id INTEGER REFERENCES coaching_sessions(id) ON DELETE SET NULL,
-  occurred_at TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_intention_updates ON intention_updates(intention_id, occurred_at);
+-- Updates under an intention item (owner decision #179): short "→" lines that make up the journey, written in a session
+-- or in between. No privacy flag of their own: an update is visible exactly when its intention item is.
+CREATE TABLE IF NOT EXISTS action_updates (${ACTION_UPDATES_COLUMNS});
+CREATE INDEX IF NOT EXISTS idx_action_updates ON action_updates(action_id, occurred_at);
 
 CREATE TABLE IF NOT EXISTS auth_sessions (
   token TEXT PRIMARY KEY,
@@ -905,9 +893,7 @@ export function openDatabase(file: string): DB {
   if (!cols('actions').includes('timeline_kind')) {
     db.exec(ACTION_TIMELINE_COLUMNS.split(',\n').map((c) => `ALTER TABLE actions ADD COLUMN ${c.trim()};`).join('\n'));
   }
-  // Intentions and their updates (DECISIONS #177) are new tables: SCHEMA creates them on an older database at startup
-  // (CREATE TABLE IF NOT EXISTS), empty, and their guard triggers come with GUARD_TRIGGERS below. Session notes stay as
-  // they were; the app shows them read-only as "Notes from before".
+  migrateIntentionItems(db, file);
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.
   if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);
@@ -920,6 +906,73 @@ export function openDatabase(file: string): DB {
   // left untouched, and updated_at never moves for a derived badge).
   db.exec(`UPDATE dreams SET achieved_at = ${ACHIEVED_AT_SQL} WHERE achieved_at IS NOT ${ACHIEVED_AT_SQL}`);
   return db;
+}
+
+/**
+ * Intention items (owner decision #179): actions and the intentions of #177 become one thing, kept in `actions`.
+ * - `actions.category` gains Commitment and Satisfaction and the table gains `sort_order`: the CHECK needs a rebuild
+ *   (create new / copy / drop old / rename, foreign keys off, in one transaction; every id and value stays).
+ * - Every row of `intentions` becomes an intention item (is_active 1 -> 'active', 0 -> 'archived' with archived_at its
+ *   last change), keeping its id unless an action already holds it, its dreamer, dream or area, words, who named it,
+ *   the session, its order, privacy and hidden_with_dream, and its times; every `intention_updates` row moves to
+ *   `action_updates` with its id. Then both old tables are dropped.
+ * A backup copy of the database is written first (`.before-intention-items-<time>.bak`); row counts are compared.
+ * The guard triggers are dropped here and created again by GUARD_TRIGGERS afterwards.
+ */
+function migrateIntentionItems(db: DB, file: string) {
+  const sqlOf = (name: string) => (db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) as { sql: string } | undefined)?.sql ?? '';
+  const rebuild = !sqlOf('actions').includes("'commitment'");
+  const hasIntentions = sqlOf('intentions') !== '';
+  if (!rebuild && !hasIntentions) return;
+  backupBefore(db, file, 'intention-items', 'Intention items migration');
+  db.pragma('foreign_keys = OFF');
+  try {
+    const brokenLinks = () => (db.prepare('PRAGMA foreign_key_check').all() as { table: string; parent: string }[])
+      .filter((v) => v.parent === 'actions' || v.table === 'actions' || v.table === 'action_updates').length;
+    const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+    db.transaction(() => {
+      const brokenBefore = brokenLinks();
+      const actionsBefore = count('actions');
+      const intentionsBefore = hasIntentions ? count('intentions') : 0;
+      const updatesBefore = count('action_updates') + (hasIntentions ? count('intention_updates') : 0);
+      for (const t of ['action', 'intention']) db.exec(`DROP TRIGGER IF EXISTS trg_${t}_private_dream_ins; DROP TRIGGER IF EXISTS trg_${t}_private_dream_upd;`);
+      db.exec('DROP TRIGGER IF EXISTS trg_dream_private_guard; DROP TRIGGER IF EXISTS trg_dream_private_guard_intentions;');
+      if (rebuild) {
+        db.exec(`
+          DROP TABLE IF EXISTS actions_new;
+          CREATE TABLE actions_new (${ACTIONS_COLUMNS});
+          INSERT INTO actions_new (${ACTION_COLUMN_NAMES}) SELECT ${ACTION_COLUMN_NAMES} FROM actions;
+          DROP TABLE actions;
+          ALTER TABLE actions_new RENAME TO actions;
+          CREATE INDEX IF NOT EXISTS idx_actions_dreamer ON actions(dreamer_id, status);
+        `);
+      }
+      if (hasIntentions) {
+        const rows = db.prepare('SELECT * FROM intentions ORDER BY id').all() as {
+          id: number; dreamer_id: number; dream_id: number | null; category: string | null; title: string; is_active: number; is_private: number;
+          hidden_with_dream: number; sort_order: number; created_by: number; session_id: number | null; created_at: string; updated_at: string;
+        }[];
+        const taken = db.prepare('SELECT 1 FROM actions WHERE id = ?');
+        const insert = db.prepare(`INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id,
+            created_at, completed_at, archived_at, updated_at, hidden_with_dream, sort_order) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`);
+        const moveUpdates = db.prepare(`INSERT INTO action_updates (id, action_id, body, created_by, session_id, occurred_at, created_at, updated_at)
+            SELECT id, ?, body, created_by, session_id, occurred_at, created_at, updated_at FROM intention_updates WHERE intention_id = ?`);
+        for (const r of rows) {
+          let id = r.id;
+          while (taken.get(id)) id = randomId();
+          insert.run(id, r.dreamer_id, r.title, r.is_active ? 'active' : 'archived', r.dream_id, r.category, r.is_private, r.created_by, r.session_id,
+            r.created_at, r.is_active ? null : r.updated_at, r.updated_at, r.hidden_with_dream, r.sort_order);
+          moveUpdates.run(id, r.id);
+        }
+        db.exec('DROP TABLE intention_updates; DROP TABLE intentions;');
+      }
+      if (count('actions') !== actionsBefore + intentionsBefore) throw new Error('Intention items migration: the number of items changed');
+      if (count('action_updates') !== updatesBefore) throw new Error('Intention items migration: the number of updates changed');
+      if (brokenLinks() > brokenBefore) throw new Error('Intention items migration: foreign key check failed');
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
 }
 
 /** Writes `<database>.before-dream-journal-<time>.bak` (a complete, consistent SQLite file) and returns its path. */
