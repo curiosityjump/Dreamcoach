@@ -86,7 +86,7 @@ one `npm start`, no external services.
   once at startup (`openDatabase`), keeping every row.
 - **coaching_sessions** — one per one-on-one: coach (credited to whoever completes
   it), status (`in_progress` → `completed`), `occurred_at`, `focus` (visible to the
-  dreamer), `notes` (no longer written in the workspace since DECISIONS #177: kept,
+  dreamer; no longer written in the workspace since DECISIONS #179/#180, kept read-only), `notes` (no longer written in the workspace since DECISIONS #177: kept,
   read-only, as "Notes from before"; the API and import still accept it), and
   `actions_reviewed` (kept from the old session flow; nothing sets it since DECISIONS #179).
   What a session records in words now goes into intention items and their updates.

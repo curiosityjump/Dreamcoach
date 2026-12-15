@@ -16,6 +16,7 @@ import type { CoachingSession, SessionGrid } from '@shared/types';
 import { CategoryChip, PrivateChip } from '@/components/ui';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import type { DreamerRef } from '@/api/hooks';
+import type { IntentionSubject } from '@/api/intentionHooks';
 import { DreamButton } from '@/features/dreams/DreamEditor';
 
 export interface SessionGridViewProps {
@@ -41,10 +42,11 @@ export interface SessionGridViewProps {
   /** Denser cells. */
   compact?: boolean;
   /**
-   * Shown in a full-width row under each rating and dream row (the session's intentions, DECISIONS #177). Return null
-   * for nothing. The content stays in view on the left while the months scroll sideways.
+   * Shown in a full-width row under each rating and dream row (the session's intention items, DECISIONS #177, #179),
+   * and asked once more for a last "Other" row (`{ other: true }`: items with neither a dream row nor an area). Return
+   * null for nothing. The content stays in view on the left while the months scroll sideways.
    */
-  rowExtra?: (subject: { dreamId: number; category?: undefined } | { category: RatingCategory; dreamId?: undefined }, label: string) => ReactNode;
+  rowExtra?: (subject: IntentionSubject, label: string) => ReactNode;
 }
 
 type RowDef =
@@ -453,6 +455,9 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
     );
   };
 
+  // The last row: intention items about neither a dream with a row nor an area.
+  const otherExtra = rowExtra ? rowExtra({ other: true }, 'Other') : null;
+
   const cls = ['cs-grid-wrap', compact && 'cs-compact', canEdit && 'cs-editing', rowExtra && 'cs-with-extra'].filter(Boolean).join(' ');
   const frameCls = ['cs-grid-frame', more.start && 'has-more-start', more.end && 'has-more-end'].filter(Boolean).join(' ');
 
@@ -531,6 +536,14 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
             {extraRow(row)}
             </Fragment>
           ))}
+          {otherExtra != null && (
+            <>
+              {sectionHead('Other', sessions.length)}
+              <tr className="cs-extra-row cs-extra-other" data-testid="grid-extra-other">
+                <td colSpan={sessions.length + 1} className="cs-extra-cell"><div className="cs-extra">{otherExtra}</div></td>
+              </tr>
+            </>
+          )}
         </tbody>
       </table>
     </div>

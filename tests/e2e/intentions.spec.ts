@@ -64,10 +64,12 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
 
   await page.goto(`/dreamers/${dreamerId}/session/${sessionId}`);
   await expect(page.getByTestId('session-workspace')).toBeVisible();
-  // No notes section any more: the focus sits with the new actions.
+  // No notes section, and (decision #179) no focus line or separate cards for new or previous items either.
   await expect(page.getByTestId('section-notes')).toHaveCount(0);
   await expect(page.getByTestId('session-notes')).toHaveCount(0);
-  await expect(page.getByTestId('section-new').getByTestId('session-focus')).toBeVisible();
+  await expect(page.getByTestId('section-new')).toHaveCount(0);
+  await expect(page.getByTestId('section-review')).toHaveCount(0);
+  await expect(page.getByTestId('session-focus')).toHaveCount(0);
 
   // The journey so far sits under its dream: active ones (+) first, then inactive ones (−).
   const underDream = page.getByTestId(`intentions-dream-${dreamId}`);
@@ -84,7 +86,7 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
   const added = underDream.getByTestId('intention').filter({ hasText: NEW_DREAM_INTENTION });
   await expect(added).toBeVisible();
   await expect(added).toHaveAttribute('data-active', 'true');
-  await expect(added).toContainText('This session');
+  await expect(added.getByTestId('intention-title')).toHaveAttribute('title', /named in this session/);
   await expect(newDream).toHaveValue('');
 
   // And one under a CARE area.
@@ -108,7 +110,7 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
   await toggle.click();
   await expect(toggle).toHaveText('+');
 
-  // An update under the dream's new intention, as an arrow bullet.
+  // An update on the dream's new intention, to the right of it after a small arrow.
   await added.getByTestId('intention-add-update').click();
   const input = added.getByTestId('intention-update-input');
   await expect(input).toBeFocused();
@@ -125,9 +127,6 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
   const mine = saved.find((x: any) => x.title === NEW_DREAM_INTENTION);
   expect(mine).toMatchObject({ dreamId, sessionId, status: 'active' });
   expect(mine.updates.map((u: any) => [u.body, u.sessionId])).toEqual([[UPDATE, sessionId]]);
-
-  // Step 5 is done by what was added here.
-  await expect(page.getByTestId('step-focus')).toHaveAttribute('data-done', 'true');
 
   // One click to just the numbers, remembered on this device; one more to show them again.
   const fold = page.getByTestId('grid-intentions-toggle');
@@ -147,7 +146,7 @@ test('the coach adds intentions under a dream and an area, marks them, adds an u
 
   // A session with only an intention in it is not empty: completing doesn't ask about an empty session.
   await page.getByTestId('session-complete').click();
-  await expect(page.getByTestId('complete-summary')).toContainText('1 intention named · 1 update');
+  await expect(page.getByTestId('complete-summary').getByTestId('summary-intentions')).toHaveText(/1 item named · 1 update$/);
   await page.getByTestId('complete-confirm').click();
   await expect(page).toHaveURL(new RegExp(`/dreamers/${dreamerId}/sessions`));
   // The staff session record shows what the session added to the journey.

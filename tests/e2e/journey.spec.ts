@@ -104,17 +104,15 @@ test('1. the coach runs and records a live coaching session', async ({ browser }
   }
   await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).ratings.energy, { timeout: 10_000 }).toBe(6);
 
-  // Step 5 — a new action chosen together.
-  const newSection = page.getByTestId('section-new');
-  await newSection.getByTestId('action-title-input').fill(COACH_ACTION);
-  await newSection.getByTestId('add-action').click();
-  await expect(newSection.getByTestId('action-item').filter({ hasText: COACH_ACTION })).toBeVisible();
-
-  // The focus autosaves. There is no notes section (decision #177): what deserves a note goes into an intention
-  // under its dream, with updates under it.
-  await page.getByTestId('session-focus').fill('Energy — protect the morning run');
-  await page.getByTestId('session-focus').blur();
-  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${dreamerId}/sessions/${sessionId}`)).focus, { timeout: 10_000 }).toBe('Energy — protect the morning run');
+  // A new intention item chosen together, under its area in the grid (decision #179: no separate card, no focus line).
+  await expect(page.getByTestId('section-new')).toHaveCount(0);
+  await expect(page.getByTestId('session-focus')).toHaveCount(0);
+  const energyBox = page.getByTestId('intention-new-cat-energy');
+  await energyBox.fill(COACH_ACTION);
+  await energyBox.press('Enter');
+  await expect(page.getByTestId('intentions-cat-energy').getByTestId('intention').filter({ hasText: COACH_ACTION })).toBeVisible();
+  await expect(energyBox).toBeFocused();
+  // There is no notes section (decision #177): what deserves a note goes into an intention item, with updates beside it.
   await expect(page.getByTestId('session-notes')).toHaveCount(0);
   const newIntention = page.getByTestId(`intention-new-dream-${dreamIds[0]}`);
   await newIntention.fill('Protect Saturday mornings for the long run');

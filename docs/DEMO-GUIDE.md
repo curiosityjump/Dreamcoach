@@ -99,19 +99,18 @@ to fill the form.
    action's dream tag) and its editor opens over the page you are on.
 3. **Start session** — the live workspace. Type numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
-   edit). Under each CARE area and dream row sit Alicia's intentions: + for the ones you'll check in on
-   next time, − (dimmed) for those kept for the record, such as the running coach she priced and decided
-   against; each has arrow-bullet updates from earlier sessions. Type a new intention under any row and press
-   Enter, click a + or − to change it, *Add an update* under one. A dream out of focus gets a row as soon as it
-   holds an intention (Alicia may name one herself on that dream's page). *Just the numbers* folds them all away.
-   Review previous actions — last session's focus (and its notes from before) sit on top,
-   and anything Alicia completed since then is listed too — complete, set aside
-   or edit them; then, in *Focus and new actions*, write the focus (autosaved) and add actions chosen
-   together (tap *This weekend* or pick a date and time for any of them). There is no notes box:
-   what deserves a note goes into an intention or an update. The right-hand *Session flow* checklist mirrors the six-step
-   sequence (tick *Review previous actions* yourself; the rest fill in from the
-   data); *Since last session* shows Alicia's shared self check-ins and
-   reflections since last time.
+   edit). The grid takes the whole width. Under each CARE area, dream and Commitment/Satisfaction row sit Alicia's
+   intention items, one line each: + for the ones you'll check in on next time, ✓ for those done, − (dimmed) for those
+   kept for the record, such as the running coach she priced and decided against. Their updates run to the right
+   after small arrows, the most recent in bold (hover one to see its session and day). Type a new intention under
+   any row and press Enter: it is added and the cursor waits in the box for the next one. Press Shift + Enter
+   instead and an update box opens beside the new item; Enter saves the update and takes you back, Shift + Enter
+   saves it and starts another. Click a + or − to switch it, the check to mark one done, the small calendar chip to
+   give it a day (*Today*, *This weekend*, or a date and time). Items with neither a dream nor an area sit under
+   *Other* at the bottom. A dream out of focus gets a row as soon as it holds an item (Alicia may name one herself
+   on that dream's page). *Just the numbers* folds them all away. If the session before still has a focus line or
+   notes from before, a small line above the grid opens them. There is no notes box: what deserves a note goes
+   into an intention item or an update.
 4. **Present** — opens a clean screen-share view in a new tab: wheel today vs last
    session, dream progress with deltas, CARE over the program, commitment and
    satisfaction. It catches up within a few seconds as you type in the workspace tab.

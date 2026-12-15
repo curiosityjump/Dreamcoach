@@ -536,39 +536,67 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .dream-open-stretch:focus-visible { outline: none; }
 .dd-form-page-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 500; }
 
-/* ---------- Intentions and their updates (DECISIONS #177) ---------- */
+/* ---------- Intention items and their updates (DECISIONS #177, #179) ---------- */
 .int-list { display: flex; flex-direction: column; gap: 6px; }
 .int-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.int-item.is-inactive > .int-row .int-title, .int-item.is-inactive .int-update-text { color: var(--muted); }
-.int-item.is-inactive > .int-row .int-mark { color: var(--muted); border-color: var(--border); background: transparent; }
-.int-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+/* One line per item: mark, then the words, a timeline chip and the updates flowing to the right, then the tools. */
+.int-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; min-width: 0; }
+.int-flow { flex: 1; min-width: 0; font-size: 0.875rem; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.int-title { color: var(--ink); margin-right: 8px; }
+.int-item.is-inactive .int-title, .int-item.is-inactive .int-update-text, .int-item.is-done .int-title { color: var(--muted); }
+.int-item.is-inactive .int-upd.is-latest .int-update-text { color: var(--ink-2); }
 .int-mark {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: 1px;
   border-radius: var(--r-sm); border: 1px solid var(--accent-soft-2); background: var(--accent-soft); color: var(--accent-hover);
   font-weight: 700; font-size: 0.9375rem; line-height: 1; padding: 0;
 }
+.int-item.is-inactive > .int-mark { color: var(--muted); border-color: var(--border); background: transparent; }
+.int-item.is-done > .int-mark { color: var(--success); border-color: var(--success-soft); background: var(--success-soft); font-size: 0.8125rem; }
 button.int-mark { cursor: pointer; }
 button.int-mark:hover { border-color: var(--accent); }
 .int-mark-new { border-style: dashed; background: transparent; color: var(--muted); }
-.int-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
-.int-title { font-size: 0.875rem; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
-.int-meta { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+/* Each update is one unit: it moves whole to the next line when it doesn't fit, and only wraps inside itself when
+   it alone is wider than the line. The most recent one is bold. */
+.int-upd { display: inline-block; max-width: 100%; vertical-align: top; position: relative; margin-right: 14px; font-size: 0.8438rem; color: var(--ink-2); border-radius: var(--r-sm); }
+.int-upd:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.int-upd.is-latest .int-update-text { font-weight: 650; color: var(--ink); }
+.int-arrow { color: var(--muted); margin-right: 5px; }
+.int-update-text { color: inherit; }
+.int-upd-new { min-width: min(18em, 100%); }
+.int-upd-new .int-input { display: inline-block; width: calc(100% - 1.4em); vertical-align: middle; }
+/* An update's own tools float above it on hover or focus, so nothing on the line moves. */
+.int-upd-tools { display: none; position: absolute; right: 0; bottom: 100%; z-index: 2; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-sm); }
+.int-upd.has-tools:hover .int-upd-tools, .int-upd.has-tools:focus-within .int-upd-tools { display: inline-flex; }
+.int-when { display: inline-flex; align-items: center; vertical-align: top; gap: 4px; margin-right: 10px; font-size: 0.75rem; line-height: 1.5; padding: 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); }
+button.int-when { cursor: pointer; font: inherit; font-size: 0.75rem; }
+button.int-when:hover { border-color: var(--accent); }
+.int-when.is-empty { border-style: dashed; color: var(--muted-2); opacity: 0.7; }
+.int-when.is-empty:hover, .int-when.is-empty:focus-visible { opacity: 1; color: var(--accent); }
+.int-when svg { width: 11px; height: 11px; }
+.int-when-pick { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0 4px 30px; }
+.int-chip { display: inline-flex; vertical-align: top; margin-right: 8px; }
+.int-new-tag { margin-right: 10px; }
 .int-tools { flex: none; display: inline-flex; gap: 2px; }
 .int-tool { border: 0; background: transparent; color: var(--muted); width: 28px; height: 28px; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
 .int-tool:hover { background: var(--surface-2); color: var(--ink); }
+.int-tool.is-on { color: var(--success); }
 .int-tool svg { width: 14px; height: 14px; }
-.int-updates { list-style: none; margin: 2px 0 0 30px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.int-update { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
-.int-arrow { flex: none; color: var(--muted); font-size: 0.8125rem; line-height: 1.5; }
-.int-update-text { font-size: 0.8438rem; color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere; }
-.int-add-update { border: 0; background: transparent; padding: 2px 4px; margin: 0 -4px; border-radius: var(--r-sm); color: var(--muted); font-size: 0.8125rem; min-height: 28px; text-align: left; }
-.int-add-update:hover { color: var(--accent); background: var(--accent-soft); }
+@media (pointer: coarse) { .int-tool { width: 40px; height: 40px; } .int-add-update { padding: 6px 8px; } }
+.int-add-update { border: 0; background: transparent; padding: 0 4px; margin: 0 -4px; border-radius: var(--r-sm); color: var(--muted); font-size: 0.8125rem; line-height: 1.6; vertical-align: top; }
+.int-add-update:hover, .int-add-update:focus-visible { color: var(--accent); background: var(--accent-soft); }
+/* With a mouse, an item's tools and "→ update" show on hover or focus; on touch they are always there. */
+@media (hover: hover) and (pointer: fine) {
+  .int-item > .int-tools, .int-item .int-add-update { opacity: 0; transition: opacity 0.12s; }
+  .int-item:hover > .int-tools, .int-item:focus-within > .int-tools, .int-item:hover .int-add-update, .int-item:focus-within .int-add-update { opacity: 1; }
+}
 .int-new { display: flex; align-items: center; gap: 8px; }
 .int-input {
   flex: 1; min-width: 0; width: 100%; font: inherit; font-size: 0.875rem; color: var(--ink); background: var(--surface);
   border: 1px dashed var(--border-strong); border-radius: var(--r-sm); padding: 5px 8px; min-height: 32px;
 }
 .int-input:focus { outline: none; border-style: solid; border-color: var(--accent); }
+.int-input-inline { min-height: 28px; padding: 2px 8px; }
+.int-flow > .int-input-inline { display: inline-block; width: min(26em, 100%); margin-right: 8px; }
 .int-empty { margin: 0; }
 .int-journey { display: flex; flex-direction: column; gap: 14px; }
 .int-journey-group { display: flex; flex-direction: column; gap: 6px; }

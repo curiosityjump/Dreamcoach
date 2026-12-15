@@ -1,113 +1,35 @@
 /**
- * The live one-on-one workspace. Modelled on the coach's spreadsheet: months sit
- * side by side in the grid and the current session's column is editable. The
- * six-step sequence (CARE → dreams → review actions → commitment → focus,
- * intentions & actions → satisfaction) is a checklist in the sidebar, not a wizard — the coach
- * can enter anything in any order during a 15-minute conversation.
+ * The live one-on-one workspace. Modelled on the coach's spreadsheet: months sit side by side in the grid and the
+ * current session's column is editable. It takes the page's whole width (owner decision #179): no sidebar, no separate
+ * review or "new actions" cards. Every intention item sits under its dream or area row of the grid (or a last "Other"
+ * row), where it is reviewed, marked (+ active, − inactive, ✓ done), given a timeline and updated, and where new ones
+ * are named. The coach can enter anything in any order during a 15-minute conversation.
  *
- * There is no notes section (owner decision #177): what deserves a note goes into the intentions and their updates,
- * nested under each dream and area of the grid. "Just the numbers" folds them away; notes written before stay readable.
+ * There is no notes section (owner decision #177): what deserves a note goes into an intention item and its updates.
+ * "Just the numbers" folds them away. Notes and a focus line written in earlier sessions stay readable.
  *
  * Staff page: numeric dreamer id from the route; the server returns only what the
  * coach may see, so nothing here filters or mentions privacy.
  */
-import { DreamButton } from '@/features/dreams/DreamEditor';
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
 import { DreamDialogs, useDreamActions } from '@/features/dreams/DreamMenu';
-import type { ActionItem, CheckIn, CoachingSession, Dream, JournalEntry, SessionGrid } from '@shared/types';
-import { useActions, useCheckIns, useDeleteSession, useDreams, useGrid, useJournal, useOverview, useSession, useSetSessionProgress, useSetSessionRating, useUpdateSession } from '@/api/hooks';
+import type { CoachingSession, Dream, SessionGrid } from '@shared/types';
+import { useDeleteSession, useDreams, useGrid, useJournal, useOverview, useSession, useSetSessionProgress, useSetSessionRating, useUpdateSession } from '@/api/hooks';
 import { errorMessage } from '@/api/client';
 import { presentPath, staffDreamerPath } from '@/app/routes';
 import { useToast } from '@/components/toast';
-import { Avatar, Bar, Button, Card, CardHead, CategoryChip, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, SourceChip, TextInput } from '@/components/ui';
-import { IconArrowLeft, IconCalendar, IconCheck, IconClock, IconEdit, IconInfo, IconPresent, IconRotate, IconStar, IconTrash } from '@/components/icons';
+import { Avatar, Button, Card, Chip, ConfirmDialog, LoadingPage, Modal } from '@/components/ui';
+import { IconArrowLeft, IconCalendar, IconCheck, IconEdit, IconInfo, IconPresent, IconRotate, IconStar, IconTrash } from '@/components/icons';
 import { isTouch } from '@/lib/page';
-import { dayKey, fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, relativeTime, toLocalInputValue } from '@/lib/format';
-import { ActionComposer, ActionList, type ActionComposerHandle, type OpenActionEdit } from '@/features/shared/ActionItems';
+import { fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, toLocalInputValue } from '@/lib/format';
 import { SessionGridView } from './SessionGridView';
 import { useIntentions } from '@/api/intentionHooks';
-import { IntentionList, NotesFromBefore, intentionsFor } from '@/features/shared/Intentions';
-import { activityAt, isSessionValueNote } from './journalActivity';
-import { textShade } from '@/lib/color';
-
-/* ---------- Autosave (700 ms debounce) ---------- */
+import { IntentionDrafts, IntentionList, NotesFromBefore, intentionsFor, type IntentionDraft } from '@/features/shared/Intentions';
 
 type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
-
-function useAutosave(serverValue: string, save: (value: string) => Promise<unknown>, delay = 700) {
-  const [text, setText] = useState(serverValue);
-  const [status, setStatus] = useState<SaveStatus>('idle');
-  const dirty = useRef(false);
-  const saving = useRef(false);
-  const latest = useRef(serverValue);
-  const timer = useRef<number | null>(null);
-  const inflight = useRef<Promise<void> | null>(null);
-  const saveRef = useRef(save);
-  saveRef.current = save;
-
-  useEffect(() => {
-    if (!dirty.current) { setText(serverValue); latest.current = serverValue; }
-  }, [serverValue]);
-
-  const flush = useCallback(async () => {
-    if (timer.current) { window.clearTimeout(timer.current); timer.current = null; }
-    // While a save is on its way, newer text is picked up when it lands.
-    if (!dirty.current || saving.current) return;
-    const v = latest.current;
-    saving.current = true;
-    setStatus('saving');
-    const run = (async () => {
-      try {
-        await saveRef.current(v);
-        if (latest.current === v) { dirty.current = false; setStatus('saved'); }
-        else { setStatus('pending'); timer.current = window.setTimeout(() => void flush(), delay); }
-      } catch {
-        setStatus('error');
-      } finally {
-        saving.current = false;
-      }
-    })();
-    inflight.current = run;
-    await run;
-  }, [delay]);
-
-  /** Waits for a save on its way, then sends anything newer (or what failed); resolves whether the text is saved. */
-  const settle = useCallback(async () => {
-    while (saving.current && inflight.current) await inflight.current;
-    if (dirty.current) await flush();
-    return !dirty.current;
-  }, [flush]);
-
-  const onChange = useCallback((v: string) => {
-    setText(v);
-    latest.current = v;
-    dirty.current = true;
-    setStatus('pending');
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void flush(), delay);
-  }, [delay, flush]);
-
-  // Never lose a half-typed note when the page unmounts (e.g. Complete → navigate).
-  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); if (dirty.current) void saveRef.current(latest.current); }, []);
-
-  // Closing or reloading the tab unmounts nothing: save as soon as the tab is hidden or about to
-  // go, and let the browser ask before leaving while the text isn't saved yet.
-  useEffect(() => {
-    const onHide = () => { if (document.visibilityState === 'hidden') void flush(); };
-    const onBeforeUnload = (e: BeforeUnloadEvent) => { if (dirty.current) { void flush(); e.preventDefault(); } };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => {
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('beforeunload', onBeforeUnload);
-    };
-  }, [flush]);
-
-  return { text, onChange, status, flush, settle, isDirty: () => dirty.current };
-}
 
 function SaveIndicator({ status, testId }: { status: SaveStatus; testId?: string }) {
   if (status === 'idle') return null;
@@ -126,12 +48,10 @@ function unsavedList(items: string[]) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The question before completing or leaving with typed work: an action not added yet, edits not saved. */
-function typedQuestion(draft: string, edits: string[], when: 'completing' | 'leaving') {
-  if (draft && edits.length === 0) return `Add “${draft}” before ${when}?`;
-  if (!draft && edits.length === 1) return `Save the change to “${edits[0]}” before ${when}?`;
-  if (!draft) return `Save the changes to ${edits.length} actions before ${when}?`;
-  return `Add “${draft}” and save your changes before ${when}?`;
+/** The question before completing or leaving with typed words: an intention item or update not added yet, a change not saved. */
+function typedQuestion(labels: string[], when: 'completing' | 'leaving') {
+  if (labels.length === 1) return `Save “${labels[0]}” before ${when}?`;
+  return `Save what’s typed in ${labels.length} boxes before ${when}?`;
 }
 
 /* ---------- Session date (datetime-local, inline) ---------- */
@@ -184,7 +104,7 @@ function SessionDateEditor({ value, onChange, busy }: { value: string; onChange:
 /* ---------- Page ---------- */
 
 const NO_DREAMS: Dream[] = [];
-/** Where the choice between intentions and just the numbers is remembered (this device only). */
+/** Where the choice between intention items and just the numbers is remembered (this device only). */
 const INTENTIONS_KEY = 'dc.session.intentions';
 
 export function SessionWorkspacePage() {
@@ -203,12 +123,10 @@ export function SessionWorkspacePage() {
   const overview = useOverview(id, { enabled: valid });
   const grid = useGrid(id);
   const session = useSession(id, valid && !deleting ? sid : null);
-  const actions = useActions(id, 'all');
   const dreams = useDreams(id);
-  const checkIns = useCheckIns(id);
   const journal = useJournal(id);
   const intentions = useIntentions(id);
-  // Intentions under each row, or just the numbers: one click, remembered on this device.
+  // Intention items under each row, or just the numbers: one click, remembered on this device.
   const [showIntentions, setShowIntentionsState] = useState<boolean>(() => {
     try { return window.localStorage.getItem(INTENTIONS_KEY) !== 'numbers'; } catch { return true; }
   });
@@ -220,9 +138,6 @@ export function SessionWorkspacePage() {
   const setRating = useSetSessionRating(id);
   const setProgress = useSetSessionProgress(id);
   const updateSession = useUpdateSession(id);
-  // The focus autosave runs on its own mutation: a blur-triggered save must never put
-  // "Complete session" into its loading state (disabled, shrunk) in the middle of a click.
-  const autosaveSession = useUpdateSession(id);
   const deleteSession = useDeleteSession(id);
 
   const [editValues, setEditValues] = useState(false);
@@ -233,33 +148,16 @@ export function SessionWorkspacePage() {
   const [dateBusy, setDateBusy] = useState(false);
 
   const gridRef = useRef<HTMLDivElement>(null);
-  const reviewRef = useRef<HTMLDivElement>(null);
-  const newRef = useRef<HTMLDivElement>(null);
 
   const lastSession = useRef<CoachingSession | undefined>(undefined);
   if (session.data) lastSession.current = session.data;
   const s = deleting ? lastSession.current : session.data;
 
-  // Put the server's answer straight into the cache so the checklist and grid update at once.
+  // Put the server's answer straight into the cache so the summary and grid update at once.
   const applySession = useCallback((data: CoachingSession) => {
     qc.setQueryData(['dreamer', id, 'session', sid], data);
     qc.setQueryData<SessionGrid>(['dreamer', id, 'grid'], (g) => (g ? { ...g, sessions: g.sessions.map((x) => (x.id === data.id ? data : x)) } : g));
   }, [qc, id, sid]);
-
-  const { mutateAsync: patchSession } = autosaveSession;
-  const saveFocus = useCallback((value: string) => patchSession({ sessionId: sid, focus: value }).then((data) => { applySession(data); return data; }), [patchSession, sid, applySession]);
-  const focus = useAutosave(s?.focus ?? '', saveFocus);
-
-  // "Review previous actions" is the one step nothing can be inferred from, so its tick is saved
-  // with the session. It shows at once and comes back from the server if the save fails.
-  const reviewed = s?.actionsReviewed ?? false;
-  const setReviewed = (value: boolean) => {
-    if (!s) return;
-    applySession({ ...s, actionsReviewed: value });
-    // The hook's input type predates `actionsReviewed`; the body is passed to the PATCH as is.
-    const body: Parameters<typeof patchSession>[0] & { actionsReviewed: boolean } = { sessionId: sid, actionsReviewed: value };
-    patchSession(body).then(applySession, (e) => { toast(errorMessage(e), 'error'); void session.refetch(); });
-  };
 
   // Each grid write reports on its own, so in fast entry a failure is never hidden behind the next save.
   // A value that didn't save stays marked on its cell until it goes through, and Complete sends it again.
@@ -314,56 +212,34 @@ export function SessionWorkspacePage() {
     return Promise.all([...w.failed.values()].map((retry) => retry())).then(() => true, () => false);
   };
 
-  // Typed work the coach hasn't saved is never dropped silently: an action typed in "New actions" but not
-  // added yet, or an inline edit of an action with changes. Completing the session or leaving the page asks first.
-  const composerRef = useRef<ActionComposerHandle>(null);
-  const [actionDraft, setActionDraft] = useState('');
-  const draftTitle = actionDraft.trim();
-  const draftRef = useRef('');
-  draftRef.current = draftTitle;
-  const openEdits = useRef(new Map<number, OpenActionEdit>());
-  const [editTitles, setEditTitles] = useState<string[]>([]);
-  const onEditChange = useCallback((actionId: number, edit: OpenActionEdit | null) => {
-    if (edit) openEdits.current.set(actionId, edit);
-    else openEdits.current.delete(actionId);
-    setEditTitles([...openEdits.current.values()].map((x) => x.title));
+  // Typed words the coach hasn't saved are never dropped silently: an intention item or update typed but not added
+  // yet, or a change to one not saved. Every box under the grid reports what it holds; completing the session or
+  // leaving the page asks first.
+  const drafts = useRef(new Map<string, IntentionDraft>());
+  const [draftCount, setDraftCount] = useState(0);
+  const reportDraft = useCallback((key: string, draft: IntentionDraft | null) => {
+    if (draft) drafts.current.set(key, draft);
+    else if (!drafts.current.delete(key)) return;
+    setDraftCount(drafts.current.size);
   }, []);
-  const hasTyped = () => draftRef.current !== '' || openEdits.current.size > 0;
+  const draftLabels = () => [...drafts.current.values()].map((d) => d.label);
+  const hasTyped = () => drafts.current.size > 0;
   const [typedAsk, setTypedAsk] = useState(false);
   const [typedBusy, setTypedBusy] = useState(false);
-  /** Adds the typed action and saves the open edits; resolves whether all of it saved (what didn't says why). */
-  const saveTyped = async () => {
-    const results = await Promise.all([
-      draftRef.current ? composerRef.current?.submit() ?? Promise.resolve(false) : Promise.resolve(true),
-      ...[...openEdits.current.values()].map((x) => x.save()),
-    ]);
-    return results.every(Boolean);
-  };
-  const discardTyped = () => {
-    composerRef.current?.discard();
-    for (const x of [...openEdits.current.values()]) x.discard();
-  };
-  // An action added on this page makes the session non-empty before the session itself is fetched again.
+  /** Adds what's typed and saves the open changes; resolves whether all of it saved (what didn't says why). */
+  const saveTyped = async () => (await Promise.all([...drafts.current.values()].map((d) => d.save()))).every(Boolean);
+  const discardTyped = () => { for (const d of [...drafts.current.values()]) d.discard(); };
+  // Something added on this page makes the session non-empty before the session itself is fetched again.
   const addedHere = useRef(false);
-  const onActionAdded = useCallback(() => { addedHere.current = true; }, []);
+  const onWrote = useCallback(() => { addedHere.current = true; }, []);
 
-  /** Something saved as the coach works is still on its way, or didn't save: a grid value, the focus, an action. */
+  /** A grid value is still on its way, or didn't save. */
   const hasUnsaved = () => {
     const w = gridWrites.current;
-    return w.inflight.size > 0 || w.failed.size > 0 || focus.isDirty() || !!composerRef.current?.hasUnsaved();
+    return w.inflight.size > 0 || w.failed.size > 0;
   };
-  /**
-   * Waits for every save on its way (grid values, the focus, actions being added) and sends again
-   * whatever failed. Resolves with what still isn't saved — nothing, when all of it is.
-   */
-  const settleAll = async (): Promise<string[]> => {
-    const [gridOk, focusOk, notAdded] = await Promise.all([settleGrid(), focus.settle(), composerRef.current?.settle() ?? Promise.resolve([])]);
-    return [
-      ...(gridOk ? [] : ['a value in the grid']),
-      ...(focusOk ? [] : ['the focus']),
-      ...notAdded.map((title) => `the action “${title}”`),
-    ];
-  };
+  /** Waits for every grid value on its way and sends again whatever failed. Resolves with what still isn't saved. */
+  const settleAll = async (): Promise<string[]> => ((await settleGrid()) ? [] : ['a value in the grid']);
 
   // Set just before this page navigates away itself (completed, deleted), once nothing is left to ask about.
   const leaving = useRef(false);
@@ -380,7 +256,7 @@ export function SessionWorkspacePage() {
   };
   useEffect(() => {
     if (blocker.state !== 'blocked') { setLeaveUnsaved(null); return; }
-    // Typed work gets its question first; saves still on their way just get a moment to land.
+    // Typed words get their question first; saves still on their way just get a moment to land.
     if (!hasTyped()) void finishLeaving(blocker);
   }, [blocker.state]);
 
@@ -406,16 +282,15 @@ export function SessionWorkspacePage() {
     });
   };
 
-  // Judged like the server does, on what the coach can see: values, notes from before, focus, actions chosen here,
-  // intentions named and updates written in this session, and reflections staff wrote in it (the dreamer's own words
-  // are theirs, not the session's). A typed-but-unsaved focus counts too, so the delete button goes away while typing
-  // rather than when the autosave lands (which would shift "Complete session" under the pointer).
+  // Judged like the server does, on what the coach can see: values, notes and focus from before, intention items
+  // named and updates written in this session, and reflections staff wrote in it (the dreamer's own words are theirs,
+  // not the session's).
   const journalHere = (journal.data ?? []).some((j) => j.sessionId === sid && j.author.role !== 'dreamer');
   const journeyHere = (intentions.data ?? []).some((it) => it.sessionId === sid || it.updates.some((u) => u.sessionId === sid));
-  const recordedNothing = (x: CoachingSession) => Object.keys(x.ratings).length === 0 && Object.keys(x.progress).length === 0 && !x.notes.trim() && !focus.text.trim()
+  const recordedNothing = (x: CoachingSession) => Object.keys(x.ratings).length === 0 && Object.keys(x.progress).length === 0 && !x.notes.trim() && !x.focus.trim()
     && x.actionsCreated === 0 && x.updatesAdded === 0 && !journeyHere && !journalHere;
   const nothingRecorded = !!s && recordedNothing(s) && gridUnsaved === 0 && gridStatus !== 'saving';
-  const isEmpty = nothingRecorded && !draftTitle;
+  const isEmpty = nothingRecorded && draftCount === 0;
   // A session opened empty (just started, perhaps by a stray tap) keeps a line under the header for as long as
   // the page is open: first the way to discard it, then a plain note, so nothing below jumps on the first number.
   const openedEmpty = useRef<boolean | null>(null);
@@ -474,7 +349,7 @@ export function SessionWorkspacePage() {
       if (!anyway && !confirmed) { setConfirmComplete(true); return; }
       setConfirmComplete(false);
       updateSession.mutate(
-        { sessionId: sid, status: 'completed', ...(focus.isDirty() ? { focus: focus.text } : {}) },
+        { sessionId: sid, status: 'completed' },
         {
           onSuccess: (data) => { applySession(data); toast(`Session ${data.number} completed.`); leave(staffDreamerPath(id, 'sessions')); },
           onError: (e) => toast(errorMessage(e), 'error'),
@@ -486,7 +361,7 @@ export function SessionWorkspacePage() {
     }
   };
 
-  // Leaving with typed work: the same question, then carry on once everything has saved (or stay).
+  // Leaving with typed words: the same question, then carry on once everything has saved (or stay).
   const leaveWithTyped = async (choice: 'save' | 'discard' | 'stay') => {
     if (blocker.state !== 'blocked') return;
     if (choice === 'stay') { blocker.reset(); return; }
@@ -517,88 +392,21 @@ export function SessionWorkspacePage() {
   };
 
   /* ---- derived ---- */
-  // The grid's dream rows, in the server's order: focus dreams, then dreams out of focus that hold a session value.
+  // The grid's dream rows, in the server's order: focus dreams, then dreams out of focus that hold a session value
+  // or an intention item.
   const dreamList = useMemo(() => grid.data?.dreams ?? [], [grid.data?.dreams]);
   const focusRows = useMemo(() => dreamList.filter((d) => d.isFocus), [dreamList]);
-  const dreamRefs = useMemo(() => dreams.data ?? dreamList, [dreams.data, dreamList]);
+  const rowDreams = useMemo(() => new Set(dreamList.map((d) => d.id)), [dreamList]);
   const dreamActions = useDreamActions(id, 'staff');
-  const allActions = actions.data ?? [];
-  // In the order they were chosen, as they were agreed in the conversation.
-  const sessionActions = useMemo(
-    () => allActions.filter((a) => a.sessionId === sid).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id),
-    [allActions, sid],
-  );
 
-  // Sessions arrive oldest → newest. The previous session is the last completed one before this column;
-  // the next is whatever session comes after it (when an earlier session has been opened again).
-  const { previousSession, nextSession } = useMemo(() => {
-    if (!grid.data || !s) return { previousSession: null, nextSession: null };
+  // Sessions arrive oldest → newest. The previous session is the last completed one before this column.
+  const previousSession = useMemo(() => {
+    if (!grid.data || !s) return null;
     const all = grid.data.sessions;
     const idx = all.findIndex((x) => x.id === s.id);
     const before = (idx >= 0 ? all.slice(0, idx) : all.filter((x) => x.id !== s.id)).filter((x) => x.status === 'completed');
-    return { previousSession: before[before.length - 1] ?? null, nextSession: idx >= 0 ? all[idx + 1] ?? null : null };
+    return before[before.length - 1] ?? null;
   }, [grid.data, s]);
-
-  // The stretch of time this session looks back on: from the end of the previous session (what was done
-  // during that one belongs to it) to the end of this one. That is when it was completed; while it is in
-  // progress, now — unless a later session exists (an earlier session opened again), whose start ends it.
-  const span = useMemo(() => {
-    const from = previousSession ? previousSession.completedAt ?? previousSession.occurredAt : null;
-    const to = s?.status === 'completed' ? s.completedAt ?? s.occurredAt : nextSession ? nextSession.occurredAt : null;
-    return {
-      fromIso: from,
-      from: from ? Date.parse(from) : -Infinity,
-      to: to ? Date.parse(to) : Infinity,
-      start: s ? Date.parse(s.occurredAt) : Infinity,
-      // Looking back on a session that is over (or followed by another), rather than one happening now.
-      past: to != null,
-    };
-  }, [previousSession, nextSession, s]);
-
-  // Actions to review: what was open when this session began, plus whatever was completed or set aside in
-  // its span — by the dreamer in between, or in this conversation — so there is something to celebrate.
-  // Never actions chosen later. An action closed after the span still shows (with what happened to it
-  // since) under the group it was in at the time, so ticking one off in a past session never hides it.
-  const closedAtOf = (a: ActionItem) => (a.status === 'completed' ? a.completedAt : a.status === 'archived' ? a.archivedAt : null);
-  const closedInSpan = useCallback((a: ActionItem) => {
-    const closedAt = closedAtOf(a);
-    if (closedAt == null) return false;
-    const t = Date.parse(closedAt);
-    return t > span.from && t <= span.to;
-  }, [span]);
-  const reviewActions = useMemo(() => allActions.filter((a) => {
-    if (a.sessionId === sid || Date.parse(a.createdAt) > span.to) return false;
-    const closedAt = closedAtOf(a);
-    return closedAt == null || Date.parse(closedAt) > span.start || closedInSpan(a);
-  }), [allActions, sid, span, closedInSpan]);
-  const reviewGroupOf = useCallback((a: ActionItem) => (closedInSpan(a) ? a.status : 'active'), [closedInSpan]);
-
-  // The dreamer's shared check-ins and reflections in this session's span. A note of theirs on a value recorded
-  // in a session counts as a reflection, dated when they wrote it (as on the dashboard's "Last self activity").
-  const since = useMemo(() => {
-    const inRange = (iso: string) => { const t = Date.parse(iso); return t > span.from && t <= span.to; };
-    return {
-      checkIns: (checkIns.data ?? []).filter((c) => inRange(c.occurredAt)),
-      reflections: (journal.data ?? []).filter((j) => (isSessionValueNote(j) || (j.checkInId == null && j.sessionId == null && j.ratingId == null && j.progressId == null)) && inRange(activityAt(j))),
-    };
-  }, [span, checkIns.data, journal.data]);
-  // What a note on a session value is about: the value, and the session it was recorded in.
-  const noteSubject = useCallback((j: JournalEntry): NoteSubject | null => {
-    const sess = grid.data?.sessions.find((x) => x.id === j.sessionId);
-    if (!sess) return null;
-    if (j.ratingId != null && j.category) return { session: sess.number, category: j.category, value: sess.ratings[j.category] ?? null };
-    if (j.progressId != null && j.dreamId != null) return { session: sess.number, dreamId: j.dreamId, value: sess.progress[j.dreamId] ?? null };
-    return null;
-  }, [grid.data]);
-
-  // "Since last session" names the boundary it really uses: when the previous session was completed, which
-  // is a later day than it took place when it was recorded after the fact.
-  const sinceLabel = !previousSession || span.fromIso == null ? 'before the first session'
-    : dayKey(span.fromIso) === dayKey(previousSession.occurredAt) ? `after Session ${previousSession.number} · ${fmtDate(span.fromIso)}`
-    : `after Session ${previousSession.number} · completed ${fmtDate(span.fromIso)}`;
-  const sinceUntil = s?.status !== 'completed' && nextSession ? ` · until Session ${nextSession.number}` : '';
-  // Values of an earlier session are that session's, not "today's".
-  const isToday = !!s && dayKey(s.occurredAt) === dayKey(new Date().toISOString());
 
   // A new conversation starts with the CARE ratings, so the cursor waits in the first empty one —
   // on a laptop only: on a phone or tablet it would pop up the keyboard before anyone asked.
@@ -611,46 +419,32 @@ export function SessionWorkspacePage() {
     if (first) gridRef.current?.querySelector<HTMLInputElement>(`input[data-cs-cell="rating-${first}"]`)?.focus({ preventScroll: true });
   }, [s, grid.data, overview.data]);
 
-  const careDone = !!s && CARE_CATEGORIES.every((c) => s.ratings[c] != null);
-  const progressDone = !!s && focusRows.length > 0 && focusRows.every((d) => s.progress[d.id] != null);
-  const commitmentDone = s?.ratings.commitment != null;
-  const satisfactionDone = s?.ratings.satisfaction != null;
-  // The intentions named or updated in this session count toward the step as much as the focus and new actions.
-  const sessionJourney = useMemo(() => {
-    const list = intentions.data ?? [];
-    return { named: list.filter((it) => it.sessionId === sid).length, updates: list.reduce((n, it) => n + it.updates.filter((u) => u.sessionId === sid).length, 0) };
-  }, [intentions.data, sid]);
-  const focusDone = (focus.text.trim().length > 0) || sessionActions.length > 0 || sessionJourney.named > 0 || sessionJourney.updates > 0;
-  const isCompleted = s?.status === 'completed';
-  const editable = !!s && (!isCompleted || editValues);
-
-  const scrollTo = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  // Straight to the first action to review (or "Mark reviewed" when there is none), like the other steps.
-  const focusReview = () => {
-    scrollTo(reviewRef.current);
-    window.setTimeout(() => {
-      const root = reviewRef.current;
-      (root?.querySelector<HTMLElement>('[data-testid="action-check"] button') ?? root?.querySelector<HTMLElement>('[data-testid="review-toggle"]'))?.focus({ preventScroll: true });
-    }, 350);
-  };
-  const focusCell = (cell: string) => {
-    scrollTo(gridRef.current);
-    const input = gridRef.current?.querySelector<HTMLInputElement>(`input[data-cs-cell="${cell}"]`);
-    window.setTimeout(() => input?.focus({ preventScroll: true }), 350);
-  };
-
-  // How far a step with several values has got ("3 of 4"), for the summary before completing.
+  // What this session holds, for the short summary before completing.
   const careCount = s ? CARE_CATEGORIES.filter((c) => s.ratings[c] != null).length : 0;
   const progressCount = s ? focusRows.filter((d) => s.progress[d.id] != null).length : 0;
-  const steps: { n: number; label: string; hint: string; done: boolean; part?: string; donePart?: string; manual?: boolean; go: () => void; testId: string }[] = [
-    { n: 1, label: 'CARE ratings', hint: 'The four areas, 0–10', done: careDone, part: careCount > 0 ? `${careCount} of ${CARE_CATEGORIES.length} filled in` : undefined, go: () => focusCell('rating-contribution'), testId: 'step-care' },
-    { n: 2, label: 'Dream progress', hint: 'Where each dream stands today', done: progressDone, part: progressCount > 0 ? `${progressCount} of ${focusRows.length} filled in` : undefined, go: () => focusCell(dreamList[0] ? `progress-${dreamList[0].id}` : 'rating-contribution'), testId: 'step-dreams' },
-    { n: 3, label: 'Review previous actions', hint: 'Celebrate, complete, or set aside', done: reviewed, manual: true, go: focusReview, testId: 'step-review' },
-    { n: 4, label: 'Commitment', hint: 'How committed right now, 0–10', done: !!commitmentDone, go: () => focusCell('rating-commitment'), testId: 'step-commitment' },
-    { n: 5, label: 'Focus, intentions & actions', hint: 'What they’ll move on until next time', done: focusDone, donePart: [sessionJourney.named > 0 && `${sessionJourney.named} intention${sessionJourney.named === 1 ? '' : 's'} named`, sessionJourney.updates > 0 && `${sessionJourney.updates} update${sessionJourney.updates === 1 ? '' : 's'}`, sessionActions.length > 0 && `${sessionActions.length} action${sessionActions.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || undefined, go: () => { scrollTo(newRef.current); window.setTimeout(() => document.getElementById('cs-focus')?.focus({ preventScroll: true }), 350); }, testId: 'step-focus' },
-    { n: 6, label: 'Satisfaction', hint: 'Satisfaction with progress, 0–10', done: !!satisfactionDone, go: () => focusCell('rating-satisfaction'), testId: 'step-satisfaction' },
+  const sessionJourney = useMemo(() => {
+    const list = intentions.data ?? [];
+    return {
+      named: list.filter((it) => it.sessionId === sid).length,
+      updates: list.reduce((n, it) => n + it.updates.filter((u) => u.sessionId === sid).length, 0),
+    };
+  }, [intentions.data, sid]);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const summary: { label: string; done: boolean; state: string; testId: string }[] = [
+    { label: 'CARE ratings', done: careCount === CARE_CATEGORIES.length, state: careCount === CARE_CATEGORIES.length ? 'All filled in' : careCount > 0 ? `${careCount} of ${CARE_CATEGORIES.length} filled in` : 'Not filled in', testId: 'summary-care' },
+    { label: 'Dream progress', done: focusRows.length > 0 && progressCount === focusRows.length, state: focusRows.length === 0 ? 'No focus dreams' : progressCount === focusRows.length ? 'All filled in' : progressCount > 0 ? `${progressCount} of ${focusRows.length} filled in` : 'Not filled in', testId: 'summary-dreams' },
+    { label: 'Commitment', done: s?.ratings.commitment != null, state: s?.ratings.commitment != null ? 'Filled in' : 'Not filled in', testId: 'summary-commitment' },
+    { label: 'Satisfaction', done: s?.ratings.satisfaction != null, state: s?.ratings.satisfaction != null ? 'Filled in' : 'Not filled in', testId: 'summary-satisfaction' },
+    {
+      label: 'Intention items',
+      done: sessionJourney.named + sessionJourney.updates > 0,
+      state: [sessionJourney.named > 0 && `${plural(sessionJourney.named, 'item', 'items')} named`, sessionJourney.updates > 0 && plural(sessionJourney.updates, 'update', 'updates')].filter(Boolean).join(' · ') || 'None named or updated',
+      testId: 'summary-intentions',
+    },
   ];
-  const doneCount = steps.filter((x) => x.done).length;
+  const allFilled = summary.every((x) => x.done);
+  const isCompleted = s?.status === 'completed';
+  const editable = !!s && (!isCompleted || editValues);
 
   /* ---- states ---- */
   if (!valid) {
@@ -676,6 +470,7 @@ export function SessionWorkspacePage() {
 
   const dreamer = overview.data.dreamer;
   const busy = updateSession.isPending || deleteSession.isPending;
+  const typedLabels = draftCount > 0 ? draftLabels() : [];
 
   return (
     <div className="page page-wide cs-page" data-testid="session-workspace" data-session-status={s.status}>
@@ -728,89 +523,26 @@ export function SessionWorkspacePage() {
         )}
       </header>
 
-      <div className="cs-layout">
-        {/* ---------- sidebar (first in the DOM so the session flow leads the tab order; CSS puts it on the right) ---------- */}
-        <aside className="cs-side">
-          <Card className="cs-card cs-steps-card" pad="sm" data-testid="session-steps">
-            <div className="cs-steps-head">
-              <h2>Session flow</h2>
-              <span className="cs-steps-count tnum" data-testid="steps-count">{doneCount} of {steps.length}</span>
-            </div>
-            <ol className="cs-steps">
-              {steps.map((st) => (
-                <li key={st.n} className={`cs-step${st.done ? ' is-done' : ''}`}>
-                  <button type="button" className="cs-step-btn" onClick={st.go} data-testid={st.testId} data-done={st.done}>
-                    <span className="cs-step-mark" aria-hidden>{st.done ? <IconCheck /> : st.n}</span>
-                    <span className="cs-step-text">
-                      <span className="cs-step-label">{st.label}</span>
-                      <span className="cs-step-hint">{st.hint}</span>
-                    </span>
-                  </button>
-                  {st.manual && (
-                    <button type="button" className="cs-step-toggle" role="checkbox" aria-checked={st.done} aria-label={st.done ? 'Mark previous actions as not yet reviewed' : 'Mark previous actions as reviewed'} onClick={() => setReviewed(!reviewed)} data-testid="step-review-toggle">
-                      {st.done ? 'Undo' : 'Done'}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </Card>
+      {/* The focus and notes of the session before, when it still has them from before intention items. */}
+      {previousSession && <PreviousSessionRecap session={previousSession} />}
 
-          <Card className="cs-card" pad="sm" data-testid="since-last-session">
-            <div className="cs-side-head">
-              <h2>Since last session</h2>
-              <span className="muted tiny" data-testid="since-window">{sinceLabel}{sinceUntil}</span>
-            </div>
-            <SinceList checkIns={since.checkIns} reflections={since.reflections} dreams={dreamList} noteSubject={noteSubject} loading={checkIns.isLoading || journal.isLoading} />
-          </Card>
-
-          <Card className="cs-card" pad="sm" data-testid="dreams-glance">
-            <div className="cs-side-head">
-              <h2>Dreams at a glance</h2>
-              <span className="muted tiny">{previousSession ? `Session ${previousSession.number} → ${isToday ? 'today' : `session ${s.number}`}` : isToday ? 'today' : `Session ${s.number}`}</span>
-            </div>
-            <ul className="cs-glance">
-              {dreamList.map((d) => {
-                const now = s.progress[d.id] ?? null;
-                const prev = previousSession?.progress[d.id] ?? null;
-                return (
-                  <li key={d.id} className="cs-glance-item">
-                    <div className="cs-glance-top">
-                      <DreamButton dreamerRef={id} dreamId={d.id} className="cs-glance-title" title={d.title} testId={`glance-dream-${d.id}`}>{d.title}</DreamButton>
-                      <span className="cs-glance-vals tnum">
-                        {prev != null && <span className="muted">{prev}% <span aria-hidden>→</span><span className="sr-only">then</span></span>} <b>{now == null ? <><span aria-hidden>–</span><span className="sr-only">not recorded yet</span></> : `${now}%`}</b>
-                      </span>
-                    </div>
-                    <Bar value={now} color="var(--gold)" label={`${d.title} progress ${isToday ? 'today' : `in Session ${s.number}`}`} />
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
-        </aside>
-
-        {/* ---------- main column ---------- */}
-        <div className="cs-main">
-          <div ref={gridRef} className="cs-anchor" data-testid="section-grid">
-          <Card className="cs-card cs-grid-card">
-            <CardHead
-              title="Session grid"
-              sub={isCompleted && !editValues ? 'This session is complete. Values are shown read-only.' : `Months side by side — ${isToday ? 'today’s' : `Session ${s.number}’s`} column is open for entry.`}
-              actions={
-                <>
-                  <SaveIndicator status={gridStatus} testId="grid-save-status" />
-                  <Button variant="ghost" size="sm" className="cs-grid-toggle" onClick={() => setShowIntentions(!showIntentions)} aria-pressed={showIntentions} data-testid="grid-intentions-toggle"
-                    title={showIntentions ? 'Fold the intentions away and see only the ratings and percentages' : 'Show the intentions under each dream and area'}>
-                    {showIntentions ? 'Just the numbers' : 'Show intentions'}
-                  </Button>
-                  {isCompleted && (
-                    <Button variant={editValues ? 'secondary' : 'ghost'} size="sm" onClick={() => setEditValues((v) => !v)} data-testid="grid-edit-toggle">
-                      <IconEdit /> {editValues ? 'Done editing' : 'Edit values'}
-                    </Button>
-                  )}
-                </>
-              }
-            />
+      <div className="cs-main">
+        <div ref={gridRef} className="cs-anchor" data-testid="section-grid">
+        <Card className="cs-card cs-grid-card">
+          {/* A slim toolbar, no heading: the grid speaks for itself. */}
+          <div className="cs-grid-bar" data-testid="grid-toolbar">
+            <SaveIndicator status={gridStatus} testId="grid-save-status" />
+            <Button variant="ghost" size="sm" className="cs-grid-toggle" onClick={() => setShowIntentions(!showIntentions)} aria-pressed={showIntentions} data-testid="grid-intentions-toggle"
+              title={showIntentions ? 'Fold the intention items away and see only the ratings and percentages' : 'Show the intention items under each dream and area'}>
+              {showIntentions ? 'Just the numbers' : 'Show intentions'}
+            </Button>
+            {isCompleted && (
+              <Button variant={editValues ? 'secondary' : 'ghost'} size="sm" onClick={() => setEditValues((v) => !v)} data-testid="grid-edit-toggle">
+                <IconEdit /> {editValues ? 'Done editing' : 'Edit values'}
+              </Button>
+            )}
+          </div>
+          <IntentionDrafts.Provider value={reportDraft}>
             <SessionGridView
               grid={grid.data}
               dreamerRef={id}
@@ -820,91 +552,48 @@ export function SessionWorkspacePage() {
               onRating={onRating}
               onProgress={onProgress}
               rowExtra={showIntentions && intentions.data ? (subject, label) => {
-                const list = intentionsFor(intentions.data!, subject);
-                return list.length || editable ? <IntentionList dreamerRef={id} intentions={list} subject={subject} subjectLabel={label} sessionId={sid} canWrite={editable} /> : null;
+                const list = intentionsFor(intentions.data!, subject, rowDreams);
+                return list.length || editable
+                  ? <IntentionList dreamerRef={id} intentions={list} subject={subject} subjectLabel={label} sessionId={sid} canWrite={editable} onWrote={onWrote} />
+                  : null;
               } : undefined}
             />
-            <div className="cs-focus-row">
-              <Button variant="ghost" size="sm" onClick={() => dreamActions.open({ kind: 'focus' })} data-testid="session-focus-dreams"><IconStar /> Choose focus dreams</Button>
-              <span className="muted small">The dream rows are {focusRows.length === 0 ? 'the focus dreams' : `the ${focusRows.length === 1 ? 'focus dream' : `${focusRows.length} focus dreams`}`}{dreamList.length > focusRows.length ? ', plus earlier dreams that still hold a value' : ''}.</span>
-            </div>
-            <DreamDialogs actions={dreamActions} dreams={dreams.data ?? NO_DREAMS} onAdded={() => toast('Dream added.', 'success')} />
-            <p className="cs-hint muted small" data-testid="grid-hint">
-              {editable ? (
-                <>
-                  <span className="cs-hint-keys">Type a number, then <span className="kbd">Enter</span> or <span className="kbd">↓</span> moves down. </span>
-                  <span className="cs-hint-touch">Tap a cell to enter a number. </span>
-                  Changes save instantly. The small figure beside a number is the change since the session before (pts = percentage points).
-                  {showIntentions && ' Under each row: + is an intention you’ll check in on next time, − one kept for the record. Click the mark to change it.'}
-                </>
-              ) : 'Reopen the session or choose “Edit values” to change a number.'}
+          </IntentionDrafts.Provider>
+          <div className="cs-focus-row">
+            <Button variant="ghost" size="sm" onClick={() => dreamActions.open({ kind: 'focus' })} data-testid="session-focus-dreams"><IconStar /> Choose focus dreams</Button>
+            <span className="muted small">The dream rows are {focusRows.length === 0 ? 'the focus dreams' : `the ${focusRows.length === 1 ? 'focus dream' : `${focusRows.length} focus dreams`}`}{dreamList.length > focusRows.length ? ', plus earlier dreams that still hold a value or an intention item' : ''}.</span>
+          </div>
+          <DreamDialogs actions={dreamActions} dreams={dreams.data ?? NO_DREAMS} onAdded={() => toast('Dream added.', 'success')} />
+          <p className="cs-hint muted small" data-testid="grid-hint">
+            {editable ? (
+              <>
+                <span className="cs-hint-keys">Type a number, then <span className="kbd">Enter</span> or <span className="kbd">↓</span> moves down. </span>
+                <span className="cs-hint-touch">Tap a cell to enter a number. </span>
+                Changes save instantly. The small figure beside a number is the change since the session before (pts = percentage points).
+                {showIntentions && ' Under each row: + is an intention item you’ll check in on next time, − one kept for the record, ✓ one that’s done. Click the mark to switch between + and −.'}
+              </>
+            ) : 'Reopen the session or choose “Edit values” to change a number.'}
+          </p>
+          {editable && showIntentions && (
+            <p className="cs-hint cs-hint-keys muted small" data-testid="intention-keys-hint">
+              In a new intention: <span className="kbd">Enter</span> adds it and the cursor waits for the next one; <span className="kbd">Shift</span> + <span className="kbd">Enter</span> adds it and starts an update beside it.
+              {' '}In an update: <span className="kbd">Enter</span> saves, <span className="kbd">Shift</span> + <span className="kbd">Enter</span> saves and starts another, <span className="kbd">Esc</span> lets go.
             </p>
-          </Card>
-          </div>
-
-          <div ref={reviewRef} className="cs-anchor" data-testid="section-review">
-          <Card className="cs-card">
-            <CardHead
-              title="Review previous actions"
-              sub={!previousSession ? 'Actions already on the list — complete, set aside, or edit inline.'
-                : span.past ? `Open at the time, plus anything completed or set aside between Session ${previousSession.number} and ${isCompleted || !nextSession ? 'this one' : `Session ${nextSession.number}`}.`
-                : `Still open, plus anything completed or set aside since Session ${previousSession.number}.`}
-              actions={
-                <Button variant={reviewed ? 'secondary' : 'ghost'} size="sm" onClick={() => setReviewed(!reviewed)} aria-pressed={reviewed} data-testid="review-toggle">
-                  <IconCheck /> {reviewed ? 'Reviewed' : 'Mark reviewed'}
-                </Button>
-              }
-            />
-            {previousSession && <PreviousSessionRecap session={previousSession} />}
-            {actions.isLoading ? (
-              <LoadingPage label="Loading actions…" />
-            ) : actions.error ? (
-              <div className="callout callout-muted" role="alert"><IconInfo /><span>{errorMessage(actions.error)}</span></div>
-            ) : (
-              <ActionList
-                dreamerRef={id}
-                actions={reviewActions}
-                dreams={dreamRefs}
-                mode="staff"
-                filter="all"
-                compact
-                groupOf={reviewGroupOf}
-                groupLabels={span.past ? { active: 'Open at the time' } : undefined}
-                onEditChange={onEditChange}
-                emptyTitle="No open actions to review"
-                emptyBody={`Everything chosen before ${isToday ? 'today' : 'this session'} has been completed or set aside. A good moment to celebrate before choosing what comes next.`}
-              />
-            )}
-          </Card>
-          </div>
-
-          <div ref={newRef} className="cs-anchor" data-testid="section-new">
-          <Card className="cs-card">
-            <CardHead title="Focus and new actions" sub="One line to hold on to, and small, concrete steps chosen together. Both appear for the dreamer right away." actions={<SaveIndicator status={focus.status} testId="focus-save-status" />} />
-            <div className="cs-focus-field">
-              <Field label="Focus for the coming period" htmlFor="cs-focus" hint="One line the dreamer can hold on to until next time.">
-                <TextInput id="cs-focus" value={focus.text} onChange={(e) => focus.onChange(e.target.value)} onBlur={() => void focus.flush()} placeholder="e.g. Relationships — reconnect with people who matter" maxLength={2000} data-testid="session-focus" />
-              </Field>
+          )}
+          {/* What this session held before intention items took the place of notes and a focus line: kept, read-only. */}
+          {(s.focus.trim() || s.notes.trim()) && (
+            <div className="cs-before" data-testid="session-before">
+              {s.focus.trim() && <div className="cs-recap-focus" data-testid="session-old-focus"><span className="cs-recap-label">Focus from before</span><span>{s.focus}</span></div>}
+              <NotesFromBefore notes={s.notes} />
             </div>
-            <div className="cs-composer">
-              <ActionComposer ref={composerRef} dreamerRef={id} dreams={dreamRefs} mode="staff" sessionId={sid} autoFocus={false} onDraftChange={setActionDraft} onDone={onActionAdded} />
+          )}
+          {/* The conversation ends here, far below the header's button. */}
+          {!isCompleted && (
+            <div className="cs-notes-foot">
+              <Button variant="primary" onMouseDown={keepOutOfRange} onClick={() => void complete()} loading={finishing || updateSession.isPending} data-testid="session-complete-end"><IconCheck /> Complete session</Button>
             </div>
-            {sessionActions.length > 0 && (
-              <div className="cs-session-actions" data-testid="session-actions">
-                <ActionList dreamerRef={id} actions={sessionActions} dreams={dreamRefs} mode="staff" filter="all" compact onEditChange={onEditChange} />
-              </div>
-            )}
-            {/* Notes written in this session before intentions took their place: kept, read-only. */}
-            <NotesFromBefore notes={s.notes} />
-            {/* The conversation ends here, far below the header's button. */}
-            {!isCompleted && (
-              <div className="cs-notes-foot">
-                <Button variant="primary" onMouseDown={keepOutOfRange} onClick={() => void complete()} loading={finishing || updateSession.isPending} data-testid="session-complete-end"><IconCheck /> Complete session</Button>
-              </div>
-            )}
-          </Card>
-          </div>
-
+          )}
+        </Card>
         </div>
       </div>
 
@@ -932,16 +621,16 @@ export function SessionWorkspacePage() {
       >
         <div className="stack" data-testid="complete-summary">
           <ul className="cs-finish">
-            {steps.map((st) => (
-              <li key={st.n} className={st.done ? 'is-done' : 'is-open'}>
-                <span className="cs-finish-mark" aria-hidden>{st.done ? <IconCheck /> : '–'}</span>
-                <span className="cs-finish-label">{st.label}</span>
-                <span className="cs-finish-state">{st.done ? st.donePart ?? 'Done' : st.part ?? (st.manual ? 'Not ticked' : 'Not filled in')}</span>
+            {summary.map((x) => (
+              <li key={x.label} className={x.done ? 'is-done' : 'is-open'} data-testid={x.testId}>
+                <span className="cs-finish-mark" aria-hidden>{x.done ? <IconCheck /> : '–'}</span>
+                <span className="cs-finish-label">{x.label}</span>
+                <span className="cs-finish-state">{x.state}</span>
               </li>
             ))}
           </ul>
           <p className="muted small">
-            {doneCount === steps.length ? 'Everything is filled in.' : 'It’s fine to complete with gaps.'} The session then shows as completed for {dreamer.name.split(' ')[0]}. You can reopen it later to change anything.
+            {allFilled ? 'Everything is filled in.' : 'It’s fine to complete with gaps.'} The session then shows as completed for {dreamer.name.split(' ')[0]}. You can reopen it later to change anything.
           </p>
         </div>
       </Modal>
@@ -962,27 +651,26 @@ export function SessionWorkspacePage() {
       </Modal>
 
       <Modal
-        open={(typedAsk || blocker.state === 'blocked') && (!!draftTitle || editTitles.length > 0)}
+        open={(typedAsk || blocker.state === 'blocked') && typedLabels.length > 0}
         onClose={() => (blocker.state === 'blocked' ? void leaveWithTyped('stay') : setTypedAsk(false))}
-        title={typedQuestion(draftTitle, editTitles, blocker.state === 'blocked' ? 'leaving' : 'completing')}
+        title={typedQuestion(typedLabels, blocker.state === 'blocked' ? 'leaving' : 'completing')}
         footer={blocker.state === 'blocked' ? (
           <>
             <Button variant="secondary" onClick={() => void leaveWithTyped('stay')} disabled={typedBusy} data-testid="draft-action-cancel">Stay</Button>
             <Button variant="ghost" onClick={() => void leaveWithTyped('discard')} disabled={typedBusy} data-testid="draft-action-discard">Discard</Button>
-            <Button variant="primary" onClick={() => void leaveWithTyped('save')} loading={typedBusy} data-testid="draft-action-add">{draftTitle ? 'Add' : 'Save'} and leave</Button>
+            <Button variant="primary" onClick={() => void leaveWithTyped('save')} loading={typedBusy} data-testid="draft-action-add">Save and leave</Button>
           </>
         ) : (
           <>
             <Button variant="secondary" onClick={() => setTypedAsk(false)} disabled={typedBusy || busy} data-testid="draft-action-cancel">Cancel</Button>
             <Button variant="ghost" onClick={() => void complete({ typed: 'discard' })} disabled={typedBusy || busy} data-testid="draft-action-discard">Discard</Button>
-            <Button variant="primary" onClick={() => void complete({ typed: 'save' })} loading={typedBusy || finishing || updateSession.isPending} data-testid="draft-action-add">{draftTitle ? 'Add' : 'Save'} and complete</Button>
+            <Button variant="primary" onClick={() => void complete({ typed: 'save' })} loading={typedBusy || finishing || updateSession.isPending} data-testid="draft-action-add">Save and complete</Button>
           </>
         )}
       >
-        <div className="stack" style={{ color: 'var(--ink-2)' }}>
-          {draftTitle && <p>This action is typed in “New actions” but hasn’t been added yet, so the dreamer won’t see it.</p>}
-          {editTitles.length > 0 && <p>{editTitles.length === 1 ? 'The action is still open for editing, and the change isn’t saved yet.' : `${editTitles.length} actions are still open for editing, and the changes aren’t saved yet.`}</p>}
-        </div>
+        <p style={{ color: 'var(--ink-2)' }}>
+          {typedLabels.length === 1 ? 'It’s typed in a box under the grid but isn’t saved yet' : 'They’re typed in boxes under the grid but aren’t saved yet'}, so {dreamer.name.split(' ')[0]} won’t see {typedLabels.length === 1 ? 'it' : 'them'}.
+        </p>
       </Modal>
 
       <Modal
@@ -1002,134 +690,30 @@ export function SessionWorkspacePage() {
   );
 }
 
-/* ---------- Last session's focus and notes, for the review step ---------- */
+/* ---------- The previous session's focus and notes, from before intention items: one small line, opened on demand ---------- */
 
 function PreviousSessionRecap({ session: p }: { session: CoachingSession }) {
-  const [showNotes, setShowNotes] = useState(false);
+  const [open, setOpen] = useState(false);
+  const focus = p.focus.trim();
   const notes = p.notes.trim();
-  if (!p.focus.trim() && !notes) return null;
+  if (!focus && !notes) return null;
+  const what = focus && notes ? 'focus and notes' : focus ? 'focus' : 'notes';
   return (
     <div className="cs-recap" data-testid="previous-session-recap">
-      <div className="cs-recap-head muted tiny">Session {p.number} · {fmtDate(p.occurredAt)}</div>
-      {p.focus.trim() && (
-        <div className="cs-recap-focus" data-testid="previous-session-focus">
-          <span className="cs-recap-label">Focus</span>
-          <span>{p.focus}</span>
-        </div>
-      )}
-      {notes && (
+      <button type="button" className="cs-text-btn cs-recap-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="previous-session-toggle">
+        {open ? `Hide Session ${p.number}’s ${what}` : `Session ${p.number}’s ${what} · ${fmtDate(p.occurredAt)}`}
+      </button>
+      {open && (
         <>
-          {showNotes && <div className="cs-recap-notes" data-testid="previous-session-notes">{notes}</div>}
-          <button type="button" className="cs-text-btn" onClick={() => setShowNotes((v) => !v)} aria-expanded={showNotes} data-testid="previous-session-notes-toggle">
-            {showNotes ? 'Hide notes' : `Notes from before · Session ${p.number}`}
-          </button>
+          {focus && (
+            <div className="cs-recap-focus" data-testid="previous-session-focus">
+              <span className="cs-recap-label">Focus</span>
+              <span>{p.focus}</span>
+            </div>
+          )}
+          {notes && <div className="cs-recap-notes" data-testid="previous-session-notes">{notes}</div>}
         </>
       )}
     </div>
-  );
-}
-
-/* ---------- "Since last session" list ---------- */
-
-type NoteSubject = { session: number; value: number | null } & ({ category: RatingCategory } | { dreamId: number });
-type SinceItem = { kind: 'checkin'; at: string; item: CheckIn } | { kind: 'reflection'; at: string; item: JournalEntry };
-
-function SinceList({ checkIns, reflections, dreams, noteSubject, loading }: {
-  checkIns: CheckIn[];
-  reflections: JournalEntry[];
-  dreams: { id: number; title: string }[];
-  noteSubject: (j: JournalEntry) => NoteSubject | null;
-  loading: boolean;
-}) {
-  const [showAll, setShowAll] = useState(false);
-  const items = useMemo<SinceItem[]>(() => {
-    const all: SinceItem[] = [
-      ...checkIns.map((c): SinceItem => ({ kind: 'checkin', at: c.occurredAt, item: c })),
-      ...reflections.map((j): SinceItem => ({ kind: 'reflection', at: activityAt(j), item: j })),
-    ];
-    return all.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [checkIns, reflections]);
-
-  if (loading) return <div className="muted small" style={{ padding: '6px 0' }}>Loading…</div>;
-  if (items.length === 0) {
-    return (
-      <EmptyState icon={<IconClock />} title="Nothing new between sessions">
-        Self check-ins and reflections the dreamer adds between sessions show up here, ready to bring into the conversation.
-      </EmptyState>
-    );
-  }
-  const shown = showAll ? items : items.slice(0, 6);
-  const dreamTitle = (dreamId: number) => dreams.find((d) => d.id === dreamId)?.title ?? 'Dream';
-
-  return (
-    <div className="cs-since">
-      <ul className="cs-since-list">
-        {shown.map((it) => (
-          <li key={`${it.kind}-${it.item.id}`} className="cs-since-item" data-testid="since-item" data-kind={it.kind}>
-            <div className="cs-since-head">
-              <SourceChip source="self" reflection={it.kind !== 'checkin'} />
-              <time className="muted tiny tnum" dateTime={it.at} title={fmtDateTime(it.at)}>{relativeTime(it.at)}</time>
-            </div>
-            {it.kind === 'checkin' ? <CheckInBody c={it.item} dreamTitle={dreamTitle} /> : (
-              <>
-                {isSessionValueNote(it.item) && <NoteSubjectLine subject={noteSubject(it.item)} dreamTitle={dreamTitle} />}
-                <div className="cs-since-body">{it.item.body}</div>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      {items.length > 6 && (
-        <button type="button" className="cs-text-btn" onClick={() => setShowAll((v) => !v)} data-testid="since-more">
-          {showAll ? 'Show fewer' : `Show all ${items.length}`}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** "Note on Session 10 · [E] 9": what a dreamer's note on a session value is about. */
-function NoteSubjectLine({ subject, dreamTitle }: { subject: NoteSubject | null; dreamTitle: (id: number) => string }) {
-  if (!subject) return <div className="cs-since-about muted tiny" data-testid="since-note-subject">Note on a session value</div>;
-  return (
-    <div className="cs-since-vals cs-since-about" data-testid="since-note-subject">
-      <span className="muted tiny">Note on Session {subject.session}</span>
-      {'category' in subject ? (
-        <span className="cs-since-val"><CategoryChip category={subject.category} />{subject.value != null && <b className="tnum">{subject.value}</b>}</span>
-      ) : (
-        <span className="cs-since-val cs-since-prog" title={dreamTitle(subject.dreamId)}>
-          <span className="cs-since-prog-title">{dreamTitle(subject.dreamId)}</span>
-          {subject.value != null && <b className="tnum">{subject.value}%</b>}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function CheckInBody({ c, dreamTitle }: { c: CheckIn; dreamTitle: (id: number) => string }) {
-  const notes: ReactNode[] = [];
-  for (const r of c.ratings) if (r.note?.body) notes.push(<div key={`rn-${r.id}`} className="cs-since-note"><span className="cs-since-note-tag" style={{ color: textShade(CATEGORY_META[r.category].color) }}>{CATEGORY_META[r.category].label}</span>{r.note.body}</div>);
-  for (const p of c.progress) if (p.note?.body) notes.push(<div key={`pn-${p.id}`} className="cs-since-note"><span className="cs-since-note-tag">{dreamTitle(p.dreamId)}</span>{p.note.body}</div>);
-  return (
-    <>
-      {(c.ratings.length > 0 || c.progress.length > 0) && (
-        <div className="cs-since-vals">
-          {c.ratings.map((r) => (
-            <span key={r.id} className="cs-since-val" data-testid="since-rating">
-              <CategoryChip category={r.category} />
-              <b className="tnum">{r.value}</b>
-            </span>
-          ))}
-          {c.progress.map((p) => (
-            <span key={p.id} className="cs-since-val cs-since-prog" title={dreamTitle(p.dreamId)}>
-              <span className="cs-since-prog-title">{dreamTitle(p.dreamId)}</span>
-              <b className="tnum">{p.value}%</b>
-            </span>
-          ))}
-        </div>
-      )}
-      {notes}
-      {c.reflection && <div className="cs-since-body">{c.reflection.body}</div>}
-    </>
   );
 }

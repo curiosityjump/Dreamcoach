@@ -55,7 +55,7 @@ test.describe.configure({ mode: 'serial' });
 // Lena is not used by the other specs, so the session opened here changes nothing they expect.
 let lenaId: number;
 
-test('in a session, This weekend works out the coming Saturday; a picked date takes a time; chips clear on a second press', async ({ browser }) => {
+test('in a session, an item’s timeline chip: This weekend works out the coming Saturday; a picked date takes a time; chips clear on a second press', async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await login(page, 'maya@dreamcoach.demo');
@@ -63,11 +63,22 @@ test('in a session, This weekend works out the coming Saturday; a picked date ta
   lenaId = dash.dreamers.find((c: any) => c.dreamer.name === 'Lena Hoffmann').dreamer.id;
   const session = await api(ctx, 'post', `/dreamers/${lenaId}/sessions`, {});
   await page.goto(`/dreamers/${lenaId}/session/${session.id}`);
-  const section = page.getByTestId('section-new');
-  const composer = section.getByTestId('action-composer');
+  // Intention items are named under their row of the grid (decision #179) and get a timeline from their own chip.
+  const row = page.getByTestId('intentions-cat-relationships');
+  const box = page.getByTestId('intention-new-cat-relationships');
+  await box.fill('Walk the lake path with Jada');
+  await box.press('Enter');
+  await box.fill('Call the running club');
+  await box.press('Enter');
+  const added = row.getByTestId('intention').filter({ hasText: 'Walk the lake path with Jada' });
+  const call = row.getByTestId('intention').filter({ hasText: 'Call the running club' });
+  // Dim until chosen.
+  await expect(added.getByTestId('intention-timeline')).toHaveClass(/is-empty/);
+  await added.getByTestId('intention-timeline').click();
+  const picker = added.getByTestId('intention-timeline-picker');
 
   // Quiet until chosen; pressing a chosen chip again clears it.
-  const today = composer.getByTestId('action-when-today');
+  const today = picker.getByTestId('action-when-today');
   await expect(today).toHaveAttribute('aria-pressed', 'false');
   await today.click();
   await expect(today).toHaveAttribute('aria-pressed', 'true');
@@ -75,35 +86,31 @@ test('in a session, This weekend works out the coming Saturday; a picked date ta
   await expect(today).toHaveAttribute('aria-pressed', 'false');
 
   // This weekend: worked out in the background (Wednesday → Saturday 19 December).
-  await composer.getByTestId('action-title-input').fill('Walk the lake path with Jada');
-  await composer.getByTestId('action-when-weekend').click();
-  await expect(composer.getByTestId('action-when-weekend')).toHaveText('This weekend · Sat, Dec 19');
-  await composer.getByTestId('add-action').click();
-  const added = section.getByTestId('action-item').filter({ hasText: 'Walk the lake path with Jada' });
+  await picker.getByTestId('action-when-weekend').click();
+  await expect(picker.getByTestId('action-when-weekend')).toHaveText('This weekend · Sat, Dec 19');
+  await added.getByTestId('intention-timeline-done').click();
   await expect(added.getByTestId('action-timeline')).toHaveText('This weekend (Sat, Dec 19)');
-  // The composer is ready for the next one, with no timeline carried over.
-  await expect(composer.getByTestId('action-when-weekend')).toHaveAttribute('aria-pressed', 'false');
+  await expect(added.getByTestId('intention-timeline')).not.toHaveClass(/is-empty/);
 
   // A picked date with a time.
-  await composer.getByTestId('action-title-input').fill('Call the running club');
-  await composer.getByTestId('action-when-date-toggle').click();
-  await expect(composer.getByTestId('action-when-time')).toBeDisabled();
-  await composer.getByTestId('action-when-date').fill('2026-12-17');
-  await composer.getByTestId('action-when-time').fill('18:30');
-  await composer.getByTestId('add-action').click();
-  await expect(section.getByTestId('action-item').filter({ hasText: 'Call the running club' }).getByTestId('action-timeline')).toHaveText('Tomorrow · 6:30 PM');
+  await call.getByTestId('intention-timeline').click();
+  const callPicker = call.getByTestId('intention-timeline-picker');
+  await callPicker.getByTestId('action-when-date-toggle').click();
+  await expect(callPicker.getByTestId('action-when-time')).toBeDisabled();
+  await callPicker.getByTestId('action-when-date').fill('2026-12-17');
+  await callPicker.getByTestId('action-when-time').fill('18:30');
+  await expect(call.getByTestId('action-timeline')).toHaveText('Tomorrow · 6:30 PM');
+  await call.getByTestId('intention-timeline-done').click();
 
+  await expect.poll(async () => (await api(ctx, 'get', `/dreamers/${lenaId}/actions`)).find((a: any) => a.title === 'Call the running club').timeline).toEqual({ kind: 'date', date: '2026-12-17', time: '18:30' });
   const actions = await api(ctx, 'get', `/dreamers/${lenaId}/actions`);
   expect(actions.find((a: any) => a.title === 'Walk the lake path with Jada').timeline).toEqual({ kind: 'weekend', date: '2026-12-19', time: null });
-  expect(actions.find((a: any) => a.title === 'Call the running club').timeline).toEqual({ kind: 'date', date: '2026-12-17', time: '18:30' });
 
-  // Editing changes it: This weekend becomes Today.
-  await added.getByTestId('action-menu').click();
-  await page.getByTestId('action-edit').click();
-  const form = section.getByTestId('action-edit-form');
-  await expect(form.getByTestId('action-when-weekend')).toHaveAttribute('aria-pressed', 'true');
-  await form.getByTestId('action-when-today').click();
-  await form.getByTestId('action-edit-save').click();
+  // Changing it: This weekend becomes Today.
+  await added.getByTestId('intention-timeline').click();
+  await expect(added.getByTestId('action-when-weekend')).toHaveAttribute('aria-pressed', 'true');
+  await added.getByTestId('action-when-today').click();
+  await added.getByTestId('intention-timeline-done').click();
   await expect(added.getByTestId('action-timeline')).toHaveText('Today');
   await api(ctx, 'patch', `/dreamers/${lenaId}/sessions/${session.id}`, { status: 'completed' });
   await ctx.close();

@@ -158,11 +158,9 @@
 .cs-date-btn:hover { border-color: var(--border); background: var(--surface); color: var(--ink); }
 .cs-date-input { width: auto; min-height: 32px; padding: 3px 8px; font-size: 0.875rem; }
 
-.cs-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: 'main side'; gap: 20px; align-items: start; }
-.cs-main { grid-area: main; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-/* The sidebar comes first in the DOM (the session flow leads the tab order) and sits on the right.
-   It stays in view while the main column scrolls, and scrolls on its own when taller than the window. */
-.cs-side { grid-area: side; display: flex; flex-direction: column; gap: 16px; min-width: 0; position: sticky; top: calc(var(--nav-h) + 16px); max-height: calc(100vh - var(--nav-h) - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px; margin: -2px; }
+.cs-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+/* The grid's slim toolbar: no heading, just the save state and the two switches, on the right. */
+.cs-grid-bar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 10px; margin: -6px 0 10px; min-height: 32px; }
 .cs-anchor { scroll-margin-top: calc(var(--nav-h) + 14px); min-width: 0; }
 .cs-card { min-width: 0; }
 .cs-card .card-head .row { flex-wrap: wrap; justify-content: flex-end; }
@@ -175,17 +173,17 @@
   .cs-hint-touch { display: inline; }
 }
 .cs-notes-foot { display: flex; justify-content: flex-end; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
-.cs-composer { margin-bottom: 4px; }
-.cs-session-actions { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--border); }
+/* What a session held before intention items: its focus line and notes, read-only. */
+.cs-before { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .cs-notes { line-height: 1.55; white-space: pre-wrap; }
 
-/* last session's focus and notes, at the top of the review step */
-.cs-recap { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; padding: 10px 14px; border-radius: var(--r-md); background: var(--surface-2); border-left: 3px solid var(--gold); }
-.cs-recap-head { font-weight: 500; }
+/* the previous session's focus and notes from before: one small line above the grid, opened on demand */
+.cs-recap { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; padding: 2px 12px; border-radius: var(--r-md); background: var(--surface-2); border-left: 3px solid var(--gold); }
+.cs-recap-toggle { margin: 0 -6px; }
+.cs-recap > .cs-recap-focus, .cs-recap > .cs-recap-notes { margin-bottom: 8px; }
 .cs-recap-focus { display: flex; gap: 8px; align-items: baseline; font-size: 0.9062rem; color: var(--ink); line-height: 1.45; }
 .cs-recap-label { flex: none; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .cs-recap-notes { font-size: 0.8438rem; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; margin-top: 4px; }
-.cs-recap .cs-text-btn { margin-top: 2px; }
 
 .cs-save { display: inline-flex; align-items: center; gap: 5px; font-size: 0.7812rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
 .cs-save svg { width: 13px; height: 13px; }
@@ -193,83 +191,8 @@
 .cs-save-saving, .cs-save-pending { color: var(--muted); }
 .cs-save-error { color: var(--danger); }
 
-/* steps */
-.cs-steps-head, .cs-side-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 8px; }
-.cs-steps-head h2, .cs-side-head h2 { font-size: 1rem; }
-.cs-steps-count { font-size: 0.7812rem; color: var(--muted); font-weight: 500; }
-.cs-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.cs-step { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--border); }
-.cs-step:first-child { border-top: 0; }
-.cs-step-btn { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 8px 6px; margin: 0 -6px; border: 0; border-radius: 8px; background: transparent; text-align: left; color: var(--ink); min-height: 44px; }
-.cs-step-btn:hover { background: var(--surface-2); }
-.cs-step-mark { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--ink-2); font-size: 0.7812rem; font-weight: 600; flex: none; transition: background 0.15s, border-color 0.15s, color 0.15s; }
-.cs-step-mark svg { width: 14px; height: 14px; }
-.cs-step.is-done .cs-step-mark { background: var(--success); border-color: var(--success); color: #fff; }
-.cs-step-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
-.cs-step-label { font-size: 0.875rem; font-weight: 600; }
-.cs-step.is-done .cs-step-label { color: var(--ink-2); }
-.cs-step-hint { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-step-toggle { flex: none; min-height: 30px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); font-size: 0.75rem; font-weight: 500; }
-.cs-step-toggle:hover { border-color: var(--border-strong); color: var(--ink); }
-.cs-step-toggle[aria-checked='true'] { background: var(--surface-3); color: var(--muted); }
-
-/* since last session */
-.cs-since { display: flex; flex-direction: column; gap: 8px; }
-.cs-since-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.cs-since-item { padding: 10px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
-.cs-since-item:first-child { border-top: 0; padding-top: 2px; }
-.cs-since-item:last-child { padding-bottom: 2px; }
-.cs-since-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.cs-since-head .chip { font-size: 0.7188rem; padding: 1px 8px; }
-.cs-since-vals { display: flex; flex-wrap: wrap; gap: 6px 10px; }
-.cs-since-about { align-items: center; }
-.cs-since-val { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8438rem; }
-.cs-since-val .chip { font-size: 0.7188rem; padding: 1px 7px; }
-.cs-since-val b { font-weight: 600; }
-.cs-since-prog { background: var(--gold-soft); border-radius: var(--r-pill); padding: 1px 8px 1px 9px; font-size: 0.7812rem; color: #7a5410; max-width: 100%; }
-.cs-since-prog-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
-.cs-since-note { font-size: 0.8125rem; line-height: 1.45; color: var(--ink-2); background: var(--surface-2); border-left: 3px solid var(--border-strong); padding: 6px 10px; border-radius: 0 8px 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cs-since-note-tag { display: block; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
-.cs-since-body { font-size: 0.8438rem; line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cs-text-btn { align-self: flex-start; border: 0; background: transparent; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; color: var(--accent); font-size: 0.8125rem; font-weight: 500; min-height: 32px; }
 .cs-text-btn:hover { background: var(--accent-soft); }
-.cs-side .empty { padding: 20px 8px; }
-.cs-side .empty .empty-icon { width: 34px; height: 34px; margin-bottom: 8px; }
-.cs-side .empty h3 { font-size: 0.875rem; }
-.cs-side .empty p { font-size: 0.8125rem; }
-
-/* dreams at a glance */
-.cs-glance { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.cs-glance-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 5px; font-size: 0.8125rem; }
-.cs-glance-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); min-width: 0; }
-.cs-glance-vals { white-space: nowrap; flex: none; }
-.cs-glance-vals b { font-weight: 600; color: var(--ink); }
-
-@media (min-width: 1041px) {
-  /* The page's bottom spacing sits inside the layout, so at the very end of the page the sticky
-     sidebar still has room below it and never slides up under the top bar. */
-  .cs-page { padding-bottom: 0; }
-  .cs-main { padding-bottom: 64px; }
-}
-@media (max-width: 1040px) {
-  .cs-layout { grid-template-columns: 1fr; grid-template-areas: none; }
-  .cs-main { grid-area: auto; }
-  /* Single column: the session flow leads (above the grid, as in the DOM); "Since last session" and
-     "Dreams at a glance" follow the main column. */
-  .cs-side { position: static; display: contents; }
-  .cs-side > .cs-card:not(.cs-steps-card) { order: 1; }
-  .cs-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 14px; }
-  .cs-step:nth-child(-n + 3) { border-top: 0; }
-}
-@media (max-width: 640px) {
-  .cs-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
-  .cs-step:nth-child(3) { border-top: 1px solid var(--border); }
-  .cs-step-btn { gap: 8px; padding: 6px; }
-  .cs-step-mark { width: 24px; height: 24px; font-size: 0.75rem; }
-  .cs-step-label { font-size: 0.8125rem; line-height: 1.25; }
-  .cs-step-hint { display: none; }
-  .cs-step-toggle { padding: 0 8px; }
-}
 @media (max-width: 560px) {
   .cs-notes-foot .btn { flex: 1; }
 }
@@ -282,7 +205,6 @@
 /* Fingers: every small text control gets a 44px target. */
 @media (pointer: coarse), (max-width: 760px) {
   .cs-back, .csp-back, .cs-text-btn, .cs-date-btn, .cs-date-input { min-height: 44px; }
-  .cs-step-toggle { min-height: 44px; min-width: 56px; }
   .cs-col-btn { min-width: 44px; }
 }
 

@@ -1547,7 +1547,8 @@ notes section, everything that deserves a note would go into the intention items
        for any dream that holds an intention, the journey on the staff History tab, and an Intentions export.)
      - *Superseded by #179:* intentions and actions are one thing, intention items, stored in `actions` with updates in
        `action_updates`; the `intentions` tables and `/intentions` routes are gone, and the session has no *Focus and
-       new actions* card or session flow.
+       new actions* card or session flow. Updates now run to the right of their item rather than as bullets under it
+       (#180).
 
 ## After review of the coaching-session changes: the journey reaches staff, and the rough edges
 
@@ -1664,3 +1665,52 @@ so "the other stuff gets the whole width", and no "Session grid / Months side by
      - *Supersedes* the separate intention tables and API of #177, the review and "Focus and new actions" cards and
        the session flow of #177 and earlier, the *Set aside* wording and the actions-only *Sort* lists of #175 (the
        timeline itself and *By timeline* stay, now for intention items), and the *Intentions* export of #178.
+     - *The session view as built:* see #180.
+
+## The coaching session with intention items: how it was built
+
+The session layout #179 describes, with the judgment calls made while building it.
+
+180. **One full-width grid; each intention item on one line with its updates to the right; Enter and Shift + Enter.**
+     - *Layout.* `SessionWorkspacePage` has no sidebar (Session flow, Since last session, Dreams at a glance are gone,
+       with their code and styles), no *Review previous actions* and no *Focus and new actions* card, and no focus box;
+       the grid's card has no heading, only a slim toolbar on the right (save state, *Just the numbers* / *Show
+       intentions*, *Edit values* on a completed session). *Choose focus dreams*, the hints and a closing *Complete
+       session* button stay under the grid. The `actionsReviewed` tick is no longer shown or set.
+     - *One line per item* (`features/shared/Intentions.tsx`, used in the session, on a dream's page and on staff
+       History). The mark (+ / − / ✓), the words, an optional timeline chip and the updates flow on one line; each
+       update is an inline-block "→ words" unit, so it moves whole to the next line when it does not fit and only
+       wraps inside itself when it alone is wider than the line. The last update (they are kept oldest first) is
+       bold. Where and when each piece was written, and by whom, is in a hover title (and read out to screen readers)
+       rather than printed on the line, to keep the line short. Order under a row: active, then done, then inactive
+       (dimmed), each in the order named.
+     - *Marks.* Clicking the mark switches + and − (a done item goes back to +); a separate check button marks an
+       item done or active again, so done is one clear click and never reached by cycling. Writers' own edit and
+       remove buttons and the "→ update" button show on hover or focus with a mouse, always on touch; an update's own
+       edit and remove float above it on hover or focus, so the line never moves.
+     - *Timeline on the item.* A small chip after the words: dashed and dim when empty, the planned day when set
+       ("This weekend (Sat, Dec 19)", "Was planned for …"). Clicking it opens the same Today / This weekend / Date &
+       time choice under the item (saved as chosen, *Done* folds it away). Anyone who sees the item may set it.
+     - *Keys.* In a row's *New intention* box, Enter adds and the cursor stays in that box (now under the new item);
+       Shift + Enter adds and opens an update box beside the new item; on an empty box, Shift + Enter opens an update
+       on the row's last **active** item (or its last item when none is active), since that is the one being talked
+       about. In an update, Enter saves and returns to the row's box, Shift + Enter saves and opens another, Escape
+       lets go (and returns to the box); leaving an empty update box by clicking elsewhere just closes it. A box stays
+       focused (read-only) while it saves, and the new item or update is put into the list from the server's answer
+       at once, so the next keystroke never lands in the wrong place. The hint under the grid is for keyboards only.
+     - *The "Other" row.* After Program, an *Other* row holds items with no area and no dream that has a row; it is
+       shown when it has items or the session is open for entry, and a new item typed there has neither. An item with
+       both a dream and an area sits under its dream.
+     - *Nothing typed is dropped.* Every box under the grid reports words typed and not added (or a change not
+       saved); completing or leaving asks "Save … before completing?" with Save / Discard / Cancel, as the action
+       composer did before.
+     - *Completing* asks with a short list: CARE ratings, dream progress, Commitment, Satisfaction (each filled in, or
+       how far), and intention items named and updates written in this session, then "It's fine to complete with
+       gaps."
+     - *Old focus and notes.* A session's own focus line and notes from before show read-only under the grid. The
+       previous completed session's, when it has any, is one small line above the grid ("Session 9's focus and
+       notes · Dec 14") that opens on demand.
+     - *Tested* in `tests/e2e/session-intention-items.spec.ts` (removed sections and words, full width, the keys, the
+       newest bold, updates to the right on the title's line, one line box per short update while they wrap, order,
+       the timeline chip, the Other row, the summary and the typed-words question), with the intentions, journey,
+       action-timeline and mobile specs updated to the new layout.

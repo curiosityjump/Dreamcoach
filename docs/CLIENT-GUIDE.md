@@ -188,16 +188,22 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   Actions (with Sort: Latest / By timeline), History (per category/dream charts; a dream also shows **The journey**, its
   intentions and updates, read-only), Journal (shared reflections).
   Buttons: Start session / Continue session.
-- `SessionWorkspacePage` — the live one-on-one: spreadsheet-like grid (months as
-  columns, current session editable), six-step sequence sidebar as guidance,
-  previous actions to review (complete/edit/archive), "Focus and new actions" (the
-  focus line autosaves; each action with an optional timeline), Commitment/Satisfaction,
-  "Present" button, "Complete session". Intentions sit under each CARE area and dream
-  row of the grid (`features/shared/Intentions.tsx`; a dream out of focus has a row too
-  once it holds an intention, so nothing the dreamer named is missed): add one inline (Enter), click
-  its +/− to mark it active or inactive, add arrow-bullet updates, change or remove
-  your own; "Just the numbers" folds them away (remembered on the device). There is
-  no notes box; a session's earlier notes show read-only under "Notes from before".
+- `SessionWorkspacePage` — the live one-on-one, at the page's full width (no sidebar, no separate review or
+  "new items" cards; DECISIONS #179, #180): a spreadsheet-like grid (months as columns, current session editable)
+  under a slim toolbar (save state, *Just the numbers* / *Show intentions*, *Edit values* on a completed session),
+  "Present" and "Complete session". Intention items sit under each CARE area, dream and Commitment/Satisfaction row
+  of the grid, and under a last "Other" row for items with neither a dream row nor an area
+  (`features/shared/Intentions.tsx`; a dream out of focus has a row once it holds an item). Each item is one line:
+  its mark (+ active, − inactive, ✓ done; click the mark to switch + and −, the check button for done), its words,
+  an optional timeline chip (Today / This weekend / a date and time; dim when empty, click to set), and its updates
+  to the right after small arrows, each kept whole on a line, the most recent in bold; hover an update for its
+  session and day. Keys: in a row's *New intention* box, Enter adds and stays in the box for the next one, Shift +
+  Enter adds and opens an update beside it (on an empty box, an update on the row's last active item); in an
+  update, Enter saves and returns to the box, Shift + Enter saves and starts another, Escape lets go. Touch has
+  the same as buttons. Words typed and not saved are asked about before completing or leaving. Completing shows a
+  short summary (ratings, progress, items named and updated this session); gaps are fine. There is no notes box or
+  focus line; a session's earlier focus and notes show read-only, and the previous session's as one small line
+  above the grid that opens on demand.
 - `PresentPage` — clean full-screen view for screen-sharing: wheel now vs last,
   dream progress bars with deltas, trend lines, commitment/satisfaction.
 

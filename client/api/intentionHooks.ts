@@ -3,9 +3,10 @@
  * `…/actions/:aid/updates`, `…/action-updates/:uid`); these hooks give the journey views each item with `isActive`
  * ("+": status 'active') and its updates. A done item (status 'completed') is neither + nor −: `isDone`.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { RatingCategory } from '@shared/care';
 import type { ActionItem, ActionUpdate } from '@shared/types';
+import type { ActionTimeline } from '@shared/actionTimeline';
 import { del, get, patch, post } from './client';
 import { useDreamerMutation, type DreamerRef } from './hooks';
 
@@ -24,19 +25,54 @@ const one = (a: ActionItem | null) => (a ? toIntention(a) : null);
 export const useIntentions = (id: DreamerRef, opts?: { enabled?: boolean; refetchInterval?: number }) =>
   useQuery<ActionItem[], Error, Intention[]>({ queryKey: ['dreamer', id, 'actions', 'all'], queryFn: () => get(`/dreamers/${id}/actions?status=all`), select: (list) => list.map(toIntention), ...opts });
 
-export type IntentionSubject = { dreamId: number; category?: undefined } | { category: RatingCategory; dreamId?: undefined };
+/** What a list of intention items is about: a dream, an area, or (in the session grid's last row) neither. */
+export type IntentionSubject =
+  | { dreamId: number; category?: undefined; other?: undefined }
+  | { category: RatingCategory; dreamId?: undefined; other?: undefined }
+  | { other: true; dreamId?: undefined; category?: undefined };
+
+/**
+ * Puts the item a write answered with straight into the list, so what was just typed shows at once (and an update
+ * box can open beside a new item) before the list is fetched again.
+ */
+function putInList(qc: QueryClient, id: DreamerRef, item: ActionItem | null) {
+  if (!item) return;
+  qc.setQueryData<ActionItem[]>(['dreamer', id, 'actions', 'all'], (list) =>
+    list ? (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]) : list);
+}
 
 /** Each write answers with the item as a read would show it now (null when it is Only me while private entries are hidden). */
-export const useCreateIntention = (id: DreamerRef) =>
-  useDreamerMutation<{ title: string; dreamId?: number | null; category?: RatingCategory | null; sessionId?: number | null; isActive?: boolean }, Intention | null>(id, async ({ isActive, ...input }) =>
-    one(await post<ActionItem | null>(`/dreamers/${id}/actions`, { ...input, ...(isActive === false ? { status: 'archived' } : {}) })));
-export const useUpdateIntention = (id: DreamerRef) =>
-  useDreamerMutation<{ intentionId: number; title?: string; isActive?: boolean; isPrivate?: boolean }, Intention | null>(id, async ({ intentionId, isActive, ...body }) =>
-    one(await patch<ActionItem | null>(`/dreamers/${id}/actions/${intentionId}`, { ...body, ...(isActive === undefined ? {} : { status: isActive ? 'active' : 'archived' }) })));
+export const useCreateIntention = (id: DreamerRef) => {
+  const qc = useQueryClient();
+  return useDreamerMutation<{ title: string; dreamId?: number | null; category?: RatingCategory | null; sessionId?: number | null; isActive?: boolean }, Intention | null>(id, async ({ isActive, ...input }) => {
+    const made = await post<ActionItem | null>(`/dreamers/${id}/actions`, { ...input, ...(isActive === false ? { status: 'archived' } : {}) });
+    putInList(qc, id, made);
+    return one(made);
+  });
+};
+export const useUpdateIntention = (id: DreamerRef) => {
+  const qc = useQueryClient();
+  return useDreamerMutation<{ intentionId: number; title?: string; isActive?: boolean; status?: ActionItem['status']; timeline?: ActionTimeline | null; isPrivate?: boolean }, Intention | null>(id, async ({ intentionId, isActive, ...body }) => {
+    const item = await patch<ActionItem | null>(`/dreamers/${id}/actions/${intentionId}`, { ...body, ...(isActive === undefined ? {} : { status: isActive ? 'active' : 'archived' }) });
+    putInList(qc, id, item);
+    return one(item);
+  });
+};
 export const useDeleteIntention = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (intentionId) => del(`/dreamers/${id}/actions/${intentionId}`));
-export const useAddIntentionUpdate = (id: DreamerRef) =>
-  useDreamerMutation<{ intentionId: number; body: string; sessionId?: number | null }, Intention | null>(id, async ({ intentionId, ...body }) =>
-    one(await post<ActionItem | null>(`/dreamers/${id}/actions/${intentionId}/updates`, body)));
-export const useEditIntentionUpdate = (id: DreamerRef) =>
-  useDreamerMutation<{ updateId: number; body: string }, Intention | null>(id, async ({ updateId, ...body }) => one(await patch<ActionItem | null>(`/dreamers/${id}/action-updates/${updateId}`, body)));
+export const useAddIntentionUpdate = (id: DreamerRef) => {
+  const qc = useQueryClient();
+  return useDreamerMutation<{ intentionId: number; body: string; sessionId?: number | null }, Intention | null>(id, async ({ intentionId, ...body }) => {
+    const item = await post<ActionItem | null>(`/dreamers/${id}/actions/${intentionId}/updates`, body);
+    putInList(qc, id, item);
+    return one(item);
+  });
+};
+export const useEditIntentionUpdate = (id: DreamerRef) => {
+  const qc = useQueryClient();
+  return useDreamerMutation<{ updateId: number; body: string }, Intention | null>(id, async ({ updateId, ...body }) => {
+    const item = await patch<ActionItem | null>(`/dreamers/${id}/action-updates/${updateId}`, body);
+    putInList(qc, id, item);
+    return one(item);
+  });
+};
 export const useDeleteIntentionUpdate = (id: DreamerRef) => useDreamerMutation<number, { ok: true }>(id, (updateId) => del(`/dreamers/${id}/action-updates/${updateId}`));
