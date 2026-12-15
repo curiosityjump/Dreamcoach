@@ -468,6 +468,28 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
   );
 }
 
+/** Room an update's tools take above it: a 28 px button (40 px on touch), its padding and border, and a little air. */
+function toolsHeight(): number {
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  return (coarse ? 40 : 28) + 8;
+}
+
+/**
+ * Whether tools floated above `el` would be cut off: by an ancestor that clips (the session grid scrolls inside its
+ * card), by the sticky top bar, or by the top of the window.
+ */
+export function toolsWouldClipAbove(el: HTMLElement): boolean {
+  const top = el.getBoundingClientRect().top - toolsHeight();
+  let limit = 0;
+  const bar = document.querySelector('.topbar');
+  if (bar) limit = Math.max(limit, bar.getBoundingClientRect().bottom);
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') limit = Math.max(limit, p.getBoundingClientRect().top);
+  }
+  return top < limit;
+}
+
 /** One update, to the right of its item: "→ words", kept whole on one line when it fits; the most recent is bold. */
 function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, latest, showMeta = true }: {
   dreamerRef: DreamerRef; update: IntentionUpdate; sessionId?: number | null; canWrite: boolean; latest: boolean; showMeta?: boolean;
@@ -480,6 +502,10 @@ function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, latest, sho
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const mine = canWrite && u.createdBy.id === me;
+  // The tools float above the update; where that would be clipped (the first line of a scrolling grid, under the
+  // sticky top bar), they open below it instead.
+  const [below, setBelow] = useState(false);
+  const placeTools = (el: HTMLElement) => setBelow(toolsWouldClipAbove(el));
   const where = whereLabel({ ...u, createdAt: u.occurredAt }, sessionId);
   const meta = `${where}${u.sessionId != null ? ` · ${fmtDate(u.occurredAt)}` : ''} · ${u.createdBy.id === me ? 'you' : firstName(u.createdBy.name)}`;
   const save = async (body: string) => {
@@ -494,7 +520,8 @@ function UpdateSegment({ dreamerRef, update: u, sessionId, canWrite, latest, sho
     );
   }
   return (
-    <span className={`int-upd${latest ? ' is-latest' : ''}${mine ? ' has-tools' : ''}`} data-testid="intention-update" data-latest={latest || undefined} title={meta} tabIndex={mine ? 0 : undefined}>
+    <span className={`int-upd${latest ? ' is-latest' : ''}${mine ? ' has-tools' : ''}${mine && below ? ' tools-below' : ''}`} data-testid="intention-update" data-latest={latest || undefined} title={meta} tabIndex={mine ? 0 : undefined}
+      onPointerEnter={mine ? (e) => placeTools(e.currentTarget) : undefined} onFocus={mine ? (e) => placeTools(e.currentTarget) : undefined}>
       <span className="int-arrow" aria-hidden>→</span>
       <span className="int-update-text" data-testid="intention-update-text">{u.body}</span>
       {showMeta && <span className="sr-only"> ({meta}{latest ? ', the most recent' : ''})</span>}

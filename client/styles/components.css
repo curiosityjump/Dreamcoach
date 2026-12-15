@@ -570,9 +570,11 @@ button.int-mark:hover { border-color: var(--accent); }
 .int-update-text { color: inherit; }
 .int-upd-new { min-width: min(18em, 100%); }
 .int-upd-new .int-input { display: inline-block; width: calc(100% - 1.4em); vertical-align: middle; }
-/* An update's own tools float above it on hover or focus, so nothing on the line moves. */
+/* An update's own tools float above it on hover or focus, so nothing on the line moves (DECISIONS #184). */
 .int-upd-tools { display: none; position: absolute; right: 0; bottom: 100%; z-index: 2; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-sm); }
 .int-upd.has-tools:hover .int-upd-tools, .int-upd.has-tools:focus-within .int-upd-tools { display: inline-flex; }
+/* Where above would be cut off (the first line of a scrolling grid, under the top bar), they open below instead. */
+.int-upd.tools-below .int-upd-tools { bottom: auto; top: 100%; }
 .int-when { display: inline-flex; align-items: center; vertical-align: top; gap: 4px; margin-right: 10px; font-size: 0.75rem; line-height: 1.5; padding: 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); }
 button.int-when { cursor: pointer; font: inherit; font-size: 0.75rem; }
 button.int-when:hover { border-color: var(--accent); }

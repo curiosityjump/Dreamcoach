@@ -1691,7 +1691,7 @@ The session layout #179 describes, with the judgment calls made while building i
      - *Marks.* Clicking the mark switches + and − (a done item goes back to +); a separate check button marks an
        item done or active again, so done is one clear click and never reached by cycling. Writers' own edit and
        remove buttons and the "→ update" button show on hover or focus with a mouse, always on touch; an update's own
-       edit and remove float above it on hover or focus, so the line never moves.
+       edit and remove float above it on hover or focus, so the line never moves (below it when above would be cut off, #184).
      - *Timeline on the item.* A small chip after the words: dashed and dim when empty, the planned day when set
        ("This weekend (Sat, Dec 19)", "Was planned for …"). Clicking it opens the same Today / This weekend / Date &
        time choice under the item (saved as chosen, *Done* folds it away). Anyone who sees the item may set it.
@@ -1848,3 +1848,26 @@ worksheet: "Columns are sessions in order, starting next to the dream/category n
        the status, read-only grids, a phone scrolling inside the card, a dreamer with many sessions keeping whole
        columns and the + in view after each click, columns keeping their size with every empty one deleted); `tests/unit/worksheetColumns.test.ts` (the
        column arithmetic and what is read back from storage).
+
+## An update's tools are never cut off in the session grid
+
+The owner said: "hovering over an intention update in the top row, the little tooltip is cutoff". The small edit /
+remove box that floats above an update (#180) was hidden under the row names on the first band of intention items:
+the band is sticky inside the grid's scroll container, so the row names of the row above (also sticky, and on a
+higher layer) covered whatever floated out of it.
+
+184. **An update's edit and remove open whole: above the update when there is room, below it when there is not.**
+     - *Layer.* While a band of intention items in the session grid is hovered or has focus, it sits over the row
+       names above it, so the box floating up from an update is on top (`.cs-extra:hover`, `:focus-within`).
+     - *Direction.* When the box is about to show (pointer enters the update, or the update gets focus, as a tap
+       does on a phone), the update checks whether the box would reach past the top of any container that clips
+       (the grid's scroll container), the sticky top bar or the window; if so it opens below the update instead.
+       The same check runs wherever updates are shown (a dream's page, the dreamer's list, staff tabs).
+     - *Unchanged.* The line never moves; the box still shows only for whoever wrote the update; the hover title
+       with where, when and who is the browser's own and was never clipped. The session-column hide / delete
+       controls already sit in their own strip inside the header (#183), and an item's own tools sit on its line,
+       so neither floats out of the grid.
+     - *Tested:* `tests/e2e/session-update-tools.spec.ts` (an update on the very first intention row of the grid,
+       right beside the row names: its box lies wholly inside the window and the grid's scroll container, and each
+       button is what is on top at its centre; scrolled to just under the top bar it opens below; on a 390 px
+       phone, tapping the update shows the box whole without sliding the page).
