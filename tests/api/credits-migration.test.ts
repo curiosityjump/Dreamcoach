@@ -47,8 +47,13 @@ test('a database from before Dream Credits migrates: dreamers gain "dropped" wit
   kept.close();
 
   // Actions (intention items) also gain their (empty) timeline columns (DECISIONS #175) and an order (#179); nothing else changes.
-  const noTimeline = { timeline_kind: null, timeline_date: null, timeline_time: null, sort_order: 0 };
-  assert.deepEqual(dump(db), { ...before, actions: (before.actions as object[]).map((a) => ({ ...a, ...noTimeline })) }, 'every row, id and value is unchanged');
+  // …and an order: each dreamer's items numbered by when they were named (#179, #182).
+  const named = (rows: object[]) => {
+    const list = rows as { id: number; dreamer_id: number; created_at: string }[];
+    return list.map((a) => ({ ...a, timeline_kind: null, timeline_date: null, timeline_time: null, from_intention: 0,
+      sort_order: list.filter((b) => b.dreamer_id === a.dreamer_id && (b.created_at < a.created_at || (b.created_at === a.created_at && b.id <= a.id))).length }));
+  };
+  assert.deepEqual(dump(db), { ...before, actions: named(before.actions as object[]) }, 'every row, id and value is unchanged');
   recipients(db).forEach((r, i) => {
     for (const [k, v] of Object.entries(recipientsBefore[i]!)) assert.deepEqual(r[k], v, `survey_recipients.${k}`);
   });

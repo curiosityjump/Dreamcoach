@@ -111,7 +111,10 @@ const ACTIONS_COLUMNS = `
   updated_at TEXT NOT NULL,
   hidden_with_dream INTEGER NOT NULL DEFAULT 0,
   ${ACTION_TIMELINE_COLUMNS},
-  sort_order INTEGER NOT NULL DEFAULT 0
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  -- 1: an intention of #177 brought over by the #179 migration. Those could never be marked done when they were
+  -- named, so follow-through leaves them out (DECISIONS #182); everything else treats them like any other item.
+  from_intention INTEGER NOT NULL DEFAULT 0 CHECK (from_intention IN (0,1))
 `;
 const ACTION_COLUMN_NAMES = 'id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id, created_at, completed_at, archived_at, updated_at, hidden_with_dream, timeline_kind, timeline_date, timeline_time';
 
@@ -894,6 +897,8 @@ export function openDatabase(file: string): DB {
     db.exec(ACTION_TIMELINE_COLUMNS.split(',\n').map((c) => `ALTER TABLE actions ADD COLUMN ${c.trim()};`).join('\n'));
   }
   migrateIntentionItems(db, file);
+  // A database that took the #179 step before the follow-through flag existed (test builds only): add it, unset.
+  if (!cols('actions').includes('from_intention')) db.exec('ALTER TABLE actions ADD COLUMN from_intention INTEGER NOT NULL DEFAULT 0 CHECK (from_intention IN (0,1))');
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.
   if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);
@@ -954,7 +959,7 @@ function migrateIntentionItems(db: DB, file: string) {
         }[];
         const taken = db.prepare('SELECT 1 FROM actions WHERE id = ?');
         const insert = db.prepare(`INSERT INTO actions (id, dreamer_id, title, details, status, dream_id, category, is_private, created_by, session_id,
-            created_at, completed_at, archived_at, updated_at, hidden_with_dream, sort_order) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`);
+            created_at, completed_at, archived_at, updated_at, hidden_with_dream, sort_order, from_intention) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 1)`);
         const moveUpdates = db.prepare(`INSERT INTO action_updates (id, action_id, body, created_by, session_id, occurred_at, created_at, updated_at)
             SELECT id, ?, body, created_by, session_id, occurred_at, created_at, updated_at FROM intention_updates WHERE intention_id = ?`);
         for (const r of rows) {
@@ -966,6 +971,9 @@ function migrateIntentionItems(db: DB, file: string) {
         }
         db.exec('DROP TABLE intention_updates; DROP TABLE intentions;');
       }
+      // One order for each dreamer's items, the order they were named in: the old actions all held 0 and the
+      // intentions their own 1..n, so without this every old action would sort before every former intention.
+      db.exec(`UPDATE actions SET sort_order = (SELECT rn FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY dreamer_id ORDER BY created_at, id) AS rn FROM actions) o WHERE o.id = actions.id)`);
       if (count('actions') !== actionsBefore + intentionsBefore) throw new Error('Intention items migration: the number of items changed');
       if (count('action_updates') !== updatesBefore) throw new Error('Intention items migration: the number of updates changed');
       if (brokenLinks() > brokenBefore) throw new Error('Intention items migration: foreign key check failed');

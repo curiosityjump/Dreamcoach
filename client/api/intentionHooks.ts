@@ -44,8 +44,11 @@ function putInList(qc: QueryClient, id: DreamerRef, item: ActionItem | null) {
 /** Each write answers with the item as a read would show it now (null when it is Only me while private entries are hidden). */
 export const useCreateIntention = (id: DreamerRef) => {
   const qc = useQueryClient();
-  return useDreamerMutation<{ title: string; dreamId?: number | null; category?: RatingCategory | null; sessionId?: number | null; isActive?: boolean }, Intention | null>(id, async ({ isActive, ...input }) => {
+  return useDreamerMutation<{ title: string; dreamId?: number | null; category?: RatingCategory | null; sessionId?: number | null; isActive?: boolean;
+    /** Told the new item's id before it joins the list (a row showing it as "on its way" swaps it in place). */
+    onMade?: (made: Intention | null) => void }, Intention | null>(id, async ({ isActive, onMade, ...input }) => {
     const made = await post<ActionItem | null>(`/dreamers/${id}/actions`, { ...input, ...(isActive === false ? { status: 'archived' } : {}) });
+    onMade?.(one(made));
     putInList(qc, id, made);
     return one(made);
   });

@@ -471,7 +471,7 @@ function CoachingCard({ snapshot, coachName }: { snapshot: Snapshot; coachName: 
 function RecentCard({ overview }: { overview: DreamerOverview }) {
   return (
     <Card data-testid="home-recent">
-      <CardHead title="Recently" sub="Ratings, progress, reflections, actions and sessions" actions={<Link to="/journal" className="btn btn-ghost btn-sm" data-testid="home-journal-link">Reflections</Link>} />
+      <CardHead title="Recently" sub="Ratings, progress, reflections, intention items and sessions" actions={<Link to="/journal" className="btn btn-ghost btn-sm" data-testid="home-journal-link">Reflections</Link>} />
       <TimelineFeed
         items={overview.recentActivity}
         dreamerRef="me"

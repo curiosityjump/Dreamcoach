@@ -74,9 +74,10 @@ export const IntentionDrafts = createContext<((key: string, draft: IntentionDraf
 
 /**
  * A one-line text box. Enter submits (Shift + Enter too, saying so), Escape lets go. While it saves it stays focused
- * (read-only rather than disabled), so the cursor is still there for the next one.
+ * (read-only rather than disabled). An `optimistic` box empties the moment Enter is pressed and stays open for typing,
+ * so keys typed straight after are never lost; the words come back only if the save fails.
  */
-function QuickAdd({ placeholder, label, onSubmit, onEmptyShift, testId, autoFocus, onCancel, initial = '', maxLength, inputRef, className = '' }: {
+function QuickAdd({ placeholder, label, onSubmit, onEmptyShift, testId, autoFocus, onCancel, initial = '', maxLength, inputRef, className = '', optimistic = false }: {
   placeholder: string; label: string;
   /** Resolves whether it saved; the box is emptied when it did. */
   onSubmit: (text: string, shift: boolean) => Promise<boolean>;
@@ -89,6 +90,7 @@ function QuickAdd({ placeholder, label, onSubmit, onEmptyShift, testId, autoFocu
   maxLength: number;
   inputRef?: RefObject<HTMLInputElement | null>;
   className?: string;
+  optimistic?: boolean;
 }) {
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -100,6 +102,13 @@ function QuickAdd({ placeholder, label, onSubmit, onEmptyShift, testId, autoFocu
   const submit = async (shift: boolean) => {
     const t = text.trim();
     if (!t) return true;
+    if (optimistic) {
+      setText('');
+      const ok = await onSubmit(t, shift);
+      // Put the words back if they were not saved (and nothing new was typed meanwhile).
+      if (!ok) setText((cur) => (cur.trim() ? cur : t));
+      return ok;
+    }
     if (busy) return false;
     setBusy(true);
     const ok = await onSubmit(t, shift);
@@ -161,30 +170,87 @@ export interface IntentionListProps {
   onWrote?: () => void;
 }
 
+/** An item typed and sent, shown in its place until the server has it (so the cursor never waits on the network). */
+interface PendingItem { key: string; title: string; seq: number; id: Promise<number | null> }
+let pendingSeq = 0;
+
 /** The intention items under one dream or area, with their updates to the right and the ways to add to them. */
 export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, sessionId, canWrite, emptyText, onWrote }: IntentionListProps) {
   const { toast } = useToast();
+  const { auth } = useAuth();
   const create = useCreateIntention(dreamerRef);
-  const ordered = useMemo(() => orderIntentions(intentions), [intentions]);
   const key = subjectKey(subject);
   const newRef = useRef<HTMLInputElement>(null);
-  // The one item with an update box open beside it, if any.
-  const [updating, setUpdating] = useState<number | null>(null);
-  const backToNew = () => window.requestAnimationFrame(() => newRef.current?.focus({ preventScroll: true }));
+  // Items sent and not yet back, and which row key each saved item keeps (so its line, and any box open in it, stays put).
+  const [pending, setPending] = useState<PendingItem[]>([]);
+  const keyOf = useRef(new Map<number, string>());
+  // New items are sent one after another, so they keep the order they were typed in.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  // The one item (by row key) with an update box open beside it, if any, and words to put back in it.
+  const [updating, setUpdating] = useState<{ key: string; initial?: string } | null>(null);
+  // Straight away, while the update box is still there (keys typed right after Enter must land in the new box, not
+  // on the page while the box closes); and once more after the render, in case the box was redrawn.
+  const backToNew = () => {
+    newRef.current?.focus({ preventScroll: true });
+    window.requestAnimationFrame(() => { if (document.activeElement === document.body) newRef.current?.focus({ preventScroll: true }); });
+  };
+  const rowKey = (it: Intention) => keyOf.current.get(it.id) ?? String(it.id);
 
-  const add = async (title: string, shift: boolean) => {
-    try {
-      const made = await create.mutateAsync({ title, ...(subject.dreamId != null ? { dreamId: subject.dreamId } : subject.category != null ? { category: subject.category } : {}), sessionId: sessionId ?? null });
-      onWrote?.();
-      if (made === null) toast('Added. It’s under a dream only you can see, so it’s hidden while private entries are.', 'info');
-      else if (shift) setUpdating(made.id);
-      return true;
-    } catch (e) { toast(errorMessage(e), 'error'); return false; }
+  const ordered = useMemo(() => {
+    const here = new Set<string>();
+    for (const it of intentions) { const k = keyOf.current.get(it.id); if (k) here.add(k); }
+    const waiting = pending.filter((p) => !here.has(p.key)).map((p): Intention => ({
+      id: -1, dreamerId: 0, title: p.title, details: '', status: 'active', dreamId: subject.dreamId ?? null, category: subject.category ?? null,
+      isPrivate: false, createdAt: new Date().toISOString(), createdBy: { id: auth?.user.id ?? 0, name: auth?.user.name ?? '', role: auth?.user.role ?? 'dreamer' },
+      sessionId: sessionId ?? null, sessionNumber: null, completedAt: null, archivedAt: null, updatedAt: '', timeline: null,
+      // After every saved item, in the order typed: where the server will put it, so the line does not move when it lands.
+      sortOrder: Number.MAX_SAFE_INTEGER - 1_000_000 + p.seq, updates: [], isActive: true, isDone: false,
+      pendingKey: p.key,
+    } as Intention & { pendingKey: string }));
+    return orderIntentions([...intentions, ...waiting]);
+  }, [intentions, pending, subject.dreamId, subject.category, sessionId, auth]);
+  // Once a saved item is in the list, it no longer needs its stand-in.
+  useEffect(() => {
+    const here = new Set(intentions.map((it) => keyOf.current.get(it.id)).filter(Boolean));
+    if (pending.some((p) => here.has(p.key))) setPending((list) => list.filter((p) => !here.has(p.key)));
+  }, [intentions, pending]);
+
+  const add = (title: string, shift: boolean) => {
+    const k = `new-${++pendingSeq}`;
+    let settle: (id: number | null) => void = () => {};
+    const id = new Promise<number | null>((resolve) => { settle = resolve; });
+    setPending((list) => [...list, { key: k, title, seq: pendingSeq, id }]);
+    if (shift) setUpdating({ key: k });
+    const forget = () => setPending((list) => list.filter((p) => p.key !== k));
+    const run = chain.current.then(async () => {
+      try {
+        const made = await create.mutateAsync({
+          title, ...(subject.dreamId != null ? { dreamId: subject.dreamId } : subject.category != null ? { category: subject.category } : {}), sessionId: sessionId ?? null,
+          onMade: (m) => { if (m) keyOf.current.set(m.id, k); },
+        });
+        settle(made?.id ?? null);
+        onWrote?.();
+        if (made === null) {
+          forget();
+          setUpdating((u) => (u?.key === k ? null : u));
+          toast('Added. It’s under a dream only you can see, so it’s hidden while private entries are.', 'info');
+        }
+        return true;
+      } catch (e) {
+        settle(null);
+        forget();
+        setUpdating((u) => (u?.key === k ? null : u));
+        toast(errorMessage(e), 'error');
+        return false;
+      }
+    });
+    chain.current = run;
+    return run;
   };
   // Shift + Enter on an empty box: an update on the row's last active item (or its last item).
   const updateLast = () => {
     const target = [...ordered].reverse().find((it) => it.status === 'active') ?? ordered[ordered.length - 1];
-    if (target) setUpdating(target.id);
+    if (target) setUpdating({ key: (target as Intention & { pendingKey?: string }).pendingKey ?? rowKey(target) });
   };
   // Saved or Escape: back to the row's new-intention box. Left empty by moving elsewhere: the cursor stays where it went.
   const onUpdateDone = (next: 'row' | 'escape' | 'blur') => {
@@ -197,17 +263,26 @@ export function IntentionList({ dreamerRef, intentions, subject, subjectLabel, s
     <div className="int-list" data-testid={`intentions-${key}`}>
       {ordered.length > 0 && (
         <ul className="int-items" aria-label={`Intention items: ${subjectLabel}`}>
-          {ordered.map((it) => (
-            <IntentionItem key={it.id} dreamerRef={dreamerRef} intention={it} sessionId={sessionId} canWrite={canWrite}
-              updating={updating === it.id} onStartUpdate={() => setUpdating(it.id)} onUpdateDone={onUpdateDone} onWrote={onWrote} />
-          ))}
+          {ordered.map((it) => {
+            const pendingKey = (it as Intention & { pendingKey?: string }).pendingKey;
+            const k = pendingKey ?? rowKey(it);
+            const waiting = pendingKey ? pending.find((p) => p.key === pendingKey) : undefined;
+            const open = updating?.key === k;
+            return (
+              <IntentionItem key={k} dreamerRef={dreamerRef} intention={it} sessionId={sessionId} canWrite={canWrite && !waiting}
+                saving={!!waiting} resolveId={waiting ? () => waiting.id : undefined}
+                updating={open} updateInitial={open ? updating?.initial : undefined}
+                onStartUpdate={() => setUpdating({ key: k })} onUpdateDone={onUpdateDone}
+                onUpdateFailed={(body) => setUpdating({ key: k, initial: body })} onWrote={onWrote} />
+            );
+          })}
         </ul>
       )}
       {canWrite && (
         <div className="int-new">
           <span className="int-mark int-mark-new" aria-hidden>+</span>
           <QuickAdd inputRef={newRef} placeholder="New intention… Enter to add" label={`New intention item for ${subjectLabel}`} onSubmit={add} onEmptyShift={updateLast}
-            testId={`intention-new-${key}`} maxLength={INTENTION_TITLE_MAX} />
+            testId={`intention-new-${key}`} maxLength={INTENTION_TITLE_MAX} optimistic />
         </div>
       )}
     </div>
@@ -236,10 +311,17 @@ export interface IntentionItemExtras {
  * One intention item on one line: its mark, its words, its timeline chip and its updates to the right. The session
  * grid, a dream's page, the dreamer's list and the staff tab all use this row.
  */
-export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updating, onStartUpdate, onUpdateDone, onWrote, extras }: {
+export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, updating, updateInitial, onStartUpdate, onUpdateDone, onUpdateFailed, onWrote, extras, saving, resolveId }: {
   dreamerRef: DreamerRef; intention: Intention; sessionId?: number | null; canWrite: boolean;
   updating: boolean; onStartUpdate: () => void; onUpdateDone: (next: 'row' | 'escape' | 'blur') => void; onWrote?: () => void;
   extras?: IntentionItemExtras;
+  /** Words to start an update box with (an update that could not be saved, put back). */
+  updateInitial?: string;
+  /** An update closed with Enter could not be saved: open the box again with its words. */
+  onUpdateFailed?: (body: string) => void;
+  /** The item was just typed and is on its way to the server; updates typed meanwhile wait for its id. */
+  saving?: boolean;
+  resolveId?: () => Promise<number | null>;
 }) {
   const { toast } = useToast();
   const { auth } = useAuth();
@@ -250,13 +332,16 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  // Updates typed and sent, shown until saved; they are sent one after another so they keep their order.
+  const [sending, setSending] = useState<{ k: number; body: string }[]>([]);
+  const updChain = useRef<Promise<unknown>>(Promise.resolve());
   const mine = canWrite && it.createdBy.id === me;
   const by = it.createdBy.id === me ? 'you' : firstName(it.createdBy.name);
   const mark = markOf(it.status);
   const where = whereLabel(it, sessionId);
   const named = it.sessionId != null ? (where === 'This session' ? 'in this session' : `in ${where}`) : `on ${fmtDate(it.createdAt)}`;
   const meta = `${it.status === 'completed' ? 'Done' : it.status === 'archived' ? 'Inactive' : 'Active'}${extras?.metaExtra ? ` ${extras.metaExtra}` : ''} · named ${named} by ${by}`;
-  const pending = update.isPending || !!extras?.busy;
+  const pending = update.isPending || !!extras?.busy || !!saving;
 
   const setStatus = (status: Intention['status'], control: 'mark' | 'done') => {
     if (extras?.onSetStatus) extras.onSetStatus(status, control);
@@ -267,14 +352,31 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
   const rename = async (title: string) => {
     try { await update.mutateAsync({ intentionId: it.id, title }); setEditing(false); return true; } catch (e) { toast(errorMessage(e), 'error'); return false; }
   };
-  const add = async (body: string, shift: boolean) => {
-    try {
-      await addUpdate.mutateAsync({ intentionId: it.id, body, sessionId: sessionId ?? null });
-      onWrote?.();
-      // Shift + Enter keeps the box open (and emptied) for another; Enter goes back to the row's new-intention box.
-      if (!shift) onUpdateDone('row');
-      return true;
-    } catch (e) { toast(errorMessage(e), 'error'); return false; }
+  // The id as it is now: a line on its way to the server waits for it (read through a ref, as the line can land meanwhile).
+  const idNow = useRef<() => Promise<number | null>>(async () => it.id);
+  idNow.current = resolveId ?? (async () => it.id);
+  const add = (body: string, shift: boolean) => {
+    // Shift + Enter keeps the box open (and emptied) for another; Enter goes straight back to the row's new-intention box.
+    if (!shift) onUpdateDone('row');
+    const k = Date.now() + Math.random();
+    setSending((list) => [...list, { k, body }]);
+    const run = updChain.current.then(async () => {
+      try {
+        const id = await idNow.current();
+        if (id == null) throw new Error('The intention item could not be saved, so neither could its update.');
+        await addUpdate.mutateAsync({ intentionId: id, body, sessionId: sessionId ?? null });
+        onWrote?.();
+        return true;
+      } catch (e) {
+        toast(errorMessage(e), 'error');
+        if (!shift) onUpdateFailed?.(body);
+        return false;
+      } finally {
+        setSending((list) => list.filter((x) => x.k !== k));
+      }
+    });
+    updChain.current = run;
+    return run;
   };
   const doRemove = () => remove.mutate(it.id, {
     onSuccess: () => { setConfirm(false); toast('Intention item removed.', 'info'); },
@@ -315,11 +417,16 @@ export function IntentionItem({ dreamerRef, intention: it, sessionId, canWrite, 
             {it.timeline ? <ActionTimelineLine timeline={it.timeline} /> : <IconCalendar />}
           </button>
         ) : it.timeline ? <span className="int-when"><ActionTimelineLine timeline={it.timeline} /></span> : null}
-        {it.updates.map((u, i) => <UpdateSegment key={u.id} dreamerRef={dreamerRef} update={u} sessionId={sessionId} canWrite={canWrite} latest={i === latest} />)}
+        {it.updates.map((u, i) => <UpdateSegment key={u.id} dreamerRef={dreamerRef} update={u} sessionId={sessionId} canWrite={canWrite} latest={i === latest && !sending.length} />)}
+        {sending.map((u) => (
+          <span key={u.k} className="int-upd is-latest is-saving" data-testid="intention-update-saving">
+            <span className="int-arrow" aria-hidden>→</span><span className="int-update-text">{u.body}</span>
+          </span>
+        ))}
         {updating ? (
           <span className="int-upd int-upd-new">
             <span className="int-arrow" aria-hidden>→</span>
-            <QuickAdd placeholder="What happened… Enter to add" label={`Update on ${it.title}`} autoFocus onSubmit={add} onCancel={(how) => onUpdateDone(how)} testId="intention-update-input" maxLength={INTENTION_UPDATE_MAX} className="int-input-inline" />
+            <QuickAdd placeholder="What happened… Enter to add" label={`Update on ${it.title}`} autoFocus initial={updateInitial} onSubmit={add} onCancel={(how) => onUpdateDone(how)} testId="intention-update-input" maxLength={INTENTION_UPDATE_MAX} className="int-input-inline" optimistic />
           </span>
         ) : canWrite && (
           <button type="button" className="int-add-update" onClick={onStartUpdate} aria-label={`Add an update on “${it.title}”`} data-testid="intention-add-update">

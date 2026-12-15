@@ -108,7 +108,8 @@ one `npm start`, no external services.
   `/dreamers/:id/actions`): title, details, status (`active` = "+", `archived` = "−" inactive,
   `completed` = done), optional dream and/or rating category (the four CARE areas, Commitment or
   Satisfaction), `is_private` / `hidden_with_dream`, creator, originating session, `sort_order` (the order
-  named), and an optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
+  named), `from_intention` (1 for an intention of #177 brought over at startup; follow-through leaves those out,
+  DECISIONS #182), and an optional timeline: `timeline_kind` (`today | weekend | date`), `timeline_date`
   (YYYY-MM-DD, worked out in the browser), `timeline_time` (HH:MM, only with a picked date) (DECISIONS #175).
   Under an Only-me dream an item is Only me too, and is hidden with the dream when it is made Only me; the
   guard triggers refuse a shared one there.
@@ -410,7 +411,8 @@ runs it twice on a database built from the previous schema (`tests/api/fixtures/
 Intention items (DECISIONS #179) rebuild `actions` once, so its category CHECK takes Commitment and Satisfaction
 and it gains `sort_order` (detected from its stored `CREATE` statement), and move every row of `intentions` and
 `intention_updates` into `actions` and `action_updates` (`is_active` 1 → `active`, 0 → `archived`; ids kept unless
-an action already holds one; who, session, order, privacy and times kept), then drop the old tables. A backup
+an action already holds one; who, session, privacy and times kept; each marked `from_intention`), number each
+dreamer's items once by when they were named (`sort_order`, #182), then drop the old tables. A backup
 `<db>.before-intention-items-<time>.bak` comes first; foreign keys off, one transaction, row counts and
 `foreign_key_check` compared (`migrateIntentionItems` in `server/db.ts`, tested in
 `tests/api/intention-items.test.ts`).

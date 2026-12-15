@@ -2793,7 +2793,9 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
   const d30 = new Date(Date.parse(nowIso) - 30 * 86400000).toISOString();
   const d90 = new Date(Date.parse(nowIso) - 90 * 86400000).toISOString();
   const completedList = actions.filter((a) => a.status === 'completed' && a.completedAt).sort((a, b) => b.completedAt!.localeCompare(a.completedAt!));
-  const older = actions.filter((a) => a.createdAt <= d30);
+  // Former intentions of #177 (which could not be marked done when named) are left out, as on the coach page (#182).
+  const fromIntention = new Set((ctx.db.prepare('SELECT id FROM actions WHERE dreamer_id = ? AND from_intention = 1').all(scope.dreamerId) as { id: number }[]).map((r) => r.id));
+  const older = actions.filter((a) => a.createdAt <= d30 && !fromIntention.has(a.id));
   const olderDone = older.filter((a) => a.status === 'completed').length;
   const actionCounts = { total: actions.length, active: actions.filter((a) => a.status === 'active').length, completed: actions.filter((a) => a.status === 'completed').length, archived: actions.filter((a) => a.status !== 'active' && a.status !== 'completed').length };
   const latestDone = completedList[0];

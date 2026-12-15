@@ -12,6 +12,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { startServer, Client, allStrings, loginAsAdmin, uniqueMarker, type TestServer } from './helpers.ts';
 import { openDatabase } from '../../server/db.ts';
+import { coachSummary } from '../../server/metrics.ts';
 import { askData } from '../../server/insights/ask.ts';
 import { callTool, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
 import { viewerFor } from './insights-fixture.ts';
@@ -317,12 +318,16 @@ test('a database from before: intentions and their updates become intention item
     // The old action is unchanged.
     const action = db.prepare('SELECT * FROM actions WHERE id = 100').get() as Record<string, unknown>;
     assert.deepEqual([action.title, action.status, action.category, action.session_id, action.timeline_date, action.completed_at], ['Old action', 'completed', 'energy', 5, '2026-02-09', '2026-02-10T09:00:00Z']);
+    // One order for the dreamer's items, by when each was named (the old action first), and only former intentions
+    // carry the flag that keeps them out of follow-through.
+    assert.deepEqual([action.sort_order, action.from_intention], [1, 0]);
     // Each intention is an intention item: same words, who, session, order, privacy, times; active -> active, inactive -> archived.
     const rows = db.prepare('SELECT * FROM actions WHERE id <> 100 ORDER BY sort_order').all() as Record<string, any>[];
     assert.equal(rows.length, 3);
     const [clash, setDown, secret] = rows;
     assert.notEqual(clash!.id, 100, 'an id an action already held is given a new one');
-    assert.deepEqual([clash!.title, clash!.status, clash!.category, clash!.dream_id, clash!.session_id, clash!.created_by, clash!.created_at, clash!.updated_at, clash!.sort_order], ['Clashing id, active', 'active', 'commitment', null, 5, 1, '2026-02-01T10:40:00Z', '2026-02-03T10:00:00Z', 1]);
+    assert.deepEqual([clash!.title, clash!.status, clash!.category, clash!.dream_id, clash!.session_id, clash!.created_by, clash!.created_at, clash!.updated_at, clash!.sort_order], ['Clashing id, active', 'active', 'commitment', null, 5, 1, '2026-02-01T10:40:00Z', '2026-02-03T10:00:00Z', 2]);
+    assert.deepEqual(rows.map((r) => [r.sort_order, r.from_intention]), [[2, 1], [3, 1], [4, 1]]);
     assert.deepEqual([setDown!.id, setDown!.status, setDown!.archived_at, setDown!.dream_id, setDown!.created_by], [200, 'archived', '2026-02-05T19:00:00Z', 10, 2]);
     assert.deepEqual([secret!.id, secret!.is_private, secret!.hidden_with_dream, secret!.dream_id], [300, 1, 1, 11]);
     // Updates keep their ids, words, writers, sessions and times, under the item they belonged to.
@@ -332,6 +337,11 @@ test('a database from before: intentions and their updates become intention item
     db.prepare(`INSERT INTO actions (id, dreamer_id, title, category, created_by, created_at, updated_at) VALUES (400, 1, 'x', 'satisfaction', 1, 't', 't')`).run();
     assert.throws(() => db.prepare('UPDATE actions SET is_private = 0 WHERE id = 300').run(), /shared row under a private dream/);
     assert.equal((db.prepare('SELECT notes FROM coaching_sessions WHERE id = 5').get() as { notes: string }).notes, 'Old notes');
+    // Follow-through is what it was before the step: the old action (done), not the two shared former intentions,
+    // which could never be marked done when they were named (#182). They are still active / inactive items.
+    db.prepare(`UPDATE users SET views = '["coach"]' WHERE id = 1`).run();
+    const summary = coachSummary(db, viewerFor(db, 1), 1);
+    assert.deepEqual(summary?.followThrough, { rate: 100, n: 1 });
   } finally {
     db.close();
   }

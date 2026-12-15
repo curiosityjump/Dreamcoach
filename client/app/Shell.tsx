@@ -29,7 +29,7 @@ function dreamerNav(pendingSurveys: number, credits: AuthCredits | null): NavIte
   return [
     { to: '/home', label: 'Home', icon: <IconHome /> },
     { to: '/dreams', label: 'Dream Journal', short: 'Dreams', icon: <IconStar /> },
-    { to: '/intentions', label: 'Intention items', short: 'Intentions', icon: <IconList /> },
+    { to: '/intentions', label: 'Intention items', short: 'Intentions', topShort: true, icon: <IconList /> },
     { to: '/care', label: 'CARE', icon: <IconWheel /> },
     { to: '/journal', label: 'Reflections', short: 'Reflect', icon: <IconPen /> },
     // Before Sessions and Groups so the top bar never scrolls it out of sight at laptop widths. Only while Dream Credits are on for them (the server sets auth.credits for nobody else).

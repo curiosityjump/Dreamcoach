@@ -391,7 +391,7 @@ export function ActionsChart({ rows }: { rows: Row[] }) {
   return (
     <>
       <Legend items={[{ color: CREATED_COLOR, label: 'Intention items named' }, { color: COMPLETED_COLOR, label: 'Intention items done' }]} />
-      <div className="dir-chart" role="group" aria-label={`Bar chart, ${rows[0]!.full} to ${last.full}. ${last.full}${last.current ? ' so far' : ''}: ${plural(last.actionsCreated, 'action')} created, ${last.actionsCompleted} completed.`} style={{ height: CHART_H }}>
+      <div className="dir-chart" role="group" aria-label={`Bar chart, ${rows[0]!.full} to ${last.full}. ${last.full}${last.current ? ' so far' : ''}: ${plural(last.actionsCreated, 'intention item')} named, ${last.actionsCompleted} done.`} style={{ height: CHART_H }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -18 }} barGap={2} barCategoryGap="28%">
             <CartesianGrid stroke="var(--grid)" vertical={false} />

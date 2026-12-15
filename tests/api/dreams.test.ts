@@ -221,8 +221,13 @@ test('a database from before "During the program" migrates: the horizon check ga
     const db = openDatabase(file);
     assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('old.db.before-during-program-') && f.endsWith('.bak')).length, 1, 'a full copy is kept first');
     // Actions (intention items) also gain their (empty) timeline columns (DECISIONS #175) and an order (#179); nothing else changes.
-    const noTimeline = { timeline_kind: null, timeline_date: null, timeline_time: null, sort_order: 0 };
-    assert.deepEqual(dump(db), [before[0], before[1], (before[2] as object[]).map((a) => ({ ...a, ...noTimeline }))], 'every dream and the rows under it are unchanged');
+    // …and an order: each dreamer's items numbered by when they were named (#179, #182).
+    const named = (rows: object[]) => {
+      const list = rows as { id: number; dreamer_id: number; created_at: string }[];
+      return list.map((a) => ({ ...a, timeline_kind: null, timeline_date: null, timeline_time: null, from_intention: 0,
+        sort_order: list.filter((b) => b.dreamer_id === a.dreamer_id && (b.created_at < a.created_at || (b.created_at === a.created_at && b.id <= a.id))).length }));
+    };
+    assert.deepEqual(dump(db), [before[0], before[1], named(before[2] as object[])], 'every dream and the rows under it are unchanged');
     assert.match((db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'dreams'`).get() as { sql: string }).sql, /'during_program'/);
     assert.ok(!db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'dreams_new'`).get());
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);

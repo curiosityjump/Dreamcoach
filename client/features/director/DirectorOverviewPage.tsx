@@ -44,7 +44,7 @@ function totalsGroups(t: DirectorOverview['totals'], coaches: CoachSummary[]): {
         { key: 'dream-progress', label: 'Average dream progress', value: pct(t.avgDreamProgress), sub: 'each focus dream’s latest value, from sessions and self check-ins' },
         { key: 'commitment', label: 'Average commitment / satisfaction', value: <>{num(t.avgCommitment)} <span className="dir-slash">/</span> {num(t.avgSatisfaction)}</>, sub: 'each dreamer’s latest rating, 0 to 10' },
         { key: 'care-change', label: 'CARE change since first session', value: <CareChangeValue change={t.careChange} size="lg" />, sub: t.careChange ? `average across ${plural(t.careChange.n, 'dreamer')} with 2 or more sessions` : 'needs dreamers with 2 or more sessions' },
-        { key: 'follow-through', label: 'Follow-through', value: t.followThrough ? pct(t.followThrough.rate) : '—', sub: t.followThrough ? `of ${plural(t.followThrough.n, 'action')} older than 30 days completed` : 'no actions older than 30 days yet' },
+        { key: 'follow-through', label: 'Follow-through', value: t.followThrough ? pct(t.followThrough.rate) : '—', sub: t.followThrough ? `of ${plural(t.followThrough.n, 'intention item')} older than 30 days done` : 'no intention items older than 30 days yet' },
       ],
     },
   ];

@@ -402,7 +402,7 @@ export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filte
       ? (['active', 'completed', 'archived'] as ActionStatus[]).map((status) => ({ status, items: visible.filter((a) => groupFor(a) === status) })).filter((g) => g.items.length > 0)
       : [{ status: filter, items: visible }];
   // The one item with an update box open beside it, if any.
-  const [updating, setUpdating] = useState<number | null>(null);
+  const [updating, setUpdating] = useState<{ id: number; initial?: string } | null>(null);
 
   // Marking an item can move it to another group (or off this list), which remounts it and drops the keyboard
   // focus. Once the list has caught up, put the focus back on the same control of that row, or of the row that
@@ -448,7 +448,8 @@ export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filte
             <ul className="da-rows" aria-label={`Intention items: ${(groupLabels?.[g.status] ?? STATUS_LABEL[g.status]).toLowerCase()}`}>
               {g.items.map((a) => (
                 <ActionRow key={a.id} action={a} dreamerRef={dreamerRef} mode={mode} sessionId={sessionId} dreams={sorted} labels={labels} compact={!!compact} onStatusChanged={onStatusChanged} onEditChange={onEditChange}
-                  updating={updating === a.id} onStartUpdate={() => setUpdating(a.id)} onUpdateDone={() => setUpdating((u) => (u === a.id ? null : u))} />
+                  updating={updating?.id === a.id} updateInitial={updating?.id === a.id ? updating.initial : undefined} onStartUpdate={() => setUpdating({ id: a.id })}
+                  onUpdateDone={() => setUpdating((u) => (u?.id === a.id ? null : u))} onUpdateFailed={(body) => setUpdating({ id: a.id, initial: body })} />
               ))}
             </ul>
           </section>
@@ -463,7 +464,7 @@ export function ActionList({ dreamerRef, actions, dreams, mode, sessionId, filte
 type RowControl = 'mark' | 'done' | 'menu';
 const CONTROL_TESTID: Record<RowControl, string> = { mark: 'intention-toggle', done: 'intention-done', menu: 'action-menu' };
 
-function ActionRow({ action, dreamerRef, mode, sessionId, dreams, labels, compact, onStatusChanged, onEditChange, updating, onStartUpdate, onUpdateDone }: {
+function ActionRow({ action, dreamerRef, mode, sessionId, dreams, labels, compact, onStatusChanged, onEditChange, updating, updateInitial, onStartUpdate, onUpdateDone, onUpdateFailed }: {
   action: ActionItem;
   dreamerRef: DreamerRef;
   mode: ActionMode;
@@ -475,8 +476,10 @@ function ActionRow({ action, dreamerRef, mode, sessionId, dreams, labels, compac
   onStatusChanged: (id: number, control: RowControl) => void;
   onEditChange?: (actionId: number, edit: OpenActionEdit | null) => void;
   updating: boolean;
+  updateInitial?: string;
   onStartUpdate: () => void;
   onUpdateDone: () => void;
+  onUpdateFailed: (body: string) => void;
 }) {
   const { auth } = useAuth();
   const { toast } = useToast();
@@ -621,8 +624,10 @@ function ActionRow({ action, dreamerRef, mode, sessionId, dreams, labels, compac
         sessionId={sessionId}
         canWrite
         updating={updating}
+        updateInitial={updateInitial}
         onStartUpdate={onStartUpdate}
         onUpdateDone={() => onUpdateDone()}
+        onUpdateFailed={onUpdateFailed}
         extras={{ context, below, hideLine: editing, menu, busy, metaExtra, onSetStatus: (status, control) => setStatus(status, control) }}
       />
       {isDreamer && (

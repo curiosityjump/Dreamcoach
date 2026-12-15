@@ -1613,7 +1613,7 @@ so "the other stuff gets the whole width", and no "Session grid / Months side by
        to call them intention items).
      - *Status.* `active` is "+" (we check in on it next time), `archived` is "−" (inactive, kept as part of the record;
        it was "Set aside"), `completed` is done (a check). Done stays because the follow-through and credit figures
-       count it. An item sits under a dream, an area (the four CARE areas, now also **Commitment** and
+       count it (follow-through leaves out former intentions, which could not be done: see #182). An item sits under a dream, an area (the four CARE areas, now also **Commitment** and
        **Satisfaction**, as the session grid's rows), both or neither; one with neither is reviewed under a last
        "Other" row in the session.
      - *What is stored.* `actions` gains `sort_order` (the order named) and an area CHECK that takes Commitment and
@@ -1629,7 +1629,8 @@ so "the other stuff gets the whole width", and no "Session grid / Months side by
        `archived_at` its last change), keeping its id (a new random one only if an action already held it), dreamer,
        dream or area, words, who named it, session, order, privacy, `hidden_with_dream` and times; every
        `intention_updates` row moves to `action_updates` with its id. Then both old tables and their triggers are
-       dropped. A full copy is written first (`<db>.before-intention-items-<time>.bak`), foreign keys are off, it is
+       dropped. (Each moved intention is marked `from_intention`, and every dreamer's items are numbered once by when
+       they were named: see #182.) A full copy is written first (`<db>.before-intention-items-<time>.bak`), foreign keys are off, it is
        one transaction, and the row counts and links are compared, as for the earlier rebuilds.
      - *Who may do what* (the #177 rules, now for every item). The dreamer, their coach and Directors see items and
        updates, add them, mark them +, − or done, and set a timeline. Only whoever wrote an item can change its words
@@ -1663,7 +1664,8 @@ so "the other stuff gets the whole width", and no "Session grid / Months side by
        the same item on that dream, the updates go under it (it keeps its words, status and day), otherwise it is a
        new item (active or inactive). So each dreamer has one believable set: active, done and inactive items under
        their dreams and areas, many with updates from past sessions and some written in between, several with a
-       timeline. Ids of the folded items use their own finer-grained draws, so no two seeded rows share an id.
+       timeline. Ids of the folded items use their own finer-grained draws, so no two seeded rows share an id. The
+       sample-data version is 6, so a running demo is reseeded with this set rather than migrated row by row (#182).
      - *Supersedes* the separate intention tables and API of #177, the review and "Focus and new actions" cards and
        the session flow of #177 and earlier, the *Set aside* wording and the actions-only *Sort* lists of #175 (the
        timeline itself and *By timeline* stay, now for intention items), and the *Intentions* export of #178.
@@ -1697,9 +1699,8 @@ The session layout #179 describes, with the judgment calls made while building i
        Shift + Enter adds and opens an update box beside the new item; on an empty box, Shift + Enter opens an update
        on the row's last **active** item (or its last item when none is active), since that is the one being talked
        about. In an update, Enter saves and returns to the row's box, Shift + Enter saves and opens another, Escape
-       lets go (and returns to the box); leaving an empty update box by clicking elsewhere just closes it. A box stays
-       focused (read-only) while it saves, and the new item or update is put into the list from the server's answer
-       at once, so the next keystroke never lands in the wrong place. The hint under the grid is for keyboards only.
+       lets go (and returns to the box); leaving an empty update box by clicking elsewhere just closes it. *Superseded
+       by #182:* a box no longer waits, read-only, for the server; it empties at once and keeps taking keys. The hint under the grid is for keyboards only.
      - *The "Other" row.* After Program, an *Other* row holds items with no area and no dream that has a row; it is
        shown when it has items or the session is open for entry, and a new item typed there has neither. An item with
        both a dream and an area sits under its dream.
@@ -1738,7 +1739,7 @@ The rest of #179: every other view and every remaining word.
        On a phone the row's tools sit over the end of the first line and the words and updates flow under them, so
        updates use the whole width (no sideways scroll at 390px).
      - *The dreamer's page* is **Intention items** at `/intentions` (`/actions` still arrives there), in the bar as
-       "Intentions" on a phone: tabs *Active +*, *Done ✓*, *Inactive −*, the same filters and *Sort: Latest / By
+       "Intentions" (on a phone, and in the top bar too since #182, so the bar fits): tabs *Active +*, *Done ✓*, *Inactive −*, the same filters and *Sort: Latest / By
        timeline*, and the composer *Add an intention item*.
      - *The staff tab* is **Intention items** at `/dreamers/:id/intentions` (the old `/actions` tab address still
        opens it), with the same tabs and sort; staff see no privacy wording, as before.
@@ -1762,3 +1763,41 @@ The rest of #179: every other view and every remaining word.
        − and back, done, the coach's update reading as the newest, no Remove on someone else's item, and a phone at
        390px: no sideways scroll, each short update on one line, "Intentions" whole in the bar), with the journey,
        action-timeline, dream-editor, credits, dreamer-flows and mobile specs moved to the new paths and rows.
+
+## After review of the intention items: nothing typed is lost, and the figures stay honest
+
+A review of #179–#181 found keys lost when typing straight on after Enter, a top bar that no longer fitted, a few
+"actions" left on the Director's pages and Home, a demo that would not refresh, and follow-through stepping down
+on the day of the migration though nobody did anything.
+
+182. **Typing never waits for the server; former intentions stay out of follow-through; the demo is refreshed.**
+     - *Keys.* "The cursor should be in the next box ready to type" now holds however fast one types. Enter (or
+       Shift + Enter) empties the *New intention* box at once and the box keeps taking keys; the new item shows in its
+       place straight away, dimmed until the server has it, and is saved in the order typed. Shift + Enter opens the
+       update box beside it at once; an update typed there waits for the item and then saves. Enter in an update goes
+       back to the row's box in the same keystroke (not a frame later), and the update shows dimmed until saved.
+       If a save fails, its words come back (in the row's box, or the update box opens again with them) with the
+       error, so nothing typed is dropped quietly. Supersedes the "stays focused (read-only) while it saves" of #180.
+     - *Top bar.* The dreamer's link reads "Intentions" in the top bar as on a phone (its name for screen readers is
+       still "Intention items"), its links are a little less padded, and below the page's full width (1180px) the
+       brand name and first name give way as they already did below 1000px, so every link shows whole from 1024px
+       up with Dream Credits on (narrower, the bar scrolls with its fade cue, as before).
+     - *Words.* Follow-through on the Director's overview and a coach's page reads "of 184 intention items older than
+       30 days done" ("no intention items older than 30 days yet"); the monthly chart's description says "intention
+       items named … done"; Home's *Recently* card says "Ratings, progress, reflections, intention items and
+       sessions".
+     - *Follow-through.* Intentions from before #179 could never be marked done, so counting them would make the
+       figure drop on the day of the migration with nothing changed. The migration marks them (`from_intention`) and
+       follow-through (Director, coach pages and Ask the data) leaves them out; every item named since counts as
+       before. Those former intentions are intention items in every other way: active ones count among "active
+       intention items" on the coach and Director dashboards (so those counts rise once, by the intentions people
+       already had), and marking one done shows in "done" and the monthly chart. The definition says so.
+     - *Order after the migration.* Each dreamer's items are numbered once by when they were named, so an old item
+       no longer sorts before every former intention (#180's "each in the order named").
+     - *Demo.* The sample-data version is 6, so a running demo is reseeded with #179's single set instead of having
+       its old intentions migrated beside the actions of the same name. Real people's rows are never touched.
+     - *Tested:* `tests/e2e/session-intention-items.spec.ts` types the next item and an update straight after Enter
+       and Shift + Enter with slow saves and checks the exact words and order saved; `intention-items-list.spec.ts`
+       checks the dreamer's top bar fits at 1280, 1100 and 1024px and that Home, `/director` and `/director/coaches/:id` (text and
+       labels) never say "action"; `tests/api/intention-items.test.ts` pins follow-through and the order on a
+       migrated database.

@@ -121,6 +121,45 @@ test('Enter adds and waits in the next box; Shift + Enter starts an update besid
   await ctx.close();
 });
 
+test('typing straight on after Enter or Shift + Enter loses no keys, and the items keep their order', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const page = await ctx.newPage();
+  await login(page, 'daniel@dreamcoach.demo');
+  await page.goto(`/dreamers/${hanaId}/session/${sessionId}`);
+  // Each write takes a while, so anything typed before the server answers would show up as lost keys.
+  await page.route('**/api/dreamers/*/actions**', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 400));
+    await route.continue();
+  });
+  const box = page.getByTestId('intention-new-cat-relationships');
+  await box.click();
+  // No waits between: one item, Enter, the next item, Enter, a third, Shift + Enter, its update, Enter, a fourth.
+  await page.keyboard.type('Stretch before bed');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Drink water at lunch');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Bike to work Friday');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('Pumped the tyres');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Quick one');
+  await page.keyboard.press('Enter');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+
+  const row = page.getByTestId('intentions-cat-relationships');
+  const titles = ['Stretch before bed', 'Drink water at lunch', 'Bike to work Friday', 'Quick one'];
+  await expect(row.getByTestId('intention').filter({ hasText: 'Quick one' }).getByTestId('intention-toggle')).toBeVisible();
+  await expect(row.getByTestId('intention-update').filter({ hasText: 'Pumped the tyres' })).toBeVisible();
+  const shown = await row.getByTestId('intention-title').allInnerTexts();
+  expect(shown.filter((t) => titles.includes(t))).toEqual(titles);
+  await expect.poll(async () => {
+    const saved = await api(ctx, 'get', `/dreamers/${hanaId}/actions?category=relationships`);
+    return saved.filter((x: any) => titles.includes(x.title)).sort((x: any, y: any) => x.sortOrder - y.sortOrder).map((x: any) => [x.title, x.updates.map((u: any) => u.body)]);
+  }).toEqual([['Stretch before bed', []], ['Drink water at lunch', []], ['Bike to work Friday', ['Pumped the tyres']], ['Quick one', []]]);
+  await ctx.close();
+});
+
 test('updates wrap whole onto the next line; done and inactive items follow the active ones; a timeline from the item; an Other row', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 700, height: 900 } });
   const page = await ctx.newPage();

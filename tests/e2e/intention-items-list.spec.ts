@@ -182,3 +182,39 @@ test('on a phone the list stacks: no sideways scroll, and each short update stay
   await expect(walk.getByTestId('intention-add-update')).toBeVisible();
   await ctx.close();
 });
+
+test('the dreamer’s top bar fits whole at 1280px; Home and the Director’s pages never say "action"', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  // Alicia has Dream Credits too, so hers is the fullest dreamer bar.
+  await login(page, 'alicia@dreamcoach.demo');
+  await page.goto('/home');
+  await expect(page.getByTestId('home-recent')).toBeVisible();
+  const nav = page.locator('nav.nav');
+  await expect(nav.getByRole('link', { name: 'Intention items' })).toBeVisible();
+  for (const width of [1280, 1100, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth), `nav at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.waitForLoadState('networkidle');
+  noActionWords(await page.locator('main').innerText(), 'Home');
+  await ctx.close();
+
+  const dctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const dpage = await dctx.newPage();
+  await login(dpage, 'director@dreamcoach.demo');
+  const labels = () => dpage.locator('main [aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? '').join('\n'));
+  await dpage.goto('/director');
+  await expect(dpage.getByTestId('director-chart-actions')).toBeVisible();
+  await dpage.waitForLoadState('networkidle');
+  const overview = await dpage.locator('main').innerText();
+  noActionWords(overview, '/director');
+  expect(overview).toMatch(/intention items? older than 30 days/);
+  noActionWords(await labels(), '/director labels');
+  const coachId = await dpage.getByTestId('director-coach-row').first().evaluate((el) => el.querySelector('a')!.getAttribute('href')!.split('/').pop());
+  await dpage.goto(`/director/coaches/${coachId}`);
+  await dpage.waitForLoadState('networkidle');
+  noActionWords(await dpage.locator('main').innerText(), '/director/coaches/:id');
+  noActionWords(await labels(), '/director/coaches/:id labels');
+  await dctx.close();
+});

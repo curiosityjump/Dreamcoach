@@ -154,8 +154,8 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
   const actions = db
     .prepare(
       `SELECT SUM(CASE WHEN status = 'completed' AND completed_at >= ? THEN 1 ELSE 0 END) AS done90,
-              SUM(CASE WHEN created_at <= ? THEN 1 ELSE 0 END) AS olderN,
-              SUM(CASE WHEN created_at <= ? AND status = 'completed' THEN 1 ELSE 0 END) AS olderDone
+              SUM(CASE WHEN created_at <= ? AND from_intention = 0 THEN 1 ELSE 0 END) AS olderN,
+              SUM(CASE WHEN created_at <= ? AND from_intention = 0 AND status = 'completed' THEN 1 ELSE 0 END) AS olderDone
        FROM actions WHERE is_private = 0 AND dreamer_id IN (${inList})`,
     )
     .get(d90, d30, d30, ...ids) as { done90: number | null; olderN: number | null; olderDone: number | null };

@@ -1955,7 +1955,7 @@ export function seedIfEmpty(db: DB): SeedSummary | null {
  * whose sample data was written by an older version is reseeded (sample data only; real accounts, orgs
  * and everything real people entered are never touched).
  */
-export const DEMO_DATA_VERSION = 5;
+export const DEMO_DATA_VERSION = 6;
 
 /** Seeds an empty database, or refreshes sample data written by an older version of the seed. */
 export function seedOrRefreshDemo(db: DB, force = false): SeedSummary | null {

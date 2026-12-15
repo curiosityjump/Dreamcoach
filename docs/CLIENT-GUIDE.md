@@ -211,7 +211,9 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   to the right after small arrows, each kept whole on a line, the most recent in bold; hover an update for its
   session and day. Keys: in a row's *New intention* box, Enter adds and stays in the box for the next one, Shift +
   Enter adds and opens an update beside it (on an empty box, an update on the row's last active item); in an
-  update, Enter saves and returns to the box, Shift + Enter saves and starts another, Escape lets go. Touch has
+  update, Enter saves and returns to the box, Shift + Enter saves and starts another, Escape lets go. Nothing waits
+  on the server (#182): the box empties and takes the next keys at once, a new item shows in its place straight
+  away (dim until saved; an update typed on it waits for it), and the words come back only if a save fails. Touch has
   the same as buttons. Words typed and not saved are asked about before completing or leaving. Completing shows a
   short summary (ratings, progress, items named and updated this session); gaps are fine. There is no notes box or
   focus line; a session's earlier focus and notes show read-only, and the previous session's as one small line
