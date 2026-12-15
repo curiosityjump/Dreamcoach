@@ -291,10 +291,6 @@ export function SessionWorkspacePage() {
     && x.actionsCreated === 0 && x.updatesAdded === 0 && !journeyHere && !journalHere;
   const nothingRecorded = !!s && recordedNothing(s) && gridUnsaved === 0 && gridStatus !== 'saving';
   const isEmpty = nothingRecorded && draftCount === 0;
-  // A session opened empty (just started, perhaps by a stray tap) keeps a line under the header for as long as
-  // the page is open: first the way to discard it, then a plain note, so nothing below jumps on the first number.
-  const openedEmpty = useRef<boolean | null>(null);
-  if (openedEmpty.current == null && s && grid.data && !journal.isLoading) openedEmpty.current = s.status === 'in_progress' && isEmpty;
 
   // A number out of range is never sent, so completing would quietly leave it out. Pressing Complete isn't
   // moving on from its cell (which would put the last value back): the cell keeps the number and its hint,
@@ -507,18 +503,12 @@ export function SessionWorkspacePage() {
             )}
           </div>
         </div>
-        {!isCompleted && (openedEmpty.current || isEmpty) && (
+        {!isCompleted && isEmpty && (
           <div className="cs-new-note split" data-testid="session-new-note">
-            {isEmpty ? (
-              <>
-                <span className="split-text">Session {s.number} has started. Nothing is recorded yet.</span>
-                <span className="split-actions">
-                  <button type="button" className="cs-text-btn cs-discard" onClick={() => setConfirmDelete(true)} data-testid="session-delete"><IconTrash /> Started by mistake? Discard it</button>
-                </span>
-              </>
-            ) : (
-              <span className="split-text">Everything you enter is saved as you go. Complete the session when you’re done.</span>
-            )}
+            <span className="split-text">Session {s.number} has started. Nothing is recorded yet.</span>
+            <span className="split-actions">
+              <button type="button" className="cs-text-btn cs-discard" onClick={() => setConfirmDelete(true)} data-testid="session-delete"><IconTrash /> Started by mistake? Discard it</button>
+            </span>
           </div>
         )}
       </header>
