@@ -45,8 +45,9 @@ test('the session takes the whole width: no sidebar, no review or new-items card
     expect(text, words).not.toContain(words);
   }
   expect(text.toLowerCase()).not.toMatch(/\bactions?\b/);
-  // A slim toolbar with the switch and the save state, and no heading in the grid's card.
-  await expect(page.getByTestId('grid-toolbar').getByTestId('grid-intentions-toggle')).toBeVisible();
+  // The switch sits beside the status in the header (#183); no toolbar on an open session and no heading in the grid's card.
+  await expect(page.locator('.cs-head-meta').getByTestId('grid-intentions-toggle')).toBeVisible();
+  await expect(page.getByTestId('grid-toolbar')).toHaveCount(0);
   await expect(page.getByTestId('section-grid').locator('h2, h3')).toHaveCount(0);
   // Full width: the grid's card is as wide as the page header.
   const head = await page.locator('.cs-head').boundingBox();

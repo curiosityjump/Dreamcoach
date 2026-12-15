@@ -36,12 +36,12 @@
 .cs-col-btn { cursor: pointer; transition: background 0.12s, color 0.12s; }
 .cs-col-btn:hover { background: var(--surface-3); color: var(--ink); }
 .cs-col-btn:focus-visible { outline-offset: -3px; }
-.cs-col-month { font-weight: 600; font-size: 0.8125rem; color: var(--ink); white-space: nowrap; letter-spacing: -0.01em; }
+.cs-col-num { font-weight: 600; font-size: 0.8125rem; color: var(--ink); white-space: nowrap; letter-spacing: -0.01em; }
 .cs-col-num-short { display: none; }
-.cs-col-meta { display: inline-flex; align-items: center; gap: 5px; font-size: 0.7188rem; color: var(--muted); }
+.cs-col-meta { display: inline-flex; align-items: center; gap: 5px; font-size: 0.7188rem; color: var(--muted); white-space: nowrap; }
 .cs-col-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 2px var(--warning-soft); }
 .cs-col.cs-cur, .cs-grid thead th.cs-cur { background: var(--accent-soft); }
-.cs-col.cs-cur .cs-col-month { color: var(--accent-hover); }
+.cs-col.cs-cur .cs-col-num { color: var(--accent-hover); }
 .cs-col.cs-cur .cs-col-meta { color: var(--accent); }
 
 .cs-cell { text-align: center; height: 44px; padding: 0 8px !important; font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -56,6 +56,26 @@
 .cs-private { display: inline-flex; align-self: center; }
 .cs-private .chip { padding: 1px 5px; line-height: 1.4; }
 .cs-private .chip svg { width: 11px; height: 11px; }
+
+/* The live session's worksheet (DECISIONS #183): empty columns for the sessions to come, a + at the end, and a
+   small hide (or, on an empty column, delete) control in each header but the current one's — shown on hover or
+   keyboard focus, always (quietly) on a touch screen. */
+.cs-worksheet .cs-col { position: relative; }
+.cs-col.cs-future .cs-col-num { color: var(--muted); font-weight: 500; }
+.cs-col.cs-future .cs-col-meta { color: var(--muted-2); }
+.cs-cell.cs-future { color: var(--muted-2); }
+.cs-placeholder { display: inline-block; min-width: 54px; height: 28px; line-height: 28px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted-2); }
+.cs-col-tool { position: absolute; top: 2px; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--surface-2); color: var(--muted); opacity: 0; transition: opacity 0.12s, background 0.12s; }
+.cs-col-tool svg { width: 13px; height: 13px; }
+.cs-col:hover .cs-col-tool, .cs-col-tool:focus-visible { opacity: 1; }
+.cs-col-tool:hover { background: var(--surface-3); color: var(--ink); }
+.cs-col-add-cell, .cs-add-cell { width: 48px; min-width: 48px; text-align: center; }
+.cs-col-add { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px dashed var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.cs-col-add svg { width: 15px; height: 15px; }
+.cs-col-add:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.cs-hidden-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: 0.75rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.cs-hidden-chip:hover { border-color: var(--accent); color: var(--accent); }
+.cs-corner { padding: 0 10px !important; }
 
 /* editable cell */
 /* Input, unit and change sit in three fixed columns, so the inputs of every row share one left edge and
@@ -88,7 +108,7 @@
 .cs-compact .cs-label { height: 36px; padding: 0 10px !important; }
 .cs-compact .cs-col { min-width: 56px; height: 44px; }
 .cs-compact .cs-col-btn, .cs-compact .cs-col-label { height: 44px; padding: 2px 4px; }
-.cs-compact .cs-col-month { font-size: 0.75rem; }
+.cs-compact .cs-col-num { font-size: 0.75rem; }
 .cs-compact .cs-cell { height: 36px; padding: 0 6px !important; }
 .cs-compact .cs-section { height: 22px; font-size: 0.6562rem; }
 .cs-compact .cs-input { width: 46px; height: 30px; min-height: 30px; font-size: 0.8438rem; }
@@ -118,6 +138,8 @@
   .cs-cell-edit { grid-template-columns: auto 11px 38px; column-gap: 1px; }
   .cs-cell-slot { padding-left: 2px; }
   .cs-cell-edit .cs-delta { white-space: normal; }
+  .cs-placeholder { min-width: 36px; }
+  .cs-hidden-chip { padding: 0 8px; font-size: 0.7188rem; }
 }
 
 /* ---------- Workspace page ---------- */
@@ -159,7 +181,7 @@
 .cs-date-input { width: auto; min-height: 32px; padding: 3px 8px; font-size: 0.875rem; }
 
 .cs-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-/* The grid's slim toolbar: no heading, just the save state and the two switches, on the right. */
+/* A completed session's slim bar above the grid: just "Edit values", on the right. */
 .cs-grid-bar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 10px; margin: -6px 0 10px; min-height: 32px; }
 .cs-anchor { scroll-margin-top: calc(var(--nav-h) + 14px); min-width: 0; }
 .cs-card { min-width: 0; }
@@ -206,6 +228,11 @@
 @media (pointer: coarse), (max-width: 760px) {
   .cs-back, .csp-back, .cs-text-btn, .cs-date-btn, .cs-date-input { min-height: 44px; }
   .cs-col-btn { min-width: 44px; }
+  /* No hover on a touch screen, and a narrow column has no corner to spare: the control sits under the name. */
+  .cs-worksheet .cs-col-label { height: 44px; }
+  .cs-col-tool { position: static; display: flex; width: 44px; height: 32px; margin: -4px auto 2px; opacity: 0.7; }
+  .cs-col-add { width: 44px; height: 44px; }
+  .cs-hidden-chip { min-height: 44px; }
 }
 
 /* ---------- Presentation view ---------- */

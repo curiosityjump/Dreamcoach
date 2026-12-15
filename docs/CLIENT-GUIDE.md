@@ -201,8 +201,14 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   read-only), Journal (shared reflections).
   Buttons: Start session / Continue session.
 - `SessionWorkspacePage` — the live one-on-one, at the page's full width (no sidebar, no separate review or
-  "new items" cards; DECISIONS #179, #180): a spreadsheet-like grid (months as columns, current session editable)
-  under a slim toolbar (save state, *Just the numbers* / *Show intentions*, *Edit values* on a completed session),
+  "new items" cards; DECISIONS #179, #180): a grid laid out like a paper worksheet (DECISIONS #183): sessions as
+  columns in order, Session 1 next to the row names, the current session's column editable, then dim empty columns
+  for the sessions to come so the sheet shows six by default. A + at the end of the header adds a column, × deletes
+  an empty one, and any session but the current one can be hidden (the corner's "2 hidden · Show" brings them
+  back); these choices are kept per dreamer in this browser (`worksheetColumns.ts`, localStorage). Read-only grids
+  (Sessions tab, the dreamer's Sessions page) use the same order with no empty columns or column controls. The
+  header has *Just the numbers* / *Show intentions* and the save state beside the status; a completed session has
+  one slim bar above the grid for *Edit values*;
   "Present" and "Complete session". Intention items sit under each CARE area, dream and Commitment/Satisfaction row
   of the grid, and under a last "Other" row for items with neither a dream row nor an area
   (`features/shared/Intentions.tsx`; a dream out of focus has a row once it holds an item). Each item is one line:

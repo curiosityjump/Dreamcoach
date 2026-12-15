@@ -1,12 +1,13 @@
 /**
- * The live one-on-one workspace. Modelled on the coach's spreadsheet: months sit side by side in the grid and the
- * current session's column is editable. It takes the page's whole width (owner decision #179): no sidebar, no separate
+ * The live one-on-one workspace. Modelled on the coach's paper worksheet: sessions sit side by side in the grid,
+ * Session 1 next to the row names, then empty columns for the sessions to come (DECISIONS #183), and the current
+ * session's column is editable. It takes the page's whole width (owner decision #179): no sidebar, no separate
  * review or "new actions" cards. Every intention item sits under its dream or area row of the grid (or a last "Other"
  * row), where it is reviewed, marked (+ active, − inactive, ✓ done), given a timeline and updated, and where new ones
  * are named. The coach can enter anything in any order during a 15-minute conversation.
  *
  * There is no notes section (owner decision #177): what deserves a note goes into an intention item and its updates.
- * "Just the numbers" folds them away. Notes and a focus line written in earlier sessions stay readable.
+ * "Just the numbers" (beside the status in the header) folds them away. Notes and a focus line written in earlier sessions stay readable.
  *
  * Staff page: numeric dreamer id from the route; the server returns only what the
  * coach may see, so nothing here filters or mentions privacy.
@@ -26,6 +27,7 @@ import { IconArrowLeft, IconCalendar, IconCheck, IconEdit, IconInfo, IconPresent
 import { isTouch } from '@/lib/page';
 import { fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, toLocalInputValue } from '@/lib/format';
 import { SessionGridView } from './SessionGridView';
+import { worksheetStorageKey } from './worksheetColumns';
 import { useIntentions } from '@/api/intentionHooks';
 import { IntentionDrafts, IntentionList, NotesFromBefore, intentionsFor, type IntentionDraft } from '@/features/shared/Intentions';
 
@@ -388,6 +390,8 @@ export function SessionWorkspacePage() {
   };
 
   /* ---- derived ---- */
+  // The grid is a worksheet: sessions in order, empty columns for the ones to come, remembered per dreamer.
+  const worksheet = useMemo(() => ({ storageKey: worksheetStorageKey(id) }), [id]);
   // The grid's dream rows, in the server's order: focus dreams, then dreams out of focus that hold a session value
   // or an intention item.
   const dreamList = useMemo(() => grid.data?.dreams ?? [], [grid.data?.dreams]);
@@ -484,6 +488,12 @@ export function SessionWorkspacePage() {
                 <span className="cs-sep" aria-hidden>·</span>
                 <SessionDateEditor value={s.occurredAt} onChange={onDate} busy={dateBusy} />
                 <Chip className={isCompleted ? 'chip-success' : 'chip-warning'} data-testid="session-status">{isCompleted ? 'Completed' : 'In progress'}</Chip>
+                {/* Beside the status rather than over the grid (DECISIONS #183), with the save state after it. */}
+                <Button variant="ghost" size="sm" className="cs-grid-toggle" onClick={() => setShowIntentions(!showIntentions)} aria-pressed={showIntentions} data-testid="grid-intentions-toggle"
+                  title={showIntentions ? 'Fold the intention items away and see only the ratings and percentages' : 'Show the intention items under each dream and area'}>
+                  {showIntentions ? 'Just the numbers' : 'Show intentions'}
+                </Button>
+                <SaveIndicator status={gridStatus} testId="grid-save-status" />
               </div>
             </div>
           </div>
@@ -519,19 +529,14 @@ export function SessionWorkspacePage() {
       <div className="cs-main">
         <div ref={gridRef} className="cs-anchor" data-testid="section-grid">
         <Card className="cs-card cs-grid-card">
-          {/* A slim toolbar, no heading: the grid speaks for itself. */}
-          <div className="cs-grid-bar" data-testid="grid-toolbar">
-            <SaveIndicator status={gridStatus} testId="grid-save-status" />
-            <Button variant="ghost" size="sm" className="cs-grid-toggle" onClick={() => setShowIntentions(!showIntentions)} aria-pressed={showIntentions} data-testid="grid-intentions-toggle"
-              title={showIntentions ? 'Fold the intention items away and see only the ratings and percentages' : 'Show the intention items under each dream and area'}>
-              {showIntentions ? 'Just the numbers' : 'Show intentions'}
-            </Button>
-            {isCompleted && (
+          {/* No heading: the grid speaks for itself. A completed session has one slim bar, for changing its numbers. */}
+          {isCompleted && (
+            <div className="cs-grid-bar" data-testid="grid-toolbar">
               <Button variant={editValues ? 'secondary' : 'ghost'} size="sm" onClick={() => setEditValues((v) => !v)} data-testid="grid-edit-toggle">
                 <IconEdit /> {editValues ? 'Done editing' : 'Edit values'}
               </Button>
-            )}
-          </div>
+            </div>
+          )}
           <IntentionDrafts.Provider value={reportDraft}>
             <SessionGridView
               grid={grid.data}
@@ -541,6 +546,7 @@ export function SessionWorkspacePage() {
               showDeltas
               onRating={onRating}
               onProgress={onProgress}
+              worksheet={worksheet}
               rowExtra={showIntentions && intentions.data ? (subject, label) => {
                 const list = intentionsFor(intentions.data!, subject, rowDreams);
                 return list.length || editable

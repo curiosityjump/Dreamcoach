@@ -1801,3 +1801,43 @@ on the day of the migration though nobody did anything.
        checks the dreamer's top bar fits at 1280, 1100 and 1024px and that Home, `/director` and `/director/coaches/:id` (text and
        labels) never say "action"; `tests/api/intention-items.test.ts` pins follow-through and the order on a
        migrated database.
+
+## The coaching session as a paper worksheet
+
+The owner asked: "Let's move "show intentions" next to in progress, taking it out of that grid space. Then let's
+have the rating/percentage input column be right next to the dream/category columns. The let's fill that freed up
+space with more input columns so they can see the session 2, 3, 4 columns etc. Let's have it default to 6 input
+columns, with the ability to add more with a click, or delete, or hide." Of the layouts shown, they chose the
+worksheet: "Columns are sessions in order, starting next to the dream/category names, like a paper worksheet."
+
+183. **The live session's grid is a worksheet: sessions in order, six columns by default, + to add, hide or delete.**
+     - *Order.* Columns are the dreamer's sessions, Session 1 directly beside the row names, then each session in
+       order. Each header reads "Session N" with its month underneath (on a phone "S3"). In Session 1 the input
+       column is the first after the names; by Session 8 the sheet has grown to eight or more columns. Past
+       sessions stay read-only (the existing *Edit values* changes only the session open), and the small figure
+       beside each value is still the change since the session before, also when a session in between is hidden.
+     - *Empty columns.* After the last session held come dim columns for the sessions still to come ("Session 5 ·
+       Later", faint dashed boxes, nothing to type in), so the sheet shows six sessions in all by default. From six
+       sessions on there are none by default. **+** at the end of the header always adds one more; × on an empty
+       column deletes one. The count is kept relative to the default, so an added column stays added as sessions
+       are held, and a + after deleting them all always shows a column. Deleting never touches a session: the
+       existing *Discard* of an empty started session is unchanged.
+     - *Hiding.* Any held session but the one open can be hidden from its header (on hover or keyboard focus; on a
+       touch screen the control sits under the name). Hidden sessions leave the sheet; the corner above the row
+       names says "2 hidden · Show" and brings them all back. Empty columns are deleted rather than hidden — hiding
+       a placeholder would do the same thing with one more way to get it back. The open session can never be hidden
+       or deleted.
+     - *Remembered.* Per dreamer, in this browser (localStorage, `dc.session.columns.<dreamer id>`), like *Just the
+       numbers*; when storage is unavailable the sheet simply opens with the defaults.
+     - *Wider than the card.* The grid scrolls inside its card with the row names held on the left; it opens with the
+       open session's column in view (and the + beside it when both fit), the sessions before it to its left.
+     - *Header.* *Just the numbers* / *Show intentions* sits right after the *In progress* (or *Completed*) status,
+       with the save state after it. The bar over the grid is gone for an open session; a completed session keeps a
+       slim one for *Edit values* only, so there is never an empty bar.
+     - *Elsewhere.* The read-only grids (a dreamer's *Sessions* tab for staff, the dreamer's own *Sessions* page)
+       were already in session order; they get the same "Session N" over month headers, with no empty columns and no
+       column controls.
+     - *Tested:* `tests/e2e/session-worksheet.spec.ts` (order and input column beside the sessions held, six by
+       default, + adds a seventh, × deletes, hide and show, remembered on reload and per dreamer, the switch beside
+       the status, read-only grids, a phone scrolling inside the card); `tests/unit/worksheetColumns.test.ts` (the
+       column arithmetic and what is read back from storage).

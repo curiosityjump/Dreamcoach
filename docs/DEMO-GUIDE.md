@@ -66,7 +66,7 @@ to fill the form.
    notes, write a reflection; every piece has its own privacy switch. Save.
 7. **Reflections** (formerly Journal) — write a reflection (tag it with a dream or area), switch between
    *Reflections* and *Everything*, search and filter.
-8. **Sessions** (in the navigation) — the months-side-by-side grid of every
+8. **Sessions** (in the navigation) — the side-by-side grid (Session 1 first) of every
    coaching session plus, for each one, the intention items named and updated in it (older sessions
    also keep Maya's focus and notes from before). A dream's own page has one **Intention items** card:
    every item on that dream with its updates to the right, where Alicia can add her own (Enter adds,
@@ -100,7 +100,12 @@ to fill the form.
    shared notes; a dream also shows its journey of intention items and updates), **Reflections** (shared only). You will find no trace of her
    private entries anywhere — not even a count. Click any of her dreams (an overview card, a grid row, an
    intention item's dream tag) and its editor opens over the page you are on.
-3. **Start session** — the live workspace. Type numbers into the highlighted
+3. **Start session** — the live workspace, laid out like a paper worksheet: Session 1 next to the row names, then
+   each session in order, the highlighted one open for today, and empty columns for the sessions to come (six in
+   all by default). **+** at the end of the header adds a column; hover a header for × (an empty column) or the
+   hide control (any other session but today's), and the corner's *1 hidden · Show* brings it back. The sheet is
+   remembered per dreamer. *Just the numbers* / *Show intentions* sits beside the *In progress* status. Type
+   numbers into the highlighted
    column (one decimal is fine, with a point or a comma: 7.5 or 63,5; Tab or Enter moves down, arrows move between cells, Escape cancels an
    edit). The grid takes the whole width. Under each CARE area, dream and Commitment/Satisfaction row sit Alicia's
    intention items, one line each: + for the ones you'll check in on next time, ✓ for those done, − (dimmed) for those
