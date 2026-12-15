@@ -305,17 +305,22 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   // Empty columns for the sessions still to come, numbered on from the last one held.
   const lastNumber = allSessions[allSessions.length - 1]?.number ?? 0;
   const future = storageKey ? Array.from({ length: futureColumns(allSessions.length, prefs) }, (_, i) => lastNumber + i + 1) : [];
-  // Every column after the row names: sessions shown, empty ones, and the + at the end.
-  const cols = sessions.length + future.length + (storageKey ? 1 : 0);
+  // Every column after the row names: sessions shown, empty ones, the + at the end and, in the worksheet, a
+  // blank filler that takes any width left over so the columns stay their own size, flush with the names.
+  const cols = sessions.length + future.length + (storageKey ? 2 : 0);
 
   // After a column goes, the keyboard lands on what took its place rather than on the page.
   const addRef = useRef<HTMLButtonElement>(null);
+  // Right after + (or ×), the sheet only scrolls as far as needed to show the + and the column before it,
+  // rather than snapping back to the open column and pushing the new one out of sight.
+  const revealAdd = useRef(false);
   const showRef = useRef<HTMLButtonElement>(null);
-  const focusSoon = (ref: { current: HTMLElement | null }) => window.requestAnimationFrame(() => ref.current?.focus());
-  const addColumn = () => setPrefs(changeFuture(allSessions.length, prefs, 1));
-  const deleteColumn = () => { setPrefs(changeFuture(allSessions.length, prefs, -1)); focusSoon(addRef); };
-  const hideColumn = (id: number) => { setPrefs(setHidden(prefs, id, true)); focusSoon(showRef); };
-  const showHidden = () => { setPrefs({ ...prefs, hidden: prefs.hidden.filter((id) => !hidden.has(id)) }); focusSoon(addRef); };
+  // (The grid's own scrolling decides what is in view, so focusing doesn't scroll.)
+  const focusSoon = (ref: { current: HTMLElement | null }) => window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
+  const addColumn = () => { revealAdd.current = true; setPrefs(changeFuture(allSessions.length, prefs, 1)); };
+  const deleteColumn = () => { revealAdd.current = true; setPrefs(changeFuture(allSessions.length, prefs, -1)); focusSoon(addRef); };
+  const hideColumn = (id: number) => { revealAdd.current = false; setPrefs(setHidden(prefs, id, true)); focusSoon(showRef); };
+  const showHidden = () => { revealAdd.current = false; setPrefs({ ...prefs, hidden: prefs.hidden.filter((id) => !hidden.has(id)) }); focusSoon(addRef); };
   const prevOf = useMemo(() => {
     const m = new Map<number, CoachingSession | null>();
     allSessions.forEach((s, i) => m.set(s.id, i > 0 ? allSessions[i - 1]! : null));
@@ -341,35 +346,58 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap || targetRef.current == null) return;
+    const worksheetMode = !!wrap.querySelector('.cs-col-add-cell');
+    // Scroll so `right` ends inside the view with whole columns beside the sticky labels (no half-hidden
+    // session). In the worksheet a blank strip after the + (the filler column's --cs-end-pad) lengthens the
+    // scroll range when the last column would otherwise stop short of a whole-column position.
+    const showUpTo = (right: HTMLElement, minimal: boolean) => {
+      const corner = wrap.querySelector<HTMLElement>('.cs-corner');
+      if (!corner) return;
+      const stickyW = corner.offsetWidth;
+      const pad = worksheetMode ? parseFloat(wrap.style.getPropertyValue('--cs-end-pad')) || 0 : 0;
+      const naturalMax = Math.max(0, wrap.scrollWidth - pad - wrap.clientWidth);
+      const setPad = (px: number) => { if (worksheetMode && Math.abs(px - pad) > 0.5) wrap.style.setProperty('--cs-end-pad', `${Math.max(0, Math.ceil(px))}px`); };
+      const needed = right.offsetLeft + right.offsetWidth - wrap.clientWidth;
+      if (minimal && wrap.scrollLeft >= needed) return;
+      if (needed <= 0) { setPad(0); wrap.scrollLeft = 0; return; }
+      const starts = Array.from(wrap.querySelectorAll<HTMLElement>('thead th.cs-col')).map((c) => c.offsetLeft - stickyW);
+      const at = starts.find((x) => x >= needed - 0.5);
+      if (at == null) { setPad(0); wrap.scrollLeft = naturalMax; return; }
+      if (worksheetMode) {
+        setPad(at - naturalMax);
+        wrap.scrollLeft = at;
+      } else {
+        // Read-only grids: when the table is only slightly wider than the view the browser can't scroll that
+        // far, so the newest column sits flush with the edge instead of leaving a blank strip after it.
+        wrap.scrollLeft = Math.min(at, naturalMax);
+      }
+    };
     const snap = () => {
+      if (revealAdd.current) {
+        const add = wrap.querySelector<HTMLElement>('.cs-col-add-cell');
+        if (add) { showUpTo(add, true); return; }
+      }
       const cell = wrap.querySelector<HTMLElement>(`[data-cs-col="${targetRef.current}"]`);
       const corner = wrap.querySelector<HTMLElement>('.cs-corner');
       if (!cell || !corner) return;
-      const stickyW = corner.offsetWidth;
-      // In the worksheet, a + right after the open column comes into view with it (when there is room for both).
-      const add = cell.nextElementSibling?.classList.contains('cs-col-add-cell') ? (cell.nextElementSibling as HTMLElement) : null;
-      const right = add && add.offsetLeft + add.offsetWidth - cell.offsetLeft <= wrap.clientWidth - stickyW ? add : cell;
-      const needed = right.offsetLeft + right.offsetWidth - wrap.clientWidth;
-      if (needed <= 0) { wrap.scrollLeft = 0; return; }
-      // Snap so whole columns show next to the sticky labels (no half-hidden month).
-      const cols = Array.from(wrap.querySelectorAll<HTMLElement>('th[data-cs-col]'));
-      const first = cols.find((c) => c.offsetLeft - stickyW >= needed) ?? cell;
-      // When the table is only slightly wider than the view the browser can't scroll that far: the newest
-      // column then sits flush with the edge (an older month is partly under the labels) rather than
-      // leaving a blank strip after it.
-      wrap.scrollLeft = Math.min(first.offsetLeft - stickyW, wrap.scrollWidth - wrap.clientWidth);
+      // In the worksheet the + after the open column (and any empty ones between) comes into view with it,
+      // when there is room for all of them; otherwise the open column alone.
+      const add = wrap.querySelector<HTMLElement>('.cs-col-add-cell');
+      const fits = add && add.offsetLeft + add.offsetWidth - cell.offsetLeft <= wrap.clientWidth - corner.offsetWidth;
+      showUpTo(fits ? add : cell, false);
     };
     snap();
     // Re-snap when the container or table changes width (rotation, sidebar collapse,
     // web fonts arriving) — but never while the coach is typing in a cell.
     const table = wrap.querySelector('table');
-    let lastW = `${wrap.clientWidth}/${table?.offsetWidth ?? 0}`;
+    const widths = () => `${wrap.clientWidth}/${(table?.offsetWidth ?? 0) - (parseFloat(wrap.style.getPropertyValue('--cs-end-pad')) || 0)}`;
+    let lastW = widths();
     const ro = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
-          const w = `${wrap.clientWidth}/${table?.offsetWidth ?? 0}`;
+          const w = widths();
           if (w === lastW) return;
           lastW = w;
-          if (wrap.contains(document.activeElement)) return;
+          if (wrap.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') return;
           snap();
         })
       : null;
@@ -505,7 +533,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   const laterCells = (
     <>
       {future.map((n) => <td key={`f${n}`} className="cs-cell cs-future" data-testid="grid-future-cell"><span className="cs-placeholder" aria-hidden>·</span></td>)}
-      {storageKey && <td className="cs-add-cell" aria-hidden />}
+      {storageKey && <><td className="cs-add-cell" aria-hidden /><td className="cs-fill" aria-hidden /></>}
     </>
   );
 
@@ -573,6 +601,7 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
                 </button>
               </th>
             )}
+            {storageKey && <th className="cs-fill" aria-hidden />}
           </tr>
         </thead>
         <tbody>

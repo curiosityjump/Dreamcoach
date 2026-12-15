@@ -177,6 +177,94 @@ test('+ adds a column, × deletes an empty one, a past session hides and comes b
   await ctx.close();
 });
 
+/** In view inside the grid (the last element matching): right of the sticky names, left of the card's edge. */
+async function inView(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const wrap = document.querySelector('[data-testid=session-grid]')!.getBoundingClientRect();
+    const names = document.querySelector('.cs-corner')!.getBoundingClientRect();
+    const el = [...document.querySelectorAll(sel)].at(-1)!.getBoundingClientRect();
+    return el.left >= names.right - 1 && el.right <= wrap.right + 1;
+  }, selector);
+}
+
+/** The first session column showing beside the sticky names is shown whole, never sliced under them. */
+async function firstColumnWhole(page: Page) {
+  return page.evaluate(() => {
+    const names = document.querySelector('.cs-corner')!.getBoundingClientRect();
+    const first = [...document.querySelectorAll('[data-testid=session-grid] thead th.cs-col')].map((th) => th.getBoundingClientRect()).find((r) => r.right > names.right + 1)!;
+    return Math.abs(first.left - names.right) <= 1;
+  });
+}
+
+test('with many sessions: whole columns beside the names, and + keeps the new column and itself in view', async ({ browser }) => {
+  for (const view of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    const ctx = await browser.newContext({ viewport: view, ...(view.width < 500 ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) });
+    const page = await ctx.newPage();
+    await login(page, 'maya@dreamcoach.demo');
+    await page.evaluate(() => localStorage.clear());
+    const dash = await api(ctx, 'get', '/coach/dashboard');
+    const alicia = dash.dreamers.find((c: any) => c.dreamer.name === 'Alicia Moreno').dreamer.id;
+    const theirs = (await api<{ id: number; number: number }[]>(ctx, 'get', `/dreamers/${alicia}/sessions`)).sort((a, b) => b.number - a.number);
+    expect(theirs.length).toBeGreaterThanOrEqual(6);
+    await page.goto(`/dreamers/${alicia}/session/${theirs[0]!.id}`);
+    const grid = page.getByTestId('session-grid');
+    await expect(grid).toBeVisible();
+    // Opened on the newest session: it is in view, and the column beside the names is whole.
+    await expect.poll(() => inView(page, 'thead th.cs-cur')).toBe(true);
+    expect(await firstColumnWhole(page)).toBe(true);
+    for (let i = 1; i <= 3; i++) {
+      await page.getByTestId('grid-add-column').click();
+      await expect(page.getByTestId('grid-future-col')).toHaveCount(i);
+      // The column just added and the + are both in view, so the next click is right there.
+      await expect.poll(() => inView(page, 'thead th.cs-future')).toBe(true);
+      expect(await inView(page, '.cs-col-add-cell')).toBe(true);
+      expect(await firstColumnWhole(page)).toBe(true);
+    }
+    // Reopened, it is the same: whole columns, the open one in view.
+    await page.reload();
+    await expect(grid).toBeVisible();
+    await expect.poll(() => inView(page, 'thead th.cs-cur')).toBe(true);
+    expect(await firstColumnWhole(page)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+    await page.evaluate(() => localStorage.clear());
+    await ctx.close();
+  }
+});
+
+test('with every empty column deleted, the columns keep their size and stay beside the names', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await login(page, 'maya@dreamcoach.demo');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/dreamers/${lenaId}/session/${sessionId}`);
+  await expect(page.getByTestId('session-grid')).toBeVisible();
+  const widths = () => page.locator('[data-testid=session-grid] thead th:is(.cs-corner, [data-cs-col])').evaluateAll((ths) => ths.map((th) => Math.round(th.getBoundingClientRect().width)));
+  const before = await widths();
+  // The hide control has its own strip: it never sits on the session's name.
+  const s1 = held[0]!;
+  await page.locator(`thead th[data-cs-col="${s1.id}"]`).hover();
+  const tool = await page.getByTestId(`grid-hide-${s1.id}`).boundingBox();
+  const name = await page.locator(`thead th[data-cs-col="${s1.id}"] .cs-col-num`).boundingBox();
+  expect(tool!.x).toBeGreaterThanOrEqual(name!.x + name!.width);
+  const future = page.getByTestId('grid-future-col');
+  while (await future.count()) {
+    await future.last().hover();
+    await future.last().getByTestId('grid-future-delete').click();
+  }
+  await expect(future).toHaveCount(0);
+  expect(await widths()).toEqual(before);
+  // The open column is right after the sessions held, the + right after it; the rest of the width is blank.
+  const names = await page.locator('.cs-corner').boundingBox();
+  const cols = await page.locator('[data-testid=session-grid] thead th[data-cs-col]').evaluateAll((ths) => ths.map((th) => { const r = th.getBoundingClientRect(); return [r.left, r.right]; }));
+  expect(Math.abs(cols[0]![0]! - (names!.x + names!.width))).toBeLessThanOrEqual(1);
+  for (let i = 1; i < cols.length; i++) expect(Math.abs(cols[i]![0]! - cols[i - 1]![1]!)).toBeLessThanOrEqual(1);
+  const cur = await page.locator('thead th.cs-cur').boundingBox();
+  const add = await page.locator('.cs-col-add-cell').boundingBox();
+  expect(Math.abs(add!.x - (cur!.x + cur!.width))).toBeLessThanOrEqual(1);
+  await page.evaluate(() => localStorage.clear());
+  await ctx.close();
+});
+
 test('read-only grids are in the same order, with no empty columns or column controls', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const page = await ctx.newPage();

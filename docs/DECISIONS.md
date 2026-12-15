@@ -1830,7 +1830,13 @@ worksheet: "Columns are sessions in order, starting next to the dream/category n
      - *Remembered.* Per dreamer, in this browser (localStorage, `dc.session.columns.<dreamer id>`), like *Just the
        numbers*; when storage is unavailable the sheet simply opens with the defaults.
      - *Wider than the card.* The grid scrolls inside its card with the row names held on the left; it opens with the
-       open session's column in view (and the + beside it when both fit), the sessions before it to its left.
+       open session's column in view (and the + beside it when both fit), the sessions before it to its left, and
+       the column beside the names always shown whole (a short blank strip after the + lets the scroll stop there).
+       After + or ×, the sheet scrolls only as far as needed to keep the + and the column before it in view, so a
+       second click is right where the first was.
+     - *Column widths.* Session columns keep their own width however few there are; any width left over is blank
+       after the +, so the open column stays beside the names after empty columns are deleted. The hide control has
+       its own strip in the header and never covers the session's name.
      - *Header.* *Just the numbers* / *Show intentions* sits right after the *In progress* (or *Completed*) status,
        with the save state after it. The bar over the grid is gone for an open session; a completed session keeps a
        slim one for *Edit values* only, so there is never an empty bar.
@@ -1839,5 +1845,6 @@ worksheet: "Columns are sessions in order, starting next to the dream/category n
        column controls.
      - *Tested:* `tests/e2e/session-worksheet.spec.ts` (order and input column beside the sessions held, six by
        default, + adds a seventh, × deletes, hide and show, remembered on reload and per dreamer, the switch beside
-       the status, read-only grids, a phone scrolling inside the card); `tests/unit/worksheetColumns.test.ts` (the
+       the status, read-only grids, a phone scrolling inside the card, a dreamer with many sessions keeping whole
+       columns and the + in view after each click, columns keeping their size with every empty one deleted); `tests/unit/worksheetColumns.test.ts` (the
        column arithmetic and what is read back from storage).

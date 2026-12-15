@@ -205,7 +205,9 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   columns in order, Session 1 next to the row names, the current session's column editable, then dim empty columns
   for the sessions to come so the sheet shows six by default. A + at the end of the header adds a column, × deletes
   an empty one, and any session but the current one can be hidden (the corner's "2 hidden · Show" brings them
-  back); these choices are kept per dreamer in this browser (`worksheetColumns.ts`, localStorage). Read-only grids
+  back); these choices are kept per dreamer in this browser (`worksheetColumns.ts`, localStorage). Columns keep
+  their own width (leftover width is blank after the +); after + or × the sheet scrolls just enough to keep the +
+  in view, and the column beside the row names is always whole. Read-only grids
   (Sessions tab, the dreamer's Sessions page) use the same order with no empty columns or column controls. The
   header has *Just the numbers* / *Show intentions* and the save state beside the status; a completed session has
   one slim bar above the grid for *Edit values*;

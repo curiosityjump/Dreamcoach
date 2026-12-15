@@ -65,7 +65,9 @@
 .cs-col.cs-future .cs-col-meta { color: var(--muted-2); }
 .cs-cell.cs-future { color: var(--muted-2); }
 .cs-placeholder { display: inline-block; min-width: 54px; height: 28px; line-height: 28px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted-2); }
-.cs-col-tool { position: absolute; top: 2px; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--surface-2); color: var(--muted); opacity: 0; transition: opacity 0.12s, background 0.12s; }
+/* The control has its own strip at the right of the header, so it never sits on the session's name. */
+.cs-worksheet th.cs-col:has(.cs-col-tool) :is(.cs-col-btn, .cs-col-label) { padding-right: 26px; }
+.cs-col-tool { position: absolute; top: 4px; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: var(--surface-2); color: var(--muted); opacity: 0; transition: opacity 0.12s, background 0.12s; }
 .cs-col-tool svg { width: 13px; height: 13px; }
 .cs-col:hover .cs-col-tool, .cs-col-tool:focus-visible { opacity: 1; }
 .cs-col-tool:hover { background: var(--surface-3); color: var(--ink); }
@@ -73,6 +75,12 @@
 .cs-col-add { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px dashed var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
 .cs-col-add svg { width: 15px; height: 15px; }
 .cs-col-add:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+/* Whatever width is left over goes here, after the +, so the session columns keep their size and the open one
+   stays flush with the names however few columns there are. --cs-end-pad (set by the grid) lengthens the scroll
+   just enough for whole columns to sit beside the names when the sheet is scrolled to its end. */
+.cs-worksheet .cs-grid { width: 100%; }
+.cs-worksheet .cs-corner { min-width: 220px; }
+.cs-fill { width: 100%; min-width: var(--cs-end-pad, 0px); padding: 0 !important; }
 .cs-hidden-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: 0.75rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .cs-hidden-chip:hover { border-color: var(--accent); color: var(--accent); }
 .cs-corner { padding: 0 10px !important; }
@@ -139,6 +147,7 @@
   .cs-cell-slot { padding-left: 2px; }
   .cs-cell-edit .cs-delta { white-space: normal; }
   .cs-placeholder { min-width: 36px; }
+  .cs-worksheet .cs-corner { min-width: 112px; }
   .cs-hidden-chip { padding: 0 8px; font-size: 0.7188rem; }
 }
 
@@ -230,6 +239,7 @@
   .cs-col-btn { min-width: 44px; }
   /* No hover on a touch screen, and a narrow column has no corner to spare: the control sits under the name. */
   .cs-worksheet .cs-col-label { height: 44px; }
+  .cs-worksheet th.cs-col:has(.cs-col-tool) :is(.cs-col-btn, .cs-col-label) { padding-right: 8px; }
   .cs-col-tool { position: static; display: flex; width: 44px; height: 32px; margin: -4px auto 2px; opacity: 0.7; }
   .cs-col-add { width: 44px; height: 44px; }
   .cs-hidden-chip { min-height: 44px; }
