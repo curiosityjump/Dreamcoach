@@ -25,11 +25,17 @@ export interface WorksheetPrefs {
 export const DEFAULT_WORKSHEET_PREFS: WorksheetPrefs = { extra: 0, hidden: [] };
 
 /**
- * Empty columns shown after the last column used (`lastSlot`, the highest session number): enough for six by
- * default, plus or minus the coach's changes.
+ * Empty columns shown by default after the last column used (`lastSlot`, the highest session number): enough for six,
+ * and never fewer than `floor`. While the session open now is in progress in the last column, the floor is one (#187):
+ * there is always a next column to type into when the dreamer missed this meeting.
  */
-export function futureColumns(lastSlot: number, prefs: WorksheetPrefs): number {
-  return Math.max(0, Math.max(0, WORKSHEET_MIN_COLUMNS - lastSlot) + prefs.extra);
+function defaultFuture(lastSlot: number, floor: number): number {
+  return Math.max(floor, WORKSHEET_MIN_COLUMNS - lastSlot, 0);
+}
+
+/** Empty columns shown after the last column used: the default, plus or minus the coach's changes. */
+export function futureColumns(lastSlot: number, prefs: WorksheetPrefs, floor = 0): number {
+  return Math.max(0, defaultFuture(lastSlot, floor) + prefs.extra);
 }
 
 /**
@@ -37,9 +43,16 @@ export function futureColumns(lastSlot: number, prefs: WorksheetPrefs): number {
  * by itself once there are more sessions, and a click always shows (a column deleted earlier never swallows a
  * later +).
  */
-export function changeFuture(lastSlot: number, prefs: WorksheetPrefs, by: 1 | -1): WorksheetPrefs {
-  const next = Math.max(0, futureColumns(lastSlot, prefs) + by);
-  return { ...prefs, extra: next - Math.max(0, WORKSHEET_MIN_COLUMNS - lastSlot) };
+export function changeFuture(lastSlot: number, prefs: WorksheetPrefs, by: 1 | -1, floor = 0): WorksheetPrefs {
+  const next = Math.max(0, futureColumns(lastSlot, prefs, floor) + by);
+  return { ...prefs, extra: next - defaultFuture(lastSlot, floor) };
+}
+
+/** The floor of empty columns (see `futureColumns`): one while the open session is in progress in the last column. */
+export function futureFloor(held: { id: number; number: number; status: 'in_progress' | 'completed' }[], openId: number | null | undefined): number {
+  const last = held.reduce((m, s) => Math.max(m, s.number), 0);
+  const open = openId == null ? null : held.find((s) => s.id === openId);
+  return open && open.status === 'in_progress' && open.number === last ? 1 : 0;
 }
 
 /** One numbered column of the sheet: a session held in it, a blank one before the last used (missed), or one to come. */
@@ -52,7 +65,7 @@ export type WorksheetColumn =
  * The sheet's columns in order: 1 up to the last one used, then the empty ones to come. Hidden sessions leave the
  * sheet (a blank column is never hidden: it has nothing to fold away).
  */
-export function worksheetColumns(held: { id: number; number: number }[], prefs: WorksheetPrefs, hidden: Set<number> = new Set()): WorksheetColumn[] {
+export function worksheetColumns(held: { id: number; number: number }[], prefs: WorksheetPrefs, hidden: Set<number> = new Set(), floor = 0): WorksheetColumn[] {
   const bySlot = new Map(held.map((s) => [s.number, s.id]));
   const last = held.reduce((m, s) => Math.max(m, s.number), 0);
   const out: WorksheetColumn[] = [];
@@ -61,7 +74,7 @@ export function worksheetColumns(held: { id: number; number: number }[], prefs: 
     if (id == null) out.push({ slot, kind: 'missed' });
     else if (!hidden.has(id)) out.push({ slot, kind: 'held', sessionId: id });
   }
-  for (let i = 1; i <= futureColumns(last, prefs); i++) out.push({ slot: last + i, kind: 'later' });
+  for (let i = 1; i <= futureColumns(last, prefs, floor); i++) out.push({ slot: last + i, kind: 'later' });
   return out;
 }
 
@@ -120,4 +133,22 @@ export function saveWorksheetPrefs(key: string, prefs: WorksheetPrefs): void {
     if (prefs.extra === 0 && prefs.hidden.length === 0) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, JSON.stringify(prefs));
   } catch { /* the choice just isn't remembered */ }
+}
+
+/**
+ * A session's date out of column order (#187): earlier than the session held in the column before, or later than the
+ * one after. Numbers stay as they are (they are the columns), so the coach is told, calmly, rather than stopped:
+ * a meeting can be logged in a column after the fact. `null` when the date sits between its neighbours.
+ */
+export function dateOrderNote(slot: number, iso: string, held: { number: number; occurredAt: string }[]): string | null {
+  const t = Date.parse(iso);
+  let prev: { number: number; occurredAt: string } | null = null;
+  let next: { number: number; occurredAt: string } | null = null;
+  for (const s of held) {
+    if (s.number < slot && (!prev || s.number > prev.number)) prev = s;
+    if (s.number > slot && (!next || s.number < next.number)) next = s;
+  }
+  if (prev && t < Date.parse(prev.occurredAt)) return `This is earlier than Session ${prev.number}’s date. Session numbers stay as they are.`;
+  if (next && t > Date.parse(next.occurredAt)) return `This is later than Session ${next.number}’s date. Session numbers stay as they are.`;
+  return null;
 }

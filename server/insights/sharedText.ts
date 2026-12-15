@@ -315,7 +315,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
   if (!p) throw new AnalyticsError(`There is no dreamer with id ${args.dreamerId}. Use a dreamerId from the catalog’s people.`);
   const scope = staffScope(ctx.viewer, p.dreamerId);
   // Their last completed one-on-one, to the minute: an entry written earlier on the same day is before it, not "since".
-  const lastOneOnOne = q.listSessions(ctx.db, scope).filter((s) => s.status === 'completed').at(-1) ?? null;
+  const lastOneOnOne = q.inDateOrder(q.listSessions(ctx.db, scope).filter((s) => s.status === 'completed')).at(-1) ?? null;
   if (args.sinceLastOneOnOne && !lastOneOnOne) throw new AnalyticsError(`${p.name} has no completed one-on-one yet, so there is no “since their last one-on-one”. Leave out since_last_one_on_one.`);
   const since = args.sinceLastOneOnOne && lastOneOnOne ? lastOneOnOne.occurredAt : null;
   const from = since ? since.slice(0, 10) : toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');
@@ -333,7 +333,7 @@ export function personSharedNotes(ctx: Ctx, args: { dreamerId: number; from?: st
     const title = clean(d.title); const description = d.description ? clean(d.description) : '';
     return { dreamId: d.id, title, description, status: d.status, focus: d.isFocus, progress: d.progress, progressOn: d.progressAt ? d.progressAt.slice(0, 10) : null, timeline: dreamTimeline(d, today), text: `${title}${description}` };
   });
-  const sessionsBase = q.listSessions(ctx.db, scope).filter((s) => inRange(s.occurredAt) && (s.notes.trim() || s.focus.trim())).reverse().slice(0, 20)
+  const sessionsBase = q.inDateOrder(q.listSessions(ctx.db, scope)).filter((s) => inRange(s.occurredAt) && (s.notes.trim() || s.focus.trim())).reverse().slice(0, 20)
     .map((s) => ({ id: s.id, on: s.occurredAt.slice(0, 10), number: s.number, coach: s.coach.name, status: s.status, focus: clean(s.focus), notes: clean(s.notes) }));
   // The shared dream each action is linked to, by title (only dreams the Director can see: an action on an Only-me dream
   // names no dream, and says nothing about it).

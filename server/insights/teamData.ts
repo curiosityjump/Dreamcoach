@@ -2515,7 +2515,8 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
   if (fromDay && fromDay > today) throw new AnalyticsError(`from (${fromDay}) is after today (${today}).`);
 
   // One-on-ones, as the dreamer's page lists them.
-  const sessions = q.listSessions(ctx.db, scope);
+  // In the order they were held (by date): first, last and the gaps between them are about time (#187).
+  const sessions = q.inDateOrder(q.listSessions(ctx.db, scope));
   const done = sessions.filter((s) => s.status === 'completed');
   const daysAgo = (on: string) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${on}T00:00:00Z`)) / 86400000);
   // Who ran them, counted from each session's own coach (so "who ran their sessions" is a count of sessions, never of

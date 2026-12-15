@@ -590,6 +590,15 @@ export function listSessions(db: DB, scope: Scope): CoachingSession[] {
   return rows.map((s) => mapSession(db, scope, s));
 }
 
+/**
+ * Sessions in the order they were held: by date, then id. Numbering and column order follow the slot (#187), but
+ * whatever means time ("the last session", "days since", first to latest) reads this order, since a session imported
+ * or typed into an earlier column later can be dated out of column order.
+ */
+export function inDateOrder<T extends { occurredAt: string; id: number }>(sessions: T[]): T[] {
+  return [...sessions].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt) || a.id - b.id);
+}
+
 export function getSession(db: DB, scope: Scope, sessionId: number): CoachingSession | null {
   return listSessions(db, scope).find((s) => s.id === sessionId) ?? null;
 }
@@ -657,7 +666,8 @@ export function getSnapshot(db: DB, scope: Scope): Snapshot {
     .get(d30, scope.dreamerId, inc) as { active: number | null; done30: number | null };
   const sessions = listSessions(db, scope);
   const completed = sessions.filter((s) => s.status === 'completed');
-  const last = completed[completed.length - 1] ?? null;
+  // The last session held, by date (#187): column order and date order can differ after an import or a late entry.
+  const last = inDateOrder(completed).at(-1) ?? null;
   const open = sessions.find((s) => s.status === 'in_progress') ?? null;
   // Self activity: only visible entries count. A check-in counts when any of its entries is visible
   // (the same rule as listCheckIns); a reflection is anything the dreamer wrote outside a check-in — a

@@ -92,10 +92,12 @@ one `npm start`, no external services.
   `actions_reviewed` (kept from the old session flow; nothing sets it since DECISIONS #179), and `slot`: the
   numbered worksheet column the session fills, its "Session N" everywhere (DECISIONS #187). Unique per dreamer
   (`idx_sessions_slot`); a row written without one takes the column after the dreamer's highest
-  (`trg_session_slot_default`). It never changes with the date; an empty open session may move to a free later
-  column (`PATCH …/sessions/:sid` with `slot`), and `POST …/sessions` with `slot` and `status: 'completed'` records
-  a session straight into a blank column (409 when the column is taken). A blank column is not a row, so no figure
-  counts it. Older databases gain the column at startup, numbered 1..N in date order (no rebuild, no copy).
+  (`trg_session_slot_default`). It never changes with the date; an empty open session that was never completed may
+  move to a free later column (`PATCH …/sessions/:sid` with `slot`; 400 for an earlier column or a session with
+  entries), and `POST …/sessions` with `slot` and `status: 'completed'` records a session straight into a blank
+  column (409 when the column is taken), dated just before the next session by column when there is one. A blank
+  column is not a row, so no figure counts it. Numbering and column order follow `slot`; anything about time (the
+  last session, days since, first to latest) reads the sessions by date (`inDateOrder` in `queries.ts`). Older databases gain the column at startup, numbered 1..N in date order (no rebuild, no copy).
   What a session records in words now goes into intention items and their updates.
 - **check_ins** — a grouping record for a self check-in (several entries made
   together). Sessions and check-ins are the two *sources* of entries.

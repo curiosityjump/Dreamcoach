@@ -108,7 +108,9 @@ to fill the form.
    all by default). Any number in any session can be clicked and changed where it is. If Alicia missed a meeting,
    leave that column blank and type into the next one: today's session moves there and the blank column reads
    *Missed*; the session after it is that number everywhere. Typing into a blank column once today's session has
-   values records a session for that column instead (completed, dated today; open it from its header to set its date). **+** at the end of the header adds a column; hover a header for × (an empty column) or the
+   values records a session for that column instead (completed, dated today, or just before the next session when it
+   is an earlier column; open it from its header to set its date). There is always a blank column after today's
+   session, however many sessions she has had. **+** at the end of the header adds a column; hover a header for × (an empty column) or the
    hide control (any other session but today's), and the corner's *1 hidden · Show* brings it back. The sheet is
    remembered per dreamer. *Just the numbers* / *Show intentions* sits beside the *In progress* status. Type
    numbers into the highlighted

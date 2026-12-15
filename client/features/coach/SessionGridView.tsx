@@ -23,7 +23,7 @@ import { fmtDate, fmtMonth } from '@/lib/format';
 import type { DreamerRef } from '@/api/hooks';
 import type { IntentionSubject } from '@/api/intentionHooks';
 import { DreamButton } from '@/features/dreams/DreamEditor';
-import { DEFAULT_WORKSHEET_PREFS, changeFuture, hiddenNow, loadWorksheetPrefs, saveWorksheetPrefs, setHidden, worksheetColumns, type WorksheetPrefs } from './worksheetColumns';
+import { DEFAULT_WORKSHEET_PREFS, changeFuture, futureFloor, hiddenNow, loadWorksheetPrefs, saveWorksheetPrefs, setHidden, worksheetColumns, type WorksheetPrefs } from './worksheetColumns';
 
 export interface SessionGridViewProps {
   grid: SessionGrid;
@@ -339,11 +339,13 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   // The columns on the sheet. In the worksheet: numbered slots, 1 up to the last used (a blank one is a missed
   // meeting), then empty ones for the sessions still to come (#183, #187). Elsewhere: the sessions held.
   const lastNumber = allSessions.reduce((m, s) => Math.max(m, s.number), 0);
+  // While the open session is in progress in the last column, there is always a next one to type into (a missed meeting).
+  const floor = futureFloor(allSessions, currentSessionId);
   const columns: GridCol[] = useMemo(() => {
     if (!storageKey) return sessions.map((s) => ({ slot: s.number, kind: 'held' as const, session: s }));
     const byId = new Map(allSessions.map((s) => [s.id, s]));
-    return worksheetColumns(allSessions, prefs, hidden).map((c) => (c.kind === 'held' ? { slot: c.slot, kind: 'held' as const, session: byId.get(c.sessionId)! } : { slot: c.slot, kind: c.kind, session: null }));
-  }, [storageKey, sessions, allSessions, prefs, hidden]);
+    return worksheetColumns(allSessions, prefs, hidden, floor).map((c) => (c.kind === 'held' ? { slot: c.slot, kind: 'held' as const, session: byId.get(c.sessionId)! } : { slot: c.slot, kind: c.kind, session: null }));
+  }, [storageKey, sessions, allSessions, prefs, hidden, floor]);
   // Every column after the row names: the numbered ones, the + at the end and, in the worksheet, a blank filler
   // that takes any width left over so the columns stay their own size, flush with the names.
   const cols = columns.length + (storageKey ? 2 : 0);
@@ -356,8 +358,8 @@ export function SessionGridView({ grid, dreamerRef, currentSessionId, editable, 
   const showRef = useRef<HTMLButtonElement>(null);
   // (The grid's own scrolling decides what is in view, so focusing doesn't scroll.)
   const focusSoon = (ref: { current: HTMLElement | null }) => window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
-  const addColumn = () => { revealAdd.current = true; setPrefs(changeFuture(lastNumber, prefs, 1)); };
-  const deleteColumn = () => { revealAdd.current = true; setPrefs(changeFuture(lastNumber, prefs, -1)); focusSoon(addRef); };
+  const addColumn = () => { revealAdd.current = true; setPrefs(changeFuture(lastNumber, prefs, 1, floor)); };
+  const deleteColumn = () => { revealAdd.current = true; setPrefs(changeFuture(lastNumber, prefs, -1, floor)); focusSoon(addRef); };
   const hideColumn = (id: number) => { revealAdd.current = false; setPrefs(setHidden(prefs, id, true)); focusSoon(showRef); };
   const showHidden = () => { revealAdd.current = false; setPrefs({ ...prefs, hidden: prefs.hidden.filter((id) => !hidden.has(id)) }); focusSoon(addRef); };
   // The change beside a value is measured against the session held before it (a blank column is not a session).

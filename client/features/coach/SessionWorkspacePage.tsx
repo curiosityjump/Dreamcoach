@@ -28,7 +28,7 @@ import { IconArrowLeft, IconCalendar, IconCheck, IconInfo, IconPresent, IconRota
 import { isTouch } from '@/lib/page';
 import { fmtDate, fmtDateTime, fmtTime, fromLocalInputValue, toLocalInputValue } from '@/lib/format';
 import { SessionGridView, type GridTarget } from './SessionGridView';
-import { slotWrite, worksheetStorageKey } from './worksheetColumns';
+import { dateOrderNote, slotWrite, worksheetStorageKey } from './worksheetColumns';
 import { useIntentions } from '@/api/intentionHooks';
 import { IntentionDrafts, IntentionList, NotesFromBefore, intentionsFor, type IntentionDraft } from '@/features/shared/Intentions';
 
@@ -239,7 +239,10 @@ function SessionWorkspace() {
       }
       const data = await recordSession.mutateAsync({ slot, status: 'completed' });
       applySession(data);
-      toast(`Session ${data.number} recorded, dated today. Open it from its column header to change the date.`, 'info');
+      // Before a session already there, it is dated just before that one, so the latest values stay the latest
+      // session's (the server picks the date; #187).
+      const after = held.filter((x) => x.number > data.number).sort((a, b) => a.number - b.number)[0];
+      toast(`Session ${data.number} recorded, ${after ? `dated just before Session ${after.number}` : 'dated today'}. Open it from its column header to change the date.`, 'info');
       return data.id;
     });
     q.chain = p;
@@ -339,7 +342,9 @@ function SessionWorkspace() {
     updateSession.mutate({ sessionId: sid, occurredAt: iso }, {
       onSuccess: (data) => {
         applySession(data);
-        toast('Session date updated.');
+        // Numbers are the columns, so a date out of their order is allowed, and said (#187).
+        const note = dateOrderNote(data.number, data.occurredAt, (grid.data?.sessions ?? []).filter((x) => x.id !== data.id));
+        toast(note ? `Session date updated. ${note}` : 'Session date updated.', note ? 'info' : undefined);
       },
       onError: (e) => toast(errorMessage(e), 'error'),
       onSettled: () => setDateBusy(false),

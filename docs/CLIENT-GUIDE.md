@@ -216,8 +216,11 @@ See the brief in `docs/BRIEF.md` for the full product vision. Page-by-page notes
   by default. Every cell is a box to type in (DECISIONS #187): the open session's, each past session's (a plain
   number until pointed at), and each blank column's (dashed). A blank column before the last one used is a missed
   meeting, headed "Missed". Typing into a blank column after an empty open session moves that session there; into
-  any other blank column, it records a completed session for it, dated today (`slotWrite` in `worksheetColumns.ts`;
-  one at a time, so two quick entries make one session). ↑ ↓ Enter stay in a column, ← → cross to the next. A
+  any other blank column, it records a completed session for it, dated today, or just before the next session when
+  it is an earlier column (`slotWrite` in `worksheetColumns.ts`; one at a time, so two quick entries make one
+  session). While the open session is in progress in the last column there is always one blank column after it to
+  type into (`futureFloor`). Changing a session's date to one out of column order says so in the toast
+  (`dateOrderNote`); numbers stay. ↑ ↓ Enter stay in a column, ← → cross to the next. A
   session's header opens it in the workspace. A + at the end of the header adds a column, × deletes
   an empty one, and any session but the current one can be hidden (the corner's "2 hidden · Show" brings them
   back); these choices are kept per dreamer in this browser (`worksheetColumns.ts`, localStorage). Columns keep

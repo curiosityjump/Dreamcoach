@@ -105,7 +105,8 @@ export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgI
 interface SessionCare { dreamerId: number; occurredAt: string; careAvg: number | null; ratings: Partial<Record<RatingCategory, number>> }
 
 function sessionCareSeries(db: DB, viewer: Viewer, dreamerId: number): SessionCare[] {
-  const sessions = q.listSessions(db, staffScope(viewer, dreamerId)).filter((s) => s.status === 'completed');
+  // First to latest by date (#187), whatever columns they fill.
+  const sessions = q.inDateOrder(q.listSessions(db, staffScope(viewer, dreamerId)).filter((s) => s.status === 'completed'));
   return sessions.map((s) => {
     const vals = CARE_CATEGORIES.map((c) => s.ratings[c]).filter((v): v is number => v != null);
     return { dreamerId, occurredAt: s.occurredAt, careAvg: vals.length === 4 ? avg(vals) : null, ratings: s.ratings };

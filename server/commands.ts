@@ -855,16 +855,34 @@ export function startSession(db: DB, scope: Scope, occurredAt?: string, slot?: n
 }
 
 /**
+ * The date of a session recorded into a blank column (#187): now when the column comes after every session there;
+ * otherwise a minute before the next session by column (between it and the one before, if those are closer than a
+ * minute), so a meeting logged late never reads as the newest one.
+ */
+function backfillDate(db: DB, dreamerId: number, slot: number, now: string): string {
+  const next = db.prepare('SELECT occurred_at AS at FROM coaching_sessions WHERE dreamer_id = ? AND slot > ? ORDER BY slot LIMIT 1').get(dreamerId, slot) as { at: string } | undefined;
+  if (!next) return now;
+  const prev = db.prepare('SELECT occurred_at AS at FROM coaching_sessions WHERE dreamer_id = ? AND slot < ? ORDER BY slot DESC LIMIT 1').get(dreamerId, slot) as { at: string } | undefined;
+  const nextMs = Math.min(Date.parse(next.at), Date.parse(now));
+  const prevMs = prev ? Date.parse(prev.at) : -Infinity;
+  // Between the two when they are less than a minute apart; when they are already out of order, just before the next.
+  const at = prevMs < nextMs - 60000 || prevMs >= nextMs ? nextMs - 60000 : Math.round((prevMs + nextMs) / 2);
+  return new Date(at).toISOString();
+}
+
+/**
  * A session held but not logged at the time: typed straight into a blank worksheet column (owner decision #187).
- * It is completed at once, by whoever records it, dated now unless `occurredAt` says otherwise (the session date can
- * be changed afterwards). A column already holding a session answers 409, so two quick entries never make two.
+ * It is completed at once, by whoever records it. Unless `occurredAt` says otherwise it is dated now, or, in a column
+ * before a session already there, just before that session (`backfillDate`), so date order matches column order and
+ * the latest values stay the latest session's. The date can be changed afterwards. A column already holding a session
+ * answers 409, so two quick entries never make two.
  */
 export function recordSessionInSlot(db: DB, scope: Scope, slot: number, occurredAt?: string): CoachingSession {
   if (!scope.isCoachFor) throw new HttpError(403, 'Only the assigned coach or the Director can record a session.', 'forbidden');
   const now = nowIso();
-  const at = occurredAt ? pastDate(occurredAt) : now;
   const id = db.transaction(() => {
     const col = checkedSlot(db, scope.dreamerId, slot);
+    const at = occurredAt ? pastDate(occurredAt) : backfillDate(db, scope.dreamerId, col, now);
     try {
       return Number(db
         .prepare(`INSERT INTO coaching_sessions (dreamer_id, coach_user_id, status, occurred_at, completed_at, notes, focus, created_at, updated_at, slot) VALUES (?, ?, 'completed', ?, ?, '', '', ?, ?, ?)`)
@@ -886,7 +904,12 @@ export function updateSession(
   if (patch.slot != null && patch.slot !== s.number) {
     // Only a session still open moves to another column (the one held after a missed meeting); a completed session
     // keeps its number, which the dreamer has already seen.
-    if (s.status !== 'in_progress' || patch.status === 'completed') throw new HttpError(400, 'Only a session in progress can move to another column.', 'invalid');
+    // A reopened session was completed once (its completed_at is kept): the dreamer has seen its number.
+    const wasCompleted = (db.prepare('SELECT completed_at AS c FROM coaching_sessions WHERE id = ?').get(sessionId) as { c: string | null }).c != null;
+    if (s.status !== 'in_progress' || wasCompleted || patch.status === 'completed') throw new HttpError(400, 'Only a session in progress can move to another column.', 'invalid');
+    // As on the sheet: an empty session moves on to a later column, past the meeting that was missed.
+    if (patch.slot < s.number) throw new HttpError(400, 'A session moves only to a later column.', 'invalid');
+    if (sessionHasContent(db, s)) throw new HttpError(400, 'This session already has entries, so it keeps its column.', 'invalid');
     const slot = patch.slot;
     db.transaction(() => {
       checkedSlot(db, scope.dreamerId, slot, sessionId);
@@ -936,6 +959,19 @@ export function updateSession(
   return q.getSession(db, scope, sessionId)!;
 }
 
+/** Whether a session holds anything the coach can see: values, notes, focus, intention items, updates or staff reflections. */
+function sessionHasContent(db: DB, s: CoachingSession): boolean {
+  return (
+    Object.keys(s.ratings).length > 0 ||
+    Object.keys(s.progress).length > 0 ||
+    s.notes.trim() !== '' ||
+    s.focus.trim() !== '' ||
+    s.updatesAdded > 0 ||
+    db.prepare('SELECT 1 FROM actions WHERE session_id = ? AND is_private = 0 LIMIT 1').get(s.id) != null ||
+    db.prepare(`SELECT 1 FROM journal_entries j WHERE j.session_id = ? AND NOT ${q.WRITTEN_BY_DREAMER('j')} AND ${q.JOURNAL_VISIBLE('j')} LIMIT 1`).get(s.id, 0, 0, 0) != null
+  );
+}
+
 export function deleteSession(db: DB, scope: Scope, sessionId: number): void {
   const s = q.getSession(db, scope, sessionId);
   if (!s) throw new HttpError(404, 'Session not found.', 'not_found');
@@ -945,15 +981,7 @@ export function deleteSession(db: DB, scope: Scope, sessionId: number): void {
   // private rows. Session content is its values, notes and focus, the intention items named in it and the updates
   // written in it, and the reflections staff wrote in it; anything of the dreamer's survives the
   // deletion, detached from it.
-  const hasContent =
-    Object.keys(s.ratings).length > 0 ||
-    Object.keys(s.progress).length > 0 ||
-    s.notes.trim() !== '' ||
-    s.focus.trim() !== '' ||
-    s.updatesAdded > 0 ||
-    (db.prepare('SELECT 1 FROM actions WHERE session_id = ? AND is_private = 0 LIMIT 1').get(sessionId) != null) ||
-    (db.prepare(`SELECT 1 FROM journal_entries j WHERE j.session_id = ? AND NOT ${q.WRITTEN_BY_DREAMER('j')} AND ${q.JOURNAL_VISIBLE('j')} LIMIT 1`).get(sessionId, 0, 0, 0) != null);
-  if (hasContent) throw new HttpError(400, 'This session already has entries. Complete it instead of deleting it.', 'invalid');
+  if (sessionHasContent(db, s)) throw new HttpError(400, 'This session already has entries. Complete it instead of deleting it.', 'invalid');
   db.transaction(() => {
     // Anything the dreamer kept private survives as part of their own history (no longer tied to the session).
     db.prepare('UPDATE ratings SET session_id = NULL WHERE session_id = ? AND is_private = 1').run(sessionId);

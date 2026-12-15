@@ -94,11 +94,12 @@ test('a missed meeting: the empty session moves to the next column, the one befo
   await page.goto(`/dreamers/${owenId}/session/${sessionId}`);
   await expect(page.locator('.cs-session-label')).toHaveText(`Session ${n + 1}`);
 
-  // Owen missed Session n + 1: the coach adds the next column (from six sessions on there is none by default) and
-  // types into it.
+  // Owen missed Session n + 1: the coach types into the next column. There is always one after the open session,
+  // however many sessions he has had (no + first).
   const skip = n + 2;
   await page.evaluate(() => localStorage.clear());
-  if (await page.getByTestId(`grid-rating-energy-s${skip}`).count() === 0) await page.getByTestId('grid-add-column').click();
+  await page.reload();
+  await expect(page.locator(`[data-testid=session-grid] thead th[data-session-number="${skip}"]`)).toContainText('Later');
   await page.getByTestId(`grid-rating-energy-s${skip}`).click();
   await page.keyboard.type('7');
   await page.keyboard.press('Enter');
@@ -140,7 +141,7 @@ test('a missed meeting: the empty session moves to the next column, the one befo
   await dctx.close();
 });
 
-test('typing into the Missed column records a completed session there, dated today', async ({ browser }) => {
+test('typing into the Missed column records a completed session there, dated just before the open one', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const page = await ctx.newPage();
   await login(page, 'maya@dreamcoach.demo');
@@ -164,7 +165,11 @@ test('typing into the Missed column records a completed session there, dated tod
   expect(made[0]!.status).toBe('completed');
   expect(made[0]!.ratings.alignment).toBe(6);
   expect(made[0]!.ratings.relationships).toBe(5);
-  expect(new Date(made[0]!.occurredAt).toDateString()).toBe(new Date().toDateString());
+  // Dated between its neighbours, so the session held today stays the latest (its values are the latest values).
+  await expect(page.getByText(`Session ${n + 1} recorded, dated just before Session ${n + 2}`)).toBeVisible();
+  const open = all.find((x) => x.id === sessionId)!;
+  expect(Date.parse(made[0]!.occurredAt)).toBeLessThan(Date.parse(open.occurredAt));
+  expect(Date.parse(made[0]!.occurredAt)).toBeGreaterThan(Date.parse(held.at(-1)!.occurredAt));
   // The open session is still the one after it, and still open.
   await expect(page.locator('.cs-session-label')).toHaveText(`Session ${n + 2}`);
   await expect(page.getByTestId('session-status')).toHaveText('In progress');

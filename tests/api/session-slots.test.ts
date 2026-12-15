@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { startServer, Client, loginAsAdmin, type TestServer } from './helpers.ts';
 import { openDatabase } from '../../server/db.ts';
+import { createAuthSession, loadViewer } from '../../server/auth.ts';
+import { runTool } from '../../server/insights/tools.ts';
 
 let s: TestServer;
 before(async () => { s = await startServer(); });
@@ -76,12 +78,20 @@ test('a skipped column: the empty open session moves on, the next number stays, 
   const stay = await coach.patch(`/dreamers/${id}/sessions/${sid}`, { slot: n + 4 });
   assert.equal(stay.status, 400);
   assert.match(stay.body.error, /Only a session in progress can move/);
+  // Nor once reopened: the dreamer has already seen its number, even with nothing left in it.
+  assert.equal((await coach.put(`/dreamers/${id}/sessions/${sid}/ratings`, { category: 'energy', value: null })).status, 200);
+  assert.equal((await coach.patch(`/dreamers/${id}/sessions/${sid}`, { status: 'in_progress' })).body.status, 'in_progress');
+  const reopened = await coach.patch(`/dreamers/${id}/sessions/${sid}`, { slot: n + 4 });
+  assert.equal(reopened.status, 400);
+  assert.match(reopened.body.error, /Only a session in progress can move/);
+  await coach.put(`/dreamers/${id}/sessions/${sid}/ratings`, { category: 'energy', value: 7 });
+  assert.equal((await coach.patch(`/dreamers/${id}/sessions/${sid}`, { status: 'completed' })).body.number, n + 2);
   // Its date can change; its number does not.
   const redated = await coach.patch(`/dreamers/${id}/sessions/${sid}`, { occurredAt: new Date(Date.now() - 400 * 86400000).toISOString() });
   assert.equal(redated.body.number, n + 2);
 });
 
-test('a session recorded into a blank column is completed, dated today, and counts once; a column never holds two', async () => {
+test('a session recorded into a blank column is completed, dated before the next one, and counts once; a column never holds two', async () => {
   const { coach, id } = await coachAndDreamer('Hana Sato', 'daniel@dreamcoach.demo');
   const list = async () => (await coach.get(`/dreamers/${id}/sessions`)).body as any[];
   const missed = new Set<number>();
@@ -100,26 +110,40 @@ test('a session recorded into a blank column is completed, dated today, and coun
   const made = both.find((r) => r.status === 201)!.body;
   assert.equal(made.number, slot);
   assert.equal(made.status, 'completed');
-  assert.equal(made.occurredAt.slice(0, 10), new Date().toISOString().slice(0, 10), 'dated today');
+  // Before a session already there, it is dated a minute before the next one by column, never as the newest.
+  const nextHeld = all.filter((x) => x.number > slot).sort((a, b) => a.number - b.number)[0]!;
+  assert.equal(made.occurredAt, new Date(Date.parse(nextHeld.occurredAt) - 60000).toISOString(), 'dated just before the next session');
   assert.equal((s.db.prepare('SELECT COUNT(*) AS n FROM coaching_sessions WHERE dreamer_id = ? AND slot = ?').get(id, slot) as { n: number }).n, 1);
   assert.deepEqual((await list()).map((x) => x.number), Array.from({ length: highest }, (_, i) => i + 1), 'in column order, no gap left');
   assert.equal((await coach.get(`/dreamers/${id}/overview`)).body.snapshot.sessionsCompleted, completedBefore + 1);
-  assert.equal((await coach.get('/coach/dashboard')).body.stats.sessionsThisMonth, monthBefore + 1);
+  // It counts in the month it is dated (here the month before the next session, which the first test dated last year).
+  const thisMonth = made.occurredAt.slice(0, 7) === new Date().toISOString().slice(0, 7);
+  assert.equal((await coach.get('/coach/dashboard')).body.stats.sessionsThisMonth, monthBefore + (thisMonth ? 1 : 0));
   // Its values are written like any session's.
   const v = await coach.put(`/dreamers/${id}/sessions/${made.id}/ratings`, { category: 'alignment', value: 6.5 });
   assert.equal(v.status, 200);
   assert.equal(v.body.ratings.alignment, 6.5);
 
-  // Moving into a taken column, or recording into one, is refused; so is a column far out of reach.
+  // Moving back into an earlier column (taken or not), or recording into a taken one, is refused; so is a column far
+  // out of reach.
   const open = await coach.post(`/dreamers/${id}/sessions`, {});
   assert.equal(open.body.number, highest + 1);
-  assert.equal((await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { slot })).status, 409);
+  assert.equal((await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { slot })).status, 400);
   assert.equal((await coach.post(`/dreamers/${id}/sessions`, { slot: 1, status: 'completed' })).status, 409);
   assert.equal((await coach.post(`/dreamers/${id}/sessions`, { slot: highest + 500, status: 'completed' })).status, 400);
   assert.equal((await coach.post(`/dreamers/${id}/sessions`, { status: 'completed' })).status, 400, 'a recorded session needs its column');
   // Deleting the empty open session frees its column for the next one.
   const moved = await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { slot: highest + 3 });
   assert.equal(moved.body.number, highest + 3);
+  // The move rule is the server's too: only to a later column, and only while the session holds nothing.
+  const back = await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { slot: highest + 2 });
+  assert.equal(back.status, 400);
+  assert.match(back.body.error, /only to a later column/);
+  await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { focus: 'Sleep' });
+  const full = await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { slot: highest + 4 });
+  assert.equal(full.status, 400);
+  assert.match(full.body.error, /already has entries/);
+  await coach.patch(`/dreamers/${id}/sessions/${open.body.id}`, { focus: '' });
   assert.equal((await coach.del(`/dreamers/${id}/sessions/${open.body.id}`)).status, 200);
   const again = await coach.post(`/dreamers/${id}/sessions`, {});
   assert.equal(again.body.number, highest + 1, 'after the highest column still in use');
@@ -144,16 +168,70 @@ test('exports name each session by its column; an import may give the number, or
 
   const email = 'hana@dreamcoach.demo';
   const highest = Math.max(...sessions.map((x) => x.number));
+  const snapBefore = (await coach.get(`/dreamers/${id}/overview`)).body.snapshot;
   const res = (await plat.post('/admin/data/imports/sessions', { dryRun: false, rows: [
     { email, date: '2019-03-01', session: String(highest + 2), energy: '5' },
     { email, date: '2019-03-02', energy: '6' },
     { email, date: '2019-03-03', session: '1', energy: '6' },
     { email, date: '2019-03-04', session: 'two', energy: '6' },
+    { email, date: '2019-03-05', session: String(highest + 400), energy: '6' },
   ] })).body;
-  assert.deepEqual(res.rows.map((r: any) => r.status), ['ok', 'ok', 'skip', 'error'], JSON.stringify(res.rows));
+  assert.deepEqual(res.rows.map((r: any) => r.status), ['ok', 'error', 'skip', 'error', 'error'], JSON.stringify(res.rows));
+  // A row dated before their latest session needs its number; it is never put after it by default.
+  const latestHeld = [...sessions].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))[0]!;
+  assert.equal(res.rows[1].message, `This date is before their latest session, Session ${latestHeld.number} (${latestHeld.occurredAt.slice(0, 10)}). Give its Session # to put it in the right column.`);
+  // A number as far out as the app allows (a few past the highest), not a typo that lays out hundreds of blank columns.
+  assert.match(res.rows[4].message, /Session # is out of reach/);
   const after = (await coach.get(`/dreamers/${id}/sessions`)).body as any[];
   assert.equal(after.find((x) => x.occurredAt.startsWith('2019-03-01')).number, highest + 2);
-  assert.equal(after.find((x) => x.occurredAt.startsWith('2019-03-02')).number, highest + 3, 'the one after the highest');
+  assert.equal(after.filter((x) => x.occurredAt.startsWith('2019-')).length, 1);
+
+  // The past-dated session in the highest column is not "the last session": that is the latest by date, everywhere.
+  const snap = (await coach.get(`/dreamers/${id}/overview`)).body.snapshot;
+  assert.deepEqual(snap.lastSession, snapBefore.lastSession, 'the last session held, by date');
+  assert.notEqual(snap.lastSession.number, highest + 2);
+  const directorId = (s.db.prepare(`SELECT id FROM users WHERE email = 'director@dreamcoach.demo'`).get() as { id: number }).id;
+  const ctx = { db: s.db, viewer: loadViewer(s.db, createAuthSession(s.db, directorId))! };
+  const tool = (name: string, input: unknown) => { const r = runTool(ctx, name, input); assert.ok(r.ok, JSON.stringify(r.forModel)); return JSON.parse(JSON.stringify(r.forModel)) as any; };
+  const lastDay = (iso: string) => iso.slice(0, 10);
+  const notes = tool('person_shared_notes', { dreamer_id: id, since_last_one_on_one: true });
+  assert.equal(notes.lastOneOnOne.on.slice(0, 4), lastDay(snap.lastSession.occurredAt).slice(0, 4), 'since the last one-on-one by date, not 2019');
+  const overview = tool('person_overview', { dreamer_id: id });
+  assert.notEqual(overview.oneOnOnes.last.on.slice(0, 4), '2019');
+  assert.equal(overview.oneOnOnes.first.on, '2019-03-01', 'first by date too');
+});
+
+test('a meeting logged late in an earlier column, then today\'s session completed: today\'s values are the latest, and it is the last session', async () => {
+  const { coach, id } = await coachAndDreamer('Lena Hoffmann', 'maya@dreamcoach.demo');
+  const before = (await coach.get(`/dreamers/${id}/sessions`)).body as any[];
+  const n = Math.max(...before.map((x) => x.number));
+  // Start Session n+1; Lena missed it, so the coach types Energy 7 into the next column: this is Session n+2.
+  const open = (await coach.post(`/dreamers/${id}/sessions`, {})).body;
+  assert.equal((await coach.patch(`/dreamers/${id}/sessions/${open.id}`, { slot: n + 2 })).body.number, n + 2);
+  await coach.put(`/dreamers/${id}/sessions/${open.id}/ratings`, { category: 'energy', value: 7 });
+  // Then remembers they did meet after all, and types Energy 5 into column n+1: a session recorded there.
+  const late = await coach.post(`/dreamers/${id}/sessions`, { slot: n + 1, status: 'completed' });
+  assert.equal(late.status, 201);
+  await coach.put(`/dreamers/${id}/sessions/${late.body.id}/ratings`, { category: 'energy', value: 5 });
+  await coach.patch(`/dreamers/${id}/sessions/${open.id}`, { status: 'completed' });
+
+  const list = (await coach.get(`/dreamers/${id}/sessions`)).body as any[];
+  const bySlot = list.map((x) => x.number);
+  const byDate = [...list].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt)).map((x) => x.number);
+  assert.deepEqual(byDate, bySlot, 'date order matches column order');
+  const snap = (await coach.get(`/dreamers/${id}/overview`)).body.snapshot;
+  assert.equal(snap.latest.energy.value, 7, 'the session just held has the latest values');
+  assert.equal(snap.latest.energy.previous, 5);
+  assert.equal(snap.lastSession.number, n + 2);
+  assert.equal(snap.lastSession.id, open.id);
+  const dash = (await coach.get('/coach/dashboard')).body.dreamers.find((c: any) => c.dreamer.id === id).snapshot.lastSession;
+  assert.equal(dash.number, n + 2);
+  // The dreamer's own home reads the same.
+  const dreamer = new Client(s.base);
+  await dreamer.login('lena@dreamcoach.demo');
+  const own = (await dreamer.get('/dreamers/me/overview')).body.snapshot;
+  assert.equal(own.lastSession.number, n + 2);
+  assert.equal(own.latest.energy.value, 7);
 });
 
 test('an old database: every session takes the number it had (by date), and a session written without one gets the next', () => {

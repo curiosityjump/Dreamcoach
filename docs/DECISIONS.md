@@ -1960,34 +1960,56 @@ session, so I would leave that column blank and go to the next one."
        nothing recorded yet and the coach types into a later blank column, the session moves there ("This is now
        Session 4. Session 3 stays blank, marked missed."). Typing into any other blank column — once the open session
        has values, or before it, to log a meeting forgotten at the time — records a session for that column:
-       completed at once, credited to whoever recorded it, dated today ("Session 3 recorded, dated today. Open it from
-       its column header to change the date."). Only a session still in progress moves; a completed one keeps its
-       number. Deleting or discarding an empty session frees its column; clearing a blank cell makes no session, and
+       completed at once, credited to whoever recorded it, dated today when it comes after every session there, and
+       otherwise a minute before the next session by column ("Session 3 recorded, dated just before Session 4. Open
+       it from its column header to change the date."), so a meeting logged late never reads as the newest one: the
+       latest values stay the session just held. Only an empty session still in progress, never completed before,
+       moves, and only to a later column; the server refuses any other move (400), so a completed or reopened session
+       keeps the number the dreamer has seen. Deleting or discarding an empty session frees its column; clearing a blank cell makes no session, and
        a session recorded by mistake can be reopened and, once emptied, discarded as before.
      - *Not a session.* A blank column is no row at all, so it never counts toward sessions held, cadence, "seen
        lately", credits or any other figure; every figure counts the sessions held as before.
+     - *Number versus time.* Numbers and column order follow the slot. Whatever means time reads the sessions by
+       date: the last session (coach dashboard, staff page, the dreamer's home), "since the last one-on-one", days
+       since, first and last one-on-one in Ask the data, and the first-to-latest CARE change. The two agree unless a
+       date is changed out of order.
+     - *A date out of order.* The session date editor accepts any past date, so a meeting can be logged in its column
+       after the fact; when the date falls before the session in the column before, or after the one in the column
+       after, the toast says so calmly ("Session date updated. This is earlier than Session 3’s date. Session numbers
+       stay as they are."). Numbers never change with a date.
      - *Never two in a column.* The server refuses a second session in a taken column (409 "Session 3 is already
        recorded.", backed by a unique index) and a column more than 50 past the highest (400). The workspace makes
        one column's session at a time and waits for it, so two quick entries into one blank column write into the
        same session.
-     - *Sheet.* Six columns by default, counted from the highest column used, so a skip never lengthens the sheet;
+     - *Sheet.* Six columns by default, counted from the highest column used, so a skip never lengthens the sheet,
+       and while the open session is in progress in the last column there is always at least one blank column after
+       it, so "go to the next one" works for a dreamer with six sessions or more without pressing + first;
        + adds one, × deletes an empty one still to come, any session but the open one can be hidden (#183). A
        missed column is never hidden or deleted: it is the record of the skip, and typing into it backfills it.
      - *Import.* *Coaching session history* takes an optional "Session #"; without it a row takes the column after
-       the dreamer's highest, and a number already held is skipped.
+       the dreamer's highest, and a number already held is skipped. A row without one dated before the dreamer's
+       latest session is refused with "This date is before their latest session, Session 9 (2026-12-14). Give its
+       Session # to put it in the right column.", and a number more than 50 past the highest is refused, as in the
+       app.
      - *Old databases.* The column is added at startup with no rebuild (nothing is copied, so no backup is needed),
        after every step that copies the database first. Existing sessions take the number they had, 1..N per dreamer
        by date, then id; a row written later without a slot (an older script, the demo seed) takes the next one.
      - *Tested:* `tests/api/session-slots.test.ts` (a move leaves a blank column that no figure counts, and the number
        reaches the grid, intention items, the dreamer and the coach dashboard; a completed session never moves and
-       keeps its number when redated; two simultaneous records into one column make one session; taken and
-       out-of-reach columns refused; deleting frees a column; exports and the import's "Session #"; an old database
-       numbered by date with the trigger and the unique index); `tests/unit/worksheetColumns.test.ts` (numbered
-       columns with missed and later ones, hidden sessions, and what typing into a column does);
+       keeps its number when redated, and a reopened one cannot move; a move back or of a session with entries
+       refused; two simultaneous records into one column make one session, dated just before the next; taken and
+       out-of-reach columns refused; deleting frees a column; exports and the import's "Session #", a past-dated row
+       without one and an out-of-reach one refused, and the last session, "since the last one-on-one" and the first
+       and last one-on-one still by date after a past-dated import; a late entry in an earlier column then today's
+       session completed: date order matches column order, the latest values and the last session are today's, for
+       coach and dreamer; an old database numbered by date with the trigger and the unique index);
+       `tests/unit/worksheetColumns.test.ts` (numbered columns with missed and later ones, the blank column always
+       after an open last session, hidden sessions, what typing into a column does, and the note for a date out of
+       column order);
        `tests/e2e/session-slots.spec.ts` (a past completed session's value changed in the grid with no edit step, ←
        and →; a skip moving the empty session, the column before reading Missed, and Session N + 1 on staff history
-       and the dreamer's phone; typing twice into the Missed column recording one completed session dated today,
-       opened from its header); `tests/e2e/session-worksheet.spec.ts`, `tests/e2e/intentions.spec.ts` (a completed
+       and the dreamer's phone, with no + pressed first; typing twice into the Missed column recording one completed
+       session dated just before the open one, opened from its header); `tests/e2e/session-worksheet.spec.ts`, `tests/e2e/intentions.spec.ts` (a completed
        session's items are marked in place) and `tests/api/credits-migration.test.ts` updated to the new behaviour.
      - *Supersedes* the read-only past sessions and *Edit values* of #183 and #180, the dim placeholders with nothing to
        type in of #183, and numbering sessions by date.

@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import type { DB } from './db.ts';
 import { ACHIEVED_AT_SQL, DREAM_ORDER, nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, parseViews, type Viewer } from './auth.ts';
-import { HttpError } from './commands.ts';
+import { HttpError, SLOT_REACH } from './commands.ts';
 import { randomId } from './ids.ts';
 import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
@@ -484,7 +484,7 @@ const IMPORTERS: Importer[] = [
     key: 'sessions', label: 'Coaching session history', description: 'Bring in past sessions, for example from a spreadsheet: one row per session with its ratings and dream progress.',
     columns: [
       { key: 'email', label: 'Dreamer email', required: true }, { key: 'date', label: 'Session date', required: true, hint: 'YYYY-MM-DD' },
-      { key: 'session', label: 'Session #', hint: 'Default: the one after their highest. Leave a number out for a session that was missed.' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
+      { key: 'session', label: 'Session #', hint: 'Default: the one after their highest (a row dated before their latest session needs its number). Leave a number out for a session that was missed.' }, { key: 'coach_email', label: 'Coach email', hint: 'Default: the dreamer’s coach, or you.' },
       ...RATING_CATEGORIES.map((c) => ({ key: c, label: `${CATEGORY_META[c].label} (0–10)`, hint: 'One decimal at most, like 7.5.' })),
       ...FOCUS_NUMBERS.map((n) => ({ key: `dream_${n}`, label: `Focus dream ${n} progress %`, hint: 'One decimal at most, like 63.5.' })), { key: 'focus', label: 'Focus' }, { key: 'notes', label: 'Notes' },
     ],
@@ -494,11 +494,17 @@ const IMPORTERS: Importer[] = [
       const coachId = opt(row, 'coach_email') ? staffByEmail(ctx, opt(row, 'coach_email').toLowerCase())
         : ((ctx.db.prepare('SELECT coach_user_id AS c FROM dreamers WHERE id = ?').get(d.id) as { c: number | null }).c ?? ctx.viewer.user.id);
       if (ctx.db.prepare('SELECT 1 FROM coaching_sessions WHERE dreamer_id = ? AND substr(occurred_at, 1, 10) = ?').get(d.id, when.slice(0, 10))) throw new Skip('A session on that date already exists.');
-      // The worksheet column (owner decision #187): as given, or the one after the dreamer's highest.
+      // The worksheet column (owner decision #187): as given, or the one after the dreamer's highest. A number is in
+      // reach as in the app (a few past the highest), so a typo never lays out hundreds of blank columns; a row dated
+      // before their latest session needs its number, or a past meeting would sit after it on the sheet.
       const slotText = opt(row, 'session');
       const slot = slotText ? Number(slotText.replace(/^#/, '')) : null;
-      if (slot != null && (!Number.isInteger(slot) || slot < 1 || slot > 500)) throw new Error('Session # must be a whole number from 1.');
+      const top = ctx.db.prepare('SELECT MAX(slot) AS slot FROM coaching_sessions WHERE dreamer_id = ?').get(d.id) as { slot: number | null };
+      const latest = ctx.db.prepare('SELECT slot, occurred_at AS at FROM coaching_sessions WHERE dreamer_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 1').get(d.id) as { slot: number; at: string } | undefined;
+      if (slot != null && (!Number.isInteger(slot) || slot < 1)) throw new Error('Session # must be a whole number from 1.');
+      if (slot != null && slot > (top.slot ?? 0) + SLOT_REACH) throw new Error(`Session # is out of reach: their highest is ${top.slot ?? 0}, so up to ${(top.slot ?? 0) + SLOT_REACH}.`);
       if (slot != null && ctx.db.prepare('SELECT 1 FROM coaching_sessions WHERE dreamer_id = ? AND slot = ?').get(d.id, slot)) throw new Skip(`Session ${slot} already exists.`);
+      if (slot == null && latest && Date.parse(when) < Date.parse(latest.at)) throw new Error(`This date is before their latest session, Session ${latest.slot} (${latest.at.slice(0, 10)}). Give its Session # to put it in the right column.`);
       // Every dream cell is checked before anything is saved for the row.
       const dreamValues = FOCUS_NUMBERS.filter((n) => opt(row, `dream_${n}`)).map((n) => ({
         dreamId: focusDream(ctx, d.id, n, ' yet. Import their dreams first.'),
