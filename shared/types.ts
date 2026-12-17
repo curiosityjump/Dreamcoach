@@ -103,6 +103,8 @@ export interface DreamerProfile {
   program: Program;
   /** False once they are in no program (dropped or finished): the program name and schedule are then not shown. */
   inProgram: boolean;
+  /** A dummy account made for practice (owner decision #188): tagged "Dummy" and kept out of every figure. */
+  isDummy?: boolean;
 }
 
 export interface Dream {
@@ -570,7 +572,25 @@ export interface Person {
   /** The assigned coach's user id, for people with a dreamer profile. */
   coachUserId?: number | null;
   createdAt: string;
+  /** A dummy account made for practice (owner decision #188). */
+  isDummy?: boolean;
 }
+
+/* ---------- Dummy accounts (owner decision #188) ---------- */
+
+/** What the Add dummy account dialog starts with: everything filled in, nothing required. */
+export interface DummyDefaults {
+  /** A made-up name nobody in the realm has yet. */
+  name: string;
+  coachUserId: number | null;
+  orgIds: number[];
+  /** The views this viewer may give a dummy (Director only from the Admin view; never Admin). */
+  views: Role[];
+}
+export interface DummyAccountInput { count?: number; name?: string; views: Role[]; coachUserId?: number | null; orgIds?: number[] }
+/** One dummy account just made: its generated sign-in, shown this once. */
+export interface CreatedDummy { person: Person; email: string; password: string }
+export interface DeletedDummies { deleted: number; kept: { name: string; reason: string }[] }
 
 export interface InviteLink {
   id: number;
@@ -907,7 +927,7 @@ export interface ThinkAlert { member: TeamMember; pausedAt: string; calls: numbe
 /* ---------- Data: CSV export and import (Director) ---------- */
 
 export interface DataColumn { key: string; label: string; required?: boolean; hint?: string }
-export interface ExportDataset { key: string; label: string; description: string; columns: DataColumn[]; filters: ('org' | 'dates')[]; rows: number }
+export interface ExportDataset { key: string; label: string; description: string; columns: DataColumn[]; /** `dummy`: offers "Include dummy accounts" (owner decision #188); they are left out otherwise. */ filters: ('org' | 'dates' | 'dummy')[]; rows: number }
 export interface ImportDataset { key: string; label: string; description: string; columns: DataColumn[] }
 export interface ImportRowResult { row: number; status: 'ok' | 'skip' | 'error'; message: string }
 export interface ImportResult {

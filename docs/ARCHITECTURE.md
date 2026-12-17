@@ -229,12 +229,14 @@ pins them. What a request may do follows the view the session is using.
 | Grant or remove Director and Admin views | yes | 403 | 403 |
 | Reset a password | yes | 403 | 403 |
 | Assign a dreamer to a coach | yes (People) | yes (People, Dreamers) | 403 |
+| Add dummy accounts (Dreamer, Coach); Sign in as a dummy dreamer; delete dummies | yes | yes | 403 |
+| Add or delete a dummy with the Director view | yes | 403 | 403 |
 | Data: People and Orgs export / import | yes | 403 | 403 |
 | Data: every other dataset | only if the account also holds Director | 403 | 403 |
 | Dreamer pages, Director and Coach pages, surveys (build and results), groups, KPIs, projects | 404 / 403 | yes | as before |
 
-Removing the Admin view from the last Admin of a realm is 409. There is no account removal in the
-app. `ensureAdminViews` runs at startup (after seeding and `ensureAdmin`) and gives the Admin view
+Removing the Admin view from the last Admin of a realm is 409. There is no removal of a real account in the
+app (only dummy accounts can be deleted, #188). `ensureAdminViews` runs at startup (after seeding and `ensureAdmin`) and gives the Admin view
 to the earliest-created Director of any realm that has no Admin; it is idempotent. Other realms are
 404 for Admins exactly as for everyone else.
 
@@ -361,6 +363,30 @@ GET|POST /api/insights/views, GET|PATCH|DELETE /api/insights/views/:id   saved v
   sentences written as instructions to the AI; Ask the data's result cards use it too, so both show the same notes.
 - Schema (additive, on start): `saved_views` (per person and realm, and in the sample realm per sign-in via
   `visitor`; cleared with the sample data). Details and the reasons: DECISIONS #113 to #118.
+
+## Dummy accounts (Admin and Director view)
+
+`server/dummy.ts` (DECISIONS #188), routes in `server/routes/admin.ts` and `server/routes/auth.ts`, all
+scoped to the viewer's realm:
+
+```
+GET    /api/admin/people/dummy-defaults   made-up name, coach, orgs, the views this viewer may give
+POST   /api/admin/people/dummies          { count 1..20, name?, views?, coachUserId?, orgIds? } -> accounts,
+                                          each with its email and password, returned this once
+DELETE /api/admin/people/:id/dummy        one dummy and everything that is theirs (403 not_dummy for a
+                                          real account, 409 dummy_in_use when still named on others' records)
+DELETE /api/admin/people/dummies          every dummy in the realm; dreamers first; kept ones listed
+POST   /api/auth/sign-in-as { userId }    dummy dreamers only; ends this session, starts one as the dummy
+```
+
+- `users.is_dummy` marks a dummy; addresses are `dummy-<hex>@dummy.dreamcoach.invalid`.
+- `server/dummySql.ts` is the one rule every figure uses: `COUNTED(alias)` (realm and not a dummy),
+  `REAL(alias)` and `REAL_DREAMER(column)`. Metrics, insights (analytics, team and credits data),
+  credits, survey audiences and exports use it; lists that name people keep dummies and send
+  `isDummy`, which the client shows as a Dummy tag (`features/shared/DummyTag.tsx`).
+- Deleting walks `PRAGMA foreign_key_list` for every table that references `users`, so tables added
+  later are covered; it runs in one transaction.
+- Schema (additive, on start): `users.is_dummy`, table `account_audit` (dummy added, deleted, signed in as).
 
 ## Add account and the Admin assistant (Admin view)
 

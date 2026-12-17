@@ -283,13 +283,13 @@ export function getDreamerProfile(db: DB, dreamerId: number): DreamerProfile | n
   const r = db
     .prepare(
       `SELECT d.id, d.user_id, d.coach_user_id, d.program_id, d.status, d.joined_on, d.about,
-              u.name, u.email, c.name AS coach_name
+              u.name, u.email, u.is_dummy, c.name AS coach_name
        FROM dreamers d JOIN users u ON u.id = d.user_id
        LEFT JOIN users c ON c.id = d.coach_user_id
        WHERE d.id = ?`,
     )
     .get(dreamerId) as
-    | { id: number; user_id: number; coach_user_id: number | null; program_id: number; status: DreamerProfile['status']; joined_on: string; about: string | null; name: string; email: string; coach_name: string | null }
+    | { id: number; user_id: number; coach_user_id: number | null; program_id: number; status: DreamerProfile['status']; joined_on: string; about: string | null; name: string; email: string; is_dummy: number; coach_name: string | null }
     | undefined;
   if (!r) return null;
   return {
@@ -305,6 +305,7 @@ export function getDreamerProfile(db: DB, dreamerId: number): DreamerProfile | n
     orgs: db.prepare('SELECT o.id, o.name FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name').all(r.user_id) as { id: number; name: string }[],
     program: getProgram(db, r.program_id),
     inProgram: !!db.prepare(`SELECT 1 FROM program_enrollments WHERE user_id = ? AND status = 'enrolled' LIMIT 1`).get(r.user_id),
+    ...(r.is_dummy ? { isDummy: true } : {}),
   };
 }
 

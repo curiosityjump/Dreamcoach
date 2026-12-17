@@ -55,7 +55,9 @@ test('a database from before Dream Credits migrates: dreamers gain "dropped" wit
   };
   // …and each coaching session its numbered column (#187): one session per dreamer here, so each is Session 1.
   const slotted = (before.coaching_sessions as object[]).map((s) => ({ ...s, slot: 1 }));
-  assert.deepEqual(dump(db), { ...before, actions: named(before.actions as object[]), coaching_sessions: slotted }, 'every row, id and value is unchanged');
+  // Every account is real after the step (#188): the one column it adds reads 0 on every existing row.
+  const real = (before.users as object[]).map((u) => ({ ...u, is_dummy: 0 }));
+  assert.deepEqual(dump(db), { ...before, actions: named(before.actions as object[]), coaching_sessions: slotted, users: real }, 'every row, id and value is unchanged');
   recipients(db).forEach((r, i) => {
     for (const [k, v] of Object.entries(recipientsBefore[i]!)) assert.deepEqual(r[k], v, `survey_recipients.${k}`);
   });

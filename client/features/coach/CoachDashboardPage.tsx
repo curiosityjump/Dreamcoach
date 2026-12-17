@@ -7,6 +7,7 @@
  * privacy.
  */
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Link, useNavigate } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
 import type { DreamerEntry, DreamerStatus } from '@shared/types';
@@ -267,7 +268,7 @@ function CoachedDreamersTable({ rows, sort, onSort }: { rows: DreamerEntry[]; so
                 <span className="cv-person">
                   <Avatar initials={e.dreamer.initials} />
                   <span className="cv-person-text">
-                    <span className="cv-person-name">{e.dreamer.name} <StatusChip status={e.dreamer.status} /></span>
+                    <span className="cv-person-name">{e.dreamer.name} <StatusChip status={e.dreamer.status} />{e.dreamer.isDummy && <DummyTag />}</span>
                     {e.dreamer.about && <span className="cv-person-about">{e.dreamer.about}</span>}
                   </span>
                 </span>
@@ -297,7 +298,7 @@ function CoachedDreamersCards({ rows }: { rows: DreamerEntry[] }) {
           <div className="cv-person">
             <Avatar initials={e.dreamer.initials} />
             <span className="cv-person-text grow">
-              <span className="cv-person-name">{e.dreamer.name} <StatusChip status={e.dreamer.status} /></span>
+              <span className="cv-person-name">{e.dreamer.name} <StatusChip status={e.dreamer.status} />{e.dreamer.isDummy && <DummyTag />}</span>
               {e.dreamer.about && <span className="cv-person-about">{e.dreamer.about}</span>}
             </span>
             <IconArrowRight className="cv-card-arrow" />
@@ -333,7 +334,7 @@ function CoachedDreamersCompact({ rows }: { rows: DreamerEntry[] }) {
             <Link to={staffDreamerPath(e.dreamer.id)} className="cv-rowc-main">
               <Avatar initials={e.dreamer.initials} />
               <span className="cv-rowc-text">
-                <span className="cv-rowc-name">{e.dreamer.name} <StatusChip status={e.dreamer.status} /></span>
+                <span className="cv-rowc-name">{e.dreamer.name} <StatusChip status={e.dreamer.status} />{e.dreamer.isDummy && <DummyTag />}</span>
                 <span className="cv-rowc-facts">{facts}</span>
               </span>
               {!open && <IconArrowRight className="cv-card-arrow" />}

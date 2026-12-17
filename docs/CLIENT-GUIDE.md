@@ -105,6 +105,11 @@ series. Use `MultiTrendChart` when showing all four CARE lines together.
 5. When the dreamer marks something private while private entries are hidden, it
    disappears from the list; that is expected — the toast explains it.
 6. No dead buttons. Every control must do something real through a hook, or not exist.
+7. Dummy accounts (DECISIONS #188): the server leaves them out of every figure, so never
+   filter or recount them client-side. Wherever a person is listed by name and the payload
+   has `isDummy: true`, show `<DummyTag />` (`features/shared/DummyTag.tsx`) next to the name.
+   Adding, Sign in as and deleting live on People (`features/admin/AddDummyDialog.tsx`,
+   `PeoplePage.tsx`, hooks in `api/adminHooks.ts`).
 
 ## Tone & design
 

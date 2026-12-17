@@ -15,6 +15,7 @@ import { dayOfInstant, fmtMonth, monthOfInstant } from '../../shared/zone.ts';
 import type { CreditPersonDetail, CreditPersonRow, CreditProgram } from '../../shared/creditTypes.ts';
 import { creditOverview, creditPersonDetail } from '../credits.ts';
 import { creditCountPeriodsOf } from '../admin.ts';
+import { COUNTED } from '../dummySql.ts';
 import { AnalyticsError, fmtDay, listWords, nowOf, plural, type Ctx, type ToolOutput } from './analytics.ts';
 
 export const CREDIT_WHO = ['all', 'credits_on', 'credits_off', 'never_on', 'dropped'] as const;
@@ -219,7 +220,7 @@ export function dreamCredits(ctx: Ctx, args: { dreamerId?: number | null; progra
   let oneName: string | null = null;
   let rows = overview.people;
   if (args.dreamerId != null) {
-    const u = ctx.db.prepare('SELECT u.id, u.name FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.id = ? AND u.is_demo = ?').get(args.dreamerId, ctx.viewer.isDemo ? 1 : 0) as { id: number; name: string } | undefined;
+    const u = ctx.db.prepare(`SELECT u.id, u.name FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.id = ? AND ${COUNTED('u')}`).get(args.dreamerId, ctx.viewer.isDemo ? 1 : 0) as { id: number; name: string } | undefined;
     if (!u) throw new AnalyticsError(`There is no dreamer with id ${args.dreamerId}. Use a dreamerId from the catalog’s people.`);
     oneName = u.name;
     rows = rows.filter((r) => r.userId === u.id);

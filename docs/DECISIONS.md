@@ -468,7 +468,7 @@ why, and what was traded off.
 
 67. **There is always an Admin, in each realm.** Taking the Admin view from the last Admin of the
     real realm (or of the sample realm) is refused with 409, whoever asks, including that Admin.
-    The app has no way to delete or deactivate an account today, so none was added; the same check
+    The app has no way to delete or deactivate a real account today, so none was added (dummy accounts, #188, can be deleted); the same check
     (`assertNotLastAdmin`) is there for the day one is.
 
 68. **Existing installs gain an Admin on startup.** In each realm that has no Admin, the
@@ -2013,3 +2013,58 @@ session, so I would leave that column blank and go to the next one."
        session's items are marked in place) and `tests/api/credits-migration.test.ts` updated to the new behaviour.
      - *Supersedes* the read-only past sessions and *Edit values* of #183 and #180, the dim placeholders with nothing to
        type in of #183, and numbering sessions by date.
+
+## Dummy accounts, added at will
+
+The owner asked: "I would like to be add dummy accounts at will that don't require me to put in email addresses etc."
+
+188. **A dummy account is added in one click, needs nothing typed, is tagged Dummy everywhere it is listed, never
+     counts in a figure, and can be deleted with everything that is theirs.**
+     - *Adding.* People has **Add dummy account** in the Admin and the Director view. The dialog is filled in already:
+       a made-up name unique in the realm (with a button for another), the Dreamer view, the coach (the person adding,
+       if they coach, else the first coach) and their first org. **Create** adds it; a count of 1 to 20 adds that many
+       at once, each with its own made-up name. A Director can give a dummy the Dreamer or Coach view; only an Admin
+       can give it the Director view; no dummy ever has the Admin view. Adding uses the same function and rules as
+       Add account (`admin.createAccount` with `dummy: true`), so a dummy dreamer gets a profile, its coach and its
+       program like anyone else.
+     - *Sign-in details.* The server makes the address and the password. The address is
+       `dummy-<12 hex>@dummy.dreamcoach.invalid`: `.invalid` is reserved and can never receive mail, so nothing can
+       ever be sent to a stranger, and the address can never collide with a real person's. The password is a readable
+       random one, stored hashed like any other and shown once, with **Copy** for each and **Copy all** for a batch.
+     - *Sign in as.* A dummy whose only view is Dreamer has **Sign in as** on People (Admin or Director, after a
+       confirm): this browser's session ends and a new one starts as that dummy, so the owner sees the dreamer side.
+       It is refused for any real account, for a dummy in another realm, and for a dummy coach or director: those can
+       be given real people to coach or lead, and a one-click way into an account that sees real dreamers' records
+       would be a side door around the password. For them the shown-once password is the way in. Each Sign in as is
+       logged.
+     - *Tagged.* `users.is_dummy` marks the account. People, the coach's dashboard, the Director's Dreamers and coach
+       pages and a dreamer's staff page show a **Dummy** tag. A dummy still works fully on its own pages and in its
+       coach's lists.
+     - *Never counted.* One shared rule (`server/dummySql.ts`: `COUNTED`, `REAL`, `REAL_DREAMER`) leaves dummies out
+       of every figure: the Director overview and coach rows, the coach's dashboard stats, team totals and month
+       series, Explore, Ask the data, Dream Credits (a dummy cannot be turned on, enrolled or appear in requests or
+       candidates; programs count only real people), survey recipients (unless **Include dummy accounts** is ticked
+       when sending) and Data exports (unless **Include dummy accounts** is ticked; KPI exports follow the same tick).
+     - *Deleting.* **Delete** on a dummy's row and **Delete all dummy accounts** above the list, each after a confirm,
+       remove the account and everything that is theirs (dreamer profile, dreams, sessions, intention items, journal
+       entries, ratings, enrollments, credits) in one transaction, found from the schema's foreign keys so a table
+       added later is covered. Their name on someone else's record where it is optional (who made or decided it) is
+       cleared. A dummy still named where a name is required on a record that is not theirs (a session it ran as
+       coach, a team task it created) is not deleted: 409 with what holds it; Delete all deletes dummy dreamers first
+       and lists any kept. Real accounts are never deleted this way (403), nor the account you are signed in with; a
+       Director cannot delete a dummy with the Director view. #67's "no way to delete an account" still holds for real
+       accounts.
+     - *Realm.* Dummies belong to the realm of whoever adds them; the sample realm can have dummies of its own, and
+       neither realm sees or deletes the other's.
+     - *Logged.* A new table `account_audit` records each dummy added, deleted and signed in as (who, which, when);
+       it keeps the names, so the log reads the same after a delete.
+     - *Old databases.* `users.is_dummy` (default 0) is added at startup with no rebuild, after every step that copies
+       the database first, so backups hold the database as it stood; `account_audit` is a new table.
+     - *Tested:* `tests/api/dummy-accounts.test.ts` (one call with nothing given adds a dreamer with a coach, an org,
+       a reserved address and a password that signs in; 1 to 20 at once, Director limits; every figure, Explore, Ask
+       the data's tools, credits, survey recipients and exports leave dummies out while lists tag them; delete removes
+       every row that is theirs and refuses real accounts; Sign in as for dummy dreamers only, logged; realms kept
+       apart; Delete all keeps a dummy coach still named on a real session; an old database gains the column);
+       `tests/e2e/dummy-accounts.spec.ts` (one click, the Dummy tag, three at once at 390px, signing in with the shown
+       details, Sign in as, Delete all). `tests/api/kpis.test.ts` and `tests/api/credits-migration.test.ts` updated
+       for the new export filter and column.

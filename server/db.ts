@@ -154,7 +154,10 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK (role IN ('dreamer','coach','director')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   views TEXT NOT NULL DEFAULT '[]',     -- JSON array of enabled views: dreamer / coach / director
-  is_demo INTEGER NOT NULL DEFAULT 0    -- sample-data accounts live in their own realm, apart from real people
+  is_demo INTEGER NOT NULL DEFAULT 0,   -- sample-data accounts live in their own realm, apart from real people
+  -- A dummy account (owner decision #188): made up for practice, with a never-deliverable address; kept out of
+  -- every figure, Dream Credits and survey lists by default, and deleted outright with all its data.
+  is_dummy INTEGER NOT NULL DEFAULT 0 CHECK (is_dummy IN (0,1))
 );
 
 -- Nothing else in SCHEMA may mention 'dropped' on dreamers: databases from before Dream Credits rebuild it in openDatabase.
@@ -702,6 +705,19 @@ CREATE TABLE IF NOT EXISTS admin_assistant_audit (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_admin_assistant_audit ON admin_assistant_audit(is_demo, created_at);
+-- Dummy accounts (owner decision #188): who made, signed in as, or deleted one, and when. Names are copied, so a
+-- line stays readable after the dummy is gone. No password is ever stored here.
+CREATE TABLE IF NOT EXISTS account_audit (
+  id INTEGER PRIMARY KEY,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_name TEXT NOT NULL,
+  is_demo INTEGER NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('dummy_created','dummy_deleted','dummy_sign_in')),
+  target_user_id INTEGER,       -- no foreign key: the line outlives a deleted dummy
+  target_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_account_audit ON account_audit(is_demo, created_at);
 -- Explore: a Director's saved analyses (an analysis name and its settings, never any figures). One person's own.
 CREATE TABLE IF NOT EXISTS saved_views (
   id INTEGER PRIMARY KEY,
@@ -909,6 +925,9 @@ export function openDatabase(file: string): DB {
   // Numbered session columns (owner decision #187): after every step that copies the database first, so each copy
   // holds the database exactly as it stood.
   migrateSessionSlots(db, cols('coaching_sessions'));
+  // Dummy accounts (owner decision #188): one additive column, every existing account real (0). No rebuild and nothing
+  // copied; after every step that copies the database first, so each copy holds the database exactly as it stood.
+  if (!cols('users').includes('is_dummy')) db.exec('ALTER TABLE users ADD COLUMN is_dummy INTEGER NOT NULL DEFAULT 0 CHECK (is_dummy IN (0,1))');
   // Team projects: date kinds, the revision check and stable checklist step ids. Existing rows keep every value they
   // had; each date starts as a target and each task at rev 1.
   if (!cols('tasks').includes('due_kind')) db.exec(`ALTER TABLE tasks ADD COLUMN due_kind TEXT NOT NULL DEFAULT 'target' CHECK (due_kind IN ('target','deadline'))`);

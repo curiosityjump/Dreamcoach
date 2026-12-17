@@ -149,6 +149,8 @@ h1[tabindex='-1']:focus, main:focus, .modal:focus, .menu:focus { outline: none; 
 .chip-success { background: var(--success-soft); color: var(--success); }
 .chip-warning { background: var(--warning-soft); color: var(--warning); }
 .chip-muted { background: var(--surface-3); color: var(--muted); }
+/* A dummy account (owner decision #188): practice, kept out of every figure. Quiet and dashed, like a placeholder. */
+.chip-dummy { background: var(--surface); color: var(--muted); border: 1px dashed var(--border-strong); line-height: 1.45; }
 .chip-button { cursor: pointer; border: 1px solid transparent; }
 .chip-button:hover { border-color: var(--border-strong); }
 .chip-button[aria-pressed='true'] { background: var(--ink); color: #fff; }

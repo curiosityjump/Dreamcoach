@@ -11,6 +11,7 @@
 import { DREAM_ORDER, type DB } from './db.ts';
 import { HAS_VIEW, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
+import { COUNTED, REAL } from './dummySql.ts';
 import { creditCountPeriodsOf, creditsOnFor, ensureDreamerProfile, mySurveys, PROGRAM_SLOT_GUIDANCE, PROGRAM_SLOT_LABELS } from './admin.ts';
 import {
   ADJUSTMENT_KINDS, BOARD_ANSWERS, CREDITS_PER_MONTH, DROP_REASON_LABEL, DROP_REASONS, MONTHLY_WITHDRAWAL_LIMIT, PROGRAM_EVENT_KIND_LABEL, PROGRAM_EVENT_KINDS,
@@ -76,17 +77,22 @@ const toLedgerEnrollment = (r: EnrollmentRow): LedgerEnrollment => ({
 
 /* ---------- realm checks ---------- */
 
+/** Dummy accounts (owner decision #188) never earn, hold or request Dream Credits, so no credit action reaches one. */
+const DUMMY_MESSAGE = 'Dummy accounts are kept out of Dream Credits.';
+
 function realmUser(db: DB, viewer: Viewer, userId: number): UserRow {
-  const u = db.prepare('SELECT id, name, email, role, views FROM users WHERE id = ? AND is_demo = ?').get(userId, demo(viewer)) as UserRow | undefined;
+  const u = db.prepare('SELECT id, name, email, role, views, is_dummy FROM users WHERE id = ? AND is_demo = ?').get(userId, demo(viewer)) as (UserRow & { is_dummy: number }) | undefined;
   if (!u) throw notFound('Person');
+  if (u.is_dummy) throw new HttpError(400, DUMMY_MESSAGE, 'dummy');
   return u;
 }
 
 function realmUsers(db: DB, viewer: Viewer, ids: number[]): UserRow[] {
   const unique = [...new Set(ids)];
   if (!unique.length) return [];
-  const rows = db.prepare(`SELECT id, name, email, role, views FROM users WHERE is_demo = ? AND id IN (${placeholders(unique.length)})`).all(demo(viewer), ...unique) as UserRow[];
+  const rows = db.prepare(`SELECT id, name, email, role, views, is_dummy FROM users WHERE is_demo = ? AND id IN (${placeholders(unique.length)})`).all(demo(viewer), ...unique) as (UserRow & { is_dummy: number })[];
   if (rows.length !== unique.length) throw notFound('Person');
+  if (rows.some((r) => r.is_dummy)) throw new HttpError(400, DUMMY_MESSAGE, 'dummy');
   const byId = new Map(rows.map((r) => [r.id, r]));
   return unique.map((id) => byId.get(id)!);
 }
@@ -98,7 +104,7 @@ function realmProgram(db: DB, viewer: Viewer, programId: number): ProgramRow {
 }
 
 function realmEnrollment(db: DB, viewer: Viewer, id: number): EnrollmentRow {
-  const e = db.prepare('SELECT e.* FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.id = ? AND u.is_demo = ?').get(id, demo(viewer)) as EnrollmentRow | undefined;
+  const e = db.prepare(`SELECT e.* FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.id = ? AND ${COUNTED('u')}`).get(id, demo(viewer)) as EnrollmentRow | undefined;
   if (!e) throw notFound('Enrollment');
   return e;
 }
@@ -286,7 +292,7 @@ export function authCreditsFor(db: DB, viewer: Viewer, now: Now = new Date()): A
 /** AuthState.pendingCreditRequests: the Director view's queue size; 0 in every other view. */
 export function pendingCreditRequestCount(db: DB, viewer: Viewer): number {
   if (viewer.user.role !== 'director') return 0;
-  return (db.prepare(`SELECT COUNT(*) AS n FROM credit_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'requested' AND u.is_demo = ?`).get(demo(viewer)) as { n: number }).n;
+  return (db.prepare(`SELECT COUNT(*) AS n FROM credit_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'requested' AND ${COUNTED('u')}`).get(demo(viewer)) as { n: number }).n;
 }
 
 /** Their own dreams for the request form (Only-me dreams only while private entries are showing). */
@@ -378,9 +384,9 @@ export function myProgramSchedule(db: DB, viewer: Viewer, now: Now = new Date())
 
 function programView(db: DB, p: ProgramRow): CreditProgram {
   const c = db.prepare(
-    `SELECT SUM(status = 'enrolled') AS enrolled, SUM(status = 'dropped') AS dropped, SUM(status = 'completed') AS completed, SUM(credits_on = 1) AS on_,
+    `SELECT SUM(e.status = 'enrolled') AS enrolled, SUM(e.status = 'dropped') AS dropped, SUM(e.status = 'completed') AS completed, SUM(e.credits_on = 1) AS on_,
             (SELECT COUNT(*) FROM program_events WHERE program_id = ?) AS events
-     FROM program_enrollments WHERE program_id = ?`,
+     FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.program_id = ? AND ${REAL('u')}`,
   ).get(p.id, p.id) as { enrolled: number | null; dropped: number | null; completed: number | null; on_: number | null; events: number };
   const months = programMonths(p.starts_on, p.ends_on);
   const expiryMonth = expiryMonthOf(p.ends_on);
@@ -400,7 +406,7 @@ export function programDetail(db: DB, viewer: Viewer, programId: number): Progra
   const att = db.prepare('SELECT a.user_id AS userId, u.name FROM program_event_attendance a JOIN users u ON u.id = a.user_id WHERE a.event_id = ? ORDER BY u.name COLLATE NOCASE');
   const events = (db.prepare('SELECT * FROM program_events WHERE program_id = ? ORDER BY starts_at, id').all(p.id) as EventRow[])
     .map((e) => eventView(e, att.all(e.id) as { userId: number; name: string }[]));
-  const enrollments = (db.prepare('SELECT e.* FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.program_id = ? ORDER BY u.name COLLATE NOCASE, e.started_on, e.id').all(p.id) as EnrollmentRow[])
+  const enrollments = (db.prepare(`SELECT e.* FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.program_id = ? AND ${REAL('u')} ORDER BY u.name COLLATE NOCASE, e.started_on, e.id`).all(p.id) as EnrollmentRow[])
     .map((e) => enrollmentView(db, e));
   return { ...programView(db, p), events, enrollments };
 }
@@ -773,7 +779,7 @@ const REQUEST_SELECT = `SELECT r.*, u.name AS person, d.name AS decider FROM cre
 type RequestJoin = RequestRow & { person: string; decider: string | null };
 
 export function listRequests(db: DB, viewer: Viewer, status: CreditRequestStatus | 'all' = 'all', now: Now = new Date()): CreditRequestView[] {
-  const rows = db.prepare(`${REQUEST_SELECT} WHERE u.is_demo = ? ${status === 'all' ? '' : 'AND r.status = ?'} ORDER BY r.status = 'requested' DESC, CASE WHEN r.status = 'requested' THEN r.created_at END ASC, r.created_at DESC, r.id DESC`)
+  const rows = db.prepare(`${REQUEST_SELECT} WHERE ${COUNTED('u')} ${status === 'all' ? '' : 'AND r.status = ?'} ORDER BY r.status = 'requested' DESC, CASE WHEN r.status = 'requested' THEN r.created_at END ASC, r.created_at DESC, r.id DESC`)
     .all(demo(viewer), ...(status === 'all' ? [] : [status])) as RequestJoin[];
   const ledgers = new Map<number, CreditLedger>();
   return rows.map((r) => {
@@ -788,7 +794,7 @@ export function listRequests(db: DB, viewer: Viewer, status: CreditRequestStatus
 }
 
 function realmRequest(db: DB, viewer: Viewer, id: number): RequestJoin {
-  const r = db.prepare(`${REQUEST_SELECT} WHERE r.id = ? AND u.is_demo = ?`).get(id, demo(viewer)) as RequestJoin | undefined;
+  const r = db.prepare(`${REQUEST_SELECT} WHERE r.id = ? AND ${COUNTED('u')}`).get(id, demo(viewer)) as RequestJoin | undefined;
   if (!r) throw notFound('Request');
   return r;
 }
@@ -846,7 +852,7 @@ function personRow(db: DB, u: { id: number; name: string; email: string; dreamer
 export function creditOverview(db: DB, viewer: Viewer, now: Now = new Date()): CreditOverview {
   const people = db.prepare(
     `SELECT u.id, u.name, u.email, d.id AS dreamer_id FROM users u LEFT JOIN dreamers d ON d.user_id = u.id
-     WHERE u.is_demo = ? AND (EXISTS (SELECT 1 FROM program_enrollments e WHERE e.user_id = u.id)
+     WHERE ${COUNTED('u')} AND (EXISTS (SELECT 1 FROM program_enrollments e WHERE e.user_id = u.id)
        OR EXISTS (SELECT 1 FROM credit_adjustments a WHERE a.user_id = u.id) OR EXISTS (SELECT 1 FROM credit_requests r WHERE r.user_id = u.id))
      ORDER BY u.name COLLATE NOCASE, u.id`,
   ).all(demo(viewer)) as { id: number; name: string; email: string; dreamer_id: number | null }[];
@@ -883,7 +889,7 @@ export function creditPersonDetail(db: DB, viewer: Viewer, userId: number, now: 
 
 /** People the Turn on dialog can pick from, with their orgs and groups so the client can expand either into a checklist. */
 export function creditCandidates(db: DB, viewer: Viewer): CreditCandidates {
-  const users = db.prepare(`SELECT id, name, email, role, views FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', 'dreamer')} ORDER BY name COLLATE NOCASE, id`).all(demo(viewer)) as UserRow[];
+  const users = db.prepare(`SELECT id, name, email, role, views FROM users u WHERE ${COUNTED('u')} AND ${HAS_VIEW('u', 'dreamer')} ORDER BY name COLLATE NOCASE, id`).all(demo(viewer)) as UserRow[];
   const orgsOf = db.prepare('SELECT org_id FROM org_members WHERE user_id = ? ORDER BY org_id');
   const groupsOf = db.prepare(`SELECT group_id FROM group_members WHERE user_id = ? AND status = 'member' ORDER BY group_id`);
   const enr = db.prepare('SELECT id, program_id, status, credits_on FROM program_enrollments WHERE user_id = ? ORDER BY id');

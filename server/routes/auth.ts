@@ -19,6 +19,7 @@ import type { Viewer } from '../auth.ts';
 import type { DB } from '../db.ts';
 import * as admin from '../admin.ts';
 import { needsSetup } from '../access.ts';
+import { assertCanSignInAs, recordSignInAs } from '../dummy.ts';
 import { authCreditsFor, pendingCreditRequestCount } from '../credits.ts';
 
 export const authRouter = Router();
@@ -76,6 +77,25 @@ authRouter.post('/logout', (req, res) => {
 
 authRouter.get('/me', requireAuth, (req, res) => {
   res.json(authState(req.db, req.viewer!));
+});
+
+/**
+ * Sign in as a dummy dreamer (owner decision #188), from People in the Admin or Director view: this browser's session
+ * ends and a new one starts as the dummy, so the owner sees the dreamer side. Refused for any real account, another
+ * realm, or a dummy with more than the Dreamer view (dummy.ts). Logged in account_audit.
+ */
+authRouter.post('/sign-in-as', requireAuth, (req, res) => {
+  const parsed = z.object({ userId: z.number().int() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Choose a dummy account.', code: 'invalid' });
+  const v = req.viewer!;
+  const target = assertCanSignInAs(req.db, v, parsed.data.userId);
+  const token = req.db.transaction(() => {
+    recordSignInAs(req.db, v, target);
+    destroyAuthSession(req.db, v.token);
+    return createAuthSession(req.db, target.id);
+  })();
+  res.cookie(SESSION_COOKIE, token, cookieOpts);
+  res.json(authState(req.db, loadViewer(req.db, token)!));
 });
 
 /** Switch this session to another of the person's enabled views. Private entries hide again. */

@@ -4,7 +4,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { del, get, patch, post } from './client';
 import { useAuth } from '@/auth/AuthContext';
 import { put } from './client';
-import type { InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyComparison, SurveyDetail, SurveyQuestion, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
+import type { CreatedDummy, DeletedDummies, DummyAccountInput, DummyDefaults, AuthState, InviteLink, MySurvey, MySurveyDetail, OrgSummary, Person, Role, SurveyAnswerValue, SurveyComparison, SurveyDetail, SurveyQuestion, SurveyQuestionInput, SurveyResponse, SurveyResults, SurveySettings, SurveySummary } from '@shared/types';
 
 const q = (orgId?: number | null) => (orgId != null ? `?orgId=${orgId}` : '');
 
@@ -29,6 +29,14 @@ export const useCreateOrg = () => useAdminMutation<{ name: string }, OrgSummary>
 export const useUpdateOrg = () => useAdminMutation<{ id: number; name?: string; archived?: boolean }, OrgSummary>(({ id, ...b }) => patch(`/admin/orgs/${id}`, b));
 export const useUpdatePerson = () =>
   useAdminMutation<{ id: number; name?: string; views?: Role[]; landingView?: Role; orgIds?: number[]; password?: string; coachUserId?: number | null }, Person>(({ id, ...b }) => patch(`/admin/people/${id}`, b));
+
+/* Dummy accounts (owner decision #188). */
+export const useDummyDefaults = (enabled = true) => useQuery<DummyDefaults>({ queryKey: ['admin', 'dummy-defaults'], queryFn: () => get('/admin/people/dummy-defaults'), enabled, staleTime: 0, gcTime: 0 });
+export const useCreateDummies = () => useAdminMutation<DummyAccountInput, { accounts: CreatedDummy[] }>((b) => post('/admin/people/dummies', b));
+export const useDeleteDummy = () => useAdminMutation<number, { ok: true }>((id) => del(`/admin/people/${id}/dummy`));
+export const useDeleteAllDummies = () => useAdminMutation<void, DeletedDummies>(() => del('/admin/people/dummies'));
+/** Ends this browser's session and signs it in as a dummy dreamer. The caller reloads the app. */
+export const signInAsDummy = (userId: number) => post<AuthState>('/auth/sign-in-as', { userId });
 
 export interface LinkBody { orgId?: number; label?: string; views?: Role[]; coachUserId?: number | null; active?: boolean; maxUses?: number | null; expiresAt?: string | null; regenerate?: boolean }
 export const useCreateLink = () => useAdminMutation<LinkBody, InviteLink>((b) => post('/admin/invites', b));
@@ -55,7 +63,7 @@ export const useCreateSurvey = () => useAdminMutation<SurveyBody, SurveyDetail>(
 export const useUpdateSurvey = () => useAdminMutation<SurveyBody & { id: number }, SurveyDetail>(({ id, ...b }) => patch(`/admin/surveys/${id}`, b));
 export const useDeleteSurvey = () => useAdminMutation<number, { ok: true }>((id) => del(`/admin/surveys/${id}`));
 export const useDuplicateSurvey = () => useAdminMutation<number, SurveyDetail>((id) => post(`/admin/surveys/${id}/duplicate`));
-export interface Audience { orgIds: number[] | 'all'; views: Role[] }
+export interface Audience { orgIds: number[] | 'all'; views: Role[]; includeDummy?: boolean }
 export const useSendSurvey = () => useAdminMutation<Audience & { id: number }, SurveyDetail & { added: number }>(({ id, ...b }) => post(`/admin/surveys/${id}/send`, b));
 export const audienceSize = (id: number, a: Audience) => post<{ people: number }>(`/admin/surveys/${id}/audience`, a);
 

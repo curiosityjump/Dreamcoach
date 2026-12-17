@@ -202,3 +202,11 @@
 .adm-only svg { flex: none; margin-top: 3px; color: var(--muted); }
 .field .adm-only, .adm-link .adm-only { margin: 6px 0 0; }
 .adm-link .adm-only { flex-basis: 100%; }
+
+/* ---------- Dummy accounts (owner decision #188) ---------- */
+.adm-dummy-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 8px; padding: 0 4px; }
+.adm-row-actions { justify-content: flex-end; gap: 6px; }
+.dummy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dummy-signin { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 10px 12px; display: grid; gap: 4px; background: var(--surface-2); min-width: 0; }
+.dummy-signin-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.dummy-signin-row code { overflow-wrap: anywhere; font-size: 0.8125rem; min-width: 0; }

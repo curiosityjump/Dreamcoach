@@ -71,7 +71,7 @@ export const useThinkAlerts = (enabled: boolean) => useQuery<ThinkAlert[]>({ que
 export const useThinkResume = () => useTeamMutation<number, { ok: true }>((userId) => post('/team/think/resume', { userId }));
 
 /* ---------- Data (Director) ---------- */
-export interface ExportOptions { columns: string[]; orgId: number | null; from: string; to: string }
+export interface ExportOptions { columns: string[]; orgId: number | null; from: string; to: string; includeDummy?: boolean }
 /** Query string for an export or its preview. `from`/`to` are YYYY-MM-DD in the browser's time zone. */
 export function exportQuery(o: ExportOptions): string {
   const p = new URLSearchParams();
@@ -79,6 +79,7 @@ export function exportQuery(o: ExportOptions): string {
   if (o.orgId != null) p.set('orgId', String(o.orgId));
   if (o.from) p.set('from', new Date(`${o.from}T00:00:00`).toISOString());
   if (o.to) p.set('to', new Date(`${o.to}T23:59:59.999`).toISOString());
+  if (o.includeDummy) p.set('includeDummy', '1');
   const s = p.toString();
   return s ? `?${s}` : '';
 }

@@ -6,6 +6,7 @@
  * filters or mentions privacy. Figures are context, never a ranking.
  */
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
 import type { CoachSummary, DreamerStatus, LatestRating, Snapshot } from '@shared/types';
 import { Avatar, Bar, Chip, Stat } from '@/components/ui';
@@ -207,12 +208,12 @@ export function DreamerStatusChip({ status }: { status: DreamerStatus }) {
   return <Chip className={cls} data-testid="dreamer-status">{STATUS_LABEL[status]}</Chip>;
 }
 
-export function PersonCell({ initials, name, about, status, tone }: { initials: string; name: ReactNode; about?: string | null; status?: DreamerStatus; tone?: 'gold' | 'plum' }) {
+export function PersonCell({ initials, name, about, status, tone, dummy }: { initials: string; name: ReactNode; about?: string | null; status?: DreamerStatus; tone?: 'gold' | 'plum'; /** A dummy account (#188): tagged. */ dummy?: boolean }) {
   return (
     <span className="dir-person">
       <Avatar initials={initials} tone={tone} />
       <span className="dir-person-text">
-        <span className="dir-person-name">{name}{status && <DreamerStatusChip status={status} />}</span>
+        <span className="dir-person-name">{name}{status && <DreamerStatusChip status={status} />}{dummy && <DummyTag />}</span>
         {/* Tables clamp the about line to two lines; the full text stays a hover away. */}
         {about && <span className="dir-person-about" title={about}>{about}</span>}
       </span>

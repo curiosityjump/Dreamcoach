@@ -9,6 +9,7 @@ import { staffScope } from './privacy.ts';
 import { toUser, HAS_VIEW } from './auth.ts';
 import * as q from './queries.ts';
 import { JOURNAL_VISIBLE } from './queries.ts';
+import { COUNTED, REAL_DREAMER } from './dummySql.ts';
 import { CARE_CATEGORIES, RATING_CATEGORIES, type RatingCategory } from '../shared/care.ts';
 import type { DreamerEntry, CoachDashboard, CoachDetail, CoachSummary, DirectorDreamerRow, DirectorOverview, MonthPoint, User } from '../shared/types.ts';
 
@@ -34,9 +35,12 @@ function dreamerEntry(db: DB, viewer: Viewer, dreamerId: number): DreamerEntry {
   return { dreamer, snapshot, careAverage: avg(careVals), dreamAverage: avg(dreamVals), lastActivityAt, lastActivityKind };
 }
 
-/** Dreamers in the viewer's realm (sample data or real), optionally narrowed to one coach and/or one org. */
-function dreamerIds(db: DB, viewer: Viewer, opts: { coachUserId?: number; orgId?: number | null } = {}): number[] {
-  const where = ['u.is_demo = ?'];
+/**
+ * Dreamers in the viewer's realm (sample data or real), optionally narrowed to one coach and/or one org. Figures count
+ * real people only; `withDummies` is for the lists of people, where a dummy account is shown with its tag (#188).
+ */
+function dreamerIds(db: DB, viewer: Viewer, opts: { coachUserId?: number; orgId?: number | null; withDummies?: boolean } = {}): number[] {
+  const where = [opts.withDummies ? 'u.is_demo = ?' : COUNTED('u')];
   const params: unknown[] = [viewer.isDemo ? 1 : 0];
   if (opts.coachUserId != null) { where.push('d.coach_user_id = ?'); params.push(opts.coachUserId); }
   if (opts.orgId != null) { where.push('EXISTS (SELECT 1 FROM org_members m WHERE m.user_id = d.user_id AND m.org_id = ?)'); params.push(opts.orgId); }
@@ -52,7 +56,10 @@ function realmProgramId(db: DB, viewer: Viewer): number {
 
 export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgId: number | null = null): CoachDashboard {
   const coachRow = db.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(coachUserId) as { id: number; email: string; name: string; role: string };
+  // Every dreamer is listed (a dummy with its tag); the figures below count real people only (#188).
+  const listed = dreamerIds(db, viewer, { coachUserId, orgId, withDummies: true });
   const ids = dreamerIds(db, viewer, { coachUserId, orgId });
+  const real = new Set(ids);
   // The orgs this coach's dreamers span, so the dashboard can offer them as a filter.
   const orgs = db
     .prepare(
@@ -60,20 +67,21 @@ export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgI
        WHERE d.coach_user_id = ? AND o.archived_at IS NULL GROUP BY o.id ORDER BY o.name`,
     )
     .all(coachUserId) as { id: number; name: string; dreamers: number }[];
-  const dreamers = ids.map((id) => dreamerEntry(db, viewer, id));
+  const dreamers = listed.map((id) => dreamerEntry(db, viewer, id));
   dreamers.sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name));
+  const counted = dreamers.filter((c) => real.has(c.dreamer.id));
   const now = Date.now();
   const monthStart = utcMonthStart(now);
   const d30 = iso(now - 30 * DAY);
   const d45 = iso(now - 45 * DAY);
   const inList = ids.length ? ids.map(() => '?').join(',') : 'NULL';
-  const activeIds = dreamers.filter((c) => c.dreamer.status === 'active').map((c) => c.dreamer.id);
+  const activeIds = counted.filter((c) => c.dreamer.status === 'active').map((c) => c.dreamer.id);
   // Sessions are credited to whoever ran them; open sessions and "seen" cover the dreamers assigned now.
   const ran = db
     .prepare(
       `SELECT SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) AS month,
               SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) AS d30
-       FROM coaching_sessions WHERE status = 'completed' AND coach_user_id = ?${orgId != null ? ` AND dreamer_id IN (${inList})` : ''}`,
+       FROM coaching_sessions WHERE status = 'completed' AND coach_user_id = ? AND ${REAL_DREAMER('dreamer_id')}${orgId != null ? ` AND dreamer_id IN (${inList})` : ''}`,
     )
     .get(monthStart, d30, coachUserId, ...(orgId != null ? ids : [])) as { month: number | null; d30: number | null };
   const sessions = db
@@ -83,7 +91,7 @@ export function coachDashboard(db: DB, viewer: Viewer, coachUserId: number, orgI
        FROM coaching_sessions WHERE dreamer_id IN (${inList})`,
     )
     .get(d45, ...activeIds, ...ids) as { open: number | null; seen45: number | null };
-  const selfCheckIns = dreamers.reduce((n, c) => n + c.snapshot.selfCheckIns30d, 0);
+  const selfCheckIns = counted.reduce((n, c) => n + c.snapshot.selfCheckIns30d, 0);
   return {
     coach: toUser(coachRow),
     dreamers,
@@ -135,7 +143,7 @@ function groupSummary(db: DB, viewer: Viewer, coach: User | null, ids: number[],
     .prepare(
       `SELECT SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS total,
               SUM(CASE WHEN status = 'completed' AND occurred_at >= ? THEN 1 ELSE 0 END) AS d30
-       FROM coaching_sessions WHERE ${coach ? `coach_user_id = ?${orgScoped ? ` AND dreamer_id IN (${inList})` : ''}` : `dreamer_id IN (${inList})`}`,
+       FROM coaching_sessions WHERE ${coach ? `coach_user_id = ? AND ${REAL_DREAMER('dreamer_id')}${orgScoped ? ` AND dreamer_id IN (${inList})` : ''}` : `dreamer_id IN (${inList})`}`,
     )
     .get(d30, ...(coach ? [coach.id, ...(orgScoped ? ids : [])] : ids)) as { total: number | null; d30: number | null };
   const seen = db
@@ -202,7 +210,7 @@ function monthSeries(db: DB, viewer: Viewer, ids: number[], startsOn: string, co
     if (keys.length > 60) break;
   }
   const sessions = db
-    .prepare(`SELECT id, dreamer_id, substr(occurred_at,1,7) AS m FROM coaching_sessions WHERE status = 'completed' AND ${coachUserId != null ? 'coach_user_id = ?' : `dreamer_id IN (${inList})`}`)
+    .prepare(`SELECT id, dreamer_id, substr(occurred_at,1,7) AS m FROM coaching_sessions WHERE status = 'completed' AND ${coachUserId != null ? `coach_user_id = ? AND ${REAL_DREAMER('dreamer_id')}` : `dreamer_id IN (${inList})`}`)
     .all(...(coachUserId != null ? [coachUserId] : ids)) as { id: number; dreamer_id: number; m: string }[];
   const ratings = db
     .prepare(`SELECT category, value, substr(occurred_at,1,7) AS m FROM ratings WHERE source = 'session' AND is_private = 0 AND dreamer_id IN (${inList})`)
@@ -261,7 +269,7 @@ export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = 
   const coachRows = (db
     .prepare(
       `SELECT u.id, u.email, u.name, u.role FROM users u
-       WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id))
+       WHERE ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id))
        ORDER BY ${HAS_VIEW('u', 'director')}, u.name`,
     )
     .all(demo) as { id: number; email: string; name: string; role: string }[])
@@ -305,7 +313,7 @@ export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = 
 }
 
 export function directorDreamers(db: DB, viewer: Viewer, orgId: number | null = null): DirectorDreamerRow[] {
-  return dreamerIds(db, viewer, { orgId })
+  return dreamerIds(db, viewer, { orgId, withDummies: true })
     .map((id) => {
       const entry = dreamerEntry(db, viewer, id);
       return { ...entry, careChange: careChangeFor(sessionCareSeries(db, viewer, id)), sessionsCompleted: entry.snapshot.sessionsCompleted };
@@ -323,7 +331,7 @@ export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachD
   const program = q.getProgram(db, realmProgramId(db, viewer));
   return {
     summary: groupSummary(db, viewer, toUser(c), ids),
-    dreamers: ids.map((id) => dreamerEntry(db, viewer, id)).sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name)),
+    dreamers: dreamerIds(db, viewer, { coachUserId, withDummies: true }).map((id) => dreamerEntry(db, viewer, id)).sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name)),
     months: monthSeries(db, viewer, ids, program.startsOn, coachUserId),
   };
 }
@@ -333,7 +341,7 @@ export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachD
  * the same groupSummary the page uses. Ask the data reads it so a coach's figures match their page exactly.
  */
 export function coachSummary(db: DB, viewer: Viewer, coachUserId: number): CoachSummary | null {
-  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
+  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
     | { id: number; email: string; name: string; role: string; is_director: number }
     | undefined;
   if (!c) return null;

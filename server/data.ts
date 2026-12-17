@@ -13,6 +13,7 @@ import { ACHIEVED_AT_SQL, DREAM_ORDER, nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, parseViews, type Viewer } from './auth.ts';
 import { HttpError, SLOT_REACH } from './commands.ts';
 import { randomId } from './ids.ts';
+import { COUNTED } from './dummySql.ts';
 import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
 import { kpiStatus } from './kpis.ts';
@@ -23,7 +24,8 @@ import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowR
 
 const demo = (v: Viewer) => (v.isDemo ? 1 : 0);
 type Row = Record<string, unknown>;
-export interface ExportFilters { orgId?: number | null; from?: string | null; to?: string | null }
+/** `includeDummy`: dummy accounts (owner decision #188) are left out of every export unless asked for. */
+export interface ExportFilters { orgId?: number | null; from?: string | null; to?: string | null; includeDummy?: boolean }
 
 /* ---------- CSV ---------- */
 
@@ -36,12 +38,12 @@ export const toCsv = (head: string[], rows: unknown[][]) => [head, ...rows].map(
 
 /* ---------- Export ---------- */
 
-interface Dataset { key: string; label: string; description: string; columns: DataColumn[]; filters: ('org' | 'dates')[]; rows: (db: DB, v: Viewer, f: ExportFilters) => Row[] }
+interface Dataset { key: string; label: string; description: string; columns: DataColumn[]; filters: ('org' | 'dates' | 'dummy')[]; rows: (db: DB, v: Viewer, f: ExportFilters) => Row[] }
 
 const ORGS_OF = `(SELECT group_concat(o.name, '; ') FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id)`;
 /** FROM/WHERE for rows that belong to a dreamer: realm, org and a date range on `dateCol`. */
 function dreamerScope(v: Viewer, f: ExportFilters, dateCol: string | null): { sql: string; params: unknown[] } {
-  const where = ['u.is_demo = ?'];
+  const where = [f.includeDummy ? 'u.is_demo = ?' : COUNTED('u')];
   const params: unknown[] = [demo(v)];
   if (f.orgId != null) { where.push('EXISTS (SELECT 1 FROM org_members m WHERE m.user_id = u.id AND m.org_id = ?)'); params.push(f.orgId); }
   if (dateCol && f.from) { where.push(`${dateCol} >= ?`); params.push(f.from); }
@@ -66,7 +68,7 @@ const WHO = [col('dreamer', 'Dreamer'), col('email', 'Email'), col('orgs', 'Orgs
 
 const DATASETS: Dataset[] = [
   {
-    key: 'people', label: 'People', description: 'Everyone with an account: views, orgs and coach.', filters: ['org', 'dates'],
+    key: 'people', label: 'People', description: 'Everyone with an account: views, orgs and coach.', filters: ['org', 'dates', 'dummy'],
     columns: [col('name', 'Name'), col('email', 'Email'), col('views', 'Views'), col('landing_view', 'Opens on'), col('orgs', 'Orgs'), col('coach', 'Coach'), col('coach_email', 'Coach email'), col('joined', 'Account created')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'u.created_at');
@@ -76,7 +78,7 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'dreamers', label: 'Dreamer summary', description: 'One row per dreamer with their latest shared ratings, progress and activity.', filters: ['org'],
+    key: 'dreamers', label: 'Dreamer summary', description: 'One row per dreamer with their latest shared ratings, progress and activity.', filters: ['org', 'dummy'],
     columns: [...WHO, col('coach', 'Coach'), col('status', 'Status'), col('joined', 'Joined'), col('sessions', 'Sessions completed'), col('last_session', 'Last session'), col('last_self_activity', 'Last self activity'),
       ...RATING_CATEGORIES.map((c) => col(c, CATEGORY_META[c].label)), col('care_average', 'CARE average'), col('care_change', 'CARE change since first session'),
       col('dream_average', 'Dream progress average'), col('dreams_achieved', 'Dreams achieved'), col('active_actions', 'Active intention items'), col('self_checkins_30d', 'Self check-ins (30d)')],
@@ -88,7 +90,7 @@ const DATASETS: Dataset[] = [
     })),
   },
   {
-    key: 'dreams', label: 'Dreams', description: 'Every shared dream with its timeline, status and current shared progress.', filters: ['org'],
+    key: 'dreams', label: 'Dreams', description: 'Every shared dream with its timeline, status and current shared progress.', filters: ['org', 'dummy'],
     columns: [...WHO, col('title', 'Title'), col('description', 'Describe the experience of living this dream'), col('timeline', 'Timeline'), col('target_month', 'Target month'), col('life_area', 'Life area'), col('status', 'Status'), col('focus', 'Focus dream'),
       col('progress', 'Progress %'), col('progress_at', 'Progress updated'), col('achieved_at', 'Living it since'), col('created_at', 'Added')],
     rows: (db, v, f) => {
@@ -110,7 +112,7 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'ratings', label: 'Ratings history', description: 'Every shared CARE, commitment, follow through and satisfaction rating, with its shared note.', filters: ['org', 'dates'],
+    key: 'ratings', label: 'Ratings history', description: 'Every shared CARE, commitment, follow through and satisfaction rating, with its shared note.', filters: ['org', 'dates', 'dummy'],
     columns: [...WHO, col('category', 'Category'), col('value', 'Value'), col('occurred_at', 'When'), col('source', 'Source'), col('recorded_by', 'Recorded by'), col('note', 'Note')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
@@ -121,7 +123,7 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'progress', label: 'Dream progress history', description: 'Every shared progress update, with its shared note.', filters: ['org', 'dates'],
+    key: 'progress', label: 'Dream progress history', description: 'Every shared progress update, with its shared note.', filters: ['org', 'dates', 'dummy'],
     columns: [...WHO, col('dream', 'Dream'), col('value', 'Progress %'), col('occurred_at', 'When'), col('source', 'Source'), col('note', 'Note')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
@@ -134,7 +136,7 @@ const DATASETS: Dataset[] = [
   {
     // Intention items (DECISIONS #179; once "actions" and "intentions"): one row per shared item in every state, its
     // updates in one cell, oldest first, as "→" lines.
-    key: 'intention-items', label: 'Intention items', description: 'Shared intention items under each dream and area, active (+), done or inactive (−), with their updates.', filters: ['org', 'dates'],
+    key: 'intention-items', label: 'Intention items', description: 'Shared intention items under each dream and area, active (+), done or inactive (−), with their updates.', filters: ['org', 'dates', 'dummy'],
     columns: [...WHO, col('title', 'Intention item'), col('details', 'Details'), col('status', 'Status'), col('dream', 'Dream'), col('category', 'Area'), col('created_at', 'Named on'),
       col('session', 'Named in session #'), col('created_by', 'Named by'), col('completed_at', 'Done on'), col('archived_at', 'Inactive since'), col('planned_for', 'Planned for'), col('planned_time', 'Planned time'), col('updates', 'Updates')],
     rows: (db, v, f) => {
@@ -163,7 +165,7 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'reflections', label: 'Shared reflections', description: 'Journal reflections dreamers chose to share (never private ones, and not notes on ratings).', filters: ['org', 'dates'],
+    key: 'reflections', label: 'Shared reflections', description: 'Journal reflections dreamers chose to share (never private ones, and not notes on ratings).', filters: ['org', 'dates', 'dummy'],
     columns: [...WHO, col('occurred_at', 'When'), col('kind', 'Kind'), col('body', 'Reflection'), col('dream', 'Dream'), col('category', 'CARE area')],
     rows: (db, v, f) => {
       const s = dreamerScope(v, f, 'x.occurred_at');
@@ -173,7 +175,7 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'sessions', label: 'Coaching sessions', description: 'One row per session with the shared values recorded in it, focus and notes.', filters: ['org', 'dates'],
+    key: 'sessions', label: 'Coaching sessions', description: 'One row per session with the shared values recorded in it, focus and notes.', filters: ['org', 'dates', 'dummy'],
     columns: [...WHO, col('session', 'Session #'), col('coach', 'Coach'), col('occurred_at', 'When'), col('status', 'Status'), ...RATING_CATEGORIES.map((c) => col(c, CATEGORY_META[c].label)),
       ...FOCUS_NUMBERS.map((n) => col(`dream_${n}`, `Focus dream ${n} %`)), col('focus', 'Focus'), col('notes', 'Notes')],
     rows: (db, v, f) => {
@@ -220,11 +222,11 @@ const DATASETS: Dataset[] = [
   },
   {
     // The two KPI exports are the full record: they keep people who have since left the Dream Team, whom the KPI pages no longer show.
-    key: 'kpis', label: 'Dream Team KPIs', description: 'The KPIs coaches and Directors have set for their roles, with the latest value against target.', filters: ['dates'],
+    key: 'kpis', label: 'Dream Team KPIs', description: 'The KPIs coaches and Directors have set for their roles, with the latest value against target.', filters: ['dates', 'dummy'],
     columns: [col('person', 'Person'), col('email', 'Email'), col('role', 'Role'), col('name', 'KPI'), col('description', 'Description'), col('unit', 'Unit'), col('direction', 'Better when'), col('target', 'Target'), col('cadence', 'Cadence'),
       col('latest_value', 'Latest value'), col('latest_at', 'Latest entry'), col('status', 'Status'), col('entries', 'Entries'), col('set_by', 'Set by'), col('created_at', 'Created'), col('archived_at', 'Archived')],
     rows: (db, v, f) => {
-      const where = ['u.is_demo = ?']; const params: unknown[] = [demo(v)];
+      const where = [f.includeDummy ? 'u.is_demo = ?' : COUNTED('u')]; const params: unknown[] = [demo(v)];
       if (f.from) { where.push('k.created_at >= ?'); params.push(f.from); }
       if (f.to) { where.push('k.created_at <= ?'); params.push(f.to); }
       const latest = (c: string) => `(SELECT e.${c} FROM kpi_entries e WHERE e.kpi_id = k.id ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)`;
@@ -235,10 +237,10 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'kpi_entries', label: 'Dream Team KPI entries', description: 'Every value logged against a Dream Team KPI, including those recorded in a Dream Team KPI review.', filters: ['dates'],
+    key: 'kpi_entries', label: 'Dream Team KPI entries', description: 'Every value logged against a Dream Team KPI, including those recorded in a Dream Team KPI review.', filters: ['dates', 'dummy'],
     columns: [col('person', 'Person'), col('email', 'Email'), col('role', 'Role'), col('kpi', 'KPI'), col('unit', 'Unit'), col('occurred_at', 'When'), col('value', 'Value'), col('note', 'Note'), col('source', 'Recorded'), col('logged_by', 'Logged by')],
     rows: (db, v, f) => {
-      const where = ['u.is_demo = ?']; const params: unknown[] = [demo(v)];
+      const where = [f.includeDummy ? 'u.is_demo = ?' : COUNTED('u')]; const params: unknown[] = [demo(v)];
       if (f.from) { where.push('e.occurred_at >= ?'); params.push(f.from); }
       if (f.to) { where.push('e.occurred_at <= ?'); params.push(f.to); }
       return (db.prepare(`SELECT u.name AS person, u.email, k.role, k.name AS kpi, k.unit, e.occurred_at, e.value, e.note, e.source, b.name AS logged_by

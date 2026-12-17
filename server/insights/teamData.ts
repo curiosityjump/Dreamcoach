@@ -22,6 +22,7 @@
  * Nothing here writes to the database.
  */
 import { HAS_VIEW } from '../auth.ts';
+import { COUNTED, REAL_DREAMER } from '../dummySql.ts';
 import { PROGRAM_EVENT_KINDS, PROGRAM_EVENT_KIND_LABEL, isOneOf } from '../../shared/credits.ts';
 import { staffScope } from '../privacy.ts';
 import * as q from '../queries.ts';
@@ -98,7 +99,7 @@ export const NO_BOOKINGS = 'Dream Coach has no calendar, bookings or scheduled s
 /** Everyone who coaches: the coach view, dreamers assigned, or one-on-ones run (as the Director's overview lists coaches). */
 function coachList(ctx: Ctx): { id: number; name: string; isDirector: boolean }[] {
   return (ctx.db.prepare(
-    `SELECT u.id, u.name, ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR EXISTS (SELECT 1 FROM dreamers x WHERE x.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id))
+    `SELECT u.id, u.name, ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR EXISTS (SELECT 1 FROM dreamers x WHERE x.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id))
      ORDER BY u.name COLLATE NOCASE, u.id`,
   ).all(demo(ctx)) as { id: number; name: string; d: number }[]).map((r) => ({ id: r.id, name: r.name, isDirector: !!r.d }));
 }
@@ -286,7 +287,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
   // no recent one-on-one may still have been active since, so "last seen" must not be read from the one-on-one alone.
   // A survey answer is their own activity too (named surveys only: an anonymous survey shows nobody's answer).
   const ownActivitySince = (dreamerId: number, after: string | null) => ownActivityAfter(ctx, dreamerId, after);
-  const people = new Map((ctx.db.prepare(`SELECT d.id, u.name, c.name AS coach FROM dreamers d JOIN users u ON u.id = d.user_id LEFT JOIN users c ON c.id = d.coach_user_id WHERE u.is_demo = ?`).all(demo(ctx)) as { id: number; name: string; coach: string | null }[]).map((p) => [p.id, p]));
+  const people = new Map((ctx.db.prepare(`SELECT d.id, u.name, c.name AS coach FROM dreamers d JOIN users u ON u.id = d.user_id LEFT JOIN users c ON c.id = d.coach_user_id WHERE ${COUNTED('u')}`).all(demo(ctx)) as { id: number; name: string; coach: string | null }[]).map((p) => [p.id, p]));
   // When someone not active now left the programme (their dropped enrolment's end day and reason, as the Dream Credits
   // pages show the Director): someone who left part-way through a period is not someone who "slipped through" it.
   const leftOf = leftProgrammeReader(ctx);
@@ -294,7 +295,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     const ran = sessionsRunBy(ctx, c.id).filter((s) => s.at >= lo && s.at <= hi);
     const ids = new Set(ran.map((s) => s.id));
     const seen = new Set(ran.map((s) => s.dreamerId));
-    const coached = ctx.db.prepare(`SELECT d.id, d.user_id AS userId, u.name, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND u.is_demo = ? ORDER BY u.name COLLATE NOCASE`).all(c.id, demo(ctx)) as { id: number; userId: number; name: string; status: string }[];
+    const coached = ctx.db.prepare(`SELECT d.id, d.user_id AS userId, u.name, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND ${COUNTED('u')} ORDER BY u.name COLLATE NOCASE`).all(c.id, demo(ctx)) as { id: number; userId: number; name: string; status: string }[];
     const coachedByThem = new Set(coached.map((d) => d.id));
     const active = coached.filter((d) => d.status === 'active');
     const lastOf = active.map((d) => ({ d, last: lastSeen(d.id) }));
@@ -328,7 +329,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
       };
     });
     const notCoachedByThem = [...seen].filter((d) => !coachedByThem.has(d)).map((d) => ({ name: people.get(d)?.name ?? 'a dreamer', currentCoach: people.get(d)?.coach ?? 'no coach now' }));
-    const open = (ctx.db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE coach_user_id = ? AND status = 'in_progress'`).get(c.id) as { n: number }).n;
+    const open = (ctx.db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE coach_user_id = ? AND status = 'in_progress' AND ${REAL_DREAMER('dreamer_id')}`).get(c.id) as { n: number }).n;
     // Group sessions they facilitated: who ran the group when the session started (older rows: the group's facilitator).
     // Only sessions that have ended count as run; one that is live now is reported on its own (its figures can still change).
     const gsAll = ctx.db.prepare(
@@ -379,7 +380,7 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
   const mismatchRows = ctx.db.prepare(
     `SELECT s.occurred_at AS at, s.coach_user_id AS ranById, d.coach_user_id AS coachNowId, r.name AS ranBy, u.name AS dreamer, c.name AS coachNow
      FROM coaching_sessions s JOIN dreamers d ON d.id = s.dreamer_id JOIN users u ON u.id = d.user_id LEFT JOIN users r ON r.id = s.coach_user_id LEFT JOIN users c ON c.id = d.coach_user_id
-     WHERE s.status = 'completed' AND u.is_demo = ? ${args.coachId != null ? 'AND s.coach_user_id = ?' : ''} ORDER BY s.occurred_at, s.id`,
+     WHERE s.status = 'completed' AND ${COUNTED('u')} ${args.coachId != null ? 'AND s.coach_user_id = ?' : ''} ORDER BY s.occurred_at, s.id`,
   ).all(...(args.coachId != null ? [demo(ctx), args.coachId] : [demo(ctx)])) as { at: string; ranById: number; coachNowId: number | null; ranBy: string | null; dreamer: string; coachNow: string | null }[];
   const otherThanNow = (x: (typeof mismatchRows)[number]) => x.coachNowId !== x.ranById;
   const inPeriodAll = mismatchRows.filter((x) => x.at >= lo && x.at <= hi);
@@ -506,9 +507,9 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     return { attendances: att, attendancesByTheFacilitatorsOwnDreamers: own, words: `Over every group session that ended in this period, ${own} of the ${att} attendances were by people coached by the facilitator (${facilitated.map((x) => `${x.c.name}: ${x.whoseCame!.allTheirGroups.attendancesByTheirOwnDreamers} of ${x.whoseCame!.allTheirGroups.attendances}`).join('; ')}).` };
   })() : null;
   // Dreamers with no coach now are in no coach's row: said on their own.
-  const noCoach = args.coachId != null ? [] : (ctx.db.prepare(`SELECT u.name, d.status, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id IS NULL AND u.is_demo = ? ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { name: string; status: string; joined_on: string | null }[])
+  const noCoach = args.coachId != null ? [] : (ctx.db.prepare(`SELECT u.name, d.status, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id IS NULL AND ${COUNTED('u')} ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { name: string; status: string; joined_on: string | null }[])
     .map((d) => ({ name: d.name, status: d.status, joinedOn: d.joined_on }));
-  const withACoach = args.coachId != null ? 0 : (ctx.db.prepare(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id IS NOT NULL AND u.is_demo = ?`).get(demo(ctx)) as { n: number }).n;
+  const withACoach = args.coachId != null ? 0 : (ctx.db.prepare(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id IS NOT NULL AND ${COUNTED('u')}`).get(demo(ctx)) as { n: number }).n;
   // Team totals for the period, so a sum across coaches is the server's figure, not the model's.
   const seenAll = new Set(rows.flatMap((x) => x.seenIds));
   const teamTotals = rows.length > 1 ? {
@@ -1069,7 +1070,7 @@ export function kpiReviews(ctx: Ctx, args: KpiReviewsArgs): ToolOutput {
   // Who on the Dream Team who coaches has had no completed review at all (from the team list and every review).
   const noReview = args.reviewId == null && args.personId == null ? (() => {
     const done = new Set(viaKpis(() => kpis.listReviews(ctx.db, ctx.viewer, null, true), 'team member').filter((s) => s.status === 'completed').map((s) => s.subject.id));
-    return (ctx.db.prepare(`SELECT u.id, u.name, ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', 'coach')} ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; name: string; d: number }[])
+    return (ctx.db.prepare(`SELECT u.id, u.name, ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE ${COUNTED('u')} AND ${HAS_VIEW('u', 'coach')} ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; name: string; d: number }[])
       .filter((u) => !done.has(u.id)).map((u) => (u.d ? `${u.name} (Director)` : u.name));
   })() : null;
   // Reviews started and not completed (whatever dates were asked for), so "is one under way" is a plain yes or no.
@@ -1484,10 +1485,10 @@ export function teamWorkload(ctx: Ctx, args: { projectId?: number | null; from?:
   const members = team.listMembers(ctx.db, ctx.viewer);
   const tops = team.priorityRows(ctx.db, ctx.viewer, members);
   const week = addDays(today, 6); // "Next 7 days" on My tasks: today and the six days after it
-  const coachedStmt = ctx.db.prepare(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND u.is_demo = ?`);
+  const coachedStmt = ctx.db.prepare(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND ${COUNTED('u')}`);
   const coachedDreamersOf = (id: number) => (coachedStmt.get(id, demo(ctx)) as { n: number }).n;
   // Who each coach coaches now, with their status, as the coach pages list them (so a side-by-side can name everyone).
-  const coachedNamesStmt = ctx.db.prepare(`SELECT u.name, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND u.is_demo = ? ORDER BY u.name COLLATE NOCASE`);
+  const coachedNamesStmt = ctx.db.prepare(`SELECT u.name, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND ${COUNTED('u')} ORDER BY u.name COLLATE NOCASE`);
   const coachedNamesOf = (id: number) => (coachedNamesStmt.all(id, demo(ctx)) as { name: string; status: string }[]).map((x) => ({ name: x.name, status: x.status }));
   const topOf = new Map<number, string[]>();
   for (const p of tops) topOf.set(p.taskId, [...(topOf.get(p.taskId) ?? []), `${members.find((m) => m.id === p.userId)?.name ?? 'someone'} #${p.rank}`]);
@@ -2114,7 +2115,7 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
     // Per-org figures across surveys with different audiences, or with a survey still open, are also given on the
     // narrower bases, so a site order that depends on which surveys are counted is said, not hidden.
     const audienceStmt = ctx.db.prepare('SELECT audience FROM surveys WHERE id = ?');
-    const eligibleStmt = ctx.db.prepare(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ? AND (d.joined_on IS NULL OR d.joined_on <= ?)`);
+    const eligibleStmt = ctx.db.prepare(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')} AND (d.joined_on IS NULL OR d.joined_on <= ?)`);
     const sentToEveryone = (x: (typeof rows)[number]) => {
       const raw = (audienceStmt.get(x.s.id) as { audience: string | null } | undefined)?.audience;
       if (raw) { try { const specs = JSON.parse(raw) as { orgIds?: unknown }[]; if (Array.isArray(specs) && specs.length) return specs.some((sp) => sp.orgIds === 'all'); } catch { /* fall back to the count below */ } }
@@ -2331,7 +2332,7 @@ function notActiveWords(rows: { name: string; status: string; leftTheProgramme?:
 export function oneOnOneGapsAll(ctx: Ctx, args: { includeCompleted?: boolean | null; coachId?: number | null; order?: 'past_usual' | 'name' | null }): ToolOutput {
   const today = localToday(ctx);
   if (args.coachId != null) teamMember(ctx, args.coachId, 'coach');
-  const people = (ctx.db.prepare(`SELECT d.id, d.user_id AS userId, u.name, d.status, d.joined_on, c.name AS coach, d.coach_user_id AS coachId FROM dreamers d JOIN users u ON u.id = d.user_id LEFT JOIN users c ON c.id = d.coach_user_id WHERE u.is_demo = ? ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; userId: number; name: string; status: string; joined_on: string | null; coach: string | null; coachId: number | null }[])
+  const people = (ctx.db.prepare(`SELECT d.id, d.user_id AS userId, u.name, d.status, d.joined_on, c.name AS coach, d.coach_user_id AS coachId FROM dreamers d JOIN users u ON u.id = d.user_id LEFT JOIN users c ON c.id = d.coach_user_id WHERE ${COUNTED('u')} ORDER BY u.name COLLATE NOCASE`).all(demo(ctx)) as { id: number; userId: number; name: string; status: string; joined_on: string | null; coach: string | null; coachId: number | null }[])
     .filter((p) => (args.includeCompleted || p.status === 'active' || p.status === 'paused') && (args.coachId == null || p.coachId === args.coachId));
   const sessionsOf = ctx.db.prepare(`SELECT occurred_at AS at FROM coaching_sessions WHERE dreamer_id = ? AND status = 'completed' ORDER BY occurred_at, id`);
   const leftOf = leftProgrammeReader(ctx);

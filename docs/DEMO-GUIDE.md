@@ -218,6 +218,11 @@ Switch view from the account menu to **Admin**.
 1. **People → Add account**: a name, an example email (the sample only takes addresses such as
    `name@example.org`), **Generate one** for the password, pick views and an org, then **Add account**. A
    welcome message with the sign-in link, email and password appears once, with **Copy**.
+   **People → Add dummy account**: everything is filled in, so press **Create** (or set a count, such as 5,
+   and **Add 5**). Each dummy's address and password show once, with **Copy**. The list shows each one with
+   a **Dummy** tag; none of them moves a figure on the Director's pages, Explore or Ask the data. **Sign in
+   as** on a dummy dreamer opens the app as them in this browser (sign out and back in as Jordan after).
+   **Delete all dummy accounts** removes them with everything they made.
 2. **Assistant** (nav, or the link on People and Orgs; needs `ANTHROPIC_API_KEY` or
    `DC_AI_FAKE=1`): **Confirm it's you** with `dream2026`. It stays open for 15 minutes in this
    session; **Lock now** ends it.

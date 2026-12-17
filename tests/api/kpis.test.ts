@@ -322,7 +322,7 @@ test('kpis: CSV exports for Directors, never with review notes', async () => {
   const sets = (await (await jordanAdmin()).get('/admin/data/exports')).body;
   const kpis = sets.find((x: any) => x.key === 'kpis'); const entries = sets.find((x: any) => x.key === 'kpi_entries');
   assert.ok(kpis.rows >= 16 && entries.rows >= 90);
-  assert.deepEqual([kpis.filters, entries.filters], [['dates'], ['dates']]);
+  assert.deepEqual([kpis.filters, entries.filters], [['dates', 'dummy'], ['dates', 'dummy']]);
   const k = (await csv(await jordanAdmin(), '/admin/data/exports/kpis.csv')).text.replace('﻿', '').split('\r\n');
   assert.equal(k[0], 'Person,Email,Role,KPI,Description,Unit,Better when,Target,Cadence,Latest value,Latest entry,Status,Entries,Set by,Created,Archived');
   assert.ok(k.some((l) => l.startsWith('Maya Thompson,maya@dreamcoach.demo,coach,Days to first session,') && l.includes(',days,Lower,7,monthly,8,') && l.includes(',Off target,4,Maya Thompson,')));

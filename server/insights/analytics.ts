@@ -15,6 +15,7 @@
 import type { DB } from '../db.ts';
 import type { Viewer } from '../auth.ts';
 import { HAS_VIEW, parseViews } from '../auth.ts';
+import { COUNTED, REAL, REAL_DREAMER } from '../dummySql.ts';
 import type { KpiCadence, KpiDirection, Role } from '../../shared/types.ts';
 import { kpiStatus, listReviews, periodStart } from '../kpis.ts';
 import { staffScope } from '../privacy.ts';
@@ -111,7 +112,7 @@ export interface Person { dreamerId: number; userId: number; name: string; coach
 /** Every dreamer in the viewer's realm: the people on the Director's Dreamers page. */
 export function directory(ctx: Ctx): Person[] {
   const rows = ctx.db
-    .prepare(`SELECT d.id AS dreamerId, d.user_id AS userId, u.name, d.coach_user_id AS coachUserId FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ? ORDER BY d.id`)
+    .prepare(`SELECT d.id AS dreamerId, d.user_id AS userId, u.name, d.coach_user_id AS coachUserId FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')} ORDER BY d.id`)
     .all(demo(ctx)) as Person[];
   return rows;
 }
@@ -120,8 +121,8 @@ interface CoachRow { id: number; name: string; dreamers: number }
 export function coaches(ctx: Ctx): CoachRow[] {
   const rows = ctx.db
     .prepare(
-      `SELECT u.id, u.name, (SELECT COUNT(*) FROM dreamers d JOIN users du ON du.id = d.user_id WHERE d.coach_user_id = u.id AND du.is_demo = u.is_demo) AS dreamers
-       FROM users u WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id)) ORDER BY u.name COLLATE NOCASE, u.id`,
+      `SELECT u.id, u.name, (SELECT COUNT(*) FROM dreamers d JOIN users du ON du.id = d.user_id WHERE d.coach_user_id = u.id AND du.is_demo = u.is_demo AND ${REAL('du')}) AS dreamers
+       FROM users u WHERE ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id)) ORDER BY u.name COLLATE NOCASE, u.id`,
     )
     .all(demo(ctx)) as CoachRow[];
   return rows;
@@ -160,7 +161,7 @@ export function groupInfo(ctx: Ctx, groupId: number): GroupInfo {
   if (!g) throw new AnalyticsError(`There is no group with id ${groupId}. Use an id from the catalog.`);
   const sessions = ctx.db.prepare('SELECT id, title, status, started_at, ended_at FROM group_sessions WHERE group_id = ? ORDER BY started_at, id').all(groupId) as { id: number; title: string; status: string; started_at: string; ended_at: string | null }[];
   const members = ctx.db
-    .prepare(`SELECT m.user_id FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.status = 'member' AND u.is_demo = ? ORDER BY m.user_id`)
+    .prepare(`SELECT m.user_id FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.status = 'member' AND ${COUNTED('u')} ORDER BY m.user_id`)
     .all(groupId, demo(ctx)) as { user_id: number }[];
   const today = nowOf(ctx).toISOString().slice(0, 10);
   const notes: string[] = [];
@@ -214,7 +215,7 @@ export interface Cohort {
 export function sessionsRunBy(ctx: Ctx, coachId: number): { id: number; dreamerId: number; at: string }[] {
   return ctx.db
     .prepare(`SELECT s.id, s.dreamer_id AS dreamerId, s.occurred_at AS at FROM coaching_sessions s JOIN dreamers d ON d.id = s.dreamer_id JOIN users u ON u.id = d.user_id
-              WHERE s.coach_user_id = ? AND s.status = 'completed' AND u.is_demo = ? ORDER BY s.occurred_at, s.id`)
+              WHERE s.coach_user_id = ? AND s.status = 'completed' AND ${COUNTED('u')} ORDER BY s.occurred_at, s.id`)
     .all(coachId, demo(ctx)) as { id: number; dreamerId: number; at: string }[];
 }
 
@@ -283,7 +284,7 @@ export function resolveCohort(ctx: Ctx, spec: CohortSpec = {}): Cohort {
     if (notIn.length) notes.push(`${notIn.join(', ')} ${notIn.length === 1 ? 'was' : 'were'} not in this group anyway, so leaving them out changes nothing.`);
   }
   if (spec.activeOnly) {
-    const status = new Map((ctx.db.prepare('SELECT d.id, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ?').all(demo(ctx)) as { id: number; status: string }[]).map((d) => [d.id, d.status]));
+    const status = new Map((ctx.db.prepare(`SELECT d.id, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')}`).all(demo(ctx)) as { id: number; status: string }[]).map((d) => [d.id, d.status]));
     const off = people.filter((p) => (status.get(p.dreamerId) ?? 'active') !== 'active');
     people = people.filter((p) => (status.get(p.dreamerId) ?? 'active') === 'active');
     filters.push('Active dreamers only (status active now)');
@@ -295,7 +296,7 @@ export function resolveCohort(ctx: Ctx, spec: CohortSpec = {}): Cohort {
   if (after || before) {
     // Joined dates as the dreamer's page shows them. Someone with no joined date recorded cannot be placed, so they
     // stay in and are named.
-    const joined = new Map((ctx.db.prepare('SELECT d.id, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ?').all(demo(ctx)) as { id: number; joined_on: string | null }[]).map((d) => [d.id, d.joined_on]));
+    const joined = new Map((ctx.db.prepare(`SELECT d.id, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')}`).all(demo(ctx)) as { id: number; joined_on: string | null }[]).map((d) => [d.id, d.joined_on]));
     const fits = (j: string) => (!after || j >= after) && (!before || j < before);
     const out = people.filter((p) => { const j = joined.get(p.dreamerId); return j != null && !fits(j); });
     const unknown = people.filter((p) => joined.get(p.dreamerId) == null).map((p) => p.name);
@@ -536,7 +537,7 @@ export function catalog(ctx: Ctx): Catalog {
     .filter(kpiRoleHeld)
     .map((k) => ({ id: k.id, name: k.name, unit: k.unit, owner: staff.find((c) => c.id === k.user_id)?.name ?? 'a team member', ownerId: k.user_id, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' as const : 'higher' as const }));
   const team = (ctx.db
-    .prepare(`SELECT u.id, u.name, u.role, u.views, (SELECT COUNT(*) FROM dreamers d WHERE d.coach_user_id = u.id) AS dreamerCount FROM users u WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')}) ORDER BY u.name COLLATE NOCASE, u.id`)
+    .prepare(`SELECT u.id, u.name, u.role, u.views, (SELECT COUNT(*) FROM dreamers d WHERE d.coach_user_id = u.id AND ${REAL_DREAMER('d.id')}) AS dreamerCount FROM users u WHERE ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')}) ORDER BY u.name COLLATE NOCASE, u.id`)
     .all(demo(ctx)) as { id: number; name: string; role: string; views: string; dreamerCount: number }[])
     .map((u) => ({ id: u.id, name: u.name, roles: parseViews(u.views, u.role as Role).filter((r) => r === 'coach' || r === 'director'), dreamerCount: u.dreamerCount }));
   const kpiReviews = (ctx.db
@@ -549,15 +550,15 @@ export function catalog(ctx: Ctx): Catalog {
   const coachName = new Map(staff.map((c) => [c.id, c.name]));
   const todayLocal = new Date(nowOf(ctx).getTime() + (ctx.viewer.tzOffsetMin ?? 0) * 60000).toISOString().slice(0, 10);
   // Every programme that has dreamers in this realm, with its dates and who is in it (by status, and when they joined).
-  const programmes = (ctx.db.prepare(`SELECT p.name, p.starts_on, p.ends_on, COUNT(d.id) AS n, MIN(d.joined_on) AS j0, MAX(d.joined_on) AS j1 FROM programs p JOIN dreamers d ON d.program_id = p.id JOIN users u ON u.id = d.user_id WHERE u.is_demo = ? GROUP BY p.id ORDER BY p.starts_on, p.id`).all(demo(ctx)) as { name: string; starts_on: string; ends_on: string; n: number; j0: string | null; j1: string | null }[])
+  const programmes = (ctx.db.prepare(`SELECT p.name, p.starts_on, p.ends_on, COUNT(d.id) AS n, MIN(d.joined_on) AS j0, MAX(d.joined_on) AS j1 FROM programs p JOIN dreamers d ON d.program_id = p.id JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')} GROUP BY p.id ORDER BY p.starts_on, p.id`).all(demo(ctx)) as { name: string; starts_on: string; ends_on: string; n: number; j0: string | null; j1: string | null }[])
     .map((x) => {
       const byStatus: Record<string, number> = {};
-      for (const r of ctx.db.prepare(`SELECT d.status, COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id JOIN programs p ON p.id = d.program_id WHERE u.is_demo = ? AND p.name = ? AND p.starts_on = ? GROUP BY d.status ORDER BY d.status`).all(demo(ctx), x.name, x.starts_on) as { status: string; n: number }[]) byStatus[r.status] = r.n;
+      for (const r of ctx.db.prepare(`SELECT d.status, COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id JOIN programs p ON p.id = d.program_id WHERE ${COUNTED('u')} AND p.name = ? AND p.starts_on = ? GROUP BY d.status ORDER BY d.status`).all(demo(ctx), x.name, x.starts_on) as { status: string; n: number }[]) byStatus[r.status] = r.n;
       return { name: x.name, startsOn: x.starts_on, endsOn: x.ends_on, daysUntilEnd: Math.round((Date.parse(`${x.ends_on}T00:00:00Z`) - Date.parse(`${todayLocal}T00:00:00Z`)) / 86400000), dreamers: x.n, byStatus, joinedFrom: x.j0, joinedTo: x.j1 };
     });
   // Programmes no dreamer is in now, with people in their history (an earlier intake someone finished or left).
   const earlier = (ctx.db.prepare(`SELECT p.name, p.starts_on, p.ends_on, COUNT(DISTINCT e.user_id) AS n, SUM(e.status = 'completed') AS done, SUM(e.status = 'dropped') AS dropped FROM programs p JOIN program_enrollments e ON e.program_id = p.id JOIN users u ON u.id = e.user_id
-    WHERE p.is_demo = ? AND u.is_demo = ? AND NOT EXISTS (SELECT 1 FROM dreamers d WHERE d.program_id = p.id) GROUP BY p.id ORDER BY p.starts_on, p.id`).all(demo(ctx), demo(ctx)) as { name: string; starts_on: string; ends_on: string; n: number; done: number; dropped: number }[]);
+    WHERE p.is_demo = ? AND ${COUNTED('u')} AND NOT EXISTS (SELECT 1 FROM dreamers d WHERE d.program_id = p.id) GROUP BY p.id ORDER BY p.starts_on, p.id`).all(demo(ctx), demo(ctx)) as { name: string; starts_on: string; ends_on: string; n: number; done: number; dropped: number }[]);
   const earlierWords = earlier.length ? ` Earlier programmes are recorded only in people's programme history (dream_credits lists it), not on the Dreamers page: ${earlier.map((p) => `${p.name}, ${p.starts_on} to ${p.ends_on}, ${p.n === 1 ? '1 person' : `${p.n} people`} (${p.done} completed, ${p.dropped} dropped)`).join('; ')}. Only who was in it and how it ended for them is kept, so it is too thin to compare retention with unless it has several people.` : '';
   const programmesMean = programmes.length === 1
     ? `Every dreamer is in one programme, ${programmes[0]!.name}, which runs from ${programmes[0]!.startsOn} to ${programmes[0]!.endsOn} (the Director sees this on the Dreamers page), ending in ${programmes[0]!.daysUntilEnd} days (daysUntilEnd).${earlier.length ? '' : ' No earlier intake of a programme is recorded, so drop-out or retention cannot be compared with a past intake.'}${groups.length ? ` Groups (Dream Circle and Dream Accelerator cohorts: ${groups.slice(0, 8).map((g) => `“${g.name}”`).join(', ')}${groups.length > 8 ? `, and ${groups.length - 8} more` : ''}) are groups within this programme, not earlier intakes: a cohort that has finished its sessions is not an earlier programme, and its members stayed in the programme when it ended. When a question is about leaving, retention or earlier intakes and you name such a cohort (or one of its surveys), say that; in other answers, leave it out.` : ''} ${LEAVING_WORDS}${earlierWords}`
@@ -1085,7 +1086,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   const mode = args.mode ?? 'latest';
   const basis: CoachBasis | null = args.by === 'coach' ? args.coachBasis ?? 'assigned' : null;
   const cat = catalog(ctx);
-  const ranSessions = basis === 'sessions_run' ? new Set((ctx.db.prepare(`SELECT DISTINCT s.coach_user_id AS id FROM coaching_sessions s JOIN users u ON u.id = s.coach_user_id WHERE s.status = 'completed' AND u.is_demo = ?`).all(demo(ctx)) as { id: number }[]).map((r) => r.id)) : null;
+  const ranSessions = basis === 'sessions_run' ? new Set((ctx.db.prepare(`SELECT DISTINCT s.coach_user_id AS id FROM coaching_sessions s JOIN users u ON u.id = s.coach_user_id WHERE s.status = 'completed' AND ${COUNTED('u')} AND ${REAL_DREAMER('s.dreamer_id')}`).all(demo(ctx)) as { id: number }[]).map((r) => r.id)) : null;
   const specs: { name: string; spec: CohortSpec }[] =
     args.by === 'org' ? cat.orgs.map((o) => ({ name: o.name, spec: { orgId: o.id } }))
     : args.by === 'group' ? cat.groups.map((g) => ({ name: g.name, spec: { groupId: g.id } }))
@@ -1102,7 +1103,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   type Own = { name: string; first: number; latest: number; change: number };
   const everyoneOwn = new Map<string, Own & { row: string }>();
   for (const x of plain?.rows ?? []) for (const o of (x.eachPerson as Own[] | undefined) ?? []) if (!everyoneOwn.has(o.name)) everyoneOwn.set(o.name, { ...o, row: x.name as string });
-  const statusByName = new Map((ctx.db.prepare('SELECT u.name, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ?').all(demo(ctx)) as { name: string; status: string }[]).map((r) => [r.name, r.status]));
+  const statusByName = new Map((ctx.db.prepare(`SELECT u.name, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')}`).all(demo(ctx)) as { name: string; status: string }[]).map((r) => [r.name, r.status]));
   const signedOwn = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`;
   const leftOutDetail = (x: { name: string; why: string }) => {
     const o = everyoneOwn.get(x.name); const st = statusByName.get(x.name);
@@ -1130,7 +1131,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
     const n = (x: 'session' | 'self') => list.filter((o) => o.source === x).length;
     return list.some((o) => o.source) ? { recordedByACoachInAOneOnOne: n('session'), selfCheckIns: n('self') } : null;
   };
-  const status = new Map((ctx.db.prepare('SELECT d.id, d.status, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ?').all(demo(ctx)) as { id: number; status: string; joined_on: string | null }[]).map((d) => [d.id, d]));
+  const status = new Map((ctx.db.prepare(`SELECT d.id, d.status, d.joined_on FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')}`).all(demo(ctx)) as { id: number; status: string; joined_on: string | null }[]).map((d) => [d.id, d]));
   // Someone counted although not active now, said with when and why they left the programme when the app records it
   // (their programme enrolment's end day and drop reason, as the Dream Credits pages show them to the Director).
   const dropOf = leftProgrammeReader(ctx);
@@ -1425,7 +1426,7 @@ export function compareCohorts(ctx: Ctx, args: CompareArgs): ToolOutput {
   const rowCount = new Map<number, number>();
   for (const r of rows) for (const id of r.dreamerIds) rowCount.set(id, (rowCount.get(id) ?? 0) + 1);
   const inSeveral = [...rowCount.values()].filter((n) => n > 1).length;
-  const directorIds = new Set((ctx.db.prepare(`SELECT u.id FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', 'director')}`).all(demo(ctx)) as { id: number }[]).map((u) => u.id));
+  const directorIds = new Set((ctx.db.prepare(`SELECT u.id FROM users u WHERE ${COUNTED('u')} AND ${HAS_VIEW('u', 'director')}`).all(demo(ctx)) as { id: number }[]).map((u) => u.id));
   const directorRows = args.by === 'coach' ? rows.filter((r) => r.spec.coachId != null && directorIds.has(r.spec.coachId)) : [];
   // When the highest (or lowest) figure belongs to a row too small to compare (fewer than SMALL_N people, or the
   // Director's own dreamers), the answer must say so up front rather than skip past it to the larger rows.
@@ -1829,7 +1830,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
  * The KPIs the team KPI pages show (server/kpis.ts): not archived, owned by someone still on the Dream Team (coach or
  * Director view), for a role they still hold. Someone who has left the team is "not found anywhere" there, so not here.
  */
-const ACTIVE_KPI_SQL = `u.is_demo = ? AND k.archived_at IS NULL AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`;
+const ACTIVE_KPI_SQL = `${COUNTED('u')} AND k.archived_at IS NULL AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`;
 interface KpiOwnerRow { role: string; owner_role: string; owner_views: string }
 const kpiRoleHeld = (k: KpiOwnerRow) => parseViews(k.owner_views, k.owner_role as Role).includes(k.role as Role);
 
@@ -2142,7 +2143,7 @@ export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null;
     // are read from the start of that earlier period too: "nobody joined in August" is then the app's own answer.
     const firstEarly = from && first && k.cadence in PERIOD_NOUN && loggedEarlyInPeriod(k.cadence, first.at.slice(0, 10)) && kpiPeriodOf(k.cadence, first.at.slice(0, 10)) <= from;
     const since = from ? (firstEarly ? kpiPeriodOf(k.cadence, dayBefore(kpiPeriodOf(k.cadence, first!.at.slice(0, 10)))) : from) : (first ? kpiPeriodOf(k.cadence, dayBefore(kpiPeriodOf(k.cadence, first.at.slice(0, 10)))) : today);
-    const coached = ctx.db.prepare(`SELECT d.id, u.name, d.joined_on AS joined, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND u.is_demo = ? ORDER BY d.joined_on, u.name COLLATE NOCASE`).all(k.user_id, demo(ctx)) as { id: number; name: string; joined: string | null; status: string }[];
+    const coached = ctx.db.prepare(`SELECT d.id, u.name, d.joined_on AS joined, d.status FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND ${COUNTED('u')} ORDER BY d.joined_on, u.name COLLATE NOCASE`).all(k.user_id, demo(ctx)) as { id: number; name: string; joined: string | null; status: string }[];
     const firstOf = ctx.db.prepare(`SELECT s.occurred_at AS at, c.name AS ranBy FROM coaching_sessions s LEFT JOIN users c ON c.id = s.coach_user_id WHERE s.dreamer_id = ? AND s.status = 'completed' ORDER BY s.occurred_at, s.id LIMIT 1`);
     const daysApart = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
     const rows = coached.filter((d) => d.joined).map((d) => {
@@ -2539,7 +2540,7 @@ export function exampleQuestions(ctx: Ctx): string[] {
   if (group && hope.length >= 2) out.push(`On average, how did hope change for ${group.name} from start to finish?`);
   if (pair) out.push(`Between “${pair[0].title}” and “${pair[1].title}”, how did answers change for the people who answered both?`);
   // About the Dream Team itself: what coaches ran, how the KPIs are tracking, the last KPI review, and the projects.
-  const ranSessions = (ctx.db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions s JOIN users u ON u.id = s.coach_user_id WHERE s.status = 'completed' AND u.is_demo = ?`).get(demo(ctx)) as { n: number }).n;
+  const ranSessions = (ctx.db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions s JOIN users u ON u.id = s.coach_user_id WHERE s.status = 'completed' AND ${COUNTED('u')} AND ${REAL_DREAMER('s.dreamer_id')}`).get(demo(ctx)) as { n: number }).n;
   if (ranSessions && cat.coaches.length >= 2) out.push('Which coach ran the most one-on-one sessions in the last three months?');
   if (cat.kpis.length) out.push('How are the team’s KPIs tracking against target?');
   const review = cat.kpiReviews.find((r) => r.status === 'completed');

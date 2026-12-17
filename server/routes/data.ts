@@ -12,6 +12,7 @@ const filters = (req: Request): d.ExportFilters => ({
   orgId: req.query.orgId ? Number(req.query.orgId) : null,
   from: typeof req.query.from === 'string' && req.query.from ? req.query.from : null,
   to: typeof req.query.to === 'string' && req.query.to ? req.query.to : null,
+  includeDummy: req.query.includeDummy === '1',
 });
 const columns = (req: Request) => (typeof req.query.columns === 'string' && req.query.columns ? req.query.columns.split(',') : null);
 

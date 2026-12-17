@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth.ts';
 import * as a from '../admin.ts';
+import * as dummy from '../dummy.ts';
 import { HttpError } from '../commands.ts';
 import { guardExistingLink, guardLinkViews, guardPersonPatch, requireAdmin } from '../access.ts';
 import { adminAssistantRouter, stepUpRouter } from './adminAssistant.ts';
@@ -38,6 +39,19 @@ adminRouter.post('/people', accountAdmin, (req, res) => {
   }), req.body);
   res.status(201).json(a.createAccount(req.db, req.viewer!, body));
 });
+// Dummy accounts (owner decision #188): Admin and Director. No email or password is typed; both are made here and the
+// password is returned once, never stored or logged. Only a dummy account can be deleted, with everything that is theirs.
+adminRouter.get('/people/dummy-defaults', (req, res) => res.json(dummy.dummyDefaults(req.db, req.viewer!)));
+adminRouter.post('/people/dummies', (req, res) => {
+  const body = parse(z.object({
+    count: z.number().int().min(1, 'Add at least one.').max(dummy.MAX_DUMMIES_AT_ONCE, `Add up to ${dummy.MAX_DUMMIES_AT_ONCE} at a time.`).optional(),
+    name: z.string().max(120).optional(), views: z.array(anyView).min(1, 'Choose at least one view.').optional(),
+    orgIds: z.array(z.number().int()).max(50).optional(), coachUserId: z.number().int().nullable().optional(),
+  }), req.body ?? {});
+  res.status(201).json({ accounts: dummy.createDummies(req.db, req.viewer!, { ...body, views: body.views ?? ['dreamer'] }) });
+});
+adminRouter.delete('/people/dummies', (req, res) => res.json(dummy.deleteAllDummies(req.db, req.viewer!)));
+adminRouter.delete('/people/:id/dummy', (req, res) => { dummy.deleteDummy(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
 adminRouter.patch('/people/:id', (req, res) => {
   const body = parse(z.object({
     name: z.string().max(120).optional(), views: z.array(anyView).optional(), landingView: anyView.optional(),
@@ -87,7 +101,7 @@ const surveyBody = z.object({
   title: z.string().max(200).optional(), description: z.string().max(2000).optional(), anonymous: z.boolean().optional(),
   questions: z.array(question).max(80).optional(), status: z.enum(['open', 'closed']).optional(), settings: settings.optional(),
 });
-const audience = z.object({ orgIds: z.union([z.literal('all'), z.array(z.number().int()).min(1)]), views: z.array(role).min(1) });
+const audience = z.object({ orgIds: z.union([z.literal('all'), z.array(z.number().int()).min(1)]), views: z.array(role).min(1), includeDummy: z.boolean().optional() });
 
 adminRouter.get('/surveys', (req, res) => res.json(a.listSurveys(req.db, req.viewer!)));
 adminRouter.post('/surveys', (req, res) => res.status(201).json(a.createSurvey(req.db, req.viewer!, parse(surveyBody, req.body))));
@@ -99,8 +113,8 @@ adminRouter.get('/surveys/:id', (req, res) => res.json(a.getSurvey(req.db, req.v
 adminRouter.patch('/surveys/:id', (req, res) => res.json(a.updateSurvey(req.db, req.viewer!, id(req.params.id), parse(surveyBody, req.body))));
 adminRouter.delete('/surveys/:id', (req, res) => { a.deleteSurvey(req.db, req.viewer!, id(req.params.id)); res.json({ ok: true }); });
 adminRouter.post('/surveys/:id/duplicate', (req, res) => res.status(201).json(a.duplicateSurvey(req.db, req.viewer!, id(req.params.id))));
-adminRouter.post('/surveys/:id/audience', (req, res) => { const b = parse(audience, req.body); res.json(a.previewAudience(req.db, req.viewer!, b.orgIds, b.views)); });
-adminRouter.post('/surveys/:id/send', (req, res) => { const b = parse(audience, req.body); res.json(a.sendSurvey(req.db, req.viewer!, id(req.params.id), b.orgIds, b.views)); });
+adminRouter.post('/surveys/:id/audience', (req, res) => { const b = parse(audience, req.body); res.json(a.previewAudience(req.db, req.viewer!, b.orgIds, b.views, !!b.includeDummy)); });
+adminRouter.post('/surveys/:id/send', (req, res) => { const b = parse(audience, req.body); res.json(a.sendSurvey(req.db, req.viewer!, id(req.params.id), b.orgIds, b.views, !!b.includeDummy)); });
 const filters = (req: Request): a.ResultFilters => ({
   orgId: orgParam(req),
   view: role.safeParse(req.query.view).success ? (req.query.view as 'dreamer') : null,

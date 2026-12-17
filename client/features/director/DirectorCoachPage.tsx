@@ -100,7 +100,7 @@ function CoachedDreamersTable({ rows }: { rows: DreamerEntry[] }) {
               data-testid="director-coach-dreamers-row"
               data-dreamer-id={e.dreamer.id}
             >
-              <td><PersonCell initials={e.dreamer.initials} name={e.dreamer.name} about={e.dreamer.about} status={e.dreamer.status} /></td>
+              <td><PersonCell initials={e.dreamer.initials} name={e.dreamer.name} about={e.dreamer.about} status={e.dreamer.status} dummy={e.dreamer.isDummy} /></td>
               <td><LastSessionCell snapshot={e.snapshot} /></td>
               <td><LastSelfCell snapshot={e.snapshot} /></td>
               <td><CareCell careAverage={e.careAverage} latest={e.snapshot.latest} /></td>
@@ -135,6 +135,7 @@ function CoachedDreamersCards({ rows }: { rows: DreamerEntry[] }) {
                 name={<Link to={staffDreamerPath(e.dreamer.id)} className="dir-person-link" onClick={(ev) => ev.stopPropagation()}>{e.dreamer.name}</Link>}
                 about={e.dreamer.about}
                 status={e.dreamer.status}
+                dummy={e.dreamer.isDummy}
               />
             </div>
             <IconArrowRight className="dir-card-arrow" />

@@ -88,6 +88,11 @@ together (DECISIONS #72).
   it grants. Keep coach and director links private, set use limits or expiry dates, and pause links
   when they are not in use. There is no email verification or password-reset email; a Director sets
   a new password from People.
+- Dummy accounts (DECISIONS #188) have addresses under the reserved `.invalid` domain, so nothing can
+  ever be mailed to them, and server-made passwords that are stored hashed and shown once. **Sign in as**
+  works only for a dummy whose only view is Dreamer, in the signed-in person's realm, for an Admin or a
+  Director; it is refused for every real account and for dummy coaches and directors (who could be given
+  real people), and each use is logged in `account_audit`. Deleting is refused for real accounts.
 - Anonymous surveys hide names in results and exports, but answers are stored with the account id.
   True anonymity would need unlinkable storage.
 - Surveys notify people only inside the app (a small prompt in the top bar); nothing is emailed.

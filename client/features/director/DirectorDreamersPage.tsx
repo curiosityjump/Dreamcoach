@@ -6,6 +6,7 @@
  * nothing here filters or mentions privacy.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router';
 import type { DirectorDreamerRow, DreamerStatus, User } from '@shared/types';
 import { useDirectorDreamers, useReassignDreamer, useStaff } from '@/api/hooks';
@@ -217,7 +218,7 @@ function ReassignDialog({ row, staff, onClose }: { row: DirectorDreamerRow | nul
         <div className="dir-modal-person">
           <Avatar initials={row.dreamer.initials} />
           <span className="dir-person-text">
-            <span className="dir-person-name">{row.dreamer.name}</span>
+            <span className="dir-person-name">{row.dreamer.name}{row.dreamer.isDummy && <> <DummyTag /></>}</span>
             <span className="dir-person-about">{row.dreamer.coach ? `Currently coached by ${row.dreamer.coach.name}` : 'No coach assigned'}</span>
           </span>
         </div>
@@ -277,7 +278,7 @@ function DreamersTable({ rows, sort, onSort, actions }: { rows: DirectorDreamerR
               data-testid="director-dreamer-row"
               data-dreamer-id={r.dreamer.id}
             >
-              <td><PersonCell initials={r.dreamer.initials} name={r.dreamer.name} about={r.dreamer.about} status={r.dreamer.status} /></td>
+              <td><PersonCell initials={r.dreamer.initials} name={r.dreamer.name} about={r.dreamer.about} status={r.dreamer.status} dummy={r.dreamer.isDummy} /></td>
               <td><CoachCell coach={r.dreamer.coach} /></td>
               <td className="num tnum dir-num-lg">{r.sessionsCompleted}</td>
               <td><LastSessionCell snapshot={r.snapshot} compact /></td>

@@ -8,6 +8,7 @@
  * session values).
  */
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Link, useNavigate, useParams, useLocation, useSearchParams } from 'react-router';
 import { timelineLabel } from '@shared/dreams';
 import { DreamChips, DreamOptions } from '@/features/dreams/DreamChips';
@@ -739,7 +740,7 @@ export function StaffDreamerPage() {
         <div className="cv-head-main">
           <Avatar initials={dreamer.initials} size="lg" />
           <div className="cv-head-text">
-            <h1 className="cv-head-name">{dreamer.name} <StatusChip status={dreamer.status} /></h1>
+            <h1 className="cv-head-name">{dreamer.name} <StatusChip status={dreamer.status} />{dreamer.isDummy && <DummyTag />}</h1>
             {dreamer.about && <p className="cv-head-about">{dreamer.about}</p>}
             <div className="cv-head-meta">
               <span><IconUsers /> {dreamer.coach ? `Coached by ${dreamer.coach.name}` : 'No coach assigned'}</span>

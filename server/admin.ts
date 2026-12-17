@@ -11,6 +11,7 @@ import { nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, initials, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { assertNotLastAdmin } from './access.ts';
+import { REAL } from './dummySql.ts';
 import { dayOfInstant } from '../shared/zone.ts';
 import { nextCountPeriods, type CountPeriod } from '../shared/credits.ts';
 import type {
@@ -140,7 +141,7 @@ export function orgsOf(db: DB, userId: number): OrgRef[] {
 
 /* ---------- People ---------- */
 
-interface UserRow { id: number; name: string; email: string; role: string; views: string; created_at: string }
+interface UserRow { id: number; name: string; email: string; role: string; views: string; created_at: string; is_dummy?: number }
 
 function toPerson(db: DB, u: UserRow): Person {
   const d = db.prepare('SELECT d.id, c.name AS coach, d.coach_user_id AS coachId FROM dreamers d LEFT JOIN users c ON c.id = d.coach_user_id WHERE d.user_id = ?').get(u.id) as { id: number; coach: string | null; coachId: number | null } | undefined;
@@ -149,13 +150,14 @@ function toPerson(db: DB, u: UserRow): Person {
     id: u.id, name: u.name, email: u.email, initials: initials(u.name), views,
     landingView: views.includes(u.role as Role) ? (u.role as Role) : views[0]!,
     orgs: orgsOf(db, u.id), dreamerId: d?.id ?? null, coachName: d?.coach ?? null, coachUserId: d?.coachId ?? null, createdAt: u.created_at,
+    ...(u.is_dummy ? { isDummy: true } : {}),
   };
 }
 
 export function listPeople(db: DB, viewer: Viewer, orgId: number | null = null): Person[] {
   const rows = db
     .prepare(
-      `SELECT u.id, u.name, u.email, u.role, u.views, u.created_at FROM users u
+      `SELECT u.id, u.name, u.email, u.role, u.views, u.created_at, u.is_dummy FROM users u
        WHERE u.is_demo = ? ${orgId != null ? 'AND EXISTS (SELECT 1 FROM org_members m WHERE m.user_id = u.id AND m.org_id = ?)' : ''}
        ORDER BY u.name COLLATE NOCASE`,
     )
@@ -164,7 +166,7 @@ export function listPeople(db: DB, viewer: Viewer, orgId: number | null = null):
 }
 
 function personRow(db: DB, viewer: Viewer, userId: number): UserRow {
-  const u = db.prepare('SELECT id, name, email, role, views, created_at FROM users WHERE id = ? AND is_demo = ?').get(userId, demoFlag(viewer)) as UserRow | undefined;
+  const u = db.prepare('SELECT id, name, email, role, views, created_at, is_dummy FROM users WHERE id = ? AND is_demo = ?').get(userId, demoFlag(viewer)) as UserRow | undefined;
   if (!u) throw new HttpError(404, 'Person not found.', 'not_found');
   return u;
 }
@@ -239,7 +241,8 @@ export interface NewAccountInput { name: string; email: string; password: string
 export const isExampleEmail = (email: string) =>
   /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|dreamcoach\.demo)$|\.(?:test|example|invalid|localhost|demo)$/i.test(email);
 
-export function createAccount(db: DB, viewer: Viewer, input: NewAccountInput): Person {
+/** `dummy`: a dummy account (owner decision #188), marked before it is enrolled anywhere, so it is never counted. */
+export function createAccount(db: DB, viewer: Viewer, input: NewAccountInput, opts: { dummy?: boolean } = {}): Person {
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   const views = cleanViews(input.views);
@@ -261,8 +264,8 @@ export function createAccount(db: DB, viewer: Viewer, input: NewAccountInput): P
   const landing: Role = views.includes('dreamer') ? 'dreamer' : views.includes('coach') ? 'coach' : 'director';
   const userId = db.transaction(() => {
     const now = nowIso();
-    const id = Number(db.prepare('INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(email, hashPassword(input.password), name, landing, now, JSON.stringify(views), demoFlag(viewer)).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO users (email, password_hash, name, role, created_at, views, is_demo, is_dummy) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(email, hashPassword(input.password), name, landing, now, JSON.stringify(views), demoFlag(viewer), opts.dummy ? 1 : 0).lastInsertRowid);
     const ins = db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)');
     for (const orgId of orgIds) ins.run(orgId, id, now);
     if (views.includes('dreamer')) ensureDreamerProfile(db, id, viewer.isDemo, input.coachUserId ?? null);
@@ -618,14 +621,15 @@ export function duplicateSurvey(db: DB, viewer: Viewer, id: number): SurveyDetai
   return createSurvey(db, viewer, { title: `${s.title} (copy)`, description: s.description, anonymous: s.anonymous, settings: { ...s.settings, closesAt: null }, questions: s.questions.map(({ id: _id, ...q }) => q) });
 }
 
-type AudienceSpec = { orgIds: number[] | 'all'; views: Role[] };
+/** `includeDummy`: dummy accounts (owner decision #188) are left out of every send unless the Director ticks them in. */
+type AudienceSpec = { orgIds: number[] | 'all'; views: Role[]; includeDummy?: boolean };
 
 /** Who a send would reach: people in the chosen orgs (or everyone) who have one of the chosen views. */
 function audienceOf(db: DB, isDemo: boolean, spec: AudienceSpec, onlyUserId?: number): { userId: number; orgId: number | null }[] {
   const wanted = cleanViews(spec.views);
   if (!wanted.length) throw new HttpError(400, 'Choose who should receive the survey.', 'invalid');
   const viewSql = wanted.map((v) => HAS_VIEW('u', v)).join(' OR ');
-  const only = onlyUserId != null ? 'AND u.id = ?' : '';
+  const only = `${onlyUserId != null ? 'AND u.id = ?' : ''} ${spec.includeDummy ? '' : `AND ${REAL('u')}`}`;
   const extra = onlyUserId != null ? [onlyUserId] : [];
   if (spec.orgIds === 'all') {
     const rows = db.prepare(`SELECT u.id, (SELECT MIN(m.org_id) FROM org_members m WHERE m.user_id = u.id) AS org FROM users u WHERE u.is_demo = ? AND (${viewSql}) ${only}`).all(isDemo ? 1 : 0, ...extra) as { id: number; org: number | null }[];
@@ -643,18 +647,18 @@ function checkOrgs(db: DB, viewer: Viewer, orgIds: number[] | 'all') {
   if (orgIds !== 'all') for (const id of orgIds) orgRow(db, viewer, id);
 }
 
-export function previewAudience(db: DB, viewer: Viewer, orgIds: number[] | 'all', views: Role[]): { people: number } {
+export function previewAudience(db: DB, viewer: Viewer, orgIds: number[] | 'all', views: Role[], includeDummy = false): { people: number } {
   checkOrgs(db, viewer, orgIds);
-  return { people: audienceOf(db, viewer.isDemo, { orgIds, views }).length };
+  return { people: audienceOf(db, viewer.isDemo, { orgIds, views, includeDummy }).length };
 }
 
 /** Send (or send to more people): adds recipients who don't have the survey yet and opens it. */
-export function sendSurvey(db: DB, viewer: Viewer, id: number, orgIds: number[] | 'all', views: Role[]): SurveyDetail & { added: number } {
+export function sendSurvey(db: DB, viewer: Viewer, id: number, orgIds: number[] | 'all', views: Role[], includeDummy = false): SurveyDetail & { added: number } {
   const s = surveyRow(db, viewer, id);
   if (!questionsOf(db, id).some((q) => q.type !== 'section')) throw new HttpError(400, 'Add at least one question before sending.', 'invalid');
   if (s.status === 'closed') throw new HttpError(400, 'Reopen the survey before sending it to more people.', 'invalid');
   checkOrgs(db, viewer, orgIds);
-  const people = audienceOf(db, viewer.isDemo, { orgIds, views });
+  const people = audienceOf(db, viewer.isDemo, { orgIds, views, includeDummy });
   if (!people.length) throw new HttpError(400, 'Nobody matches that audience yet.', 'invalid');
   const now = nowIso();
   let added = 0;
@@ -663,7 +667,7 @@ export function sendSurvey(db: DB, viewer: Viewer, id: number, orgIds: number[] 
     for (const p of people) added += ins.run(id, p.userId, p.orgId, now).changes;
     // Remember every audience this survey was sent to, for people who join later.
     const prev: AudienceSpec[] = s.audience ? JSON.parse(s.audience) : [];
-    db.prepare(`UPDATE surveys SET status = 'open', sent_at = COALESCE(sent_at, ?), audience = ?, updated_at = ? WHERE id = ?`).run(now, JSON.stringify([...prev, { orgIds, views: cleanViews(views) }]), now, id);
+    db.prepare(`UPDATE surveys SET status = 'open', sent_at = COALESCE(sent_at, ?), audience = ?, updated_at = ? WHERE id = ?`).run(now, JSON.stringify([...prev, { orgIds, views: cleanViews(views), ...(includeDummy ? { includeDummy: true } : {}) }]), now, id);
   })();
   return { ...getSurvey(db, viewer, id), added };
 }
@@ -973,7 +977,8 @@ export function pendingSurveyCount(db: DB, viewer: Viewer): number {
 
 /** Dream Credits are on for this person (some enrollment has credits on): the one rule for showing them anything. */
 export function creditsOnFor(db: DB, userId: number): boolean {
-  return !!db.prepare('SELECT 1 FROM program_enrollments WHERE user_id = ? AND credits_on = 1 LIMIT 1').get(userId);
+  // A dummy account never has Dream Credits (owner decision #188), whatever its enrollment says.
+  return !!db.prepare(`SELECT 1 FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.user_id = ? AND e.credits_on = 1 AND ${REAL('u')} LIMIT 1`).get(userId);
 }
 
 /**

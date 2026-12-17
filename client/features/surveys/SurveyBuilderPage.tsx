@@ -309,6 +309,7 @@ export function SendDialog({ survey, onClose, onSent }: { survey: SurveyDetail; 
   const [everyone, setEveryone] = useState(true);
   const [orgIds, setOrgIds] = useState<number[]>([]);
   const [views, setViews] = useState<Role[]>(['dreamer']);
+  const [includeDummy, setIncludeDummy] = useState(false);
   const [count, setCount] = useState<number | null>(null);
   const active = (orgs.data ?? []).filter((o) => !o.archivedAt);
   const ready = views.length > 0 && (everyone || orgIds.length > 0);
@@ -316,9 +317,9 @@ export function SendDialog({ survey, onClose, onSent }: { survey: SurveyDetail; 
     setCount(null);
     if (!ready) return;
     let live = true;
-    audienceSize(survey.id, { orgIds: everyone ? 'all' : orgIds, views }).then((r) => { if (live) setCount(r.people); }).catch(() => {});
+    audienceSize(survey.id, { orgIds: everyone ? 'all' : orgIds, views, includeDummy }).then((r) => { if (live) setCount(r.people); }).catch(() => {});
     return () => { live = false; };
-  }, [survey.id, everyone, orgIds, views, ready]);
+  }, [survey.id, everyone, orgIds, views, includeDummy, ready]);
   const toggleOrg = (id: number) => setOrgIds((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const toggleView = (v: Role) => setViews((c) => (c.includes(v) ? c.filter((x) => x !== v) : [...c, v]));
   return (
@@ -338,6 +339,7 @@ export function SendDialog({ survey, onClose, onSent }: { survey: SurveyDetail; 
               <label key={v} className="adm-check"><input type="checkbox" checked={views.includes(v)} onChange={() => toggleView(v)} /> {v === 'dreamer' ? 'Dreamers' : v === 'coach' ? 'Coaches' : 'Directors'}</label>
             ))}
           </div>
+          <label className="adm-check" style={{ marginTop: 6 }} data-testid="send-include-dummy"><input type="checkbox" checked={includeDummy} onChange={(e) => setIncludeDummy(e.target.checked)} /> Include dummy accounts</label>
         </div>
         <div className="callout callout-muted" data-testid="send-count">
           <span>{!ready ? 'Choose who should receive it.' : count == null ? 'Counting…' : count === 0 ? 'Nobody matches yet.' : `${plural(count, 'person', 'people')} will find “${survey.title}” waiting in the app${survey.status !== 'draft' ? ' (people who already have it are not sent it twice)' : ''}.${survey.settings.autoEnroll ? ' People who join this audience later receive it too.' : ''}`}</span>
@@ -345,7 +347,7 @@ export function SendDialog({ survey, onClose, onSent }: { survey: SurveyDetail; 
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <ModalCancel>Not yet</ModalCancel>
           <Button variant="primary" disabled={!ready || !count} loading={send.isPending} data-testid="survey-send"
-            onClick={() => send.mutate({ id: survey.id, orgIds: everyone ? 'all' : orgIds, views }, { onSuccess: (r) => { toast(`Sent to ${plural(r.added, 'person', 'people')}.`); onSent(); }, onError: (e) => toast(errorMessage(e), 'error') })}>
+            onClick={() => send.mutate({ id: survey.id, orgIds: everyone ? 'all' : orgIds, views, includeDummy }, { onSuccess: (r) => { toast(`Sent to ${plural(r.added, 'person', 'people')}.`); onSent(); }, onError: (e) => toast(errorMessage(e), 'error') })}>
             Send survey
           </Button>
         </div>
