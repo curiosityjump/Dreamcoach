@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { DUMMY_NOTICE, DataPageSwitch, DummyDataMark, useDummyData, useDummyNotice } from '@/features/shared/DummyData';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Bar, Button, Card, CardHead, Chip, ConfirmDialog, Dropdown, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Segmented, Stat, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconCheck, IconChevronDown, IconInfo, IconMessage, IconPlus, IconTrash } from '@/components/icons';
 import { announce } from '@/lib/page';
@@ -51,6 +53,7 @@ export function AdminSurveysPage() {
     <div className="page" data-testid="surveys-admin">
       <PageHeader eyebrow="Director" title="Surveys" lead="Build a survey, send it to the orgs and people you choose, and read the answers as they arrive."
         actions={<Link to="/director/surveys/new" className="btn btn-primary" data-testid="survey-new"><IconPlus /> New survey</Link>} />
+      <DataPageSwitch />
       {!all.length ? (
         <Card><EmptyState icon={<IconMessage />} title="No surveys yet" action={<Link to="/director/surveys/new" className="btn btn-primary">Build your first survey</Link>}>Start from a template or from scratch, pick who should receive it, and send.</EmptyState></Card>
       ) : (
@@ -128,6 +131,7 @@ export function SurveyResultsPage() {
   const storeKey = `dc-survey-hidden-${id}`;
   const [hidden, setHidden] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem(storeKey) ?? '[]') as number[]; } catch { return []; } });
   useEffect(() => { try { localStorage.setItem(storeKey, JSON.stringify(hidden)); } catch { /* fine without */ } }, [hidden, storeKey]);
+  const dummyData = useDummyData();
 
   if (results.isLoading) return <LoadingPage />;
   if (!results.data) return <div className="page page-narrow"><EmptyState title="We couldn’t find that survey" action={<Link to="/director/surveys" className="btn">All surveys</Link>} /></div>;
@@ -139,7 +143,8 @@ export function SurveyResultsPage() {
   const orgs = s.audience.filter((a) => a.org);
   const shown = r.questions.filter((q) => !hidden.includes(q.question.id));
   const maxDay = Math.max(1, ...r.timeline.map((d) => d.count));
-  const exportHref = `/api/admin/surveys/${id}/export.csv${filterQuery({ ...filters, compare: false })}`;
+  // While dummy data is included (#189) the file says so in its name and marks dummy accounts' rows.
+  const exportHref = `/api/admin/surveys/${id}/export.csv${filterQuery({ ...filters, compare: false })}${dummyData.on ? `${filterQuery({ ...filters, compare: false }) ? '&' : '?'}includeDummy=1` : ''}`;
   const copy = () => duplicate.mutate(id, { onSuccess: (d) => { toast('Copied as a new draft.'); nav(`/director/surveys/${d.id}/edit`); }, onError: fail });
   const reopen = () => update.mutate({ id, status: 'open' }, { onSuccess: () => toast('Survey reopened. People can answer again.'), onError: fail });
   // Reversible, so no question first: say what happened and offer the way back.
@@ -173,6 +178,7 @@ export function SurveyResultsPage() {
           </span>
         </>} />
 
+      <DataPageSwitch includes={!!r.includesDummy} />
       <div className="stat-row">
         <Stat label="Sent to" value={r.recipients} sub={filtered ? 'matching the filters' : s.sentAt ? `since ${fmtDate(s.sentAt)}` : undefined} />
         <Stat label="Answered" value={r.responses} sub={`${rate}% response rate`} />
@@ -215,7 +221,7 @@ export function SurveyResultsPage() {
       {r.suppressed && <div className="callout callout-muted" style={{ marginBottom: 16 }} data-testid="results-suppressed"><span>This survey is anonymous and fewer than five people in this view have answered, so their answers are not shown. Widen the filters to see results.</span></div>}
       {tab === 'summary' && (
         <div className="stack">
-          {shown.map((q) => <QuestionResult key={q.question.id} n={r.questions.indexOf(q) + 1} r={q} responses={r.responses} />)}
+          {shown.map((q) => <QuestionResult key={q.question.id} n={r.questions.indexOf(q) + 1} r={q} responses={r.responses} dummy={!!r.includesDummy} />)}
           {!shown.length && <Card><EmptyState title="Every question is hidden" action={<Button onClick={() => setHidden([])}>Show all questions</Button>} /></Card>}
         </div>
       )}
@@ -225,7 +231,7 @@ export function SurveyResultsPage() {
           <CardHead title="Who has answered" sub={`${r.responses} of ${r.recipients}`} />
           <div className="adm-people-grid">
             {r.people.map((p) => (
-              <div key={p.id} className="row small" style={{ alignItems: 'flex-start' }}><span className={`adm-dot${p.submittedAt ? ' on' : ''}`} style={{ marginTop: 6 }} aria-hidden /><span><b style={{ fontWeight: 600 }}>{p.name}</b> <span className="muted">{p.submittedAt ? `answered ${fmtDate(p.submittedAt)}` : p.inProgress ? 'in progress' : 'not yet'}{p.orgName ? ` · ${p.orgName}` : ''}</span></span></div>
+              <div key={p.id} className="row small" style={{ alignItems: 'flex-start' }}><span className={`adm-dot${p.submittedAt ? ' on' : ''}`} style={{ marginTop: 6 }} aria-hidden /><span><b style={{ fontWeight: 600 }}>{p.name}</b>{p.isDummy && <> <DummyTag /></>} <span className="muted">{p.submittedAt ? `answered ${fmtDate(p.submittedAt)}` : p.inProgress ? 'in progress' : 'not yet'}{p.orgName ? ` · ${p.orgName}` : ''}</span></span></div>
             ))}
           </div>
         </Card>
@@ -275,6 +281,7 @@ function SettingsDialog({ survey, onClose }: { survey: SurveyDetail; onClose: ()
 function ResponsesTable({ id, filters, results, hidden }: { id: number; filters: ResultFilters; results: SurveyResults; hidden: number[] }) {
   const responses = useSurveyResponses(id, filters, true);
   const [open, setOpen] = useState<number | null>(null);
+  useDummyNotice(responses.data?.find((x) => x.userId === open)?.isDummy);
   const qs = useMemo(() => results.questions.map((q) => q.question).filter((q) => !hidden.includes(q.id)), [results.questions, hidden]);
   if (responses.isLoading) return <LoadingPage />;
   const rows = responses.data ?? [];
@@ -286,7 +293,7 @@ function ResponsesTable({ id, filters, results, hidden }: { id: number; filters:
         <thead><tr><th>Person</th><th>Org</th><th>Answered</th>{qs.map((q, i) => <th key={q.id} title={q.prompt} className="svr-answer">{i + 1}. {q.prompt}</th>)}<th className="sr-only">Open</th></tr></thead>
         <tbody>{rows.map((x) => (
           <tr key={x.userId}>
-            <td className="stack-title"><button type="button" className="svr-open" onClick={() => setOpen(x.userId)} title="Read all of their answers">{x.name}</button></td>
+            <td className="stack-title"><button type="button" className="svr-open" onClick={() => setOpen(x.userId)} title="Read all of their answers">{x.name}</button>{x.isDummy && <> <DummyTag /></>}</td>
             <td data-label="Org">{x.orgName ?? '—'}</td><td data-label="Answered" className="muted">{fmtDate(x.submittedAt)}</td>
             {qs.map((q) => <td key={q.id} className="svr-answer" title={formatAnswer(x.answers[q.id])}>{formatAnswer(x.answers[q.id])}</td>)}
             <td className="stack-actions svr-see"><Button size="sm" variant="secondary" onClick={() => setOpen(x.userId)}>Read answers</Button></td>
@@ -295,6 +302,7 @@ function ResponsesTable({ id, filters, results, hidden }: { id: number; filters:
       </table></div>
       <Modal open={!!one} onClose={() => setOpen(null)} title={one ? `${one.name}’s answers` : ''} size="lg">
         {one && <div className="stack">
+          {one.isDummy && <div className="callout callout-muted" data-testid="dummy-answers-notice"><DummyTag /><span>{DUMMY_NOTICE}</span></div>}
           <p className="muted small">{one.orgName ? `${one.orgName} · ` : ''}answered {fmtDateTime(one.submittedAt)}</p>
           {qs.map((q, i) => <div key={q.id}><div className="small muted">{i + 1}. {q.prompt}</div><div style={{ whiteSpace: 'pre-wrap' }}>{formatAnswer(one.answers[q.id])}</div></div>)}
         </div>}
@@ -303,13 +311,13 @@ function ResponsesTable({ id, filters, results, hidden }: { id: number; filters:
   );
 }
 
-function QuestionResult({ n, r, responses }: { n: number; r: SurveyQuestionResult; responses: number }) {
+function QuestionResult({ n, r, responses, dummy }: { n: number; r: SurveyQuestionResult; responses: number; dummy: boolean }) {
   const q = r.question;
   const numeric = q.type === 'scale' || q.type === 'stars' || q.type === 'number';
   const max = Math.max(1, ...r.counts.map((c) => c.count), ...r.distribution.map((d) => d.count));
   return (
     <Card data-testid="question-result">
-      <CardHead title={`${n}. ${q.prompt}`} sub={`${TYPE_LABEL[q.type]}${q.showIf ? ' · conditional' : ''} · ${r.answered} of ${responses} answered`} />
+      <CardHead title={<>{n}. {q.prompt} <DummyDataMark when={dummy} /></>} sub={`${TYPE_LABEL[q.type]}${q.showIf ? ' · conditional' : ''} · ${r.answered} of ${responses} answered`} />
       {r.answered === 0 ? <p className="muted small">No answers yet.</p> : numeric ? (
         <div>
           <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>

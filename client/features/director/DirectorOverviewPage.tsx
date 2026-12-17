@@ -4,6 +4,7 @@
  * coach's page. Figures are context for conversations, never a ranking.
  */
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { DataPageSwitch, DummyDataMark } from '@/features/shared/DummyData';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES } from '@shared/care';
 import type { CoachSummary, DirectorOverview } from '@shared/types';
 import { useDirectorOverview } from '@/api/hooks';
@@ -58,7 +59,7 @@ function CareAcrossTeam({ latest }: { latest: DirectorOverview['totals']['careLa
   const careAvg = careVals.length ? careVals.reduce((a, b) => a + b, 0) / careVals.length : null;
   return (
     <Card className="dir-wheel-card" data-testid="director-wheel">
-      <CardHead level={3} title="Where the team is now" sub="Average of each dreamer’s latest ratings, self check-ins included" />
+      <CardHead level={3} title={<>Where the team is now <DummyDataMark /></>} sub="Average of each dreamer’s latest ratings, self check-ins included" />
       {!has ? (
         <EmptyState icon={<IconInfo />} title="No ratings yet">The team’s CARE picture appears once sessions record ratings.</EmptyState>
       ) : (
@@ -225,6 +226,8 @@ export function DirectorOverviewPage() {
         actions={<><AskDataLink /><ExploreLink /><Link to={`/director/dreamers${orgId != null ? `?org=${orgId}` : ''}`} className="btn btn-secondary" data-testid="director-all-dreamers-link"><IconUsers /> All dreamers</Link></>}
       />
 
+      <DataPageSwitch />
+
       {(orgs.data?.length ?? 0) > 0 && (
         <div className="org-filter" role="group" aria-label="Show one org" data-testid="director-org-filter" style={{ marginBottom: 16 }}>
           <button type="button" className="chip chip-button" aria-pressed={orgId == null} onClick={() => setParams({}, { replace: true })}>All orgs</button>
@@ -280,7 +283,7 @@ export function DirectorOverviewPage() {
 
       <section className="dir-section dir-anchor" id="dir-coaches" aria-labelledby="dir-coaches-heading">
         <div className="dir-section-head">
-          <h2 id="dir-coaches-heading">Coaches</h2>
+          <h2 id="dir-coaches-heading">Coaches <DummyDataMark /></h2>
           <span className="dir-section-sub">Sessions are counted for the coach who ran them. Every other figure describes the dreamers assigned to the coach now.</span>
           <Link to="/director/dreamers" className="dir-link" data-testid="director-all-dreamers-link-2">All dreamers <IconArrowRight /></Link>
         </div>

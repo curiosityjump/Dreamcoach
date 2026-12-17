@@ -657,3 +657,13 @@ button.int-when:hover { border-color: var(--accent); }
 .int-journey-dream { font-weight: 600; }
 .int-old-notes { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
 .int-old-notes-text { font-size: 0.8438rem; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-2); }
+
+/* Dummy data (owner decision #189): the switch, the strip under the top bar while it is on. */
+.dummy-switch { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; color: var(--ink-2); cursor: pointer; min-height: 44px; }
+.dummy-switch input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.dummy-switch-compact { min-height: 32px; font-size: 0.8125rem; color: var(--muted); }
+.menu-switch { padding: 0 10px; }
+.dummy-banner { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 4px var(--gutter); background: var(--warning-soft); color: var(--warning); border-top: 1px dashed var(--border-strong); font-size: 0.8125rem; font-weight: 600; }
+.dummy-banner-off { background: none; border: 0; padding: 2px 4px; color: var(--warning); font: inherit; text-decoration: underline; cursor: pointer; min-height: 32px; }
+.dummy-banner-off:hover { color: var(--ink); }
+.page-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

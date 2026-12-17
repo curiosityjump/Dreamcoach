@@ -7,6 +7,7 @@
  * bookmarked and reached with the back button; saved views keep them by name.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { DataPageSwitch, DummyDataMark } from '@/features/shared/DummyData';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { ExploreCatalog, ExploreInput, ExploreRunResult, SavedView } from '@shared/explore';
 import { useAuth } from '@/auth/AuthContext';
@@ -41,7 +42,7 @@ function ResultView({ result, onSave, saveLabel }: { result: NonNullable<Explore
   return (
     <section className="ask-result explore-result" data-testid="explore-result" aria-labelledby="explore-result-title">
       <div className="explore-result-head">
-        <h2 className="explore-result-title" id="explore-result-title" tabIndex={-1}>{result.title}</h2>
+        <h2 className="explore-result-title" id="explore-result-title" tabIndex={-1}>{result.title} <DummyDataMark /></h2>
         <div className="explore-result-actions">
           <Button variant="secondary" size="sm" onClick={download} disabled={!result.table.rows.length} data-testid="explore-csv">Download CSV</Button>
           <Button variant="secondary" size="sm" onClick={onSave} data-testid="explore-save">{saveLabel}</Button>
@@ -312,6 +313,7 @@ function Explore() {
         lead="Run the analyses behind Ask the data yourself, with the same numbers and the same notes on how they were worked out. No AI is involved."
         actions={ask.data?.available ? <Link to="/director/insights" className="btn btn-secondary" data-testid="explore-ask-link"><IconSparkle /> Ask the data</Link> : undefined}
       />
+      <DataPageSwitch />
       <div className="explore-layout">
         <div className="explore-side">
           <AnalysisList current={spec?.tool ?? null} />

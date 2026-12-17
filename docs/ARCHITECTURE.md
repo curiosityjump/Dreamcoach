@@ -374,8 +374,9 @@ GET    /api/admin/people/dummy-defaults   made-up name, coach, orgs, the views t
 POST   /api/admin/people/dummies          { count 1..20, name?, views?, coachUserId?, orgIds? } -> accounts,
                                           each with its email and password, returned this once
 DELETE /api/admin/people/:id/dummy        one dummy and everything that is theirs (403 not_dummy for a
-                                          real account, 409 dummy_in_use when still named on others' records
-                                          or still a real dreamer's coach, 409 last_admin / last_director)
+                                          real account, 409 dummy_in_use when still named on others' records,
+                                          still a real dreamer's coach, or the one who decided or changed a
+                                          real person's Dream Credits; 409 last_admin / last_director)
 DELETE /api/admin/people/dummies          every dummy in the realm; dreamers first; kept ones listed
 POST   /api/auth/sign-in-as { userId }    dummy dreamers only; ends this session, starts one as the dummy
 ```
@@ -383,9 +384,21 @@ POST   /api/auth/sign-in-as { userId }    dummy dreamers only; ends this session
 - `users.is_dummy` marks a dummy; addresses are `dummy-<hex>@dummy.dreamcoach.invalid`.
 - `server/dummySql.ts` is the one rule every figure uses: `COUNTED(alias)` (realm and not a dummy),
   `REAL(alias)` and `REAL_DREAMER(column)`. Metrics, insights (analytics, team and credits data),
-  credits, survey audiences, exports, the Admin assistant's counts and the public `/demo` sign-in list
-  (`/api/auth/demo-accounts`) use it; lists that name people keep dummies and send
-  `isDummy`, which the client shows as a Dummy tag (`features/shared/DummyTag.tsx`).
+  Dream Credits lists and figures, survey results and counts, exports and the Admin assistant's counts
+  use it; lists that name people keep dummies and send `isDummy`, which the client shows as a Dummy tag
+  (`features/shared/DummyTag.tsx`).
+- Include dummy data (#189): the browser sends `x-dc-include-dummy: 1` (a download link
+  `?includeDummy=1`); `attachViewer` honours it only in the Director or Admin view and runs the rest of
+  the request inside `withDummies(flag)`, an AsyncLocalStorage, so `COUNTED`/`REAL`/`REAL_DREAMER` let
+  dummies in for that request only (through Ask the data's awaits too). `ALWAYS_REAL*` ignore the switch:
+  the public `/demo` list (`/api/auth/demo-accounts`), a survey send without its own tick, and the delete
+  check for a real dreamer's coach. `AuthState.includeDummy` and `dummyAccounts` tell the client; survey
+  results say `includesDummy`, Ask the data's answer `includesDummy` (its look-ups mark rows `dummy: true`,
+  `markDummyRows` in `insights/ask.ts`), exports add a "Dummy account" column and "-with-dummy-data" to
+  the file name.
+- Dummies take part in everything (#189): Dream Credits (turned on, enrolled, adjusted, requests
+  decided; a person, enrollment or request opened by id is reached whatever the switch), surveys,
+  groups, sessions.
 - Deleting walks `PRAGMA foreign_key_list` for every table that references `users`, so tables added
   later are covered; it runs in one transaction.
 - Schema (additive, on start): `users.is_dummy`, table `account_audit` (dummy added, deleted, signed in as).

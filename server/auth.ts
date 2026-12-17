@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { DB } from './db.ts';
 import { nowIso } from './db.ts';
 import type { Role, User } from '../shared/types.ts';
+import { INCLUDE_DUMMY_HEADER, withDummies } from './dummySql.ts';
 
 export const SESSION_COOKIE = 'dc_session';
 /** Signed-in sessions expire after this much inactivity. */
@@ -140,7 +141,15 @@ export interface Viewer {
   /** True only for dreamers whose session currently has private entries unlocked. */
   privateUnlocked: boolean;
   privateUnlockedUntil: string | null;
+  /**
+   * Dummy data is included in this request's figures (owner decision #189): the browser asked for it and the view in
+   * use is Director or Admin. Every other view always reads real people only.
+   */
+  includeDummy?: boolean;
 }
+
+/** Only the Director and Admin views may include dummy data in figures (#189); anyone else asking is ignored. */
+export const mayIncludeDummy = (v: Viewer | null | undefined) => !!v && (v.user.role === 'director' || v.user.role === 'admin');
 
 declare global {
   namespace Express {
@@ -203,7 +212,11 @@ export function attachViewer(req: Request, _res: Response, next: NextFunction): 
   const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
   const idle = Number(req.get(IDLE_HEADER));
   req.viewer = loadViewer(req.db, token, Number.isFinite(idle) && req.get(IDLE_HEADER) ? idle : undefined) ?? undefined;
-  next();
+  // "Include dummy data" (#189): honoured only in the Director or Admin view, for this request only.
+  // A file download is a plain link with no headers, so it says the same with `?includeDummy=1`.
+  const include = (req.get(INCLUDE_DUMMY_HEADER) === '1' || req.query?.includeDummy === '1') && mayIncludeDummy(req.viewer);
+  if (req.viewer) req.viewer.includeDummy = include;
+  withDummies(include, () => next());
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {

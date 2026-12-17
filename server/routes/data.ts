@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireRole } from '../auth.ts';
 import { HttpError } from '../commands.ts';
 import * as d from '../data.ts';
+import { includingDummies } from '../dummySql.ts';
 import { guardDataset, mayUseDataset, requireAdmin } from '../access.ts';
 
 export const dataRouter = Router();
@@ -12,7 +13,8 @@ const filters = (req: Request): d.ExportFilters => ({
   orgId: req.query.orgId ? Number(req.query.orgId) : null,
   from: typeof req.query.from === 'string' && req.query.from ? req.query.from : null,
   to: typeof req.query.to === 'string' && req.query.to ? req.query.to : null,
-  includeDummy: req.query.includeDummy === '1',
+  // The request's "Include dummy data" switch (#189), honoured only in the Director or Admin view (auth.ts).
+  includeDummy: includingDummies(),
 });
 const columns = (req: Request) => (typeof req.query.columns === 'string' && req.query.columns ? req.query.columns.split(',') : null);
 
@@ -23,7 +25,8 @@ dataRouter.get('/exports/:key/preview', (req, res) => res.json(d.exportRows(req.
 dataRouter.get('/exports/:key.csv', (req, res) => {
   const out = d.exportRows(req.db, req.viewer!, String(req.params.key), columns(req), filters(req));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="dream-coach-${String(req.params.key)}-${new Date().toISOString().slice(0, 10)}.csv"`);
+  const marked = includingDummies() && d.datasetHasDummyFilter(String(req.params.key));
+  res.setHeader('Content-Disposition', `attachment; filename="dream-coach-${String(req.params.key)}${marked ? '-with-dummy-data' : ''}-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send('﻿' + d.toCsv(out.head, out.rows));
 });
 dataRouter.get('/imports', (req, res) => res.json(d.importDatasets().filter((x) => mayUseDataset(req.viewer!, 'import', x.key))));

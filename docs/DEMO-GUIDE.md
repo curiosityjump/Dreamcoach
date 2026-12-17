@@ -220,9 +220,14 @@ Switch view from the account menu to **Admin**.
    welcome message with the sign-in link, email and password appears once, with **Copy**.
    **People → Add dummy account**: everything is filled in, so press **Create** (or set a count, such as 5,
    and **Add 5**). Each dummy's address and password show once, with **Copy**. The list shows each one with
-   a **Dummy** tag; none of them moves a figure on the Director's pages, Explore or Ask the data, and they are
-   not on the sample sign-in page (their password is their own, not `dream2026`). **Sign in
+   a **Dummy** tag; by default none of them moves a figure on the Director's pages, Explore or Ask the data,
+   and they are not on the sample sign-in page (their password is their own, not `dream2026`). **Sign in
    as** on a dummy dreamer opens the app as them in this browser (sign out and back in as Jordan after).
+   A dummy takes part in everything: turn on its Dream Credits, send it a survey (tick **Include dummy
+   accounts** when sending), let it make a request. To see what it did in the figures, open the account
+   menu and tick **Include dummy data** (also on each data page): a short notice says so, a strip
+   **Including dummy data · Turn off** stays under the top bar on every page, and each figure that counts
+   dummies says **Includes dummy data**. Exports made meanwhile end "-with-dummy-data" and mark dummy rows.
    **Delete all dummy accounts** removes them with everything they made.
 2. **Assistant** (nav, or the link on People and Orgs; needs `ANTHROPIC_API_KEY` or
    `DC_AI_FAKE=1`): **Confirm it's you** with `dream2026`. It stays open for 15 minutes in this

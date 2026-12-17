@@ -6,6 +6,7 @@ import { AiText, plainAiText } from '@/components/AiText';
  * memory and nowhere else: leaving the page clears it.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { DataPageSwitch, DummyDataMark } from '@/features/shared/DummyData';
 import { Link } from 'react-router';
 import { INSIGHTS_MAX_HISTORY, type InsightChart, type InsightResult, type InsightsAnswer } from '@shared/insights';
 import { useAuth } from '@/auth/AuthContext';
@@ -182,6 +183,7 @@ function TurnView({ turn, headingRef }: { turn: Turn; headingRef?: React.Ref<HTM
     <article className="ask-turn" data-testid="ask-turn">
       <h2 className="ask-question" tabIndex={-1} ref={headingRef}><span className="ask-question-by">You asked</span>{turn.question}</h2>
       <Card className="ask-answer-card">
+        {turn.answer.includesDummy && <div className="ask-dummy-mark"><DummyDataMark /></div>}
         <AiText className="ask-answer" testId="ask-answer" text={turn.answer.answer} />
         {turn.answer.notes.length > 0 && (
           <div className="callout callout-gold ask-notes" data-testid="ask-notes"><IconInfo /><ul>{turn.answer.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>
@@ -264,6 +266,7 @@ export function AskDataPage() {
           ? <Link to="/director/explore" target="_blank" rel="noopener noreferrer" className="btn btn-secondary" data-testid="ask-explore-page">Explore by hand<span className="sr-only"> (opens in a new tab)</span></Link>
           : <Link to="/director/explore" className="btn btn-secondary" data-testid="ask-explore-page">Explore by hand</Link>}
       />
+      <DataPageSwitch />
       {/* One polite live region for the whole page: "working", the answer, or what went wrong. */}
       <div className="sr-only" role="status" aria-live="polite" data-testid="ask-live">{announce}</div>
 

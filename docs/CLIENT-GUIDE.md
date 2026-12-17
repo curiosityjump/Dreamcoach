@@ -105,11 +105,19 @@ series. Use `MultiTrendChart` when showing all four CARE lines together.
 5. When the dreamer marks something private while private entries are hidden, it
    disappears from the list; that is expected — the toast explains it.
 6. No dead buttons. Every control must do something real through a hook, or not exist.
-7. Dummy accounts (DECISIONS #188): the server leaves them out of every figure, so never
-   filter or recount them client-side. Wherever a person is listed by name and the payload
-   has `isDummy: true`, show `<DummyTag />` (`features/shared/DummyTag.tsx`) next to the name.
-   Adding, Sign in as and deleting live on People (`features/admin/AddDummyDialog.tsx`,
-   `PeoplePage.tsx`, hooks in `api/adminHooks.ts`).
+7. Dummy accounts (DECISIONS #188, #189): the server leaves them out of every figure unless the
+   Director or Admin view has **Include dummy data** on, so never filter or recount them
+   client-side. Wherever a person or their data is shown and the payload has `isDummy: true`,
+   show `<DummyTag />` (`features/shared/DummyTag.tsx`) next to the name. Adding, Sign in as and
+   deleting live on People (`features/admin/AddDummyDialog.tsx`, `PeoplePage.tsx`, hooks in
+   `api/adminHooks.ts`).
+8. Include dummy data (#189) is one switch per browser (`lib/dummyData.ts`); `api/client.ts`
+   sends it as `x-dc-include-dummy: 1` on every request, and a download link adds
+   `includeDummy=1`. Use `features/shared/DummyData.tsx`: `<DataPageSwitch />` under the header of
+   a new data page, `<DummyDataMark />` beside each figure, chart or table on it,
+   `useDummyNotice(isDummy)` on a page that shows one person's data. The strip under the top bar
+   (`<DummyDataBanner />`) is already in every Director and Admin shell. After changing the switch,
+   every query is cancelled and refetched; a new hook needs nothing extra.
 
 ## Tone & design
 

@@ -61,6 +61,13 @@ export interface AuthState {
   credits: AuthCredits | null;
   /** Director view: withdrawal requests waiting for a decision (0 in any other view). */
   pendingCreditRequests: number;
+  /**
+   * Dummy data is included in this session's figures (owner decision #189): the browser asked for it and the view in use
+   * is Director or Admin. Always false in any other view.
+   */
+  includeDummy: boolean;
+  /** Director and Admin views: how many dummy accounts this realm has (0 in any other view). */
+  dummyAccounts: number;
 }
 
 export interface AuthCredits {
@@ -716,9 +723,11 @@ export interface SurveyResults {
   suppressed: boolean;
   questions: SurveyQuestionResult[];
   /** Who has and hasn't answered (empty on anonymous surveys). */
-  people: { id: number; name: string; orgName: string | null; submittedAt: string | null; inProgress: boolean }[];
+  people: { id: number; name: string; orgName: string | null; submittedAt: string | null; inProgress: boolean; /** A dummy account (#189); only while dummy data is included. */ isDummy?: true }[];
   /** Responses per day since sending. */
   timeline: { day: string; count: number }[];
+  /** Dummy data is included and some of these recipients are dummy accounts (owner decision #189). */
+  includesDummy?: true;
 }
 
 export interface SurveyComparePoint { surveyId: number; answered: number; average: number | null; /** The unrounded average, for working out a change. */ exactAverage?: number; counts: { option: string; count: number; percent: number }[] }
@@ -752,7 +761,7 @@ export interface SurveyComparison {
 }
 
 /** One person's complete response (never available on anonymous surveys). */
-export interface SurveyResponse { userId: number; name: string; orgName: string | null; submittedAt: string; answers: Record<number, SurveyAnswerValue> }
+export interface SurveyResponse { userId: number; name: string; orgName: string | null; submittedAt: string; answers: Record<number, SurveyAnswerValue>; /** A dummy account's answers (#189). */ isDummy?: true }
 
 /** A survey as its recipient sees it. */
 export interface MySurvey {

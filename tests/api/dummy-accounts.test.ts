@@ -1,7 +1,8 @@
 /**
- * Dummy accounts (owner decision #188): added at will with nothing typed, signed into with the details shown once (or
- * Sign in as, for a dummy dreamer), kept out of every figure, Dream Credits, survey sends, Ask the data and default
- * exports, and deleted outright with everything that is theirs. Real accounts are never reached by any of it.
+ * Dummy accounts (owner decisions #188, #189): added at will with nothing typed, signed into with the details shown once
+ * (or Sign in as, for a dummy dreamer), taking part in Dream Credits like anyone, kept out of every figure, survey send,
+ * Ask the data and export unless dummy data is included (more in dummy-data.test.ts), and deleted outright with
+ * everything that is theirs. Real accounts are never reached by any of it.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -110,24 +111,43 @@ test('figures leave dummies out; their own pages and the lists of people keep th
   assert.equal((await director.get('/director/overview')).body.totals.coaches, before.coaches);
 });
 
-test('Dream Credits: a dummy never has them, is never offered, and every credit action on one is refused', async () => {
+test('Dream Credits: a dummy takes part like anyone, and is listed and counted only while dummy data is included (#189)', async () => {
   const [d] = await addDummies(admin, {});
-  const cand = (await director.get('/credits/director/candidates')).body;
-  assert.ok(!cand.people.some((p: any) => p.userId === d!.person.id));
-  const program = (s.db.prepare('SELECT id FROM programs WHERE is_demo = 1 ORDER BY id LIMIT 1').get() as { id: number }).id;
-  const on = await director.post('/credits/director/turn-on', { programId: program, userIds: [d!.person.id] });
-  assert.deepEqual([on.status, on.body.code], [400, 'dummy']);
-  const one = await director.post(`/credits/director/people/${d!.person.id}/credits`, { on: true });
-  assert.deepEqual([one.status, one.body.code], [400, 'dummy']);
-  // Even with credits_on forced in the database, a dummy sees and can request nothing.
-  s.db.prepare('UPDATE program_enrollments SET credits_on = 1 WHERE user_id = ?').run(d!.person.id);
+  const uid = d!.person.id;
+  const INC = { 'x-dc-include-dummy': '1' };
+  assert.ok(!(await director.get('/credits/director/candidates')).body.people.some((p: any) => p.userId === uid), 'not offered by default');
+  assert.equal((await director.get('/credits/director/candidates', INC)).body.people.find((p: any) => p.userId === uid)?.isDummy, true, 'offered, tagged, with dummy data included');
+  const program = (s.db.prepare('SELECT id FROM programs WHERE is_demo = 1 ORDER BY starts_on DESC, id DESC LIMIT 1').get() as { id: number }).id;
+  const en = await director.post(`/credits/director/programs/${program}/enrollments`, { userIds: [uid], creditsOn: true });
+  assert.equal(en.status, 201, JSON.stringify(en.body));
+  const on = await director.post('/credits/director/turn-on', { programId: program, userIds: [uid] });
+  assert.equal(on.status, 200, JSON.stringify(on.body));
+  assert.ok(on.body.changed.length + on.body.alreadyOn.length + on.body.enrolled.length >= 1, JSON.stringify(on.body));
+  const add = await director.post(`/credits/director/people/${uid}/adjustments`, { programId: program, kind: 'add', amount: 300, reason: 'For testing', reasonVisible: true });
+  assert.equal(add.status, 201, JSON.stringify(add.body));
+  assert.equal(add.body.person.isDummy, true);
+  // The dummy sees their credits and asks for some.
   const me = await as(d!.email, d!.password);
-  assert.equal((await me.get('/auth/me')).body.credits, null);
-  assert.equal((await me.post('/credits/requests', { dreamText: 'A trip', amount: 10, board: 'yes' })).status, 404);
-  const overview = (await director.get('/credits/director/overview')).body;
-  assert.ok(!overview.people.some((p: any) => p.userId === d!.person.id));
-  const pd = (await director.get(`/credits/director/programs/${program}`)).body;
-  assert.ok(!pd.enrollments.some((e: any) => e.userId === d!.person.id));
+  assert.ok((await me.get('/auth/me')).body.credits, 'Dream Credits are on for them');
+  const req = await me.post('/credits/requests', { dreamText: 'A practice trip', amount: 100, board: 'yes' });
+  assert.equal(req.status, 201, JSON.stringify(req.body));
+  // The Director's queue, badge, balances and program figures leave the dummy out by default…
+  assert.ok(!(await director.get('/credits/director/requests')).body.some((r: any) => r.id === req.body.id));
+  assert.ok(!(await director.get('/credits/director/overview')).body.people.some((p: any) => p.userId === uid));
+  assert.ok(!(await director.get(`/credits/director/programs/${program}`)).body.enrollments.some((e: any) => e.userId === uid));
+  const badge = (await director.get('/auth/me')).body.pendingCreditRequests;
+  // …and show them, tagged Dummy, with dummy data included.
+  const queued = (await director.get('/credits/director/requests', INC)).body.find((r: any) => r.id === req.body.id);
+  assert.equal(queued?.isDummy, true);
+  assert.equal((await director.get('/auth/me', INC)).body.pendingCreditRequests, badge + 1);
+  assert.equal((await director.get('/credits/director/overview', INC)).body.people.find((p: any) => p.userId === uid)?.isDummy, true);
+  assert.equal((await director.get(`/credits/director/programs/${program}`, INC)).body.enrollments.find((e: any) => e.userId === uid)?.isDummy, true);
+  // Their page and their request are reached by id whatever the switch says; the Director approves it.
+  assert.equal((await director.get(`/credits/director/people/${uid}`)).body.person.isDummy, true);
+  const ok = await director.post(`/credits/director/requests/${req.body.id}/approve`, {});
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.status, 'approved');
+  assert.equal((await me.get('/credits/me')).body.requests.find((r: any) => r.id === req.body.id).status, 'approved');
 });
 
 test('surveys: a send leaves dummies out unless they are ticked in', async () => {
@@ -145,7 +165,7 @@ test('surveys: a send leaves dummies out unless they are ticked in', async () =>
   assert.ok(s.db.prepare('SELECT 1 FROM survey_recipients WHERE survey_id = ? AND user_id = ?').get(sv.id, d!.person.id), 'ticked in, they get it');
 });
 
-test('Ask the data and Explore never see a dummy, and exports leave them out unless asked', async () => {
+test('by default Ask the data and Explore never see a dummy, and exports leave them out unless asked', async () => {
   const [d] = await addDummies(admin, { name: 'Zebedee Dummyperson', coachUserId: userId('maya@dreamcoach.demo') });
   const viewer = loadViewer(s.db, createAuthSession(s.db, userId('director@dreamcoach.demo')))! as Viewer;
   const ctx = { db: s.db, viewer };

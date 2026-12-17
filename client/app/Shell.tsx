@@ -11,6 +11,7 @@ import { SkipLink } from '@/app/RouteEffects';
 import { useScrollCue } from '@/lib/page';
 import { useAssistantStatus } from '@/api/adminAssistantHooks';
 import { useRef, useState, type ReactNode } from 'react';
+import { DummyDataBanner, DummyDataSwitch } from '@/features/shared/DummyData';
 
 /**
  * One destination in the navigation.
@@ -114,6 +115,8 @@ function UserMenu() {
       ))}
       {auth.user.role === 'dreamer' && <Link to="/groups" className="menu-item" data-testid="menu-groups"><IconCircleGroup /> Groups</Link>}
       <Link to="/surveys" className="menu-item" data-testid="menu-surveys"><IconClipboard /> {auth.user.role === 'director' ? 'Surveys for me to answer' : 'Surveys'}{auth.pendingSurveys ? ` (${auth.pendingSurveys})` : ''}</Link>
+      {/* Director and Admin only: count dummy accounts in figures (#189). */}
+      {(auth.user.role === 'director' || auth.user.role === 'admin') && <div className="menu-switch"><DummyDataSwitch /></div>}
       <Link to={WHO_CAN_SEE_PATH} className="menu-item" data-testid="menu-who-can-see"><IconEye /> {auth.user.role === 'dreamer' ? 'Who can see my entries?' : auth.user.role === 'admin' ? 'Who can see what' : 'What dreamers share with you'}</Link>
       <button type="button" className="menu-item" onClick={() => void logout().catch(() => toast('Couldn’t sign you out — check your connection and try again.', 'error'))} data-testid="sign-out">
         <IconLogout /> Sign out
@@ -238,6 +241,7 @@ export function StaffShell() {
               <UserMenu />
             </div>
           </div>
+          <DummyDataBanner />
         </header>
         <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
         <MobileNav items={nav} path={pathname} />
@@ -275,6 +279,7 @@ export function AdminShell() {
               <UserMenu />
             </div>
           </div>
+          <DummyDataBanner />
         </header>
         <main className="grow" id="main" tabIndex={-1}><Outlet /></main>
         <MobileNav items={nav} path={pathname} />
@@ -297,6 +302,7 @@ export function AnyShell() {
 export function BareShell() {
   return (
     <RequireAuth roles={['coach', 'director']}>
+      <DummyDataBanner />
       <Outlet />
     </RequireAuth>
   );

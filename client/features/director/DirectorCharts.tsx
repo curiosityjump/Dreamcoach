@@ -9,6 +9,7 @@
  * SourceChip so the two sources read the same everywhere in the app.
  */
 import type { ReactNode } from 'react';
+import { DummyDataMark } from '@/features/shared/DummyData';
 import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CARE_CATEGORIES, CATEGORY_META, type CareCategory } from '@shared/care';
 import type { MonthPoint } from '@shared/types';
@@ -159,7 +160,7 @@ export function TrendCard({ title, definition, rows, children, testId, legend }:
   return (
     <Card className="dir-trend-card" data-testid={testId}>
       <div className="dir-trend-head">
-        <h3>{title}</h3>
+        <h3>{title} <DummyDataMark /></h3>
         <p className="dir-chart-def">{definition}{inProgress ? ' The current month is still in progress.' : ''}</p>
       </div>
       {children}

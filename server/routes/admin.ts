@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth.ts';
 import * as a from '../admin.ts';
+import { includingDummies } from '../dummySql.ts';
 import * as dummy from '../dummy.ts';
 import { HttpError } from '../commands.ts';
 import { guardExistingLink, guardLinkViews, guardPersonPatch, requireAdmin } from '../access.ts';
@@ -127,7 +128,7 @@ adminRouter.get('/surveys/:id/responses', (req, res) => res.json(a.surveyRespons
 adminRouter.get('/surveys/:id/export.csv', (req, res) => {
   const csv = a.surveyCsv(req.db, req.viewer!, id(req.params.id), filters(req));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="survey-${id(req.params.id)}.csv"`);
+  res.setHeader('Content-Disposition', `attachment; filename="survey-${id(req.params.id)}${includingDummies() ? '-with-dummy-data' : ''}.csv"`);
   res.send('﻿' + csv);
 });
 

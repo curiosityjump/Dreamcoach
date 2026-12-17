@@ -5,6 +5,8 @@
  * Linked from the People tab and from a dreamer's page (Director only, never for coaches).
  */
 import { useMemo, useState } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
+import { useDummyNotice } from '@/features/shared/DummyData';
 import { Link, useParams } from 'react-router';
 import { Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Stat, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconCalendar, IconClipboard, IconInfo, IconPlus } from '@/components/icons';
@@ -281,6 +283,7 @@ export function DirectorCreditPersonPage() {
   const q = useCreditPerson(valid ? userId : null);
   const [adjust, setAdjust] = useState<AdjustDraft | null>(null);
   const [action, setAction] = useState<EnrollmentAction | null>(null);
+  useDummyNotice(q.data?.person.isDummy);
 
   const back = <Link to="/director/credits?tab=people" className="cv-back" data-testid="cr-back"><IconArrowLeft /> Dream Credits</Link>;
   if (!valid || (q.isError && q.error instanceof ApiRequestError && q.error.status === 404)) {
@@ -302,7 +305,7 @@ export function DirectorCreditPersonPage() {
       {back}
       <PageHeader
         eyebrow="Dream Credits"
-        title={<>{person.name} {ledger.creditsOn ? <Chip className="chip-success" data-testid="cr-on-chip">Credits on</Chip> : <Chip className="chip-muted" data-testid="cr-on-chip">Credits off</Chip>}{dropped && <Chip className="chip-muted" data-testid="cr-dropped-chip">Dropped</Chip>}</>}
+        title={<>{person.name} {person.isDummy && <DummyTag />}{ledger.creditsOn ? <Chip className="chip-success" data-testid="cr-on-chip">Credits on</Chip> : <Chip className="chip-muted" data-testid="cr-on-chip">Credits off</Chip>}{dropped && <Chip className="chip-muted" data-testid="cr-dropped-chip">Dropped</Chip>}</>}
         lead={<>{person.email}{person.coachName ? ` · Coached by ${person.coachName}` : ''}</>}
         actions={<>
           {person.dreamerId != null && <Link to={staffDreamerPath(person.dreamerId)} className="btn btn-secondary" data-testid="cr-open-dreamer">Dreamer page</Link>}

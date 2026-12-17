@@ -21,6 +21,7 @@ import { ModelError, toolResult, type ModelClient, type ModelMessage } from './m
 import { TOOL_DEFS, runTool } from './tools.ts';
 import { isExploreTool } from '../../shared/explore.ts';
 import { displayForPerson } from './forPerson.ts';
+import { includingDummies } from '../dummySql.ts';
 
 export const MAX_TOOL_CALLS = 8;
 /** Model turns per question: the look-ups, plus room to write the answer. */
@@ -710,6 +711,45 @@ export function repeatedKpiTables(shown: Omit<InsightResult, 'id'>[], calls: { t
   return shown.map((_, i) => i).filter((i) => !dropped.has(i));
 }
 
+/**
+ * Dummy data in Ask the data (owner decision #189). While a Director includes dummy data, every look-up reads dummy
+ * accounts too; the model is told so and must say so, and every row about a dummy account carries `"dummy": true`
+ * (rows are recognised by the person's name, which is unique in the realm for made-up names). Null when not included.
+ */
+export function dummyPeopleFor(ctx: Pick<Ctx, 'db' | 'viewer'>): Set<string> | null {
+  if (!includingDummies()) return null;
+  const names = (ctx.db.prepare('SELECT name FROM users WHERE is_demo = ? AND is_dummy = 1').all(ctx.viewer.isDemo ? 1 : 0) as { name: string }[]).map((r) => r.name);
+  return names.length ? new Set(names) : null;
+}
+
+const PERSON_KEYS = ['name', 'person', 'dreamer', 'owner', 'coach', 'who', 'assignee'];
+
+/**
+ * A copy of a tool result for the model with each row about a dummy account marked `"dummy": true`, and, when any
+ * dummy account is named anywhere in it (also in a plain list of names), `dummyPeopleInThisResult` listing them.
+ */
+export function markDummyRows(value: unknown, dummies: Set<string>): unknown {
+  const named = new Set<string>();
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') { if (dummies.has(v)) named.add(v); return v; }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) out[k] = walk(x);
+      if (PERSON_KEYS.some((k) => typeof out[k] === 'string' && dummies.has(out[k] as string))) out.dummy = true;
+      return out;
+    }
+    return v;
+  };
+  const marked = walk(value);
+  if (!named.size) return marked;
+  const list = [...named].sort();
+  return marked && typeof marked === 'object' && !Array.isArray(marked) ? { ...marked, dummyPeopleInThisResult: list } : { result: marked, dummyPeopleInThisResult: list };
+}
+
+/** What the model is told while dummy data is included. */
+export const DUMMY_DATA_NOTE = 'The Director has included dummy data: dummy accounts are made up for testing, and every figure and look-up below counts them along with real people. Rows about a dummy account carry "dummy": true. Say plainly at the start of the answer that it includes dummy data, and mark any dummy account you name as a dummy account.';
+
 export async function askData(db: DB, viewer: Viewer, model: ModelClient, input: InsightsAskInput, opts: AskOptions = {}): Promise<Omit<InsightsAnswer, 'remainingThisHour' | 'demoRemainingToday'>> {
   const ctx: Ctx = { db, viewer, now: opts.now };
   const question = input.question.trim().slice(0, INSIGHTS_MAX_QUESTION);
@@ -720,7 +760,8 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
     messages.push({ role: 'assistant', content: turn.modelText.slice(0, MAX_HISTORY_ANSWER) || '(no answer)' });
   }
   const cat = catalog(ctx);
-  messages.push({ role: 'user', content: `What exists, from the server (today is ${cat.today}):\n<catalog>${dataJson(cat)}</catalog>\n\nThe Director asks:\n<question>${question}</question>` });
+  const dummies = dummyPeopleFor(ctx);
+  messages.push({ role: 'user', content: `What exists, from the server (today is ${cat.today}):\n<catalog>${dataJson(dummies ? markDummyRows(cat, dummies) : cat)}</catalog>\n\n${dummies ? `${DUMMY_DATA_NOTE}\n\n` : ''}The Director asks:\n<question>${question}</question>` });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.deadlineMs ?? QUESTION_DEADLINE_MS);
@@ -803,7 +844,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
         if (sent >= MAX_RESULT_CHARS) { overSize = true; return toolResult(call.id, JSON.stringify({ error: 'Enough has been looked up for one question. Answer now with what you have, and name in the answer each part of the question you could not check.' }), true); }
         used++;
         const run = runTool(ctx, call.name, call.input);
-        const json = JSON.stringify(run.forModel);
+        const json = JSON.stringify(dummies && run.ok ? markDummyRows(run.forModel, dummies) : run.forModel);
         sent += json.length;
         if (run.ok && call.name === 'kpi_overview') kpiResults.push(run.forModel);
         if (run.ok && call.name === 'kpi_values') kpiValueResults.push(run.forModel);
@@ -853,6 +894,7 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
     ? `Check the wording against the tables: the answer mentions ${loose.slice(0, 5).join(', ')}, which ${loose.length === 1 ? 'is' : 'are'} not among the figures the server worked out. The tables are the record.`
     : `The answer mentions ${loose.slice(0, 5).join(', ')} without a look-up behind ${loose.length === 1 ? 'it' : 'them'}. Treat ${loose.length === 1 ? 'that figure' : 'those figures'} with care, or ask again.`);
 
+  if (dummies) notes.unshift('This answer includes dummy data, made up for testing.');
   const kept = repeatedKpiTables(shown, calls);
   const results = settleCoverage(kept.map((i) => shown[i]!), covered);
   return {
@@ -860,5 +902,6 @@ export async function askData(db: DB, viewer: Viewer, model: ModelClient, input:
     modelText: `${text}${lookedUp.length ? `\n[Looked up: ${lookedUp.join('; ')}]` : ''}`.slice(0, MAX_HISTORY_ANSWER),
     results: results.map((d, i) => ({ id: `R${i + 1}`, ...displayForPerson(d), ...(sources[kept[i]!] ? { source: sources[kept[i]!] } : {}) })),
     notes,
+    ...(dummies ? { includesDummy: true as const } : {}),
   };
 }

@@ -24,7 +24,10 @@ import type { DataColumn, ExportDataset, ImportDataset, ImportResult, ImportRowR
 
 const demo = (v: Viewer) => (v.isDemo ? 1 : 0);
 type Row = Record<string, unknown>;
-/** `includeDummy`: dummy accounts (owner decision #188) are left out of every export unless asked for. */
+/**
+ * `includeDummy`: dummy accounts are left out of every export unless dummy data is included (owner decisions #188, #189).
+ * The route sets it from the request's switch; the SQL fragments read the same switch, so the two always agree.
+ */
 export interface ExportFilters { orgId?: number | null; from?: string | null; to?: string | null; includeDummy?: boolean }
 
 /* ---------- CSV ---------- */
@@ -43,7 +46,7 @@ interface Dataset { key: string; label: string; description: string; columns: Da
 const ORGS_OF = `(SELECT group_concat(o.name, '; ') FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id)`;
 /** FROM/WHERE for rows that belong to a dreamer: realm, org and a date range on `dateCol`. */
 function dreamerScope(v: Viewer, f: ExportFilters, dateCol: string | null): { sql: string; params: unknown[] } {
-  const where = [f.includeDummy ? 'u.is_demo = ?' : COUNTED('u')];
+  const where = [COUNTED('u')];
   const params: unknown[] = [demo(v)];
   if (f.orgId != null) { where.push('EXISTS (SELECT 1 FROM org_members m WHERE m.user_id = u.id AND m.org_id = ?)'); params.push(f.orgId); }
   if (dateCol && f.from) { where.push(`${dateCol} >= ?`); params.push(f.from); }
@@ -203,8 +206,8 @@ const DATASETS: Dataset[] = [
     key: 'orgs', label: 'Orgs', description: 'Orgs with member counts.', filters: ['dummy'],
     columns: [col('name', 'Org'), col('members', 'Members'), col('dreamers', 'Dreamers'), col('coaches', 'Coaches'), col('created_at', 'Created'), col('archived_at', 'Archived')],
     rows: (db, v, f) => {
-      // Dummy accounts (#188) are left out of the counts unless asked for.
-      const real = f.includeDummy ? '1 = 1' : REAL('u');
+      // Dummy accounts are left out of the counts unless dummy data is included (#188, #189).
+      const real = REAL('u');
       return db.prepare(`SELECT o.name, o.created_at, o.archived_at,
         (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${real}) AS members,
         (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id JOIN dreamers d ON d.user_id = m.user_id WHERE m.org_id = o.id AND ${real}) AS dreamers,
@@ -230,7 +233,7 @@ const DATASETS: Dataset[] = [
     columns: [col('person', 'Person'), col('email', 'Email'), col('role', 'Role'), col('name', 'KPI'), col('description', 'Description'), col('unit', 'Unit'), col('direction', 'Better when'), col('target', 'Target'), col('cadence', 'Cadence'),
       col('latest_value', 'Latest value'), col('latest_at', 'Latest entry'), col('status', 'Status'), col('entries', 'Entries'), col('set_by', 'Set by'), col('created_at', 'Created'), col('archived_at', 'Archived')],
     rows: (db, v, f) => {
-      const where = [f.includeDummy ? 'u.is_demo = ?' : COUNTED('u')]; const params: unknown[] = [demo(v)];
+      const where = [COUNTED('u')]; const params: unknown[] = [demo(v)];
       if (f.from) { where.push('k.created_at >= ?'); params.push(f.from); }
       if (f.to) { where.push('k.created_at <= ?'); params.push(f.to); }
       const latest = (c: string) => `(SELECT e.${c} FROM kpi_entries e WHERE e.kpi_id = k.id ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)`;
@@ -244,7 +247,7 @@ const DATASETS: Dataset[] = [
     key: 'kpi_entries', label: 'Dream Team KPI entries', description: 'Every value logged against a Dream Team KPI, including those recorded in a Dream Team KPI review.', filters: ['dates', 'dummy'],
     columns: [col('person', 'Person'), col('email', 'Email'), col('role', 'Role'), col('kpi', 'KPI'), col('unit', 'Unit'), col('occurred_at', 'When'), col('value', 'Value'), col('note', 'Note'), col('source', 'Recorded'), col('logged_by', 'Logged by')],
     rows: (db, v, f) => {
-      const where = [f.includeDummy ? 'u.is_demo = ?' : COUNTED('u')]; const params: unknown[] = [demo(v)];
+      const where = [COUNTED('u')]; const params: unknown[] = [demo(v)];
       if (f.from) { where.push('e.occurred_at >= ?'); params.push(f.from); }
       if (f.to) { where.push('e.occurred_at <= ?'); params.push(f.to); }
       return (db.prepare(`SELECT u.name AS person, u.email, k.role, k.name AS kpi, k.unit, e.occurred_at, e.value, e.note, e.source, b.name AS logged_by
@@ -258,6 +261,9 @@ export function exportDatasets(db: DB, viewer: Viewer): ExportDataset[] {
   return DATASETS.map((d) => ({ key: d.key, label: d.label, description: d.description, columns: d.columns, filters: d.filters, rows: d.rows(db, viewer, {}).length }));
 }
 
+/** The dataset can include dummy accounts' rows or counts (its file is named "-with-dummy-data" when it does, #189). */
+export const datasetHasDummyFilter = (key: string) => !!DATASETS.find((x) => x.key === key)?.filters.includes('dummy');
+
 function dataset(key: string): Dataset {
   const d = DATASETS.find((x) => x.key === key);
   if (!d) throw new HttpError(404, 'Unknown dataset.', 'not_found');
@@ -268,12 +274,33 @@ function checkOrgFilter(db: DB, viewer: Viewer, f: ExportFilters) {
 }
 
 /** Rows for the chosen columns, in the chosen order. `limit` is for on-screen previews. */
+/**
+ * Tells a dummy account's row from a real person's: by the email the row carries (unique to the account), else by the
+ * person's name (made-up names are unique in the realm).
+ */
+function dummyRowTest(db: DB, viewer: Viewer): (r: Row) => boolean {
+  const people = db.prepare('SELECT email, name FROM users WHERE is_demo = ? AND is_dummy = 1').all(demo(viewer)) as { email: string; name: string }[];
+  const emails = new Set(people.map((p) => p.email.toLowerCase()));
+  const names = new Set(people.map((p) => p.name));
+  return (r) => {
+    for (const k of ['email', 'assignee_email']) if (typeof r[k] === 'string' && emails.has((r[k] as string).toLowerCase())) return true;
+    if (typeof r.email === 'string' && r.email) return false;
+    return ['dreamer', 'person', 'name'].some((k) => typeof r[k] === 'string' && names.has(r[k] as string));
+  };
+}
+
 export function exportRows(db: DB, viewer: Viewer, key: string, columns: string[] | null, f: ExportFilters, limit?: number): { head: string[]; keys: string[]; rows: unknown[][]; total: number } {
   const d = dataset(key);
   checkOrgFilter(db, viewer, f);
-  const cols = columns?.length ? columns.map((k) => d.columns.find((c) => c.key === k)).filter((c): c is DataColumn => !!c) : d.columns;
+  const cols = columns?.length ? columns.map((k) => d.columns.find((c) => c.key === k)).filter((c): c is DataColumn => !!c) : [...d.columns];
   if (!cols.length) throw new HttpError(400, 'Choose at least one column.', 'invalid');
   const all = d.rows(db, viewer, f);
+  // While dummy data is included (#189), a last column marks each dummy account's row (the Orgs counts have no rows to mark).
+  if (f.includeDummy && d.filters.includes('dummy') && d.key !== 'orgs') {
+    const dummy = dummyRowTest(db, viewer);
+    cols.push(col('dummy_account', 'Dummy account'));
+    for (const r of all) r.dummy_account = dummy(r) ? 'Yes' : '';
+  }
   // Timestamps leave as plain days (YYYY-MM-DD): a spreadsheet reads them as dates, and nobody needs the milliseconds.
   const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? v.slice(0, 10) : v);
   const rows = (limit ? all.slice(0, limit) : all).map((r) => cols.map((c) => day(r[c.key] ?? '')));

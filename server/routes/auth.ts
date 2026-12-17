@@ -12,6 +12,7 @@ import {
   verifyPassword,
   hashPassword,
   loadViewer,
+  mayIncludeDummy,
   requireAuth,
 } from '../auth.ts';
 import type { AuthState } from '../../shared/types.ts';
@@ -20,12 +21,18 @@ import type { DB } from '../db.ts';
 import * as admin from '../admin.ts';
 import { needsSetup } from '../access.ts';
 import { assertCanSignInAs, recordSignInAs } from '../dummy.ts';
-import { REAL } from '../dummySql.ts';
+import { ALWAYS_REAL, includingDummies, withDummies } from '../dummySql.ts';
 import { authCreditsFor, pendingCreditRequestCount } from '../credits.ts';
 
 export const authRouter = Router();
 
 function authState(db: DB, v: Viewer): AuthState {
+  // After a view switch the request's flag may belong to the view just left: only the view in use now decides (#189).
+  const include = includingDummies() && mayIncludeDummy(v);
+  return withDummies(include, () => authStateFor(db, v, include));
+}
+
+function authStateFor(db: DB, v: Viewer, includeDummy: boolean): AuthState {
   const coaches = db.prepare('SELECT 1 FROM dreamers WHERE coach_user_id = ? LIMIT 1').get(v.user.id);
   return {
     user: v.user,
@@ -41,6 +48,8 @@ function authState(db: DB, v: Viewer): AuthState {
     pendingSurveys: admin.pendingSurveyCount(db, v),
     credits: authCreditsFor(db, v),
     pendingCreditRequests: pendingCreditRequestCount(db, v),
+    includeDummy,
+    dummyAccounts: mayIncludeDummy(v) ? (db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_demo = ? AND is_dummy = 1').get(v.isDemo ? 1 : 0) as { n: number }).n : 0,
   };
 }
 
@@ -193,9 +202,9 @@ authRouter.get('/demo-accounts', (req, res) => {
   const rows = req.db
     .prepare(
       `SELECT u.id, u.email, u.name, u.role, c.name AS coach_name,
-              (SELECT COUNT(*) FROM dreamers d2 JOIN users u2 ON u2.id = d2.user_id WHERE d2.coach_user_id = u.id AND ${REAL('u2')}) AS dreamer_count
+              (SELECT COUNT(*) FROM dreamers d2 JOIN users u2 ON u2.id = d2.user_id WHERE d2.coach_user_id = u.id AND ${ALWAYS_REAL('u2')}) AS dreamer_count
        FROM users u LEFT JOIN dreamers d ON d.user_id = u.id LEFT JOIN users c ON c.id = d.coach_user_id
-       WHERE u.is_demo = 1 AND ${REAL('u')}
+       WHERE u.is_demo = 1 AND ${ALWAYS_REAL('u')}
        ORDER BY CASE u.role WHEN 'director' THEN 0 WHEN 'coach' THEN 1 ELSE 2 END, u.name`,
     )
     .all() as { id: number; email: string; name: string; role: string; coach_name: string | null; dreamer_count: number }[];

@@ -8,6 +8,8 @@
  * Nothing here is shown to coaches; the server answers 403 outside the Director view.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
+import { DataPageSwitch } from '@/features/shared/DummyData';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Card, CardHead, Chip, EmptyState, Field, LoadingPage, PageHeader, Segmented, TextInput } from '@/components/ui';
 import { IconCalendar, IconCheck, IconClipboard, IconCoin, IconInfo, IconSearch, IconUsers } from '@/components/icons';
@@ -127,7 +129,7 @@ function PeopleTab({ people }: { people: CreditPersonRow[] }) {
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.userId} data-testid="cr-person-row" data-user-id={p.userId}>
-                    <td className="stack-title"><Link to={`/director/credits/${p.userId}`} className="cr-person-link" data-testid="cr-person-link">{p.name}</Link>{p.pendingRequests > 0 && <Chip className="chip-gold cr-mini">{p.pendingRequests} waiting</Chip>}</td>
+                    <td className="stack-title"><Link to={`/director/credits/${p.userId}`} className="cr-person-link" data-testid="cr-person-link">{p.name}</Link>{p.isDummy && <> <DummyTag /></>}{p.pendingRequests > 0 && <Chip className="chip-gold cr-mini">{p.pendingRequests} waiting</Chip>}</td>
                     <td data-label="Program">{p.program?.name ?? '—'}</td>
                     <td data-label="Credits"><span className="cr-chips"><CreditsOnChip on={p.creditsOn} everOn={p.everOn} />{p.dropped && <Chip className="chip-muted" title={p.dropReason ? DROP_REASON_LABEL[p.dropReason] : undefined} data-testid="cr-dropped-chip">Dropped</Chip>}</span></td>
                     <td data-label="Available" className="num tnum cr-strong">{n(p.available)}</td>
@@ -280,7 +282,7 @@ function TurnOnTab({ programs }: { programs: CreditProgram[] }) {
                         <label className={`cr-check-row${st.pickable ? '' : ' is-off'}`} data-testid="cr-on-person">
                           <input type="checkbox" checked={ticked.has(p.userId)} disabled={!st.pickable} onChange={() => toggle(p.userId)} />
                           <span className="cr-check-text">
-                            <span className="cr-check-name">{p.name}</span>
+                            <span className="cr-check-name">{p.name}{p.isDummy && <> <DummyTag /></>}</span>
                             <span className="cr-check-sub">{p.email}</span>
                           </span>
                           <span className="cr-chips">
@@ -344,6 +346,7 @@ export function DirectorCreditsPage() {
         lead="Approve withdrawal requests, see everyone’s balance, and choose who earns credits. 200 credits for each month a person met the requirements, usable the month after."
         actions={<Link to="/director/programs" className="btn btn-secondary" data-testid="cr-programs-link"><IconCalendar /> Programs and schedule</Link>}
       />
+      <DataPageSwitch />
       <nav className="tabs cr-tabs" aria-label="Dream Credits sections">
         {TABS.map((t) => (
           <Link key={t.key} to={t.key === 'requests' ? '/director/credits' : `/director/credits?tab=${t.key}`} replace className={`tab${t.key === tab ? ' active' : ''}`} aria-current={t.key === tab ? 'page' : undefined} data-testid={`cr-tab-${t.key}`}

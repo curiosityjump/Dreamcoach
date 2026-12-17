@@ -8,6 +8,7 @@
  * session values).
  */
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useDummyNotice } from '@/features/shared/DummyData';
 import { DummyTag } from '@/features/shared/DummyTag';
 import { Link, useNavigate, useParams, useLocation, useSearchParams } from 'react-router';
 import { timelineLabel } from '@shared/dreams';
@@ -718,6 +719,7 @@ export function StaffDreamerPage() {
   const isDirector = auth?.user.role === 'director';
   // A 404 (unknown dreamer, or one this coach does not coach) is final — don't retry it.
   const overview = useOverview(id, { enabled: valid, retry: (count, err) => !is404(err) && count < 2 });
+  useDummyNotice(overview.data?.dreamer.isDummy);
   // The Director's own dreamers lead back to their coaching list, everyone else's to All dreamers.
   const ownDreamers = !isDirector || (overview.data != null && overview.data.dreamer.coach?.userId === auth?.user.id);
   // Coming from All dreamers, go back to the list as it was left (search, filters, sort).

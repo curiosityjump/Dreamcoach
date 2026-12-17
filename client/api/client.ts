@@ -1,4 +1,5 @@
 import type { ApiError } from '@shared/types';
+import { includeDummyHeaders } from '@/lib/dummyData';
 
 export class ApiRequestError extends Error {
   constructor(public status: number, public body: ApiError) {
@@ -42,7 +43,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   const res = await fetch(`/api${path}`, {
     method,
     // x-dc-tz-offset: minutes east of UTC here, so "this week" and a back-dated day mean this person's own days.
-    headers: { 'x-dc-idle': String(Date.now() - lastInteraction), 'x-dc-tz-offset': String(-new Date().getTimezoneOffset()), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    // x-dc-include-dummy: the "Include dummy data" switch (#189); the server honours it only in the Director or Admin view.
+    headers: { 'x-dc-idle': String(Date.now() - lastInteraction), 'x-dc-tz-offset': String(-new Date().getTimezoneOffset()), ...includeDummyHeaders(), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });

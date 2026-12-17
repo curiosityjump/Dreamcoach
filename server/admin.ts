@@ -11,7 +11,7 @@ import { nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, initials, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { assertNotLastAdmin } from './access.ts';
-import { REAL } from './dummySql.ts';
+import { ALWAYS_REAL, REAL, includingDummies } from './dummySql.ts';
 import { dayOfInstant } from '../shared/zone.ts';
 import { nextCountPeriods, type CountPeriod } from '../shared/credits.ts';
 import type {
@@ -480,7 +480,7 @@ function autoClose(db: DB, s: SurveyRow): SurveyRow {
 function toSummary(db: DB, row: SurveyRow): SurveySummary {
   const s = autoClose(db, row);
   const c = db.prepare(
-    `SELECT (SELECT COUNT(*) FROM survey_questions WHERE survey_id = ? AND type <> 'section') AS q, COUNT(*) AS r, SUM(CASE WHEN submitted_at IS NOT NULL THEN 1 ELSE 0 END) AS a FROM survey_recipients WHERE survey_id = ?`,
+    `SELECT (SELECT COUNT(*) FROM survey_questions WHERE survey_id = ? AND type <> 'section') AS q, COUNT(*) AS r, SUM(CASE WHEN r.submitted_at IS NOT NULL THEN 1 ELSE 0 END) AS a FROM survey_recipients r JOIN users u ON u.id = r.user_id WHERE r.survey_id = ? AND ${REAL('u')}`,
   ).get(s.id, s.id) as { q: number; r: number; a: number | null };
   return { id: s.id, title: s.title, description: s.description, status: s.status, anonymous: !!s.anonymous, settings: parseSettings(s.settings), questionCount: c.q, recipients: c.r, responses: c.a ?? 0, createdAt: s.created_at, sentAt: s.sent_at, closedAt: s.closed_at };
 }
@@ -500,7 +500,7 @@ export function getSurvey(db: DB, viewer: Viewer, id: number): SurveyDetail {
   const audience = db
     .prepare(
       `SELECT r.org_id AS id, o.name, COUNT(*) AS recipients, SUM(CASE WHEN r.submitted_at IS NOT NULL THEN 1 ELSE 0 END) AS responses
-       FROM survey_recipients r LEFT JOIN orgs o ON o.id = r.org_id WHERE r.survey_id = ? GROUP BY r.org_id ORDER BY o.name COLLATE NOCASE`,
+       FROM survey_recipients r JOIN users u ON u.id = r.user_id LEFT JOIN orgs o ON o.id = r.org_id WHERE r.survey_id = ? AND ${REAL('u')} GROUP BY r.org_id ORDER BY o.name COLLATE NOCASE`,
     )
     .all(id) as { id: number | null; name: string | null; recipients: number; responses: number | null }[];
   return { ...toSummary(db, s), questions: questionsOf(db, id), audience: audience.map((a) => ({ org: a.id != null ? { id: a.id, name: a.name ?? '' } : null, recipients: a.recipients, responses: a.responses ?? 0 })) };
@@ -631,7 +631,7 @@ function audienceOf(db: DB, isDemo: boolean, spec: AudienceSpec, onlyUserId?: nu
   const wanted = cleanViews(spec.views);
   if (!wanted.length) throw new HttpError(400, 'Choose who should receive the survey.', 'invalid');
   const viewSql = wanted.map((v) => HAS_VIEW('u', v)).join(' OR ');
-  const only = `${onlyUserId != null ? 'AND u.id = ?' : ''} ${spec.includeDummy ? '' : `AND ${REAL('u')}`}`;
+  const only = `${onlyUserId != null ? 'AND u.id = ?' : ''} ${spec.includeDummy ? '' : `AND ${ALWAYS_REAL('u')}`}`;
   const extra = onlyUserId != null ? [onlyUserId] : [];
   if (spec.orgIds === 'all') {
     const rows = db.prepare(`SELECT u.id, (SELECT MIN(m.org_id) FROM org_members m WHERE m.user_id = u.id) AS org FROM users u WHERE u.is_demo = ? AND (${viewSql}) ${only}`).all(isDemo ? 1 : 0, ...extra) as { id: number; org: number | null }[];
@@ -694,13 +694,13 @@ export function enrollInOpenSurveys(db: DB, userId: number): void {
 
 const ANON_FLOOR = 5;
 export interface ResultFilters { orgId?: number | null; view?: Role | null; from?: string | null; to?: string | null; compare?: boolean; /** Only these people (a matched group across surveys). */ userIds?: Set<number> }
-interface RecipientRow { id: number; name: string; email: string; org: string | null; org_id: number | null; submitted_at: string | null; started_at: string | null; views: string; role: string }
+interface RecipientRow { id: number; name: string; email: string; org: string | null; org_id: number | null; submitted_at: string | null; started_at: string | null; views: string; role: string; is_dummy: number }
 
 function filteredRecipients(db: DB, id: number, f: ResultFilters): RecipientRow[] {
   const rows = db
     .prepare(
-      `SELECT r.user_id AS id, u.name, u.email, o.name AS org, r.org_id, r.submitted_at, r.started_at, u.views, u.role
-       FROM survey_recipients r JOIN users u ON u.id = r.user_id LEFT JOIN orgs o ON o.id = r.org_id WHERE r.survey_id = ? ORDER BY u.name COLLATE NOCASE`,
+      `SELECT r.user_id AS id, u.name, u.email, o.name AS org, r.org_id, r.submitted_at, r.started_at, u.views, u.role, u.is_dummy
+       FROM survey_recipients r JOIN users u ON u.id = r.user_id LEFT JOIN orgs o ON o.id = r.org_id WHERE r.survey_id = ? AND ${REAL('u')} ORDER BY u.name COLLATE NOCASE`,
     )
     .all(id) as RecipientRow[];
   return rows.filter((r) => {
@@ -784,8 +784,9 @@ export function surveyResults(db: DB, viewer: Viewer, id: number, f: ResultFilte
     inProgress: recipients.filter((r) => !r.submitted_at && r.started_at).length,
     suppressed,
     questions,
-    people: survey.anonymous ? [] : recipients.map((r) => ({ id: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at, inProgress: !r.submitted_at && !!r.started_at })),
+    people: survey.anonymous ? [] : recipients.map((r) => ({ id: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at, inProgress: !r.submitted_at && !!r.started_at, ...(r.is_dummy ? { isDummy: true as const } : {}) })),
     timeline: [...days].sort().map(([day, count]) => ({ day, count })),
+    ...(recipients.some((r) => r.is_dummy) ? { includesDummy: true as const } : {}),
   };
 }
 
@@ -798,7 +799,7 @@ export function surveyResponses(db: DB, viewer: Viewer, id: number, f: ResultFil
   const answers = loadAnswers(db, id, who);
   return recipients
     .sort((a, b) => (a.submitted_at! < b.submitted_at! ? 1 : -1))
-    .map((r) => ({ userId: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at!, answers: Object.fromEntries(answers.filter((a) => a.user.id === r.id).map((a) => [a.questionId, a.value])) }));
+    .map((r) => ({ userId: r.id, name: r.name, orgName: r.org, submittedAt: r.submitted_at!, answers: Object.fromEntries(answers.filter((a) => a.user.id === r.id).map((a) => [a.questionId, a.value])), ...(r.is_dummy ? { isDummy: true as const } : {}) }));
 }
 
 export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters = {}): string {
@@ -813,11 +814,14 @@ export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters =
     return `"${s.replace(/"/g, '""')}"`;
   };
   const qs = survey.questions.filter((q) => q.type !== 'section');
-  const head = [...(survey.anonymous ? [] : ['Name', 'Email']), 'Org', ...(survey.anonymous ? [] : ['Submitted']), ...qs.map((q) => q.prompt)];
+  // While dummy data is included (#189), a last column marks each dummy account's row.
+  const marked = includingDummies();
+  const head = [...(survey.anonymous ? [] : ['Name', 'Email']), 'Org', ...(survey.anonymous ? [] : ['Submitted']), ...qs.map((q) => q.prompt), ...(marked ? ['Dummy account'] : [])];
   const ordered = survey.anonymous ? [...rows].sort((a, b) => a.id - b.id) : [...rows].sort((a, b) => (a.submitted_at! < b.submitted_at! ? -1 : 1));
   const lines = ordered.map((r) => [
     ...(survey.anonymous ? [] : [r.name, r.email]), r.org ?? '', ...(survey.anonymous ? [] : [r.submitted_at]),
     ...qs.map((q) => answers.find((x) => x.questionId === q.id && x.user.id === r.id)?.value ?? ''),
+    ...(marked ? [r.is_dummy ? 'Yes' : ''] : []),
   ].map(cell).join(','));
   return [head.map(cell).join(','), ...lines].join('\r\n');
 }
@@ -979,8 +983,8 @@ export function pendingSurveyCount(db: DB, viewer: Viewer): number {
 
 /** Dream Credits are on for this person (some enrollment has credits on): the one rule for showing them anything. */
 export function creditsOnFor(db: DB, userId: number): boolean {
-  // A dummy account never has Dream Credits (owner decision #188), whatever its enrollment says.
-  return !!db.prepare(`SELECT 1 FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.user_id = ? AND e.credits_on = 1 AND ${REAL('u')} LIMIT 1`).get(userId);
+  // Dummy accounts take part in Dream Credits like anyone else (owner decision #189).
+  return !!db.prepare('SELECT 1 FROM program_enrollments e WHERE e.user_id = ? AND e.credits_on = 1 LIMIT 1').get(userId);
 }
 
 /**

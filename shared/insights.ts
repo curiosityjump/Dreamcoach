@@ -55,6 +55,8 @@ export interface InsightsAnswer {
   results: InsightResult[];
   /** Things to keep in mind about the whole answer (not tied to one table). */
   notes: string[];
+  /** Dummy data was included in this answer's look-ups (owner decision #189): the answer is marked "Includes dummy data". */
+  includesDummy?: true;
   remainingThisHour: number;
   /** As in InsightsStatus. */
   demoRemainingToday: number | null;

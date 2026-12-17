@@ -170,11 +170,15 @@ shows a welcome message (sign-in link, email, password) with one **Copy** button
 **People › Add dummy account** (Admin and Director view) adds a test account with nothing to type: a
 made-up name, the Dreamer view, a coach and an org are filled in, and a count adds up to 20 at once. The
 server makes a reserved address that can never receive mail (`dummy-…@dummy.dreamcoach.invalid`) and a
-password, shown once with **Copy**. Dummies carry a **Dummy** tag wherever people are listed and are left
-out of every figure, Explore, Ask the data, Dream Credits, survey recipients and exports (each of the last
-two has an **Include dummy accounts** tick). A dummy dreamer has **Sign in as** (after a confirm, this
+password, shown once with **Copy**. Dummies take part in everything (Dream Credits, surveys, groups,
+sessions) and carry a **Dummy** tag wherever they or their data are shown. By default they are left out of
+every figure, Explore, Ask the data, Dream Credits lists and totals, survey results and exports; survey
+sends have their own **Include dummy accounts** tick. In the Director or Admin view, **Include dummy data**
+(account menu, and on each data page) counts them in: a notice says so, a strip **Including dummy data ·
+Turn off** stays under the top bar, each figure that counts them is marked, and exports end
+"-with-dummy-data" with dummy rows marked. A dummy dreamer has **Sign in as** (after a confirm, this
 browser becomes that dummy); **Delete** and **Delete all dummy accounts** remove dummies with everything
-that is theirs, never a real account (DECISIONS #188).
+that is theirs, never a real account (DECISIONS #188, #189).
 
 With `ANTHROPIC_API_KEY` set, the Admin view also has an **Assistant** page (nav, and links on
 People and Orgs). The Admin types what they want ("Create a new dreamer account with name 'sally

@@ -14,6 +14,8 @@
  * coach may see, so nothing here filters or mentions privacy.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useDummyNotice } from '@/features/shared/DummyData';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CARE_CATEGORIES, CATEGORY_META, PROGRESS_MAX, PROGRESS_MIN, RATING_MAX, RATING_MIN, type RatingCategory } from '@shared/care';
@@ -130,6 +132,7 @@ function SessionWorkspace() {
   // showing what it had until it leaves, and the session is then dropped from the cache.
   const [deleting, setDeleting] = useState(false);
   const overview = useOverview(id, { enabled: valid });
+  useDummyNotice(overview.data?.dreamer.isDummy);
   const grid = useGrid(id);
   const session = useSession(id, valid && !deleting ? sid : null);
   const dreams = useDreams(id);
@@ -550,7 +553,7 @@ function SessionWorkspace() {
           <div className="cs-head-who">
             <Avatar initials={dreamer.initials} size="lg" />
             <div className="cs-head-text">
-              <h1 className="cs-title">{dreamer.name}</h1>
+              <h1 className="cs-title">{dreamer.name}{dreamer.isDummy && <> <DummyTag /></>}</h1>
               {dreamer.about && <div className="cs-about muted small">{dreamer.about}</div>}
               <div className="cs-head-meta">
                 <span className="cs-session-label">Session {s.number}</span>

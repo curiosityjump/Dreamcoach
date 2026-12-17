@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
+import { DataPageSwitch } from '@/features/shared/DummyData';
 import { PageHeader } from '@/components/ui';
 import { IconLock } from '@/components/icons';
 import { ExportTab } from './ExportTab';
@@ -24,6 +25,7 @@ export function DataPage() {
   return (
     <div className="page" data-testid="data-page">
       <PageHeader eyebrow="Admin" title="Data" lead={program ? 'Take your data out as a spreadsheet, or bring people, sessions and tasks in from one.' : 'Take people and orgs out as a spreadsheet, or bring them in from one.'} />
+      <DataPageSwitch />
       <p className="dx-reassure" data-testid="data-reassurance">
         <IconLock width={15} height={15} />
         <span>{program

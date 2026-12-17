@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { DataPageSwitch } from '@/features/shared/DummyData';
 import { Button, Card, CardHead, Chip, EmptyState, LoadingPage, PageHeader } from '@/components/ui';
 import { IconArrowLeft, IconInfo } from '@/components/icons';
 import { useAdminSurveys, useOrgs, useSharedQuestions, useSurveyComparison } from '@/api/adminHooks';
@@ -31,6 +32,7 @@ export function SurveyComparePage() {
       <Link to="/director/surveys" className="row small no-print hit" style={{ marginBottom: 12 }}><IconArrowLeft /> All surveys</Link>
       <PageHeader eyebrow="Compare surveys" title="What changed between surveys" lead="Questions asked the same way in more than one survey, side by side in the order the surveys were sent."
         actions={<Button variant="secondary" onClick={() => window.print()}>Print</Button>} />
+      <DataPageSwitch />
 
       <div className="svc-legend" data-testid="compare-legend">
         {c.surveys.map((s, i) => (

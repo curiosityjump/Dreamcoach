@@ -532,7 +532,7 @@ export function catalog(ctx: Ctx): Catalog {
   });
   const staff = coaches(ctx);
   const kpis = (ctx.db
-    .prepare(`SELECT k.id, k.name, k.unit, k.cadence, k.target, k.direction, k.user_id, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE ${ACTIVE_KPI_SQL} ORDER BY k.user_id, k.id`)
+    .prepare(`SELECT k.id, k.name, k.unit, k.cadence, k.target, k.direction, k.user_id, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE ${ACTIVE_KPI_SQL()} ORDER BY k.user_id, k.id`)
     .all(demo(ctx)) as ({ id: number; name: string; unit: string; cadence: string; target: number | null; direction: string; user_id: number } & KpiOwnerRow)[])
     .filter(kpiRoleHeld)
     .map((k) => ({ id: k.id, name: k.name, unit: k.unit, owner: staff.find((c) => c.id === k.user_id)?.name ?? 'a team member', ownerId: k.user_id, cadence: k.cadence, target: k.target, betterWhen: k.direction === 'down' ? 'lower' as const : 'higher' as const }));
@@ -1830,7 +1830,7 @@ export function compareSurveys(ctx: Ctx, args: { surveyIds: number[]; matched?: 
  * The KPIs the team KPI pages show (server/kpis.ts): not archived, owned by someone still on the Dream Team (coach or
  * Director view), for a role they still hold. Someone who has left the team is "not found anywhere" there, so not here.
  */
-const ACTIVE_KPI_SQL = `${COUNTED('u')} AND k.archived_at IS NULL AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`;
+const ACTIVE_KPI_SQL = () => `${COUNTED('u')} AND k.archived_at IS NULL AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`;
 interface KpiOwnerRow { role: string; owner_role: string; owner_views: string }
 const kpiRoleHeld = (k: KpiOwnerRow) => parseViews(k.owner_views, k.owner_role as Role).includes(k.role as Role);
 
@@ -2078,7 +2078,7 @@ export const FIRST_ONES_NOT_SET_BESIDE = 'The values are self-logged; the app’
 
 export function kpiValues(ctx: Ctx, args: { kpiId: number; from?: string | null; to?: string | null; sinceReviewId?: number | null; setsBesideTheApp?: boolean | null }): ToolOutput {
   const k = ctx.db
-    .prepare(`SELECT k.id, k.name, k.unit, k.direction, k.target, k.cadence, k.user_id, k.created_at, k.description, u.name AS owner, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${ACTIVE_KPI_SQL}`)
+    .prepare(`SELECT k.id, k.name, k.unit, k.direction, k.target, k.cadence, k.user_id, k.created_at, k.description, u.name AS owner, k.role, u.role AS owner_role, u.views AS owner_views FROM kpis k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${ACTIVE_KPI_SQL()}`)
     .get(args.kpiId, demo(ctx)) as ({ id: number; name: string; unit: string; direction: string; target: number | null; cadence: string; user_id: number; created_at: string; description: string | null; owner: string } & KpiOwnerRow) | undefined;
   if (!k || !kpiRoleHeld(k)) throw new AnalyticsError(`There is no KPI with id ${args.kpiId}. Use an id from the catalog.`);
   const from = toDay(args.from, 'start date'); const to = toDay(args.to, 'end date');

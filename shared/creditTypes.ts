@@ -43,6 +43,8 @@ export interface EnrollmentView {
   id: number;
   userId: number;
   name: string;
+  /** A dummy account, made up for testing (owner decision #189): shown with the Dummy tag. */
+  isDummy?: true;
   programId: number;
   programName: string;
   status: EnrollmentStatus;
@@ -78,6 +80,8 @@ export interface CreditRequestView {
   month: string;
   /** Director only. */
   name?: string;
+  /** A dummy account, made up for testing (owner decision #189): shown with the Dummy tag. */
+  isDummy?: true;
   /** Director only (never shown to the dreamer: the app says "the Director"). */
   decidedByName?: string | null;
   /** Director's queue only: the person's balance now (a pending request is already held in it). */
@@ -160,6 +164,8 @@ export interface MyProgramSchedule {
 export interface CreditPersonRow {
   userId: number;
   name: string;
+  /** A dummy account, made up for testing (owner decision #189): shown with the Dummy tag. */
+  isDummy?: true;
   email: string;
   dreamerId: number | null;
   /** The program of their open enrollment, or of their latest one. */
@@ -196,7 +202,7 @@ export interface CreditOverview {
 
 /** GET /api/credits/director/people/:userId */
 export interface CreditPersonDetail {
-  person: { userId: number; name: string; email: string; dreamerId: number | null; dreamerStatus: string | null; coachName: string | null };
+  person: { userId: number; name: string; email: string; dreamerId: number | null; dreamerStatus: string | null; coachName: string | null; /** A dummy account (#189). */ isDummy?: true };
   ledger: CreditLedger;
   /** What the dreamer would see (their own view shows credits only while some enrollment has them on). */
   creditsVisible: boolean;
@@ -210,6 +216,8 @@ export interface CreditPersonDetail {
 export interface CreditCandidate {
   userId: number;
   name: string;
+  /** A dummy account, made up for testing (owner decision #189): shown with the Dummy tag. */
+  isDummy?: true;
   email: string;
   /** Has a coach or Director view as well (often staff rather than a resident). */
   isStaff: boolean;

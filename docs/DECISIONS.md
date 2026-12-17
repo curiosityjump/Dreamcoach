@@ -2019,7 +2019,9 @@ session, so I would leave that column blank and go to the next one."
 The owner asked: "I would like to be add dummy accounts at will that don't require me to put in email addresses etc."
 
 188. **A dummy account is added in one click, needs nothing typed, is tagged Dummy everywhere it is listed, never
-     counts in a figure, and can be deleted with everything that is theirs.**
+     counts in a figure, and can be deleted with everything that is theirs.** *(Superseded in part by #189: dummies
+     now take part in Dream Credits, and a Director may include them in figures. The parts marked below no longer
+     hold.)*
      - *Adding.* People has **Add dummy account** in the Admin and the Director view. The dialog is filled in already:
        a made-up name unique in the realm (with a button for another), the Dreamer view, the coach (the person adding,
        if they coach or are a Director, who may coach people directly as in Add account; else the first coach) and
@@ -2041,7 +2043,9 @@ The owner asked: "I would like to be add dummy accounts at will that don't requi
      - *Tagged.* `users.is_dummy` marks the account. People, the coach's dashboard, the Director's Dreamers and coach
        pages and a dreamer's staff page show a **Dummy** tag. A dummy still works fully on its own pages and in its
        coach's lists.
-     - *Never counted.* One shared rule (`server/dummySql.ts`: `COUNTED`, `REAL`, `REAL_DREAMER`) leaves dummies out
+     - *Never counted.* *(Superseded in part by #189: "never" is now "not by default"; Dream Credits no longer
+       refuse a dummy, and the Data export's **Include dummy accounts** tick became the one Include dummy data
+       switch.)* One shared rule (`server/dummySql.ts`: `COUNTED`, `REAL`, `REAL_DREAMER`) leaves dummies out
        of every figure: the Director overview and coach rows, the coach's dashboard stats, team totals and month
        series, Explore, Ask the data, Dream Credits (a dummy cannot be turned on, enrolled or appear in requests or
        candidates; programs count only real people), survey recipients (unless **Include dummy accounts** is ticked
@@ -2077,3 +2081,88 @@ The owner asked: "I would like to be add dummy accounts at will that don't requi
        `tests/e2e/dummy-accounts.spec.ts` (one click, the Dummy tag, three at once at 390px, signing in with the shown
        details, Sign in as, Delete all). `tests/api/kpis.test.ts` and `tests/api/credits-migration.test.ts` updated
        for the new export filter and column.
+
+## Dummy data: take part in everything, filtered out by default, included at will
+
+The owner asked: "I want to be able to test any feature with these dummy accounts. Even data stuff. Simply have them
+filtered out by default, but allow directors to view this data, just present a simple notification anytime a director
+tries to view dummy data to let them know it's dummy data. If dummy data is being included or displayed, there should
+always be a visible indication of this on the screen. Dummy accounts should be eligible for dream credits and surveys
+and everything else."
+
+189. **A dummy account takes part in everything; its data is left out of every figure by default; the Director (and
+     the Admin, where that view reads data) may include it with one switch, and the screen then always says so.**
+     Supersedes the parts of #188 marked there.
+     - *Taking part.* Nothing refuses a dummy any more. Dream Credits: a Director can enroll one, turn its credits on,
+       add or remove credits, and approve or return its requests; the dummy sees its credits and asks like anyone
+       (`creditsOnFor` no longer checks `is_dummy`). A person, enrollment or request opened by id is reached whoever it
+       belongs to in the realm, so a dummy's request can always be decided. Surveys: a dummy receives a survey when
+       **Include dummy accounts** is ticked on the send (kept: a send stays real people only unless asked), and then
+       answers it like anyone, including newcomers' auto-enrolment under that same send. Groups, sessions, intention
+       items, KPIs, the Admin assistant: unchanged, they never refused a dummy. Still true from #188: the Dummy tag,
+       no Admin view, Sign in as for dummy dreamers only, deletable with everything that is theirs, realms apart.
+     - *Filtered out by default.* `server/dummySql.ts` stays the one rule. `COUNTED`, `REAL` and `REAL_DREAMER` now
+       read a per-request flag: every figure, chart, table of results and data source (Director overview and coach
+       pages, the coach's dashboard stats, Explore, Ask the data and its team and credits data, survey results and
+       response counts on the list and the survey, Dream Credits queue, badge, balances, candidates and program
+       figures, KPI and other exports, the Admin assistant's counts) leaves dummies out unless the flag is on. Lists
+       that name people (People, Dreamers, a coach's dreamers) keep listing dummies with the tag, as in #188.
+       `ALWAYS_REAL*` ignore the flag where a dummy must never count: the public `/demo` page, a survey send without
+       its tick, and the delete check for a real dreamer's coach.
+     - *The switch.* **Include dummy data** is in the account menu and, small, on each data page (Director overview,
+       Explore, Ask the data, Surveys, survey results and compare, Dream Credits and Programs, Data). It is one
+       setting per browser (localStorage, read and written in try/catch; private browsing starts it off). While it
+       is on the browser sends `x-dc-include-dummy: 1` with every request, and a file download (a plain link) adds
+       `includeDummy=1`. The server honours either only when the view in use is Director or Admin
+       (`mayIncludeDummy`); for a coach or dreamer, or the same person after switching to another view, it is
+       ignored. `attachViewer` runs the rest of the request in `withDummies(flag)` (AsyncLocalStorage), so the flag
+       follows Ask the data through its awaits and never reaches another request. `AuthState` says
+       `includeDummy` (honoured now) and `dummyAccounts` (how many the realm has, Director and Admin only).
+     - *Notification.* Turning the switch on shows a calm notice: "Dummy data is now included. This is dummy data,
+       made up for testing." Opening a dummy's own data as a Director or Admin (their dreamer page, a session with
+       them, their Dream Credits page, their survey answers) shows "This is dummy data, made up for testing." once per
+       page visit, as a toast that never blocks. A dummy's survey answers also carry the line inside the dialog.
+     - *Always visible.* While dummy data is included, a strip under the top bar of every Director and Admin page
+       (and in presentation mode) reads **Including dummy data · Turn off**, at every width. Each figure, chart,
+       table and answer that counts dummies carries **Includes dummy data**: the overview's cards and charts, the
+       Explore result, each survey question (when the survey's recipients include a dummy, `includesDummy`), the data
+       pages' switches, an Ask the data answer (`includesDummy`, with a note). Anywhere a dummy or its data is shown
+       one by one (People, Dreamers, coach lists, survey answers and people, credit requests, balances, candidates,
+       program enrollments, a dummy's credit and session pages) the Dummy tag is shown.
+     - *Judgment call: the mark.* A figure is marked whenever dummy data is included and the realm has at least one
+       dummy account, rather than working out for each figure whether a dummy's row happened to reach it. Most
+       figures are averages or counts over everyone, so a dummy that exists is in them; telling the two apart per
+       figure would mean a second count for every figure. Survey results and Ask the data, which know exactly, say so
+       only when a dummy is really in them.
+     - *Ask the data.* With dummy data included, the question's message tells the model that dummy accounts are
+       counted along with real people, that their rows carry `"dummy": true`, and that it must say plainly that the
+       answer includes dummy data. Every look-up result is passed through `markDummyRows`: a row whose person field
+       (name, person, dreamer, owner, coach, who, assignee) is a dummy's name gets `"dummy": true`, and a result that
+       names a dummy anywhere lists them in `dummyPeopleInThisResult`. The answer comes back with `includesDummy` and
+       the note "This answer includes dummy data, made up for testing." Off, nothing about dummies reaches the model.
+       Tested with the scripted model only.
+     - *Exports.* With dummy data included, a Data export or survey CSV is named `…-with-dummy-data…` and gains a
+       last column "Dummy account" (Yes for a dummy's row, matched by its email, else by its made-up name). The Orgs
+       export has no person rows, so only its name says so; Project tasks hold no people's rows and are named as
+       before.
+     - *Deleting.* The cascade from #188 already takes every row whose `user_id` is the dummy's, so the enrollments,
+       credit changes, requests, survey recipients and answers a dummy now has go with it (tested). New safety: a
+       dummy (with the Director view) who decided or changed a real person's Dream Credits (a decided request, a credit
+       change or its undo, an enrollment or attendance they recorded) is kept (409 `dummy_in_use`, "Dream Credits
+       records of real people they decided or changed"), because clearing their name would leave that person's credit
+       record without who did it.
+     - *Privacy and security.* The switch only adds dummy accounts' rows to what the viewer could already open; it
+       never widens who sees what, and dummies are made-up people. Real people's experience is unchanged: they never
+       see a dummy in a figure, and a dummy only reaches a real person's list where #188 already put it.
+     - *Tested:* `tests/api/dummy-data.test.ts` (the filter follows the request's flag only; the header includes
+       dummies for the Director and Admin views and is ignored for a coach, a dreamer and a switched view; a dummy
+       receives and answers a survey whose results, counts and responses leave it out by default and show it tagged
+       when included, with the CSV named and marked; Ask the data tells the model and marks rows, with the scripted
+       model; exports named and marked, by link and by header; delete takes credits, requests and survey answers, and
+       keeps a dummy Director named on a real person's credit record) and `tests/api/dummy-accounts.test.ts` (a dummy
+       enrolled, turned on, given credits, making a request the Director approves; queue, badge, balances and program
+       lists leave it out by default and show it tagged when included). `tests/e2e/dummy-data.spec.ts` (a dummy turned
+       on in Dream Credits, requesting and answering a survey on the page; the Director turns on the switch from the
+       menu: the notice, the strip on six pages, the Dreamers figure changing with its mark, the dummy's answers and
+       request tagged, approving it, turning off from the strip; opening a dummy dreamer's page and credits shows the
+       notice once and a real dreamer's does not; the strip at 390px with no sideways scroll).

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { DummyDataMark, DummyDataSwitch, useDummyData } from '@/features/shared/DummyData';
 import { Button, Card, CardHead, EmptyState, Field, Skeleton, TextInput } from '@/components/ui';
 import { IconChevronDown, IconGrid } from '@/components/icons';
 import { useToast } from '@/components/toast';
@@ -80,7 +81,8 @@ function DatasetExport({ dataset, active }: { dataset: ExportDataset; active: bo
   const [orgId, setOrgId] = useState<number | null>(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [includeDummy, setIncludeDummy] = useState(false);
+  // Dummy accounts follow the one "Include dummy data" switch (#189); a download link carries it as includeDummy=1.
+  const includeDummy = useDummyData().on;
   useEffect(() => saveLayout(dataset, layout), [dataset, layout]);
 
   const byKey = useMemo(() => new Map(dataset.columns.map((c) => [c.key, c])), [dataset]);
@@ -88,7 +90,7 @@ function DatasetExport({ dataset, active }: { dataset: ExportDataset; active: bo
   const isDefault = !layout.off.length && layout.order.every((k, i) => dataset.columns[i]?.key === k);
   const datesBackwards = !!from && !!to && from > to;
   const options: ExportOptions = { columns: chosen, orgId: hasOrg ? orgId : null, from: hasDates ? from : '', to: hasDates ? to : '', includeDummy: hasDummy && includeDummy };
-  const filtered = options.orgId != null || !!options.from || !!options.to || !!options.includeDummy;
+  const filtered = options.orgId != null || !!options.from || !!options.to;
   const preview = useExportPreview(active && chosen.length ? dataset.key : null, options);
   const total = chosen.length && preview.data ? preview.data.total : filtered ? null : dataset.rows;
 
@@ -156,12 +158,13 @@ function DatasetExport({ dataset, active }: { dataset: ExportDataset; active: bo
               </div>
             )}
             {hasDummy && (
-              <label className="adm-check" data-testid="export-include-dummy">
-                <input type="checkbox" checked={includeDummy} onChange={(e) => setIncludeDummy(e.target.checked)} /> Include dummy accounts
-              </label>
+              <div data-testid="export-include-dummy">
+                <DummyDataSwitch compact />
+                {includeDummy && <p className="muted small dx-note">The file’s name ends “-with-dummy-data” and a last column marks each dummy account’s row. <DummyDataMark /></p>}
+              </div>
             )}
             {datesBackwards && <p className="small dx-warn" data-testid="export-dates-warning">“From” is after “To”, so no rows match.</p>}
-            {filtered && <div><Button size="sm" variant="secondary" onClick={() => { setOrgId(null); setFrom(''); setTo(''); setIncludeDummy(false); }} data-testid="export-clear-filters">Clear filters</Button></div>}
+            {filtered && <div><Button size="sm" variant="secondary" onClick={() => { setOrgId(null); setFrom(''); setTo(''); }} data-testid="export-clear-filters">Clear filters</Button></div>}
           </section>
         </div>
       </Card>

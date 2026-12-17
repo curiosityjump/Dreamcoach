@@ -6,6 +6,8 @@
  *   complete). Times are entered and shown in US Eastern time, the time zone Dream Credits use.
  */
 import { useMemo, useState } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
+import { DataPageSwitch } from '@/features/shared/DummyData';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconCalendar, IconCheck, IconEdit, IconInfo, IconPlus, IconSearch, IconTrash, IconUsers } from '@/components/icons';
@@ -256,7 +258,7 @@ function EnrollDialog({ program, onClose }: { program: ProgramDetail; onClose: (
                 return (
                   <li key={p.userId}><label className={`cr-check-row${past ? ' is-off' : ''}`} data-testid="cr-enroll-person">
                     <input type="checkbox" checked={ticked.has(p.userId)} disabled={!!past} onChange={() => toggle(p.userId)} />
-                    <span className="cr-check-text"><span className="cr-check-name">{p.name}</span><span className="cr-check-sub">{p.email}</span></span>
+                    <span className="cr-check-text"><span className="cr-check-name">{p.name}{p.isDummy && <> <DummyTag /></>}</span><span className="cr-check-sub">{p.email}</span></span>
                     {past && <Chip className="chip-muted">{past.status === 'dropped' ? 'Dropped: use Rejoin' : 'Finished'}</Chip>}
                     {p.isStaff && <Chip className="chip-muted">Coach or Director view</Chip>}
                   </label></li>
@@ -309,7 +311,7 @@ function EnrollmentsCard({ program }: { program: ProgramDetail }) {
             <tbody>
               {rows.map((e) => (
                 <tr key={e.id} data-testid="cr-enroll-row" data-status={e.status} data-user-id={e.userId}>
-                  <td className="stack-title"><Link to={`/director/credits/${e.userId}`} className="cr-person-link">{e.name}</Link></td>
+                  <td className="stack-title"><Link to={`/director/credits/${e.userId}`} className="cr-person-link">{e.name}</Link>{e.isDummy && <> <DummyTag /></>}</td>
                   <td data-label="Status">
                     <Chip className={e.status === 'enrolled' ? 'chip-success' : 'chip-muted'}>{e.status === 'enrolled' ? 'In the program' : e.status === 'dropped' ? 'Dropped' : 'Completed'}</Chip>
                     {e.dropReason && <span className="cr-sub">{DROP_REASON_LABEL[e.dropReason]}{e.dropNote ? `: ${e.dropNote}` : ''}</span>}
@@ -352,6 +354,7 @@ function ProgramDetailView({ id }: { id: number }) {
       {back}
       <PageHeader eyebrow="Program" title={p.name} lead={<>{period(p)}. Credits earned in it can be used until <b>{fmtLongDay(p.expiresOn)}</b> (end of day, Eastern).{p.description ? ` ${p.description}` : ''}</>}
         actions={<Button variant="secondary" onClick={() => setEditing(true)} data-testid="cr-program-edit"><IconEdit /> Edit program</Button>} />
+      <DataPageSwitch />
       <div className="grid grid-4 cr-stats">
         <div className="stat"><div className="stat-label">In the program</div><div className="stat-value tnum">{n(p.enrolled)}</div></div>
         <div className="stat"><div className="stat-label">Credits on</div><div className="stat-value tnum">{n(p.creditsOn)}</div></div>
@@ -381,6 +384,7 @@ export function ProgramsPage() {
       <Link to="/director/credits" className="cv-back"><IconArrowLeft /> Dream Credits</Link>
       <PageHeader eyebrow="Dream Funding Program" title="Programs" lead="Each program runs for a set of months (US Eastern). Its schedule and the people in it decide which months earn Dream Credits."
         actions={<Button variant="primary" onClick={() => setCreating(true)} data-testid="cr-program-new"><IconPlus /> New program</Button>} />
+      <DataPageSwitch />
       {programs.isPending ? <LoadingPage label="Loading programs…" /> : programs.isError ? <div className="callout callout-muted" role="alert"><IconInfo /><span>{errorMessage(programs.error)}</span></div> : programs.data.length === 0 ? (
         <Card><EmptyState icon={<IconCalendar />} title="No programs yet" action={<Button variant="primary" onClick={() => setCreating(true)}>Create the first program</Button>}>A program sets the months people earn Dream Credits in, usually 10.</EmptyState></Card>
       ) : (

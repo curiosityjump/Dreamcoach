@@ -93,6 +93,11 @@ together (DECISIONS #72).
   works only for a dummy whose only view is Dreamer, in the signed-in person's realm, for an Admin or a
   Director; it is refused for every real account and for dummy coaches and directors (who could be given
   real people), and each use is logged in `account_audit`. Deleting is refused for real accounts.
+- Include dummy data (DECISIONS #189) is a request header the browser sends; the server honours it only
+  in the Director or Admin view, so a coach or dreamer sending it changes nothing they see. It only adds
+  dummy accounts' rows to figures the viewer could already open; it never widens who sees what. Deleting
+  a dummy Director who decided or changed a real person's Dream Credits is refused (409), so that record
+  keeps who did it.
 - Anonymous surveys hide names in results and exports, but answers are stored with the account id.
   True anonymity would need unlinkable storage.
 - Surveys notify people only inside the app (a small prompt in the top bar); nothing is emailed.

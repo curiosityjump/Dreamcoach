@@ -5,8 +5,8 @@
  * - The server makes the sign-in: a reserved address that can never receive mail (`dummy-…@dummy.dreamcoach.invalid`;
  *   `.invalid` is reserved by RFC 2606 / 6761, see isExampleEmail) and a generated password, returned once and never
  *   stored or logged.
- * - `users.is_dummy` marks them. They work fully on their own pages and are listed with a "Dummy" tag, but every figure,
- *   Dream Credits, survey sends and exports leave them out by default (the SQL rule is in dummySql.ts).
+ * - `users.is_dummy` marks them. They take part in everything (Dream Credits and surveys too, #189) and are listed with a
+ *   "Dummy" tag, but every figure, result and export leaves them out unless a Director includes dummy data (dummySql.ts).
  * - Only a dummy account can be deleted outright, with everything that is theirs. Everything is scoped to the viewer's
  *   realm, as in admin.ts.
  */
@@ -17,7 +17,7 @@ import { HAS_VIEW, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { createAccount, generatePassword, listPeople } from './admin.ts';
 import { assertNotLastAdmin } from './access.ts';
-import { REAL_DREAMER } from './dummySql.ts';
+import { ALWAYS_REAL_DREAMER } from './dummySql.ts';
 import type { CreatedDummy, DeletedDummies, DummyAccountInput, DummyDefaults, Person, Role } from '../shared/types.ts';
 
 const demoFlag = (v: Viewer) => (v.isDemo ? 1 : 0);
@@ -144,6 +144,12 @@ const SHARED_LABEL: Record<string, string> = {
 };
 
 
+/** Who decided or changed a person's Dream Credits: never cleared on a real person's record (#189). */
+const CREDIT_TRAIL: [string, string][] = [
+  ['credit_requests', 'decided_by'], ['credit_adjustments', 'created_by'], ['credit_adjustments', 'undone_by'],
+  ['program_enrollments', 'created_by'], ['program_event_attendance', 'recorded_by'],
+];
+
 /** Deletes the rows that are this person's own: their dreamer profile and everything under it, enrollments, credits, attendance. */
 function purgeOwn(db: DB, userId: number): void {
   for (const fk of refsTo(db, 'users')) if (!handledBySqlite(fk) && fk.from === 'user_id') purge(db, fk.table, '"user_id" = ?', [userId]);
@@ -158,8 +164,12 @@ function stillNamedOn(db: DB, userId: number): string | null {
     if (n) parts.push(`${n} ${SHARED_LABEL[`${fk.table}.${fk.from}`] ?? `${fk.table.replace(/_/g, ' ')} records`}`);
   }
   // A real dreamer they coach would be left with no coach, unseen: so they are kept until that dreamer has another coach.
-  const coached = (db.prepare(`SELECT COUNT(*) AS n FROM dreamers d WHERE d.coach_user_id = ? AND ${REAL_DREAMER('d.id')}`).get(userId) as { n: number }).n;
+  const coached = (db.prepare(`SELECT COUNT(*) AS n FROM dreamers d WHERE d.coach_user_id = ? AND ${ALWAYS_REAL_DREAMER('d.id')}`).get(userId) as { n: number }).n;
   if (coached) parts.push(`coach of ${coached} real ${coached === 1 ? 'dreamer' : 'dreamers'}`);
+  // A dummy Director who decided or changed a real person's Dream Credits (#189): clearing their name would leave that
+  // person's credit record without who did it, so they are kept until those records are someone else's to explain.
+  const credits = CREDIT_TRAIL.reduce((n, [table, column]) => n + (db.prepare(`SELECT COUNT(*) AS n FROM "${table}" t JOIN users o ON o.id = t.user_id WHERE t."${column}" = ? AND o.is_dummy = 0`).get(userId) as { n: number }).n, 0);
+  if (credits) parts.push(`${credits} Dream Credits ${credits === 1 ? 'record' : 'records'} of real people they decided or changed`);
   return parts.length ? `still named on other people’s records (${parts.join(', ')})` : null;
 }
 

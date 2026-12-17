@@ -4,6 +4,7 @@
  * Everything here is Director wording. The dreamer's pages use the dreamer labels from shared/credits.ts.
  */
 import { useState } from 'react';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Link } from 'react-router';
 import { Button, Chip, Field, Modal, ModalCancel, TextArea } from '@/components/ui';
 import { IconCheck } from '@/components/icons';
@@ -102,7 +103,7 @@ export function RequestItem({ r, showPerson = true }: { r: CreditRequestView; sh
     <li className={`cr-request${pending ? ' is-pending' : ''}`} data-testid="cr-request" data-request-id={r.id} data-status={r.status}>
       <div className="cr-request-main">
         <div className="cr-request-top">
-          {showPerson && <Link to={`/director/credits/${r.userId}`} className="cr-request-name" data-testid="cr-request-person">{r.name}</Link>}
+          {showPerson && <Link to={`/director/credits/${r.userId}`} className="cr-request-name" data-testid="cr-request-person">{r.name}</Link>}{showPerson && r.isDummy && <DummyTag />}
           <span className="cr-request-amount tnum">{n(r.amount)} credits</span>
           <RequestStatusChip status={r.status} />
         </div>
