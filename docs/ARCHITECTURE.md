@@ -395,7 +395,8 @@ POST   /api/auth/sign-in-as { userId }    dummy dreamers only; ends this session
   check for a real dreamer's coach. `AuthState.includeDummy` and `dummyAccounts` tell the client; survey
   results say `includesDummy`, Ask the data's answer `includesDummy` (its look-ups mark rows `dummy: true`,
   `markDummyRows` in `insights/ask.ts`), exports add a "Dummy account" column and "-with-dummy-data" to
-  the file name.
+  the file name (never the column on an anonymous survey). The anonymous-survey floor in `admin.ts`
+  (`realRespondents`) counts real people only, whatever the switch says.
 - Dummies take part in everything (#189): Dream Credits (turned on, enrolled, adjusted, requests
   decided; a person, enrollment or request opened by id is reached whatever the switch), surveys,
   groups, sessions.

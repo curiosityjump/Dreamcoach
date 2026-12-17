@@ -260,12 +260,14 @@ function enrollmentView(db: DB, r: EnrollmentRow): EnrollmentView {
   };
 }
 
-function eventView(r: EventRow, attendees?: { userId: number; name: string }[]): ProgramEventView {
+type AttendeeRow = { userId: number; name: string; is_dummy: number };
+function eventView(r: EventRow, attendees?: AttendeeRow[]): ProgramEventView {
   const v: ProgramEventView = {
     id: r.id, programId: r.program_id, title: r.title, kind: isOneOf(PROGRAM_EVENT_KINDS, r.kind) ? r.kind : 'other', startsAt: r.starts_at,
     endsAt: r.ends_at, location: r.location, description: r.description, month: monthOfInstant(r.starts_at),
   };
-  if (attendees) v.attendees = attendees;
+  // The list saved back on the attendance dialog, so a dummy who attended stays in it (marked), whatever the switch says.
+  if (attendees) v.attendees = attendees.map((a) => ({ userId: a.userId, name: a.name, ...(a.is_dummy ? { isDummy: true as const } : {}) }));
   return v;
 }
 
@@ -403,9 +405,9 @@ export function listPrograms(db: DB, viewer: Viewer): CreditProgram[] {
 
 export function programDetail(db: DB, viewer: Viewer, programId: number): ProgramDetail {
   const p = realmProgram(db, viewer, programId);
-  const att = db.prepare('SELECT a.user_id AS userId, u.name FROM program_event_attendance a JOIN users u ON u.id = a.user_id WHERE a.event_id = ? ORDER BY u.name COLLATE NOCASE');
+  const att = db.prepare('SELECT a.user_id AS userId, u.name, u.is_dummy FROM program_event_attendance a JOIN users u ON u.id = a.user_id WHERE a.event_id = ? ORDER BY u.name COLLATE NOCASE');
   const events = (db.prepare('SELECT * FROM program_events WHERE program_id = ? ORDER BY starts_at, id').all(p.id) as EventRow[])
-    .map((e) => eventView(e, att.all(e.id) as { userId: number; name: string }[]));
+    .map((e) => eventView(e, att.all(e.id) as AttendeeRow[]));
   const enrollments = (db.prepare(`SELECT e.* FROM program_enrollments e JOIN users u ON u.id = e.user_id WHERE e.program_id = ? AND ${REAL('u')} ORDER BY u.name COLLATE NOCASE, e.started_on, e.id`).all(p.id) as EnrollmentRow[])
     .map((e) => enrollmentView(db, e));
   return { ...programView(db, p), events, enrollments };
@@ -479,7 +481,7 @@ const attendeesOf = (db: DB, eventId: number) => (db.prepare('SELECT user_id FRO
 
 function eventWithAttendees(db: DB, id: number): ProgramEventView {
   const r = db.prepare('SELECT * FROM program_events WHERE id = ?').get(id) as EventRow;
-  return eventView(r, db.prepare('SELECT a.user_id AS userId, u.name FROM program_event_attendance a JOIN users u ON u.id = a.user_id WHERE a.event_id = ? ORDER BY u.name COLLATE NOCASE').all(id) as { userId: number; name: string }[]);
+  return eventView(r, db.prepare('SELECT a.user_id AS userId, u.name, u.is_dummy FROM program_event_attendance a JOIN users u ON u.id = a.user_id WHERE a.event_id = ? ORDER BY u.name COLLATE NOCASE').all(id) as AttendeeRow[]);
 }
 
 export function updateEvent(db: DB, viewer: Viewer, eventId: number, input: EventInput, now: Now = new Date()): ProgramEventView {

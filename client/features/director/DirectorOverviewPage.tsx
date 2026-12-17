@@ -5,6 +5,7 @@
  */
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DataPageSwitch, DummyDataMark } from '@/features/shared/DummyData';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { CARE_CATEGORIES, CATEGORY_META, RATING_CATEGORIES } from '@shared/care';
 import type { CoachSummary, DirectorOverview } from '@shared/types';
 import { useDirectorOverview } from '@/api/hooks';
@@ -94,6 +95,7 @@ function CoachName({ c }: { c: CoachSummary }) {
           {/* The keyboard's way into a coach: rows and cards also open on a click anywhere, but take no focus of their own. */}
           <Link to={coachPath(c.coach.id)} className="dir-person-link" onClick={(e) => e.stopPropagation()}>{c.coach.name}</Link>
           {c.coach.role === 'director' && <Chip className="chip-muted" title="The Director coaches dreamers too">Director</Chip>}
+          {c.isDummy && <DummyTag />}
         </span>
         <span className="dir-person-about">{plural(c.sessionsTotal, 'session')} run</span>
       </span>

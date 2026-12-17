@@ -98,6 +98,9 @@ together (DECISIONS #72).
   dummy accounts' rows to figures the viewer could already open; it never widens who sees what. Deleting
   a dummy Director who decided or changed a real person's Dream Credits is refused (409), so that record
   keeps who did it.
+- An anonymous survey's floor (answers withheld under five once results are narrowed) counts real people
+  only, whatever the switch says, so dummies whose answers a Director wrote can never bring a small group
+  over it; an anonymous survey's CSV never marks which rows are dummies.
 - Anonymous surveys hide names in results and exports, but answers are stored with the account id.
   True anonymity would need unlinkable storage.
 - Surveys notify people only inside the app (a small prompt in the top bar); nothing is emailed.

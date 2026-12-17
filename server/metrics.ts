@@ -259,6 +259,9 @@ function monthSeries(db: DB, viewer: Viewer, ids: number[], startsOn: string, co
 
 /* ---------- Director ---------- */
 
+/** A coach who is a dummy account is listed with the Dummy tag (#189). */
+const dummyMarked = (s: CoachSummary, isDummy: number): CoachSummary => (isDummy ? { ...s, isDummy: true } : s);
+
 export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = null): DirectorOverview {
   const program = q.getProgram(db, realmProgramId(db, viewer));
   const demo = viewer.isDemo ? 1 : 0;
@@ -268,14 +271,14 @@ export function directorOverview(db: DB, viewer: Viewer, orgId: number | null = 
   // selected, only those who coach someone in it.
   const coachRows = (db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.role FROM users u
+      `SELECT u.id, u.email, u.name, u.role, u.is_dummy FROM users u
        WHERE ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR EXISTS (SELECT 1 FROM dreamers d WHERE d.coach_user_id = u.id) OR EXISTS (SELECT 1 FROM coaching_sessions s WHERE s.coach_user_id = u.id))
        ORDER BY ${HAS_VIEW('u', 'director')}, u.name`,
     )
-    .all(demo) as { id: number; email: string; name: string; role: string }[])
+    .all(demo) as { id: number; email: string; name: string; role: string; is_dummy: number }[])
     .map((c) => ({ ...c, role: (db.prepare(`SELECT ${HAS_VIEW('u', 'director')} AS d FROM users u WHERE u.id = ?`).get(c.id) as { d: number }).d ? 'director' : 'coach' }))
     .filter((c) => orgId == null || dreamerIds(db, viewer, { coachUserId: c.id, orgId }).length > 0);
-  const coaches = coachRows.map((c) => groupSummary(db, viewer, toUser(c), dreamerIds(db, viewer, { coachUserId: c.id, orgId }), orgId != null));
+  const coaches = coachRows.map((c) => dummyMarked(groupSummary(db, viewer, toUser(c), dreamerIds(db, viewer, { coachUserId: c.id, orgId }), orgId != null), c.is_dummy));
   const all = groupSummary(db, viewer, null, ids);
   const thisMonth = db.prepare(`SELECT COUNT(*) AS n FROM coaching_sessions WHERE status = 'completed' AND occurred_at >= ? AND dreamer_id IN (${inList})`).get(utcMonthStart(Date.now()), ...ids) as { n: number };
   const unassigned = db.prepare(`SELECT COUNT(*) AS n FROM dreamers WHERE coach_user_id IS NULL AND id IN (${inList})`).get(...ids) as { n: number };
@@ -322,15 +325,15 @@ export function directorDreamers(db: DB, viewer: Viewer, orgId: number | null = 
 }
 
 export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachDetail | null {
-  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
-    | { id: number; email: string; name: string; role: string; is_director: number }
+  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, u.is_dummy, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
+    | { id: number; email: string; name: string; role: string; is_dummy: number; is_director: number }
     | undefined;
   if (!c) return null;
   c.role = c.is_director ? 'director' : 'coach';
   const ids = dreamerIds(db, viewer, { coachUserId });
   const program = q.getProgram(db, realmProgramId(db, viewer));
   return {
-    summary: groupSummary(db, viewer, toUser(c), ids),
+    summary: dummyMarked(groupSummary(db, viewer, toUser(c), ids), c.is_dummy),
     dreamers: dreamerIds(db, viewer, { coachUserId, listAll: true }).map((id) => dreamerEntry(db, viewer, id)).sort((a, b) => a.dreamer.name.localeCompare(b.dreamer.name)),
     months: monthSeries(db, viewer, ids, program.startsOn, coachUserId),
   };
@@ -341,12 +344,12 @@ export function coachDetail(db: DB, viewer: Viewer, coachUserId: number): CoachD
  * the same groupSummary the page uses. Ask the data reads it so a coach's figures match their page exactly.
  */
 export function coachSummary(db: DB, viewer: Viewer, coachUserId: number): CoachSummary | null {
-  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
-    | { id: number; email: string; name: string; role: string; is_director: number }
+  const c = db.prepare(`SELECT u.id, u.email, u.name, u.role, u.is_dummy, ${HAS_VIEW('u', 'director')} AS is_director FROM users u WHERE u.id = ? AND ${COUNTED('u')} AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')})`).get(coachUserId, viewer.isDemo ? 1 : 0) as
+    | { id: number; email: string; name: string; role: string; is_dummy: number; is_director: number }
     | undefined;
   if (!c) return null;
   c.role = c.is_director ? 'director' : 'coach';
-  return groupSummary(db, viewer, toUser(c), dreamerIds(db, viewer, { coachUserId }));
+  return dummyMarked(groupSummary(db, viewer, toUser(c), dreamerIds(db, viewer, { coachUserId })), c.is_dummy);
 }
 
 /** People who can coach, in the viewer's realm. */

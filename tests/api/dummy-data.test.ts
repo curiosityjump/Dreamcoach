@@ -13,6 +13,8 @@ import { createApp } from '../../server/app.ts';
 import { callTool, resultsSince, scriptedModel, textTurn, toolTurn } from '../../server/insights/fakeModel.ts';
 import { markDummyRows } from '../../server/insights/ask.ts';
 import { includingDummies, withDummies, COUNTED, REAL } from '../../server/dummySql.ts';
+import { runTool } from '../../server/insights/tools.ts';
+import { loadViewer, createAuthSession, type Viewer } from '../../server/auth.ts';
 
 let s: TestServer;
 let admin: Client;    // the sample Director's account, Admin view
@@ -232,4 +234,117 @@ test('delete: everything a dummy took part in goes too (credits, requests, surve
   assert.equal(s.db.prepare('SELECT decided_by FROM credit_requests WHERE id = ?').pluck().get(rid), dd!.person.id, 'unchanged');
   s.db.prepare('DELETE FROM credit_requests WHERE id = ?').run(rid);
   assert.equal((await admin.del(`/admin/people/${dd!.person.id}/dummy`)).status, 200);
+});
+
+test('anonymous surveys: dummies never count toward the five-person floor, and the CSV never marks dummy rows', async () => {
+  const org = (await admin.post('/admin/orgs', { name: 'Floor check org' })).body;
+  const alicia = userId('alicia@dreamcoach.demo');
+  s.db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)').run(org.id, alicia, new Date().toISOString());
+  const dummies = await addDummies(admin, { count: 4, views: ['dreamer'], orgIds: [org.id] });
+  assert.equal(dummies.length, 4);
+  const sv = (await director.post('/admin/surveys', { title: 'Floor check', anonymous: true, questions: [{ type: 'long_text', prompt: 'Anything to add?' }] })).body;
+  assert.equal((await director.post(`/admin/surveys/${sv.id}/send`, { orgIds: [org.id], views: ['dreamer'], includeDummy: true })).status, 200);
+  const answer = async (c: Client, text: string) => {
+    const q = (await c.get(`/surveys/${sv.id}`)).body.questions[0].id;
+    assert.equal((await c.post(`/surveys/${sv.id}/submit`, { answers: { [q]: text } })).status, 200);
+  };
+  await answer(dreamer, 'A real person wrote this');
+  for (const d of dummies) await answer(await as(s.base, d.email, d.password), 'made up');
+
+  for (const headers of [{}, INC]) {
+    const r = (await director.get(`/admin/surveys/${sv.id}/results?orgId=${org.id}`, headers)).body;
+    assert.equal(r.suppressed, true, 'one real person and four dummies stay withheld');
+    assert.ok(!JSON.stringify(r.questions).includes('A real person wrote this'));
+  }
+  const csv = await (await download(director, `/admin/surveys/${sv.id}/export.csv?orgId=${org.id}&includeDummy=1`)).text();
+  assert.ok(!csv.includes('A real person wrote this'), 'the narrowed CSV is withheld too');
+  // Unnarrowed, an anonymous CSV with dummies included still carries no column that tells the rows apart.
+  const all = await (await download(director, `/admin/surveys/${sv.id}/export.csv?includeDummy=1`)).text();
+  assert.ok(!all.includes('Dummy account'));
+});
+
+test('people shown one by one carry the Dummy tag: coaches on the overview, KPI team rows, group members, event attendees', async () => {
+  const [c] = await addDummies(admin, { views: ['coach'] });
+  const cid = c!.person.id as number;
+  const coaches = (await director.get('/director/overview', INC)).body.coaches as any[];
+  assert.equal(coaches.find((x) => x.coach.id === cid)?.isDummy, true, 'a dummy coach on the overview is marked');
+  assert.ok(!(await director.get('/director/overview')).body.coaches.some((x: any) => x.coach.id === cid), 'and left out by default');
+  assert.ok(coaches.filter((x) => x.coach.id !== cid).every((x) => x.isDummy === undefined), 'real coaches are not');
+  assert.equal((await director.get(`/director/coaches/${cid}`)).body.summary.isDummy, true, 'and on their own page');
+  const team = (await director.get('/kpis/team')).body as any[];
+  assert.equal(team.find((m) => m.person.id === cid)?.person.isDummy, true);
+  assert.equal(team.find((m) => m.person.id !== cid)?.person.isDummy, undefined);
+  assert.equal((await director.get(`/kpis?userId=${cid}`)).body.person.isDummy, true, 'and on their KPI page');
+
+  const [d] = await addDummies(admin, {});
+  const program = (s.db.prepare('SELECT id FROM programs WHERE is_demo = 1 ORDER BY starts_on DESC, id DESC LIMIT 1').get() as { id: number }).id;
+  const ev = (await director.post(`/credits/director/programs/${program}/events`, { title: 'Dummy check meetup', kind: 'workshop', startsAt: '2026-12-01T18:00:00.000Z' }));
+  assert.ok(ev.status === 201 || ev.status === 200, JSON.stringify(ev.body));
+  assert.equal((await director.put(`/credits/director/events/${ev.body.id}/attendance`, { userIds: [d!.person.id, userId('alicia@dreamcoach.demo')] })).status, 200);
+  const att = (await director.get(`/credits/director/programs/${program}`)).body.events.find((e: any) => e.id === ev.body.id).attendees as any[];
+  assert.equal(att.find((a) => a.userId === d!.person.id).isDummy, true, 'kept in the list (saving it back keeps them), marked');
+  assert.equal(att.find((a) => a.userId !== d!.person.id).isDummy, undefined);
+});
+
+test('groups: a dummy member is tagged, and a dummy’s attendance and rating stay out of a session’s figures unless included', async () => {
+  const [d] = await addDummies(admin, {});
+  const alicia = userId('alicia@dreamcoach.demo');
+  // Maya facilitates, so she sees the group's sessions as a coach.
+  const g = (await director.post('/groups', { name: 'Dummy check circle', kind: 'circle', facilitatorUserId: userId('maya@dreamcoach.demo') })).body;
+  assert.ok(g.id, JSON.stringify(g));
+  for (const u of [alicia, d!.person.id]) assert.equal((await director.post(`/groups/${g.id}/members`, { userId: u })).status, 200);
+  const people = (await director.get(`/groups/${g.id}`)).body.people as any[];
+  assert.equal(people.find((p) => p.userId === d!.person.id).isDummy, true);
+  assert.equal(people.find((p) => p.userId === alicia).isDummy, undefined);
+  const started = await director.post(`/groups/${g.id}/sessions`, {});
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+  const sid = started.body.id as number;
+  for (const u of [alicia, d!.person.id]) assert.equal((await director.patch(`/groups/sessions/${sid}/attendees/${u}`, { status: 'approved' })).status, 200);
+  const room = (await director.get(`/groups/sessions/${sid}`)).body;
+  assert.equal(room.attendees.find((a: any) => a.userId === d!.person.id).isDummy, true, 'tagged in the room');
+  s.db.prepare('UPDATE group_session_attendees SET rating = ? WHERE session_id = ? AND user_id = ?').run(8, sid, alicia);
+  s.db.prepare('UPDATE group_session_attendees SET rating = ? WHERE session_id = ? AND user_id = ?').run(2, sid, d!.person.id);
+  const ended = await director.patch(`/groups/sessions/${sid}`, { status: 'ended' });
+  assert.equal(ended.status, 200, JSON.stringify(ended.body));
+  const plain = (await director.get(`/groups/${g.id}`)).body.sessions[0];
+  assert.deepEqual([plain.attended, plain.averageRating, plain.ratings], [1, 8, 1], 'real people only by default');
+  const inc = (await director.get(`/groups/${g.id}`, INC)).body.sessions[0];
+  assert.deepEqual([inc.attended, inc.averageRating, inc.ratings], [2, 5, 2], 'included when the Director asks');
+  const asCoach = await coach.get(`/groups/${g.id}`, INC);
+  assert.equal(asCoach.status, 200, 'staff see every group');
+  assert.equal(asCoach.body.sessions[0].averageRating, 8, 'a coach asking for dummy data is ignored');
+  // Ask the data's group figures follow the same rule.
+  const viewer = loadViewer(s.db, createAuthSession(s.db, userId('director@dreamcoach.demo')))! as Viewer;
+  const out = JSON.stringify(runTool({ db: s.db, viewer }, 'groups_overview', { group_id: g.id }));
+  assert.ok(!/"averageRating":5\b/.test(out), 'the model is not given the average with the dummy in it');
+});
+
+test('orgs: member, dreamer and coach counts leave dummies out by default and count them when included', async () => {
+  const org = (await admin.post('/admin/orgs', { name: 'Count check org' })).body;
+  s.db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)').run(org.id, userId('alicia@dreamcoach.demo'), new Date().toISOString());
+  await addDummies(admin, { count: 2, orgIds: [org.id] });
+  const pick = (list: any[]) => { const o = list.find((x) => x.id === org.id); return [o.members, o.dreamers]; };
+  assert.deepEqual(pick((await director.get('/admin/orgs')).body), [1, 1]);
+  assert.deepEqual(pick((await director.get('/admin/orgs', INC)).body), [3, 3]);
+  const asCoach = await coach.get('/admin/orgs', INC);
+  if (asCoach.status === 200) assert.deepEqual(pick(asCoach.body), [1, 1], 'a coach asking is ignored');
+});
+
+test('Ask the data’s time to answer a survey leaves a dummy’s late reply out by default', async () => {
+  const org = (await admin.post('/admin/orgs', { name: 'Reply time org' })).body;
+  s.db.prepare('INSERT INTO org_members (org_id, user_id, created_at) VALUES (?, ?, ?)').run(org.id, userId('alicia@dreamcoach.demo'), new Date().toISOString());
+  const [d] = await addDummies(admin, { orgIds: [org.id] });
+  const sv = (await director.post('/admin/surveys', { title: 'Reply time check', questions: [{ type: 'yes_no', prompt: 'Okay?' }] })).body;
+  assert.equal((await director.post(`/admin/surveys/${sv.id}/send`, { orgIds: [org.id], views: ['dreamer'], includeDummy: true })).status, 200);
+  const answer = async (c: Client) => { const q = (await c.get(`/surveys/${sv.id}`)).body.questions[0].id; assert.equal((await c.post(`/surveys/${sv.id}/submit`, { answers: { [q]: true } })).status, 200); };
+  await answer(dreamer);
+  const viewer = loadViewer(s.db, createAuthSession(s.db, userId('director@dreamcoach.demo')))! as Viewer;
+  const times = (include: boolean) => withDummies(include, () => (runTool({ db: s.db, viewer }, 'survey_response_rates', {}) as any).forModel.acrossAllSurveys.timeToAnswerByOrg);
+  const before = times(false);
+  await answer(await as(s.base, d!.email, d!.password));
+  const sentAt = s.db.prepare('SELECT sent_at FROM survey_recipients WHERE survey_id = ? AND user_id = ?').pluck().get(sv.id, d!.person.id) as string;
+  s.db.prepare('UPDATE survey_recipients SET submitted_at = ? WHERE survey_id = ? AND user_id = ?').run(new Date(Date.parse(sentAt) + 40 * 86400000).toISOString(), sv.id, d!.person.id);
+  assert.deepEqual(times(false), before, 'unchanged by default');
+  assert.ok(!JSON.stringify(times(false)).includes(d!.person.name), 'nor named as anyone’s longest wait');
+  assert.notDeepEqual(times(true), before, 'counted when dummy data is included');
 });

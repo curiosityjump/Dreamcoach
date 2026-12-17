@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Avatar, Button, Card, CardHead, Chip, ConfirmDialog, EmptyState, Field, LoadingPage, Modal, ModalCancel, PageHeader, Segmented, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconArrowRight, IconBook, IconCheck, IconEdit, IconPlay, IconPlus, IconUsers } from '@/components/icons';
 import { useToast } from '@/components/toast';
@@ -363,7 +364,7 @@ function ManageGroup({ g }: { g: GroupDetail }) {
               <ul className="gs-people">
                 {applied.map((p) => (
                   <li key={p.userId} className="gs-applicant" data-testid="group-applicant">
-                    <div className="gs-person"><Avatar initials={p.initials} size="sm" /><div><div className="gs-person-name">{p.name}</div><div className="muted small">Applied {fmtDate(p.appliedAt)}</div></div></div>
+                    <div className="gs-person"><Avatar initials={p.initials} size="sm" /><div><div className="gs-person-name">{p.name}{p.isDummy && <> <DummyTag /></>}</div><div className="muted small">Applied {fmtDate(p.appliedAt)}</div></div></div>
                     {p.note && <div className="gs-note">“{p.note}”</div>}
                     <div className="gs-door-btns">
                       <Button variant="primary" aria-label={`Accept ${p.name}`} onClick={() => decide.mutate({ userId: p.userId, status: 'member' }, { onSuccess: () => toast(`${p.name} is in the group.`), onError: fail })} data-testid="accept-applicant">Accept</Button>
@@ -394,7 +395,7 @@ function ManageGroup({ g }: { g: GroupDetail }) {
               <ul className="gs-people">
                 {members.map((p) => (
                   <li key={p.userId} className="split" data-testid="group-member">
-                    <div className="split-text gs-person"><Avatar initials={p.initials} size="sm" />{p.dreamerId ? <Link to={staffDreamerPath(p.dreamerId)} className="gs-person-name hit">{p.name}</Link> : <span className="gs-person-name">{p.name}</span>}</div>
+                    <div className="split-text gs-person"><Avatar initials={p.initials} size="sm" />{p.dreamerId ? <Link to={staffDreamerPath(p.dreamerId)} className="gs-person-name hit">{p.name}</Link> : <span className="gs-person-name">{p.name}</span>}{p.isDummy && <DummyTag />}</div>
                     <div className="split-actions"><Button size="sm" variant="ghost" aria-label={`Remove ${p.name}`} onClick={() => setRemoving(p)}>Remove</Button></div>
                   </li>
                 ))}
@@ -402,7 +403,7 @@ function ManageGroup({ g }: { g: GroupDetail }) {
             )}
             {declined.length > 0 && (
               <details className="gs-declined"><summary className="muted small">{plural(declined.length, 'declined application')}</summary>
-                <ul className="gs-people">{declined.map((p) => (<li key={p.userId} className="split"><div className="split-text gs-person"><Avatar initials={p.initials} size="sm" /><span className="gs-person-name">{p.name}</span></div><div className="split-actions"><Button size="sm" variant="ghost" aria-label={`Accept ${p.name} after all`} onClick={() => decide.mutate({ userId: p.userId, status: 'member' }, { onSuccess: () => toast(`${p.name} is in the group.`), onError: fail })}>Accept after all</Button></div></li>))}</ul>
+                <ul className="gs-people">{declined.map((p) => (<li key={p.userId} className="split"><div className="split-text gs-person"><Avatar initials={p.initials} size="sm" /><span className="gs-person-name">{p.name}</span>{p.isDummy && <DummyTag />}</div><div className="split-actions"><Button size="sm" variant="ghost" aria-label={`Accept ${p.name} after all`} onClick={() => decide.mutate({ userId: p.userId, status: 'member' }, { onSuccess: () => toast(`${p.name} is in the group.`), onError: fail })}>Accept after all</Button></div></li>))}</ul>
               </details>
             )}
           </Card>

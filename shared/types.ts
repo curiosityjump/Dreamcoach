@@ -469,6 +469,8 @@ export interface CoachDashboard {
  */
 export interface CoachSummary {
   coach: User;
+  /** The coach is a dummy account (#189): shown with the Dummy tag. */
+  isDummy?: true;
   dreamers: number;
   activeDreamers: number;
   /** Completed sessions this coach ran (for the team: every completed session). */
@@ -1051,7 +1053,7 @@ export interface GroupSummary {
   /** The viewer runs this group (its facilitator, or a Director). */
   canManage: boolean;
 }
-export interface GroupPerson { userId: number; dreamerId: number | null; name: string; initials: string; status: GroupMemberStatus; note: string; appliedAt: string }
+export interface GroupPerson { userId: number; dreamerId: number | null; name: string; initials: string; status: GroupMemberStatus; note: string; appliedAt: string; /** A dummy account (#189): shown with the Dummy tag. */ isDummy?: true }
 /** A member's own part in a past session (never anyone else's). */
 export interface MySessionMark { attended: boolean; rating: number | null; canRate: boolean }
 export interface GroupSessionSummary { id: number; title: string; status: 'live' | 'ended'; startedAt: string; endedAt: string | null; attended: number; averageRating: number | null; ratings: number; /** Members only. */ mine?: MySessionMark }
@@ -1067,6 +1069,8 @@ export interface GroupDetail extends GroupSummary {
 export interface SessionAttendee {
   userId: number;
   name: string;
+  /** A dummy account (#189): shown with the Dummy tag. */
+  isDummy?: true;
   initials: string;
   status: 'requested' | 'approved' | 'declined';
   checkedIn: boolean;
@@ -1120,7 +1124,7 @@ export interface GroupSessionView {
   /** Facilitator only: everyone who asked to join. */
   attendees: SessionAttendee[];
   /** Facilitator only: members who have not asked to join. */
-  notHere: { userId: number; name: string }[];
+  notHere: { userId: number; name: string; isDummy?: true }[];
   approvedCount: number;
   averageRating: number | null;
 }
@@ -1147,7 +1151,7 @@ export type KpiRole = 'coach' | 'director';
 export type KpiStatus = 'on_target' | 'off_target' | 'no_target' | 'no_data';
 export type KpiEntrySource = 'self' | 'review';
 /** A coach or Director, as shown on KPI screens. */
-export interface KpiPerson { id: number; name: string; initials: string }
+export interface KpiPerson { id: number; name: string; initials: string; /** A dummy account (#189): shown with the Dummy tag. */ isDummy?: true }
 
 export interface KpiEntry {
   id: number;

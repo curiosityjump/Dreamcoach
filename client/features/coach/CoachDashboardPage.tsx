@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { DummyTag } from '@/features/shared/DummyTag';
+import { DataPageSwitch, useDummyData } from '@/features/shared/DummyData';
 import { Link, useNavigate } from 'react-router';
 import { CARE_CATEGORIES, CATEGORY_META } from '@shared/care';
 import type { DreamerEntry, DreamerStatus } from '@shared/types';
@@ -90,7 +91,7 @@ function NeedsAttention({ dreamers }: { dreamers: DreamerEntry[] }) {
           {items.map(({ e, reasons }) => (
             <li key={e.dreamer.id} className="cv-attn-item split" data-testid="needs-attention-item">
               <span className="split-text cv-attn-text">
-                <Link to={staffDreamerPath(e.dreamer.id)} className="cv-attn-name hit">{e.dreamer.name}</Link>
+                <span className="cv-attn-name-row"><Link to={staffDreamerPath(e.dreamer.id)} className="cv-attn-name hit">{e.dreamer.name}</Link>{e.dreamer.isDummy && <DummyTag />}</span>
                 <span className="cv-attn-why">{reasons.join(' · ')}</span>
               </span>
               <span className="split-actions">
@@ -369,11 +370,16 @@ export function CoachDashboardPage() {
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }));
 
-  const rows = useMemo(() => (dash.data ? sortDreamers(dash.data.dreamers.filter(FOCUS_TEST[focus]), sort.key, sort.dir) : []), [dash.data, sort, focus]);
+  // The tiles count real people only unless dummy data is included (#189), as the figures from the server do; the lists
+  // they narrow to are the same people. "Everyone" still lists every dreamer, a dummy with its tag.
+  const dummyData = useDummyData();
+  const includeDummy = dummyData.on;
+  const counted = useMemo(() => (dash.data?.dreamers ?? []).filter((e) => includeDummy || !e.dreamer.isDummy), [dash.data, includeDummy]);
+  const rows = useMemo(() => (dash.data ? sortDreamers((focus === 'all' ? dash.data.dreamers : counted).filter(FOCUS_TEST[focus]), sort.key, sort.dir) : []), [dash.data, counted, sort, focus]);
   const total = dash.data?.dreamers.length ?? 0;
   const setFocus = (f: Focus) => {
     setFocusState(f);
-    const n = (dash.data?.dreamers ?? []).filter(FOCUS_TEST[f]).length;
+    const n = (f === 'all' ? dash.data?.dreamers ?? [] : counted).filter(FOCUS_TEST[f]).length;
     announce(f === 'all' ? `Showing all ${plural(total, 'dreamer')}.` : `Showing ${n} of ${plural(total, 'dreamer')}: ${FOCUS_LABEL[f]}.`);
   };
   // A narrowed list that empties (the session was completed, another org was picked) goes back to everyone.
@@ -409,12 +415,13 @@ export function CoachDashboardPage() {
 
       <NeedsAttention dreamers={dreamers} />
 
+      {dummyData.available && <div style={{ marginBottom: 12 }}><DataPageSwitch /></div>}
       <div className="stat-row cv-stats" data-testid="coach-stats">
         <Stat label="Dreamers" value={stats.dreamers} sub={stats.dreamers === 0 ? 'no dreamers assigned' : stats.activeDreamers === stats.dreamers ? 'all active' : `${stats.activeDreamers} active`} />
         <Stat label="Sessions, last 30 days" value={stats.sessionsLast30d} sub={`${stats.sessionsThisMonth} so far this month`} />
-        <FocusStat label={`Seen in the last ${SEEN_DAYS} days`} value={`${stats.dreamersSeenLast45d} of ${stats.activeDreamers}`} sub="completed a session" count={dreamers.filter(notSeen).length} cta={`Show the ${dreamers.filter(notSeen).length} not seen`} focus="unseen" current={focus} onFocus={setFocus} />
-        <FocusStat label="Self check-ins" value={stats.selfCheckInsLast30d} sub="last 30 days, across your dreamers" count={dreamers.filter(quiet).length} cta={`Show the ${dreamers.filter(quiet).length} with none`} focus="quiet" current={focus} onFocus={setFocus} />
-        <FocusStat label="Sessions in progress" value={stats.openSessions} sub={stats.openSessions === 0 ? 'nothing left open' : 'ready to continue'} count={dreamers.filter(hasOpen).length} cta="Show them" focus="open" current={focus} onFocus={setFocus} />
+        <FocusStat label={`Seen in the last ${SEEN_DAYS} days`} value={`${stats.dreamersSeenLast45d} of ${stats.activeDreamers}`} sub="completed a session" count={counted.filter(notSeen).length} cta={`Show the ${counted.filter(notSeen).length} not seen`} focus="unseen" current={focus} onFocus={setFocus} />
+        <FocusStat label="Self check-ins" value={stats.selfCheckInsLast30d} sub="last 30 days, across your dreamers" count={counted.filter(quiet).length} cta={`Show the ${counted.filter(quiet).length} with none`} focus="quiet" current={focus} onFocus={setFocus} />
+        <FocusStat label="Sessions in progress" value={stats.openSessions} sub={stats.openSessions === 0 ? 'nothing left open' : 'ready to continue'} count={counted.filter(hasOpen).length} cta="Show them" focus="open" current={focus} onFocus={setFocus} />
       </div>
 
       <Card className="cv-dreamers">

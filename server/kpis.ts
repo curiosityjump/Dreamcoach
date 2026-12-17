@@ -20,7 +20,7 @@ import type {
 
 const demo = (v: Viewer) => (v.isDemo ? 1 : 0);
 const isDirector = (v: Viewer) => v.user.role === 'director';
-const person = (id: number, name: string): KpiPerson => ({ id, name, initials: initials(name) });
+const person = (id: number, name: string, isDummy?: number): KpiPerson => ({ id, name, initials: initials(name), ...(isDummy ? { isDummy: true as const } : {}) });
 const notFound = (what: string) => new HttpError(404, `${what} not found.`, 'not_found');
 function staffOnly(v: Viewer) {
   if (v.user.role === 'dreamer') throw new HttpError(403, 'KPIs are for coaches and Directors.', 'forbidden');
@@ -28,7 +28,7 @@ function staffOnly(v: Viewer) {
 
 /* ---------- People ---------- */
 
-interface StaffRow { id: number; name: string; role: string; views: string }
+interface StaffRow { id: number; name: string; role: string; views: string; is_dummy: number }
 const staffRoles = (u: { role: string; views: string }): KpiRole[] => parseViews(u.views, u.role as Role).filter((r): r is KpiRole => r !== 'dreamer');
 /**
  * One rule for every route here: KPIs and reviews belong to people who are on the Dream Team now. Someone who
@@ -39,7 +39,7 @@ const IS_STAFF = (alias: string) => `(${HAS_VIEW(alias, 'coach')} OR ${HAS_VIEW(
 
 /** A coach or Director in the viewer's realm, or undefined. */
 function staffMember(db: DB, v: Viewer, id: number): StaffRow | undefined {
-  return db.prepare(`SELECT u.id, u.name, u.role, u.views FROM users u WHERE u.id = ? AND u.is_demo = ? AND ${IS_STAFF('u')}`).get(id, demo(v)) as StaffRow | undefined;
+  return db.prepare(`SELECT u.id, u.name, u.role, u.views, u.is_dummy FROM users u WHERE u.id = ? AND u.is_demo = ? AND ${IS_STAFF('u')}`).get(id, demo(v)) as StaffRow | undefined;
 }
 /** The person whose KPIs the viewer is asking about: themselves, or (Directors only) anyone on the team. */
 function subject(db: DB, v: Viewer, userId: number | null | undefined): StaffRow {
@@ -171,7 +171,7 @@ const kpisOf = (db: DB, userId: number, where = '') => db.prepare(`${KPI_SELECT}
 export function listKpis(db: DB, v: Viewer, userId?: number | null): KpiBoard {
   const u = subject(db, v, userId);
   const isMe = u.id === v.user.id;
-  return { person: person(u.id, u.name), roles: staffRoles(u), isMe, canAdd: isMe || isDirector(v), kpis: kpisOf(db, u.id).map((k) => toKpi(db, v, k)) };
+  return { person: person(u.id, u.name, u.is_dummy), roles: staffRoles(u), isMe, canAdd: isMe || isDirector(v), kpis: kpisOf(db, u.id).map((k) => toKpi(db, v, k)) };
 }
 export const getKpi = (db: DB, v: Viewer, id: number): Kpi => toKpi(db, v, kpiRow(db, v, id));
 
@@ -395,7 +395,7 @@ export function deleteReview(db: DB, v: Viewer, id: number): { ok: true } {
 
 export function teamOverview(db: DB, v: Viewer): KpiTeamMember[] {
   if (!isDirector(v)) throw new HttpError(403, 'Only a Director sees the whole team’s KPIs.', 'forbidden');
-  const staff = db.prepare(`SELECT u.id, u.name, u.role, u.views FROM users u WHERE u.is_demo = ? AND ${IS_STAFF('u')} ORDER BY u.name COLLATE NOCASE`).all(demo(v)) as StaffRow[];
+  const staff = db.prepare(`SELECT u.id, u.name, u.role, u.views, u.is_dummy FROM users u WHERE u.is_demo = ? AND ${IS_STAFF('u')} ORDER BY u.name COLLATE NOCASE`).all(demo(v)) as StaffRow[];
   const last = db.prepare(`SELECT id, completed_at FROM kpi_reviews WHERE subject_user_id = ? AND status = 'completed' ORDER BY completed_at DESC LIMIT 1`);
   const live = db.prepare(`SELECT id FROM kpi_reviews WHERE subject_user_id = ? AND status = 'live'`);
   return staff.map((u) => {
@@ -403,7 +403,7 @@ export function teamOverview(db: DB, v: Viewer): KpiTeamMember[] {
     const count = (s: KpiStatus) => kpis.filter((k) => k.status === s).length;
     const done = last.get(u.id) as { id: number; completed_at: string } | undefined;
     return {
-      person: person(u.id, u.name), roles: staffRoles(u), isMe: u.id === v.user.id, kpis: kpis.length,
+      person: person(u.id, u.name, u.is_dummy), roles: staffRoles(u), isMe: u.id === v.user.id, kpis: kpis.length,
       onTarget: count('on_target'), offTarget: count('off_target'), noTarget: count('no_target'), noData: count('no_data'), due: kpis.filter((k) => k.due).length,
       lastReviewAt: done?.completed_at ?? null, lastReviewId: done?.id ?? null, liveReviewId: (live.get(u.id) as { id: number } | undefined)?.id ?? null, canReview: u.id !== v.user.id,
     };

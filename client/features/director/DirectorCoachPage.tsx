@@ -19,6 +19,8 @@ import { useStartReviewAndOpen } from '@/features/kpis/KpiPages';
 import { kpiPersonPath, kpiReviewPath, kpisPath } from '@/features/kpis/kpiShared';
 import { CareCell, ComparisonCaveat, DreamsCell, HowCalculated, KeyFigures, LastSelfCell, LastSessionCell, MoreFacts, PersonCell, StatGroup, TableScroll, achievedCount, summaryStatGroups } from './DirectorMetrics';
 import { DirectorTrendGrid } from './DirectorCharts';
+import { DummyTag } from '@/features/shared/DummyTag';
+import { useDummyNotice } from '@/features/shared/DummyData';
 
 /* ---------- Header ---------- */
 
@@ -32,6 +34,7 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
   // Starting a review creates a record the coach can see, so one question comes first.
   const [askReview, setAskReview] = useState(false);
   const first = coach.name.split(' ')[0] ?? coach.name;
+  useDummyNotice(summary.isDummy);
   return (
     <div className="dir-coach-head" data-testid="director-coach-header">
       <div className="dir-coach-head-main">
@@ -41,6 +44,7 @@ function CoachHeader({ summary, isSelf }: { summary: CoachSummary; isSelf: boole
           <h1 className="dir-coach-name">
             {coach.name}
             {isSelf && <Chip className="chip-muted">You</Chip>}
+            {summary.isDummy && <DummyTag />}
           </h1>
           <div className="dir-coach-meta">
             <span><IconUsers /> {plural(summary.dreamers, 'dreamer')}{summary.dreamers !== summary.activeDreamers ? ` · ${summary.activeDreamers} active` : ''}</span>

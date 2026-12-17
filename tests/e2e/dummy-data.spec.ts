@@ -138,6 +138,33 @@ test('opening a dummy dreamer’s page or their credits shows the notice, once p
   await ctx.close();
 });
 
+test('dummy people shown one by one carry the Dummy tag: a coach on the overview and KPIs, a dreamer needing attention', async ({ browser }) => {
+  const { ctx, page } = await signIn(browser, 'director@dreamcoach.demo');
+  const made = await api(ctx, 'post', '/admin/people/dummies', { views: ['coach'] });
+  const coachId = made.accounts[0].person.id as number;
+  await page.goto('/director');
+  await page.evaluate(() => localStorage.setItem('dc:include-dummy', '1'));
+  await page.reload();
+  await expect(page.locator(`[data-testid="director-coach-row"][data-coach-id="${coachId}"]`).getByTestId('dummy-tag')).toBeVisible();
+  await page.goto('/kpis/team');
+  await expect(page.locator(`[data-testid="kpi-team-row"][data-user-id="${coachId}"]`).getByTestId('dummy-tag')).toBeVisible();
+  // The Director coaches the dummy dreamer (#188): on My coaching they are tagged in Needs attention, and the figures say
+  // they include dummy data.
+  await page.goto('/coach');
+  await expect(page.getByTestId('needs-attention-item').filter({ hasText: dummy.name }).getByTestId('dummy-tag')).toBeVisible();
+  await expect(page.getByTestId('data-page-switch').getByTestId('dummy-data-mark')).toBeVisible();
+  await page.getByTestId('dummy-data-off').click();
+  await expect(page.getByTestId('data-page-switch').getByTestId('dummy-data-mark')).toHaveCount(0);
+  // Left out, the tiles count real people only: a narrowed list never shows the dummy.
+  const unseen = page.getByTestId('coach-stat-unseen');
+  if (await unseen.count()) {
+    await unseen.click();
+    await expect(page.getByTestId('your-dreamers-focus')).toBeVisible();
+    await expect(page.locator('.cv-list').getByText(dummy.name)).toHaveCount(0);
+  }
+  await ctx.close();
+});
+
 test('on a phone the strip shows at 390px with nothing running off the screen, and Turn off works', async ({ browser }) => {
   const { ctx, page } = await signIn(browser, 'director@dreamcoach.demo', PASSWORD, true);
   await page.goto('/director');

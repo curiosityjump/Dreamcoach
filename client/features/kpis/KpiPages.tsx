@@ -8,6 +8,8 @@ import { useAuth } from '@/auth/AuthContext';
 import { useAddKpiEntry, useCreateKpi, useDeleteKpiEntry, useKpiBoard, useKpiReviews, useStartKpiReview, useUpdateKpi, useUpdateKpiEntry } from '@/api/kpiHooks';
 import { fmtDate, fmtDateLong, firstName, plural } from '@/lib/format';
 import { CADENCE_LABEL, KPI_TEMPLATES, KpiChange, KpiDueBadge, KpiStatusBadge, KpiTrend, PERIOD_WORD, REVIEW_NAME, ROLE_LABEL, fmtValue, kpiReviewPath, kpiTeamPath, kpisPath, localDay, parseNumber, targetText, todayInput, type KpiTemplate } from './kpiShared';
+import { DummyTag } from '@/features/shared/DummyTag';
+import { useDummyNotice } from '@/features/shared/DummyData';
 import type { Kpi, KpiBoard, KpiCadence, KpiDirection, KpiEntry, KpiInput, KpiReviewSummary, KpiRole } from '@shared/types';
 
 /** Start a review with someone (or open the one already under way) and go to it. */
@@ -71,6 +73,7 @@ export function PersonKpisPage() {
   const reviews = useKpiReviews(userId, !!board.data);
   const review = useStartReviewAndOpen();
   const [adding, setAdding] = useState(false);
+  useDummyNotice(board.data?.person.isDummy);
   const isDirector = auth?.user.role === 'director';
   const back = <Link to={isDirector ? kpiTeamPath : kpisPath} className="kp-back"><IconArrowLeft /> {isDirector ? 'Dream Team KPIs' : 'My KPIs'}</Link>;
   if (board.isLoading) return <LoadingPage />;
@@ -86,7 +89,7 @@ export function PersonKpisPage() {
           <Avatar initials={b.person.initials} size="lg" tone={b.roles.includes('coach') ? 'gold' : 'plum'} />
           <div>
             <div className="eyebrow">{b.roles.map((r) => ROLE_LABEL[r]).join(' · ')}</div>
-            <h1>{b.isMe ? 'My KPIs' : `${b.person.name}’s KPIs`}</h1>
+            <h1>{b.isMe ? 'My KPIs' : `${b.person.name}’s KPIs`}{b.person.isDummy && <> <DummyTag /></>}</h1>
           </div>
         </div>
         <div className="page-actions">

@@ -49,6 +49,7 @@
 .cv-attn-item:last-child { padding-bottom: 2px; }
 .cv-attn-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.35; flex-basis: 180px !important; }
 .cv-attn-name { font-weight: 600; color: var(--ink); align-self: flex-start; }
+.cv-attn-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cv-attn-why { font-size: 0.8438rem; color: var(--ink-2); }
 .cv-attn-none { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 0.875rem; color: var(--ink-2); }
 .cv-attn-none svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--success); }

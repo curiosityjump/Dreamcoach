@@ -14,6 +14,7 @@ import type { DB } from './db.ts';
 import { nowIso } from './db.ts';
 import { HAS_VIEW, initials, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
+import { REAL } from './dummySql.ts';
 import { ONE_DECIMAL_MESSAGE, hasAtMostOneDecimal, roundScore } from '../shared/score.ts';
 import { MAX_BLOCKS, cleanBlocks, defaultFlow, insertPlan, ownPlanRow, parseBlocks, replacePlanBlocks, starterPlan, toPlanBlock, toSessionBlock, type StoredBlock } from './groupPlans.ts';
 import type {
@@ -81,12 +82,13 @@ export function listGroups(db: DB, v: Viewer): GroupSummary[] {
   return (db.prepare(`${GROUP_SELECT} WHERE g.is_demo = ? ORDER BY g.archived_at IS NOT NULL, g.name COLLATE NOCASE`).all(demo(v)) as GroupRow[]).filter((g) => visibleTo(db, v, g)).map((g) => toSummary(db, v, g));
 }
 
+/** Each session's figures (attendance and ratings) count real people only, unless dummy data is included (#189). */
 function sessionSummaries(db: DB, groupId: number): GroupSessionSummary[] {
   return (db.prepare(
     `SELECT s.id, s.title, s.status, s.started_at, s.ended_at,
-            (SELECT COUNT(*) FROM group_session_attendees a WHERE a.session_id = s.id AND a.status = 'approved') AS attended,
-            (SELECT AVG(a.rating) FROM group_session_attendees a WHERE a.session_id = s.id AND a.status = 'approved' AND a.rating IS NOT NULL) AS avg,
-            (SELECT COUNT(a.rating) FROM group_session_attendees a WHERE a.session_id = s.id AND a.status = 'approved') AS ratings
+            (SELECT COUNT(*) FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = s.id AND a.status = 'approved' AND ${REAL('u')}) AS attended,
+            (SELECT AVG(a.rating) FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = s.id AND a.status = 'approved' AND a.rating IS NOT NULL AND ${REAL('u')}) AS avg,
+            (SELECT COUNT(a.rating) FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = s.id AND a.status = 'approved' AND ${REAL('u')}) AS ratings
      FROM group_sessions s WHERE s.group_id = ? ORDER BY s.started_at DESC`,
   ).all(groupId) as { id: number; title: string; status: 'live' | 'ended'; started_at: string; ended_at: string | null; attended: number; avg: number | null; ratings: number }[])
     .map((s) => ({ id: s.id, title: s.title, status: s.status, startedAt: s.started_at, endedAt: s.ended_at, attended: s.attended, averageRating: s.avg == null ? null : Math.round(s.avg * 10) / 10, ratings: s.ratings }));
@@ -96,8 +98,8 @@ export function getGroup(db: DB, v: Viewer, id: number): GroupDetailView {
   const g = groupRow(db, v, id);
   const summary = toSummary(db, v, g);
   const people = summary.canManage
-    ? (db.prepare(`SELECT m.user_id, m.status, m.note, m.applied_at, u.name, d.id AS dreamer_id FROM group_members m JOIN users u ON u.id = m.user_id LEFT JOIN dreamers d ON d.user_id = u.id WHERE m.group_id = ? ORDER BY m.status = 'applied' DESC, u.name COLLATE NOCASE`).all(id) as { user_id: number; status: GroupMemberStatus; note: string; applied_at: string; name: string; dreamer_id: number | null }[])
-      .map((p): GroupPerson => ({ userId: p.user_id, dreamerId: p.dreamer_id, name: p.name, initials: initials(p.name), status: p.status, note: p.note, appliedAt: p.applied_at }))
+    ? (db.prepare(`SELECT m.user_id, m.status, m.note, m.applied_at, u.name, u.is_dummy, d.id AS dreamer_id FROM group_members m JOIN users u ON u.id = m.user_id LEFT JOIN dreamers d ON d.user_id = u.id WHERE m.group_id = ? ORDER BY m.status = 'applied' DESC, u.name COLLATE NOCASE`).all(id) as { user_id: number; status: GroupMemberStatus; note: string; applied_at: string; name: string; is_dummy: number; dreamer_id: number | null }[])
+      .map((p): GroupPerson => ({ userId: p.user_id, dreamerId: p.dreamer_id, name: p.name, initials: initials(p.name), status: p.status, note: p.note, appliedAt: p.applied_at, ...(p.is_dummy ? { isDummy: true as const } : {}) }))
     : [];
   // Dreamers see when their group met and their own part in it (attended, their rating), never other people's ratings.
   const mine = new Map((summary.myStatus === 'member'
@@ -210,7 +212,7 @@ export function candidates(db: DB, v: Viewer, id: number): { userId: number; nam
 /* ---------- Live sessions ---------- */
 
 interface SessionRow { id: number; group_id: number; title: string; status: 'live' | 'ended'; flow: string; current_step: number; started_at: string; ended_at: string | null; plan_id: number | null; plan_name: string; started_by: number; facilitator_user_id: number | null }
-interface AttendeeRow { user_id: number; name: string; status: 'requested' | 'approved' | 'declined'; checked_in_at: string | null; rating: number | null; rating_comment: string; at_block: string | null; brought_seq: number; was_in: number }
+interface AttendeeRow { user_id: number; name: string; is_dummy: number; status: 'requested' | 'approved' | 'declined'; checked_in_at: string | null; rating: number | null; rating_comment: string; at_block: string | null; brought_seq: number; was_in: number }
 interface AnswerRow { block_id: string; user_id: number; value: string; name: string }
 
 const ENDED = 'This session has ended.';
@@ -331,7 +333,7 @@ function tally(poll: NonNullable<StoredBlock['poll']>, answers: { name: string; 
 
 export function getSession(db: DB, v: Viewer, sessionId: number): GroupSessionRoom {
   const { s, g, manage } = sessionAccess(db, v, sessionId);
-  const rows = db.prepare(`SELECT a.*, u.name FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = ? ORDER BY a.status = 'requested' DESC, u.name COLLATE NOCASE`).all(sessionId) as AttendeeRow[];
+  const rows = db.prepare(`SELECT a.*, u.name, u.is_dummy FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = ? ORDER BY a.status = 'requested' DESC, u.name COLLATE NOCASE`).all(sessionId) as AttendeeRow[];
   const mine = rows.find((r) => r.user_id === v.user.id);
   const approved = rows.filter((r) => r.status === 'approved');
   const rated = approved.filter((r) => r.rating != null);
@@ -382,8 +384,8 @@ export function getSession(db: DB, v: Viewer, sessionId: number): GroupSessionRo
     ...(manage && !names ? { ratingsGiven: rated.length } : {}),
     plan: manage && s.plan_name ? { id: ownsPlan ? s.plan_id : null, name: s.plan_name } : null,
     me: manage || !mine ? null : { status: mine.status, checkedIn: !!mine.checked_in_at, rating: mine.rating, ratingComment: mine.rating_comment, ...position(mine), broughtSeq: mine.brought_seq, wasIn: !!mine.was_in },
-    attendees: manage ? rows.map((r): SessionAttendee => ({ userId: r.user_id, name: r.name, initials: initials(r.name), status: r.status, checkedIn: !!r.checked_in_at, rating: names ? r.rating : null, ratingComment: names ? r.rating_comment : '', ...position(r) })) : [],
-    notHere: manage ? (db.prepare(`SELECT u.id AS userId, u.name FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.status = 'member' AND NOT EXISTS (SELECT 1 FROM group_session_attendees a WHERE a.session_id = ? AND a.user_id = u.id) ORDER BY u.name COLLATE NOCASE`).all(g.id, sessionId) as { userId: number; name: string }[]) : [],
+    attendees: manage ? rows.map((r): SessionAttendee => ({ userId: r.user_id, name: r.name, initials: initials(r.name), status: r.status, checkedIn: !!r.checked_in_at, rating: names ? r.rating : null, ratingComment: names ? r.rating_comment : '', ...position(r), ...(r.is_dummy ? { isDummy: true as const } : {}) })) : [],
+    notHere: manage ? (db.prepare(`SELECT u.id AS userId, u.name, u.is_dummy FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.status = 'member' AND NOT EXISTS (SELECT 1 FROM group_session_attendees a WHERE a.session_id = ? AND a.user_id = u.id) ORDER BY u.name COLLATE NOCASE`).all(g.id, sessionId) as { userId: number; name: string; is_dummy: number }[]).map((m) => ({ userId: m.userId, name: m.name, ...(m.is_dummy ? { isDummy: true as const } : {}) })) : [],
     approvedCount: approved.length,
     ratingOpen: mine?.status === 'approved' && ratingOpen(s),
     averageRating: manage && rated.length ? round1(rated.reduce((n, r) => n + r.rating!, 0) / rated.length) : null,

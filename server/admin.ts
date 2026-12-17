@@ -102,13 +102,14 @@ function orgRow(db: DB, viewer: Viewer, orgId: number) {
   return row;
 }
 
+/** Each org's counts are figures: real people only, unless dummy data is included (#189). */
 export function listOrgs(db: DB, viewer: Viewer): OrgSummary[] {
   const rows = db
     .prepare(
       `SELECT o.id, o.name, o.archived_at, o.created_at,
-              (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS members,
-              (SELECT COUNT(*) FROM org_members m JOIN dreamers d ON d.user_id = m.user_id WHERE m.org_id = o.id) AS dreamers,
-              (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${HAS_VIEW('u', 'coach')}) AS coaches,
+              (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${REAL('u')}) AS members,
+              (SELECT COUNT(*) FROM org_members m JOIN dreamers d ON d.user_id = m.user_id JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${REAL('u')}) AS dreamers,
+              (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${HAS_VIEW('u', 'coach')} AND ${REAL('u')}) AS coaches,
               (SELECT COUNT(*) FROM invite_links l WHERE l.org_id = o.id AND l.active = 1) AS links
        FROM orgs o WHERE o.is_demo = ? ORDER BY o.archived_at IS NOT NULL, o.name COLLATE NOCASE`,
     )
@@ -714,6 +715,12 @@ function filteredRecipients(db: DB, id: number, f: ResultFilters): RecipientRow[
   });
 }
 
+/**
+ * People who answered, counting only real people whatever the "Include dummy data" switch says (#189). The anonymity
+ * floor is about real people: a group padded with dummy answers someone wrote themselves must stay suppressed.
+ */
+const realRespondents = (rows: RecipientRow[]) => rows.filter((r) => r.submitted_at && !r.is_dummy).length;
+
 type Answer = { user: RecipientRow; value: SurveyAnswerValue };
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -763,7 +770,7 @@ export function surveyResults(db: DB, viewer: Viewer, id: number, f: ResultFilte
   // Anonymous surveys: once the view is narrowed (org, role, dates), a handful of answers could point at
   // particular people, so groups under five show counts of who answered but none of the answers.
   const narrowed = f.orgId != null || !!f.view || !!f.from || !!f.to || !!f.userIds;
-  const suppressed = survey.anonymous && narrowed && recipients.filter((r) => r.submitted_at).length < ANON_FLOOR;
+  const suppressed = survey.anonymous && narrowed && realRespondents(recipients) < ANON_FLOOR;
   const answers = suppressed ? [] : loadAnswers(db, id, who);
   const orgNames = [...new Set(recipients.map((r) => r.org ?? 'No org'))].sort();
   const questions: SurveyQuestionResult[] = survey.questions.filter((q) => q.type !== 'section').map((question) => {
@@ -805,7 +812,7 @@ export function surveyResponses(db: DB, viewer: Viewer, id: number, f: ResultFil
 export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters = {}): string {
   const survey = getSurvey(db, viewer, id);
   let rows = filteredRecipients(db, id, f).filter((r) => r.submitted_at);
-  if (survey.anonymous && (f.orgId != null || !!f.view || !!f.from || !!f.to) && rows.length < ANON_FLOOR) rows = [];
+  if (survey.anonymous && (f.orgId != null || !!f.view || !!f.from || !!f.to) && realRespondents(rows) < ANON_FLOOR) rows = [];
   const who = new Map(rows.map((r) => [r.id, r]));
   const answers = loadAnswers(db, id, who);
   const cell = (v: unknown) => {
@@ -814,8 +821,9 @@ export function surveyCsv(db: DB, viewer: Viewer, id: number, f: ResultFilters =
     return `"${s.replace(/"/g, '""')}"`;
   };
   const qs = survey.questions.filter((q) => q.type !== 'section');
-  // While dummy data is included (#189), a last column marks each dummy account's row.
-  const marked = includingDummies();
+  // While dummy data is included (#189), a last column marks each dummy account's row. Never on an anonymous survey:
+  // marking the made-up rows would single out the real people's answers.
+  const marked = includingDummies() && !survey.anonymous;
   const head = [...(survey.anonymous ? [] : ['Name', 'Email']), 'Org', ...(survey.anonymous ? [] : ['Submitted']), ...qs.map((q) => q.prompt), ...(marked ? ['Dummy account'] : [])];
   const ordered = survey.anonymous ? [...rows].sort((a, b) => a.id - b.id) : [...rows].sort((a, b) => (a.submitted_at! < b.submitted_at! ? -1 : 1));
   const lines = ordered.map((r) => [

@@ -120,15 +120,15 @@ function AttendanceDialog({ program, event, onClose }: { program: ProgramDetail;
   const save = useSetAttendance();
   const { toast } = useToast();
   const people = useMemo(() => {
-    const m = new Map<number, string>();
-    for (const e of program.enrollments) m.set(e.userId, e.name);
-    for (const a of event.attendees ?? []) m.set(a.userId, a.name);
-    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+    const m = new Map<number, { name: string; isDummy?: true }>();
+    for (const e of program.enrollments) m.set(e.userId, { name: e.name, isDummy: e.isDummy });
+    for (const a of event.attendees ?? []) m.set(a.userId, { name: a.name, isDummy: a.isDummy });
+    return [...m].sort((a, b) => a[1].name.localeCompare(b[1].name));
   }, [program.enrollments, event.attendees]);
   const initial = useMemo(() => new Set((event.attendees ?? []).map((a) => a.userId)), [event.attendees]);
   const [ticked, setTicked] = useState<Set<number>>(initial);
   const [q, setQ] = useState('');
-  const shown = people.filter(([, name]) => name.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = people.filter(([, p]) => p.name.toLowerCase().includes(q.trim().toLowerCase()));
   const toggle = (id: number) => setTicked((t) => { const next = new Set(t); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const dirty = ticked.size !== initial.size || [...ticked].some((id) => !initial.has(id));
   const future = Date.parse(event.startsAt) > Date.now();
@@ -147,8 +147,8 @@ function AttendanceDialog({ program, event, onClose }: { program: ProgramDetail;
         </div>
         {people.length === 0 ? <p className="muted small">Nobody is enrolled in this program yet.</p> : (
           <ul className="cr-checklist">
-            {shown.map(([id, name]) => (
-              <li key={id}><label className="cr-check-row" data-testid="cr-attendee"><input type="checkbox" checked={ticked.has(id)} onChange={() => toggle(id)} /><span className="cr-check-text"><span className="cr-check-name">{name}</span></span></label></li>
+            {shown.map(([id, p]) => (
+              <li key={id}><label className="cr-check-row" data-testid="cr-attendee"><input type="checkbox" checked={ticked.has(id)} onChange={() => toggle(id)} /><span className="cr-check-text"><span className="cr-check-name">{p.name}</span>{p.isDummy && <DummyTag />}</span></label></li>
             ))}
           </ul>
         )}

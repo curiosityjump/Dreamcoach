@@ -9,6 +9,8 @@ import { fmtDate, plural } from '@/lib/format';
 import type { InviteLink, OrgSummary, Role } from '@shared/types';
 import { AdminOnly, useAdminAccess, type AdminAccess } from './access';
 import { AssistantLink } from './AssistantLink';
+import { DataPageSwitch } from '@/features/shared/DummyData';
+import { DummyTag } from '@/features/shared/DummyTag';
 
 const BLOCKED: Record<NonNullable<InviteLink['blockedReason']>, string> = { inactive: 'Paused', expired: 'Expired', used_up: 'All uses taken', org_archived: 'Org archived' };
 
@@ -40,6 +42,7 @@ function OrgList() {
       <PageHeader eyebrow={access.eyebrow} title="Orgs" lead="The communities and teams people belong to. Each org has its own invite links; dreamers only ever see their own org."
         actions={<>{access.isAdmin && <AssistantLink />}<Button variant="primary" onClick={() => setAdding(true)} disabled={!access.isAdmin} data-testid="org-add"><IconPlus /> New org</Button></>} />
       {!access.isAdmin && <AdminOnly what="create, rename or archive orgs" access={access} testid="orgs-admin-only" />}
+      <div style={{ marginBottom: 12 }}><DataPageSwitch /></div>
       {!list.length ? (
         <Card><EmptyState icon={<IconUsers />} title="No orgs yet" action={access.isAdmin ? <Button variant="primary" onClick={() => setAdding(true)}>Create the first org</Button> : undefined}>{access.isAdmin ? 'Create an org for each community or team, then share its invite link.' : 'An Admin creates an org for each community or team. Its invite links appear here.'}</EmptyState></Card>
       ) : (
@@ -106,6 +109,7 @@ function OrgDetail({ orgId }: { orgId: number }) {
           </Button>
         </>} />
       {!access.isAdmin && <AdminOnly what="rename or archive an org" access={access} testid="org-admin-only" />}
+      <div style={{ marginBottom: 12 }}><DataPageSwitch /></div>
 
       <Card>
         <CardHead title="Invite links" sub="Anyone who creates an account through a link joins this org with the views the link grants."
@@ -124,7 +128,7 @@ function OrgDetail({ orgId }: { orgId: number }) {
             <thead><tr><th>Name</th><th>Views</th><th>Coach</th><th>Joined</th></tr></thead>
             <tbody>{people.data.map((p) => (
               <tr key={p.id}>
-                <td className="stack-title"><div style={{ minWidth: 0 }}>{p.dreamerId && !access.isAdmin ? <Link to={`/dreamers/${p.dreamerId}`} className="hit">{p.name}</Link> : p.name}<div className="muted small" style={{ fontWeight: 400, overflowWrap: 'anywhere' }}>{p.email}</div></div></td>
+                <td className="stack-title"><div style={{ minWidth: 0 }}>{p.dreamerId && !access.isAdmin ? <Link to={`/dreamers/${p.dreamerId}`} className="hit">{p.name}</Link> : p.name}{p.isDummy && <> <DummyTag /></>}<div className="muted small" style={{ fontWeight: 400, overflowWrap: 'anywhere' }}>{p.email}</div></div></td>
                 <td data-label="Views"><div className="row-wrap">{p.views.map((v) => <Chip key={v}>{VIEW_LABEL[v]}</Chip>)}</div></td>
                 <td data-label="Coach">{p.coachName ?? <span className="muted">{p.views.includes('dreamer') ? 'No coach yet' : '—'}</span>}</td>
                 <td data-label="Joined" className="muted">{fmtDate(p.createdAt)}</td>

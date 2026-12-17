@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { DummyTag } from '@/features/shared/DummyTag';
 import { Avatar, Button, Card, CardHead, Chip, ConfirmDialog, Dropdown, EmptyState, Field, LoadingPage, Modal, ModalCancel, RatingInput, TextArea, TextInput } from '@/components/ui';
 import { IconArrowLeft, IconArrowRight, IconChart, IconCheck, IconClock, IconEdit, IconLock, IconMore, IconSparkle, IconUnlock, IconUsers } from '@/components/icons';
 import { useToast } from '@/components/toast';
@@ -160,7 +161,7 @@ function FacilitatorRoom({ s }: { s: GroupSessionRoom }) {
         <ul className="gs-people">
           {waiting.map((a) => (
             <li key={a.userId} className="split" data-testid="join-request">
-              <div className="split-text gs-person"><Avatar initials={a.initials} size="sm" /><span className="gs-person-name">{a.name}</span></div>
+              <div className="split-text gs-person"><Avatar initials={a.initials} size="sm" /><span className="gs-person-name">{a.name}</span>{a.isDummy && <DummyTag />}</div>
               <div className="split-actions gs-door-btns">
                 <Button variant="primary" onClick={() => letIn(a)} aria-label={`Let ${a.name} in`} data-testid="approve-join">Let in</Button>
                 <Button variant="ghost" onClick={() => turnAway(a)} aria-label={`${a.name} is not here`} data-testid="decline-join">Not here</Button>
@@ -289,7 +290,7 @@ function FacilitatorRoom({ s }: { s: GroupSessionRoom }) {
           <Card data-testid="session-ratings">
             <CardHead title="How valuable was it?" sub={`${plural(rated.length, 'rating')}${s.averageRating != null ? ` · average ${s.averageRating}/10` : ''}`} />
             <ul className="gs-ratings">
-              {rated.map((a) => (<li key={a.userId}><span className="gs-rating-num">{a.rating}<span className="sr-only"> out of 10</span></span><div><div className="gs-person-name">{a.name}</div>{a.ratingComment && <div className="gs-note">“{a.ratingComment}”</div>}</div></li>))}
+              {rated.map((a) => (<li key={a.userId}><span className="gs-rating-num">{a.rating}<span className="sr-only"> out of 10</span></span><div><div className="gs-person-name">{a.name}{a.isDummy && <> <DummyTag /></>}</div>{a.ratingComment && <div className="gs-note">“{a.ratingComment}”</div>}</div></li>))}
             </ul>
           </Card>
         )}
@@ -304,7 +305,7 @@ function FacilitatorRoom({ s }: { s: GroupSessionRoom }) {
                 <li key={a.userId} className="split" data-testid="room-person">
                   <div className="split-text gs-person"><Avatar initials={a.initials} size="sm" />
                     <div>
-                      <div className="gs-person-name">{a.name}</div>
+                      <div className="gs-person-name">{a.name}{a.isDummy && <> <DummyTag /></>}</div>
                       {live && <div className={`small ${a.following ? 'muted' : 'it-looking'}`} data-testid="person-position">{a.following ? 'With the group' : `Looking at: ${titleOf(a.atBlockId)}`}</div>}
                     </div>
                   </div>
@@ -323,9 +324,9 @@ function FacilitatorRoom({ s }: { s: GroupSessionRoom }) {
           <Card soft data-testid="session-absent">
             <CardHead title="Not in the session" sub="Someone here without the app open? Mark them present." />
             <ul className="gs-people">
-              {[...declined.map((a) => ({ userId: a.userId, name: a.name })), ...s.notHere].map((m) => (
+              {[...declined.map((a) => ({ userId: a.userId, name: a.name, isDummy: a.isDummy })), ...s.notHere].map((m) => (
                 <li key={m.userId} className="split">
-                  <div className="split-text gs-person-name">{m.name}</div>
+                  <div className="split-text gs-person-name">{m.name}{m.isDummy && <> <DummyTag /></>}</div>
                   <div className="split-actions"><Button size="sm" variant="secondary" aria-label={`Mark ${m.name} present`} onClick={() => decide.mutate({ userId: m.userId, status: 'approved' }, { onSuccess: () => announce(`${m.name} is in the room.`), onError: fail })} data-testid="mark-present">Mark present</Button></div>
                 </li>
               ))}

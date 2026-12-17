@@ -8,6 +8,7 @@ import { fmtDate, firstName, plural, relativeTime } from '@/lib/format';
 import { REVIEW_NAME, ROLE_LABEL, kpiPersonPath, kpiReviewPath, kpisPath } from './kpiShared';
 import { useStartReviewAndOpen } from './KpiPages';
 import type { KpiTeamMember } from '@shared/types';
+import { DummyTag } from '@/features/shared/DummyTag';
 
 /** /kpis/team — every coach and Director with their KPIs at a glance, and where a review starts. */
 export function KpiTeamPage() {
@@ -58,7 +59,7 @@ function TeamRow({ m, onStart, starting }: { m: KpiTeamMember; onStart: () => vo
       <Link to={kpiPersonPath(m.person.id)} className="kp-team-person" data-testid="kpi-team-person">
         <Avatar initials={m.person.initials} tone={m.roles.includes('coach') ? 'gold' : 'plum'} />
         <span>
-          <span className="kp-row-name">{m.person.name}</span>
+          <span className="kp-row-name">{m.person.name}{m.person.isDummy && <> <DummyTag /></>}</span>
           <span className="muted small kp-team-role">{m.roles.map((r) => ROLE_LABEL[r]).join(' · ')}</span>
         </span>
       </Link>

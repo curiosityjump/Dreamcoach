@@ -333,12 +333,12 @@ export function coachActivity(ctx: Ctx, args: CoachActivityArgs): ToolOutput {
     // Group sessions they facilitated: who ran the group when the session started (older rows: the group's facilitator).
     // Only sessions that have ended count as run; one that is live now is reported on its own (its figures can still change).
     const gsAll = ctx.db.prepare(
-      `SELECT s.id, s.title, s.status, s.started_at, s.ended_at, g.name AS grp, (SELECT COUNT(*) FROM group_session_attendees a WHERE a.session_id = s.id AND a.status = 'approved') AS came
+      `SELECT s.id, s.title, s.status, s.started_at, s.ended_at, g.name AS grp, (SELECT COUNT(*) FROM group_session_attendees a JOIN users au ON au.id = a.user_id WHERE a.session_id = s.id AND a.status = 'approved' AND ${REAL('au')}) AS came
        FROM group_sessions s JOIN groups g ON g.id = s.group_id WHERE g.is_demo = ? AND COALESCE(s.facilitator_user_id, g.facilitator_user_id) = ? AND s.started_at >= ? AND s.started_at <= ? ORDER BY s.started_at, s.id`,
     ).all(demo(ctx), c.id, lo, hi) as { id: number; title: string; status: string; started_at: string; ended_at: string | null; grp: string; came: number }[];
     const gs = gsAll.filter((g) => g.status === 'ended');
     const live = gsAll.filter((g) => g.status !== 'ended').map((g) => ({ group: g.grp, title: g.title || 'Session', startedOn: localDay(ctx, g.started_at), letInSoFar: g.came }));
-    const ratings = (ctx.db.prepare(`SELECT a.rating FROM group_session_attendees a WHERE a.status = 'approved' AND a.rating IS NOT NULL AND a.session_id IN (${inList(gs)})`).all(...gs.map((g) => g.id)) as { rating: number }[]).map((x) => x.rating);
+    const ratings = (ctx.db.prepare(`SELECT a.rating FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.status = 'approved' AND a.rating IS NOT NULL AND ${REAL('u')} AND a.session_id IN (${inList(gs)})`).all(...gs.map((g) => g.id)) as { rating: number }[]).map((x) => x.rating);
     // Dreamers let in to the ended group sessions they facilitated who are coached by someone else (or by nobody): a
     // group session brings together dreamers of several coaches, which is neither cover nor a change of coach, but it is
     // "seeing" them, so it is said separately from one-on-ones.
@@ -1722,7 +1722,7 @@ const pollWords = (p: { polls: number; notOpenedYet: number; openNow: number; cl
 
 export function groupsOverview(ctx: Ctx, args: { groupId?: number | null }): ToolOutput {
   const list = groups.listGroups(ctx.db, ctx.viewer);
-  const ratingsOf = (ids: number[]) => (ctx.db.prepare(`SELECT a.rating FROM group_session_attendees a WHERE a.status = 'approved' AND a.rating IS NOT NULL AND a.session_id IN (${inList(ids)})`).all(...ids) as { rating: number }[]).map((x) => x.rating);
+  const ratingsOf = (ids: number[]) => (ctx.db.prepare(`SELECT a.rating FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.status = 'approved' AND a.rating IS NOT NULL AND ${REAL('u')} AND a.session_id IN (${inList(ids)})`).all(...ids) as { rating: number }[]).map((x) => x.rating);
   if (args.groupId != null) {
     if (!list.some((g) => g.id === args.groupId)) throw new AnalyticsError(`There is no group with id ${args.groupId}. Use an id from the catalog.`);
     const g = groups.getGroup(ctx.db, ctx.viewer, args.groupId);
@@ -2078,7 +2078,7 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
     }
     // How long people took to answer, per org: days from the day it was sent to them to the day they submitted, for
     // those who answered surveys that are not anonymous (who answered when is on each survey's People tab).
-    const replyStmt = ctx.db.prepare(`SELECT r.sent_at, r.submitted_at, o.name AS org, u.name AS person FROM survey_recipients r LEFT JOIN orgs o ON o.id = r.org_id JOIN users u ON u.id = r.user_id WHERE r.survey_id = ? AND r.submitted_at IS NOT NULL`);
+    const replyStmt = ctx.db.prepare(`SELECT r.sent_at, r.submitted_at, o.name AS org, u.name AS person FROM survey_recipients r LEFT JOIN orgs o ON o.id = r.org_id JOIN users u ON u.id = r.user_id WHERE r.survey_id = ? AND r.submitted_at IS NOT NULL AND ${REAL('u')}`);
     const replyDays = new Map<string, number[]>();
     // Each org's longest wait (which survey, who), so an average that rests on one late answer is said as such.
     const longestWait = new Map<string, { days: number; survey: string; person: string }>();
@@ -2585,7 +2585,7 @@ export function personOverview(ctx: Ctx, args: { dreamerId: number; from?: strin
   const applications = (ctx.db.prepare(`SELECT g.id, g.name, m.status, m.applied_at, m.decided_at, m.note, f.name AS facilitator FROM group_members m JOIN groups g ON g.id = m.group_id LEFT JOIN users f ON f.id = g.facilitator_user_id WHERE m.user_id = ? AND m.status != 'member' AND g.is_demo = ? ORDER BY m.applied_at, g.id`).all(p.userId, demo(ctx)) as { id: number; name: string; status: string; applied_at: string; decided_at: string | null; note: string; facilitator: string | null }[]).map((a) => {
     const sessions = ctx.db.prepare(`SELECT id, title, status, started_at AS startedAt FROM group_sessions WHERE group_id = ? ORDER BY started_at, id`).all(a.id) as { id: number; title: string; status: string; startedAt: string }[];
     const memberNames = (ctx.db.prepare(`SELECT u.name FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.status = 'member' ORDER BY u.name COLLATE NOCASE`).all(a.id) as { name: string }[]).map((x) => x.name);
-    const live = sessions.filter((x) => x.status === 'live').map((x) => ({ session: x.title || 'Session', startedOn: day(x.startedAt), letInSoFar: (ctx.db.prepare(`SELECT COUNT(*) AS n FROM group_session_attendees WHERE session_id = ? AND status = 'approved'`).get(x.id) as { n: number }).n }));
+    const live = sessions.filter((x) => x.status === 'live').map((x) => ({ session: x.title || 'Session', startedOn: day(x.startedAt), letInSoFar: (ctx.db.prepare(`SELECT COUNT(*) AS n FROM group_session_attendees a JOIN users u ON u.id = a.user_id WHERE a.session_id = ? AND a.status = 'approved' AND ${REAL('u')}`).get(x.id) as { n: number }).n }));
     return {
       group: a.name, status: a.status === 'applied' ? 'applied, waiting to be let in (not a member yet)' : 'application declined (not a member)', appliedOn: day(a.applied_at),
       ...(a.decided_at && a.status !== 'applied' ? { decidedOn: day(a.decided_at) } : {}),

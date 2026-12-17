@@ -35,8 +35,8 @@ export interface ProgramEventView {
   location: string;
   description: string;
   month: string;
-  /** Director only: who attended. */
-  attendees?: { userId: number; name: string }[];
+  /** Director only: who attended. A people list, so dummy accounts are in it, marked (#189). */
+  attendees?: { userId: number; name: string; isDummy?: true }[];
 }
 
 export interface EnrollmentView {

@@ -2151,6 +2151,24 @@ and everything else."
        change or its undo, an enrollment or attendance they recorded) is kept (409 `dummy_in_use`, "Dream Credits
        records of real people they decided or changed"), because clearing their name would leave that person's credit
        record without who did it.
+     - *Anonymous surveys: the floor counts real people only.* Once an anonymous survey's results or CSV are narrowed
+       (org, role, dates), fewer than five answers are withheld (the app's anonymity rule, see #76). Only real people who answered count
+       toward those five, whatever the switch says: otherwise a Director could pad a small org with dummies, answer as
+       them, and read the one real person's answer. An anonymous survey's CSV never gets the "Dummy account" column,
+       since marking the made-up rows would single out the real ones.
+     - *Groups.* A group's members, applicants and the people in a session are people lists: dummies are in them with
+       the Dummy tag, and a group's member count is the length of that list. A session's figures (how many attended,
+       the average wrap-up rating and how many rated, on the group page and in Ask the data's group and coach
+       look-ups) count real people only unless dummy data is included. The live session room shows everyone in the
+       room as it is, tagged, since the facilitator runs it with whoever is there.
+     - *More places a dummy is tagged or left out.* A dummy coach on the Director overview's Coaches table and on their
+       own coach page; Dream Team KPIs and a person's KPI page; the people in an org; the Needs attention list on My
+       coaching; a program event's attendees (kept in the list whatever the switch says, since saving that list
+       replaces it). The Orgs page and an org's header count members, dreamers and coaches as figures (real people
+       only unless included, with the page switch and its mark), matching the Orgs export. On My coaching the tiles
+       that narrow the list ("Show the 2 not seen") count the same people as the figures beside them, and the page has
+       the switch and its mark for a Director. Ask the data's time to answer a survey reads real people's replies only,
+       like the sent and answered counts beside it.
      - *Privacy and security.* The switch only adds dummy accounts' rows to what the viewer could already open; it
        never widens who sees what, and dummies are made-up people. Real people's experience is unchanged: they never
        see a dummy in a figure, and a dummy only reaches a real person's list where #188 already put it.
@@ -2165,4 +2183,10 @@ and everything else."
        on in Dream Credits, requesting and answering a survey on the page; the Director turns on the switch from the
        menu: the notice, the strip on six pages, the Dreamers figure changing with its mark, the dummy's answers and
        request tagged, approving it, turning off from the strip; opening a dummy dreamer's page and credits shows the
-       notice once and a real dreamer's does not; the strip at 390px with no sideways scroll).
+       notice once and a real dreamer's does not; the dummy coach tagged on the overview and Dream Team KPIs, the dummy
+       dreamer tagged in Needs attention with the page's mark; the strip at 390px with no sideways scroll). Also in
+       `dummy-data.test.ts`: an anonymous survey sent to one real person and four dummies stays withheld when narrowed,
+       switch or not, and its CSV has no dummy column; coaches, KPI people, group members and attendees and event
+       attendees carry `isDummy`; a dummy's group session attendance and rating stay out of the session's figures by
+       default; org counts follow the switch; a dummy's late survey reply leaves Ask the data's time to answer
+       unchanged by default.

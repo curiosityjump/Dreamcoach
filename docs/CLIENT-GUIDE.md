@@ -107,7 +107,9 @@ series. Use `MultiTrendChart` when showing all four CARE lines together.
 6. No dead buttons. Every control must do something real through a hook, or not exist.
 7. Dummy accounts (DECISIONS #188, #189): the server leaves them out of every figure unless the
    Director or Admin view has **Include dummy data** on, so never filter or recount them
-   client-side. Wherever a person or their data is shown and the payload has `isDummy: true`,
+   client-side. The one exception is a count the page works out itself from a people list that
+   holds dummies (My coaching's tiles): count `!isDummy` unless `useDummyData().on`, so it matches
+   the server's figures beside it. Wherever a person or their data is shown and the payload has `isDummy: true`,
    show `<DummyTag />` (`features/shared/DummyTag.tsx`) next to the name. Adding, Sign in as and
    deleting live on People (`features/admin/AddDummyDialog.tsx`, `PeoplePage.tsx`, hooks in
    `api/adminHooks.ts`).
