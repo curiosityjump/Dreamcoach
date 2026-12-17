@@ -354,7 +354,9 @@ test('dreamers can change privacy of session-recorded entries but not their valu
   await dreamer.post('/auth/privacy/unlock', { password: 'dream2026' });
   const ratings = (await dreamer.get('/dreamers/me/ratings?category=energy')).body;
   const sessionRating = ratings.find((r: any) => r.source === 'session');
-  const selfRating = ratings.find((r: any) => r.source === 'self');
+  // A shared one: a coach never sees a private self rating at all (404), which is not what this checks. Which self
+  // rating comes first moves with the sample's dates, and the earliest can be a private one.
+  const selfRating = ratings.find((r: any) => r.source === 'self' && !r.isPrivate);
   assert.ok(sessionRating && selfRating);
   assert.equal((await dreamer.patch(`/dreamers/me/ratings/${sessionRating.id}`, { value: 10 })).status, 403);
   assert.equal((await dreamer.patch(`/dreamers/me/ratings/${sessionRating.id}`, { isPrivate: true })).status, 200);

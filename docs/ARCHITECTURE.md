@@ -374,7 +374,8 @@ GET    /api/admin/people/dummy-defaults   made-up name, coach, orgs, the views t
 POST   /api/admin/people/dummies          { count 1..20, name?, views?, coachUserId?, orgIds? } -> accounts,
                                           each with its email and password, returned this once
 DELETE /api/admin/people/:id/dummy        one dummy and everything that is theirs (403 not_dummy for a
-                                          real account, 409 dummy_in_use when still named on others' records)
+                                          real account, 409 dummy_in_use when still named on others' records
+                                          or still a real dreamer's coach, 409 last_admin / last_director)
 DELETE /api/admin/people/dummies          every dummy in the realm; dreamers first; kept ones listed
 POST   /api/auth/sign-in-as { userId }    dummy dreamers only; ends this session, starts one as the dummy
 ```
@@ -382,7 +383,8 @@ POST   /api/auth/sign-in-as { userId }    dummy dreamers only; ends this session
 - `users.is_dummy` marks a dummy; addresses are `dummy-<hex>@dummy.dreamcoach.invalid`.
 - `server/dummySql.ts` is the one rule every figure uses: `COUNTED(alias)` (realm and not a dummy),
   `REAL(alias)` and `REAL_DREAMER(column)`. Metrics, insights (analytics, team and credits data),
-  credits, survey audiences and exports use it; lists that name people keep dummies and send
+  credits, survey audiences, exports, the Admin assistant's counts and the public `/demo` sign-in list
+  (`/api/auth/demo-accounts`) use it; lists that name people keep dummies and send
   `isDummy`, which the client shows as a Dummy tag (`features/shared/DummyTag.tsx`).
 - Deleting walks `PRAGMA foreign_key_list` for every table that references `users`, so tables added
   later are covered; it runs in one transaction.

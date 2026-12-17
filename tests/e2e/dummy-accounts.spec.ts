@@ -36,6 +36,9 @@ test('one click adds a dummy dreamer, its sign-in is shown once, and People tags
   const name = page.getByTestId('dummy-name');
   await expect(name).not.toHaveValue('');
   await expect(page.getByTestId('dummy-view-dreamer').locator('input')).toBeChecked();
+  // The owner has the Director view, may coach directly, and is the default coach.
+  const ownerId = (await (await page.request.get('/api/auth/me')).json()).user.id;
+  await expect(page.getByTestId('dummy-coach')).toHaveValue(String(ownerId));
   // Nothing to type: Create straight away.
   await page.getByTestId('dummy-create').click();
   await expect(page.getByTestId('dummy-done')).toBeVisible();
@@ -59,7 +62,12 @@ test('one click adds a dummy dreamer, its sign-in is shown once, and People tags
 test('several at once, on a phone: each gets its own name and sign-in, and nothing runs off the screen', async ({ browser }) => {
   const page = await ownerPeople(browser, { width: 390, height: 844 });
   await page.getByTestId('people-add-dummy').click();
-  await page.getByTestId('dummy-count').fill('3');
+  // Cleared, the field stays empty (Create waits for a number), then takes a new one as typed.
+  await page.getByTestId('dummy-count').fill('');
+  await expect(page.getByTestId('dummy-count')).toHaveValue('');
+  await expect(page.getByTestId('dummy-create')).toBeDisabled();
+  await page.getByTestId('dummy-count').pressSequentially('3');
+  await expect(page.getByTestId('dummy-count')).toHaveValue('3');
   await expect(page.getByTestId('dummy-name')).toHaveCount(0);
   await expect(page.getByTestId('dummy-create')).toHaveText('Add 3');
   await page.getByTestId('dummy-create').click();

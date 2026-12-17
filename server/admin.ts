@@ -187,6 +187,8 @@ export function updatePerson(
     if (!others.n) throw new HttpError(400, 'At least one person must keep the Director view.', 'invalid');
   }
   if (current.includes('admin') && !views.includes('admin')) assertNotLastAdmin(db, userId);
+  // A dummy account (#188) is never an Admin: it is made up for practice, and its password was shown on screen.
+  if (u.is_dummy && views.includes('admin') && !current.includes('admin')) throw new HttpError(400, 'A dummy account cannot have the Admin view.', 'invalid');
   // The stored landing view is one of dreamer / coach / director; Admin is reached from the account menu,
   // and is where an Admin-only account lands because it has nowhere else to go.
   if (patch.landingView === 'admin' && views.some((v) => v !== 'admin')) throw new HttpError(400, 'Admin cannot be the landing view. Choose another; Admin is one tap away in the account menu.', 'invalid');

@@ -12,6 +12,8 @@ import { startServer, Client, loginAsAdmin, type TestServer } from './helpers.ts
 import { openDatabase } from '../../server/db.ts';
 import { ensureAdmin } from '../../server/admin.ts';
 import { runTool } from '../../server/insights/tools.ts';
+import { runLookup } from '../../server/adminAssistant/tools.ts';
+import { deleteDummy } from '../../server/dummy.ts';
 import type { Viewer } from '../../server/auth.ts';
 import { loadViewer, createAuthSession } from '../../server/auth.ts';
 
@@ -166,7 +168,7 @@ test('Ask the data and Explore never see a dummy, and exports leave them out unl
   assert.ok((await csv(admin, '/admin/data/exports/people.csv?includeDummy=1')).includes(d!.email));
   const list = (await admin.get('/admin/data/exports')).body as any[];
   assert.ok(list.find((x) => x.key === 'people').filters.includes('dummy'));
-  assert.ok(!list.find((x) => x.key === 'orgs').filters.includes('dummy'));
+  assert.ok(list.find((x) => x.key === 'orgs').filters.includes('dummy'));
 });
 
 /** Every row anywhere that still points at this user or dreamer profile, read from the schema itself. */
@@ -289,4 +291,94 @@ test('an older database gains the column with every account real, and no copy is
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.bak')), []);
   again.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the public sample sign-in page lists and counts real sample people only', async () => {
+  const anon = new Client(s.base);
+  const maya = userId('maya@dreamcoach.demo');
+  const realCoached = (s.db.prepare('SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE d.coach_user_id = ? AND u.is_dummy = 0').get(maya) as { n: number }).n;
+  const [d] = await addDummies(admin, { name: 'Ottoline Pickerel', coachUserId: maya });
+  const list = (await anon.get('/auth/demo-accounts')).body as any[];
+  assert.ok(!list.some((p) => p.id === d!.person.id || p.email === d!.email), 'a dummy is not on /demo');
+  assert.equal(list.find((p) => p.id === maya).dreamerCount, realCoached, 'nor counted on its coach’s card');
+  assert.equal((await admin.del(`/admin/people/${d!.person.id}/dummy`)).status, 200);
+});
+
+test('a Director who coaches, or simply a Director, is the default coach of the dummy they add', async () => {
+  const jordan = userId('director@dreamcoach.demo');
+  assert.equal((await director.get('/admin/people/dummy-defaults')).body.coachUserId, jordan);
+  const [d] = await addDummies(director, {});
+  assert.equal(d!.person.coachUserId, jordan);
+  assert.equal((await director.del(`/admin/people/${d!.person.id}/dummy`)).status, 200);
+});
+
+test('the Orgs export counts real members only unless dummies are ticked in', async () => {
+  const orgId = (await admin.get('/admin/people/dummy-defaults')).body.orgIds[0] as number;
+  assert.ok(orgId, 'the adder has an org');
+  const before = await csv(admin, '/admin/data/exports/orgs.csv');
+  const beforeAll = await csv(admin, '/admin/data/exports/orgs.csv?includeDummy=1');
+  const added = await addDummies(admin, { count: 3, orgIds: [orgId] });
+  assert.equal(await csv(admin, '/admin/data/exports/orgs.csv'), before, 'members, dreamers and coaches unchanged');
+  assert.notEqual(await csv(admin, '/admin/data/exports/orgs.csv?includeDummy=1'), beforeAll, 'ticked in, they count');
+  for (const x of added) assert.equal((await admin.del(`/admin/people/${x.person.id}/dummy`)).status, 200);
+});
+
+test('Ask the data’s survey figures: a dummy in an org that was not sent a survey changes neither its head count nor its wording', async () => {
+  const viewer = loadViewer(s.db, createAuthSession(s.db, userId('director@dreamcoach.demo')))! as Viewer;
+  const ctx = { db: s.db, viewer };
+  const org = (await admin.post('/admin/orgs', { name: 'Unsurveyed Annex' })).body;
+  assert.ok(org.id, JSON.stringify(org));
+  const sent = s.db.prepare(`SELECT id FROM surveys WHERE is_demo = 1 AND sent_at IS NOT NULL ORDER BY id DESC LIMIT 1`).pluck().get() as number;
+  assert.ok(sent, 'a sent survey');
+  const run = () => [JSON.stringify(runTool(ctx, 'survey_response_rates', {})), JSON.stringify(runTool(ctx, 'survey_response_rates', { survey_id: sent }))];
+  const before = run();
+  assert.ok(before[0]!.includes('Unsurveyed Annex') && before[1]!.includes('Unsurveyed Annex'), 'the org is explained');
+  const [d] = await addDummies(admin, { name: 'Quillon Dummyfold', orgIds: [org.id] });
+  const after = run();
+  assert.deepEqual(after, before);
+  assert.ok(!after.join('').includes('Quillon'));
+  assert.equal((await admin.del(`/admin/people/${d!.person.id}/dummy`)).status, 200);
+});
+
+test('the Admin assistant’s counts leave dummies out and give them on their own', async () => {
+  const viewer = loadViewer(s.db, createAuthSession(s.db, userId('director@dreamcoach.demo')))! as Viewer;
+  const counts = () => (runLookup({ db: s.db, viewer }, 'summary_counts', {}) as any).data;
+  const before = counts();
+  const added = [...await addDummies(admin, { count: 2, coachUserId: null }), ...await addDummies(admin, { views: ['coach'] })];
+  const after = counts();
+  for (const k of ['people', 'people_with_view', 'dreamers_without_coach'] as const) assert.deepEqual(after[k], before[k], k);
+  assert.equal(after.dummy_accounts, before.dummy_accounts + 3);
+  const found = (runLookup({ db: s.db, viewer }, 'find_people', { query: added[0]!.person.name }) as any).data.matches;
+  assert.equal(found[0].dummy_account, true, 'a dummy found by name is said to be one');
+  for (const x of added) assert.equal((await admin.del(`/admin/people/${x.person.id}/dummy`)).status, 200);
+});
+
+test('a dummy is never given the Admin view, and deleting one never removes the last Admin or a real dreamer’s coach', async () => {
+  const [d] = await addDummies(admin, { views: ['coach'] });
+  const patched = await admin.patch(`/admin/people/${d!.person.id}`, { views: ['coach', 'admin'] });
+  assert.equal(patched.status, 400, JSON.stringify(patched.body));
+  assert.equal(s.db.prepare('SELECT views FROM users WHERE id = ?').pluck().get(d!.person.id), '["coach"]');
+  // A real dreamer coached by the dummy keeps them: deleting would leave that dreamer with no coach, unseen.
+  const alicia = s.db.prepare(`SELECT d.id, d.coach_user_id FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.email = 'alicia@dreamcoach.demo'`).get() as { id: number; coach_user_id: number };
+  s.db.prepare('UPDATE dreamers SET coach_user_id = ? WHERE id = ?').run(d!.person.id, alicia.id);
+  const held = await admin.del(`/admin/people/${d!.person.id}/dummy`);
+  assert.deepEqual([held.status, held.body.code], [409, 'dummy_in_use']);
+  assert.match(held.body.error, /coach of 1 real dreamer/);
+  assert.equal(s.db.prepare('SELECT coach_user_id FROM dreamers WHERE id = ?').pluck().get(alicia.id), d!.person.id, 'nothing changed');
+  s.db.prepare('UPDATE dreamers SET coach_user_id = ? WHERE id = ?').run(alicia.coach_user_id, alicia.id);
+  // Forced into an Admin view in the database: a Director cannot delete it, and an Admin cannot if it is the last Admin.
+  s.db.prepare(`UPDATE users SET views = '["coach","admin"]' WHERE id = ?`).run(d!.person.id);
+  const dir = await director.del(`/admin/people/${d!.person.id}/dummy`);
+  assert.equal(dir.status, 403);
+  assert.ok((await director.del('/admin/people/dummies')).body.kept.some((k: any) => k.name === d!.person.name), 'Delete all keeps it for a Director');
+  const adminViewer = loadViewer(s.db, createAuthSession(s.db, userId('director@dreamcoach.demo')))! as Viewer;
+  const others = s.db.prepare(`SELECT id, views FROM users WHERE is_demo = 1 AND id <> ? AND views LIKE '%"admin"%'`).all(d!.person.id) as { id: number; views: string }[];
+  for (const o of others) s.db.prepare('UPDATE users SET views = ? WHERE id = ?').run(JSON.stringify(JSON.parse(o.views).filter((v: string) => v !== 'admin')), o.id);
+  try {
+    assert.throws(() => deleteDummy(s.db, { ...adminViewer, user: { ...adminViewer.user, role: 'admin' } } as Viewer, d!.person.id), (e: any) => e.code === 'last_admin');
+    assert.ok(s.db.prepare('SELECT 1 FROM users WHERE id = ?').get(d!.person.id), 'kept');
+  } finally {
+    for (const o of others) s.db.prepare('UPDATE users SET views = ? WHERE id = ?').run(o.views, o.id);
+  }
+  assert.equal((await admin.del(`/admin/people/${d!.person.id}/dummy`)).status, 200, 'with another Admin, it goes');
 });

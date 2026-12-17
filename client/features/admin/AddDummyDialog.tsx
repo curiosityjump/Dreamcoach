@@ -16,7 +16,8 @@ export function AddDummyDialog({ orgs, onClose }: { orgs: OrgSummary[]; onClose:
   const everyone = usePeople();
   const create = useCreateDummies();
   const { toast } = useToast();
-  const [count, setCount] = useState(1);
+  const [countText, setCountText] = useState('1');
+  const count = countText.trim() === '' ? NaN : Number(countText);
   const [name, setName] = useState('');
   const [view, setView] = useState<Role>('dreamer');
   const [coachId, setCoachId] = useState<number | null>(null);
@@ -27,7 +28,7 @@ export function AddDummyDialog({ orgs, onClose }: { orgs: OrgSummary[]; onClose:
     if (!defaults.data || ready) return;
     setName(defaults.data.name); setCoachId(defaults.data.coachUserId); setOrgIds(defaults.data.orgIds); setReady(true);
   }, [defaults.data, ready]);
-  const coaches = (everyone.data ?? []).filter((x) => x.views.includes('coach'));
+  const coaches = (everyone.data ?? []).filter((x) => x.views.includes('coach') || x.views.includes('director'));
   const toggleOrg = (id: number) => setOrgIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const many = count > 1;
   const validCount = Number.isInteger(count) && count >= 1 && count <= 20;
@@ -46,7 +47,7 @@ export function AddDummyDialog({ orgs, onClose }: { orgs: OrgSummary[]; onClose:
       <form onSubmit={submit} className="stack aa-add-form" data-testid="dummy-form">
         <p className="muted small" style={{ margin: 0 }}>A made-up person to practise with. They work like anyone else on their own pages, are tagged Dummy, and are left out of every figure, Dream Credits and survey sends. Nothing here is required.</p>
         <Field label="How many" htmlFor="dummy-count" hint="Up to 20 at a time. Each gets its own made-up name." error={!validCount ? 'Choose a number from 1 to 20.' : undefined}>
-          <TextInput id="dummy-count" type="number" inputMode="numeric" min={1} max={20} value={Number.isFinite(count) ? count : ''} onChange={(e) => setCount(Math.floor(Number(e.target.value)))} style={{ maxWidth: 120 }} data-testid="dummy-count" />
+          <TextInput id="dummy-count" type="number" inputMode="numeric" min={1} max={20} value={countText} onChange={(e) => setCountText(e.target.value)} style={{ maxWidth: 120 }} data-testid="dummy-count" />
         </Field>
         {!many && (
           <Field label="Name" htmlFor="dummy-name">

@@ -16,6 +16,8 @@ import { nowIso } from './db.ts';
 import { HAS_VIEW, parseViews, type Viewer } from './auth.ts';
 import { HttpError } from './commands.ts';
 import { createAccount, generatePassword, listPeople } from './admin.ts';
+import { assertNotLastAdmin } from './access.ts';
+import { REAL_DREAMER } from './dummySql.ts';
 import type { CreatedDummy, DeletedDummies, DummyAccountInput, DummyDefaults, Person, Role } from '../shared/types.ts';
 
 const demoFlag = (v: Viewer) => (v.isDemo ? 1 : 0);
@@ -42,10 +44,13 @@ export const dummyEmail = () => `dummy-${crypto.randomBytes(6).toString('hex')}@
 /** The views this viewer may give a dummy: only an Admin grants Director (#63), and no dummy is ever an Admin. */
 export const dummyViewsFor = (viewer: Viewer): Role[] => (viewer.user.role === 'admin' ? ['dreamer', 'coach', 'director'] : ['dreamer', 'coach']);
 
-/** Everything the Add dummy account dialog starts with. Coach: the viewer when they coach, else the first coach. */
+/**
+ * Everything the Add dummy account dialog starts with. Coach: the viewer when they coach (a Director may coach people
+ * directly, as Add account allows), else the first coach.
+ */
 export function dummyDefaults(db: DB, viewer: Viewer): DummyDefaults {
-  const coaches = db.prepare(`SELECT u.id FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', 'coach')} ORDER BY u.is_dummy, u.name COLLATE NOCASE, u.id`).all(demoFlag(viewer)) as { id: number }[];
-  const meCoach = viewer.views.includes('coach') && coaches.some((c) => c.id === viewer.user.id);
+  const coaches = db.prepare(`SELECT u.id FROM users u WHERE u.is_demo = ? AND (${HAS_VIEW('u', 'coach')} OR ${HAS_VIEW('u', 'director')}) ORDER BY u.is_dummy, ${HAS_VIEW('u', 'coach')} DESC, u.name COLLATE NOCASE, u.id`).all(demoFlag(viewer)) as { id: number }[];
+  const meCoach = (viewer.views.includes('coach') || viewer.views.includes('director')) && coaches.some((c) => c.id === viewer.user.id);
   const org = db.prepare('SELECT o.id FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? AND o.archived_at IS NULL AND o.is_demo = ? ORDER BY o.name COLLATE NOCASE LIMIT 1').get(viewer.user.id, demoFlag(viewer)) as { id: number } | undefined;
   return { name: dummyName(db, viewer), coachUserId: meCoach ? viewer.user.id : (coaches[0]?.id ?? null), orgIds: org ? [org.id] : [], views: dummyViewsFor(viewer) };
 }
@@ -152,6 +157,9 @@ function stillNamedOn(db: DB, userId: number): string | null {
     const n = (db.prepare(`SELECT COUNT(*) AS n FROM "${fk.table}" WHERE "${fk.from}" = ?`).get(userId) as { n: number }).n;
     if (n) parts.push(`${n} ${SHARED_LABEL[`${fk.table}.${fk.from}`] ?? `${fk.table.replace(/_/g, ' ')} records`}`);
   }
+  // A real dreamer they coach would be left with no coach, unseen: so they are kept until that dreamer has another coach.
+  const coached = (db.prepare(`SELECT COUNT(*) AS n FROM dreamers d WHERE d.coach_user_id = ? AND ${REAL_DREAMER('d.id')}`).get(userId) as { n: number }).n;
+  if (coached) parts.push(`coach of ${coached} real ${coached === 1 ? 'dreamer' : 'dreamers'}`);
   return parts.length ? `still named on other people’s records (${parts.join(', ')})` : null;
 }
 
@@ -159,11 +167,17 @@ function stillNamedOn(db: DB, userId: number): string | null {
  * Removes one dummy account and everything that is theirs, in one transaction. When records that belong to someone else
  * still need their name (a session they ran with a real dreamer, a team task they created), nothing changes: 409.
  */
-function removeOne(db: DB, viewer: Viewer, u: { id: number; name: string }): void {
+function removeOne(db: DB, viewer: Viewer, u: { id: number; name: string; views: string; role: string }): void {
   db.transaction(() => {
+    // A safeguard for a dummy given a view it should not keep: the realm always keeps an Admin and a Director.
+    const views = parseViews(u.views, u.role as Role);
+    if (views.includes('admin')) assertNotLastAdmin(db, u.id);
+    if (views.includes('director') && !(db.prepare(`SELECT COUNT(*) AS n FROM users x WHERE x.is_demo = ? AND x.id <> ? AND ${HAS_VIEW('x', 'director')}`).get(demoFlag(viewer), u.id) as { n: number }).n) {
+      throw new HttpError(409, `${u.name} is the only Director, so nothing was deleted. Give someone else the Director view first.`, 'last_director');
+    }
     purgeOwn(db, u.id);
     const why = stillNamedOn(db, u.id);
-    if (why) throw new HttpError(409, `${u.name} is ${why}, so nothing was deleted. Delete the dummy dreamers they work with first, or move those records to someone else.`, 'dummy_in_use');
+    if (why) throw new HttpError(409, `${u.name} is ${why}, so nothing was deleted. Delete the dummy dreamers they work with first, or move those records (and any real dreamers they coach) to someone else.`, 'dummy_in_use');
     // Their name on someone else's row where it is optional (who made, decided or recorded it) is cleared.
     for (const fk of refsTo(db, 'users')) {
       if (!handledBySqlite(fk) && fk.from !== 'user_id') db.prepare(`UPDATE "${fk.table}" SET "${fk.from}" = NULL WHERE "${fk.from}" = ?`).run(u.id);
@@ -180,9 +194,13 @@ function dummyRow(db: DB, viewer: Viewer, userId: number): { id: number; name: s
   return u;
 }
 
+/** Only an Admin deletes a dummy that has the Director (or, against the rules, the Admin) view. */
+const adminOnly = (u: { views: string; role: string }) => parseViews(u.views, u.role as Role).some((v) => v === 'director' || v === 'admin');
+const ADMIN_ONLY_MSG = 'Only an Admin can delete a dummy account with the Director view.';
+
 function guardDelete(viewer: Viewer, u: { id: number; views: string; role: string }) {
   if (u.id === viewer.user.id) throw new HttpError(400, 'You cannot delete the account you are signed in with.', 'invalid');
-  if (viewer.user.role !== 'admin' && parseViews(u.views, u.role as Role).includes('director')) throw new HttpError(403, 'Only an Admin can delete a dummy account with the Director view.', 'forbidden');
+  if (viewer.user.role !== 'admin' && adminOnly(u)) throw new HttpError(403, ADMIN_ONLY_MSG, 'forbidden');
 }
 
 export function deleteDummy(db: DB, viewer: Viewer, userId: number): void {
@@ -201,9 +219,9 @@ export function deleteAllDummies(db: DB, viewer: Viewer): DeletedDummies {
   const kept: DeletedDummies['kept'] = [];
   let deleted = 0;
   for (const u of rows) {
-    if (viewer.user.role !== 'admin' && parseViews(u.views, u.role as Role).includes('director')) { kept.push({ name: u.name, reason: 'Only an Admin can delete a dummy account with the Director view.' }); continue; }
+    if (viewer.user.role !== 'admin' && adminOnly(u)) { kept.push({ name: u.name, reason: ADMIN_ONLY_MSG }); continue; }
     try { removeOne(db, viewer, u); deleted++; } catch (e) {
-      if (e instanceof HttpError && e.code === 'dummy_in_use') { kept.push({ name: u.name, reason: e.message }); continue; }
+      if (e instanceof HttpError && (e.code === 'dummy_in_use' || e.code === 'last_admin' || e.code === 'last_director')) { kept.push({ name: u.name, reason: e.message }); continue; }
       throw e;
     }
   }

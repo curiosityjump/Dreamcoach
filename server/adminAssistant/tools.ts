@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { DB } from '../db.ts';
 import { HAS_VIEW, type Viewer } from '../auth.ts';
 import * as a from '../admin.ts';
+import { COUNTED } from '../dummySql.ts';
 import type { ToolDef } from './model.ts';
 import type { AssistantAction } from '../../shared/adminAssistant.ts';
 
@@ -39,7 +40,7 @@ export function orgMatches(orgs: Org[], query: string) {
 }
 const orgOut = (o: Org) => ({ id: o.id, name: o.name, archived: !!o.archivedAt, members: o.members, dreamers: o.dreamers, coaches: o.coaches, active_invite_links: o.activeLinks });
 const personOut = (p: ReturnType<typeof a.listPeople>[number]) => ({
-  id: p.id, name: p.name, email: p.email, views: p.views, orgs: p.orgs.map((o) => o.name),
+  id: p.id, name: p.name, email: p.email, views: p.views, orgs: p.orgs.map((o) => o.name), ...(p.isDummy ? { dummy_account: true } : {}),
   ...(p.views.includes('dreamer') ? { coach: p.coachName ?? null, coach_id: p.coachUserId ?? null } : {}),
 });
 
@@ -72,18 +73,20 @@ export const LOOKUPS = [
     run: ({ db, viewer }, x) => ({ links: a.listLinks(db, viewer, x.org_id ?? null).map((l) => ({ id: l.id, org: l.org.name, org_id: l.org.id, label: l.label, views: l.views, coach: l.coach?.name ?? null, works: !l.blockedReason, not_working_because: l.blockedReason, uses: l.uses, max_uses: l.maxUses })) }),
   }),
   lookup({
-    def: { name: 'summary_counts', description: 'Counts: orgs (active, archived), people in total and per view, dreamers with no coach, active invite links.', input_schema: { type: 'object', properties: {} } },
+    def: { name: 'summary_counts', description: 'Counts: orgs (active, archived), real people in total and per view, dreamers with no coach, active invite links, and dummy accounts (made-up practice people, counted separately and left out of the other figures).', input_schema: { type: 'object', properties: {} } },
     schema: z.object({}).passthrough(),
     run: ({ db, viewer }) => {
       const realm = viewer.isDemo ? 1 : 0;
       const n = (sql: string) => (db.prepare(sql).get(realm) as { n: number }).n;
-      const perView = Object.fromEntries((['dreamer', 'coach', 'director', 'admin'] as const).map((v) => [v, n(`SELECT COUNT(*) AS n FROM users u WHERE u.is_demo = ? AND ${HAS_VIEW('u', v)}`)]));
+      const perView = Object.fromEntries((['dreamer', 'coach', 'director', 'admin'] as const).map((v) => [v, n(`SELECT COUNT(*) AS n FROM users u WHERE ${COUNTED('u')} AND ${HAS_VIEW('u', v)}`)]));
       return {
         orgs_active: n('SELECT COUNT(*) AS n FROM orgs WHERE is_demo = ? AND archived_at IS NULL'),
         orgs_archived: n('SELECT COUNT(*) AS n FROM orgs WHERE is_demo = ? AND archived_at IS NOT NULL'),
-        people: n('SELECT COUNT(*) AS n FROM users WHERE is_demo = ?'),
+        people: n(`SELECT COUNT(*) AS n FROM users u WHERE ${COUNTED('u')}`),
         people_with_view: perView,
-        dreamers_without_coach: n('SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE u.is_demo = ? AND d.coach_user_id IS NULL'),
+        dreamers_without_coach: n(`SELECT COUNT(*) AS n FROM dreamers d JOIN users u ON u.id = d.user_id WHERE ${COUNTED('u')} AND d.coach_user_id IS NULL`),
+        // Dummy accounts (#188) are left out of the figures above and given on their own.
+        dummy_accounts: n('SELECT COUNT(*) AS n FROM users WHERE is_demo = ? AND is_dummy = 1'),
         active_invite_links: n('SELECT COUNT(*) AS n FROM invite_links l JOIN orgs o ON o.id = l.org_id WHERE o.is_demo = ? AND l.active = 1'),
       };
     },

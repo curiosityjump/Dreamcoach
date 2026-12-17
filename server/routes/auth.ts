@@ -20,6 +20,7 @@ import type { DB } from '../db.ts';
 import * as admin from '../admin.ts';
 import { needsSetup } from '../access.ts';
 import { assertCanSignInAs, recordSignInAs } from '../dummy.ts';
+import { REAL } from '../dummySql.ts';
 import { authCreditsFor, pendingCreditRequestCount } from '../credits.ts';
 
 export const authRouter = Router();
@@ -192,9 +193,9 @@ authRouter.get('/demo-accounts', (req, res) => {
   const rows = req.db
     .prepare(
       `SELECT u.id, u.email, u.name, u.role, c.name AS coach_name,
-              (SELECT COUNT(*) FROM dreamers d2 WHERE d2.coach_user_id = u.id) AS dreamer_count
+              (SELECT COUNT(*) FROM dreamers d2 JOIN users u2 ON u2.id = d2.user_id WHERE d2.coach_user_id = u.id AND ${REAL('u2')}) AS dreamer_count
        FROM users u LEFT JOIN dreamers d ON d.user_id = u.id LEFT JOIN users c ON c.id = d.coach_user_id
-       WHERE u.is_demo = 1
+       WHERE u.is_demo = 1 AND ${REAL('u')}
        ORDER BY CASE u.role WHEN 'director' THEN 0 WHEN 'coach' THEN 1 ELSE 2 END, u.name`,
     )
     .all() as { id: number; email: string; name: string; role: string; coach_name: string | null; dreamer_count: number }[];

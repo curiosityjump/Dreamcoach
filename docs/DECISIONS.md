@@ -2022,9 +2022,10 @@ The owner asked: "I would like to be add dummy accounts at will that don't requi
      counts in a figure, and can be deleted with everything that is theirs.**
      - *Adding.* People has **Add dummy account** in the Admin and the Director view. The dialog is filled in already:
        a made-up name unique in the realm (with a button for another), the Dreamer view, the coach (the person adding,
-       if they coach, else the first coach) and their first org. **Create** adds it; a count of 1 to 20 adds that many
+       if they coach or are a Director, who may coach people directly as in Add account; else the first coach) and
+       their first org. **Create** adds it; a count of 1 to 20 adds that many
        at once, each with its own made-up name. A Director can give a dummy the Dreamer or Coach view; only an Admin
-       can give it the Director view; no dummy ever has the Admin view. Adding uses the same function and rules as
+       can give it the Director view; no dummy ever has the Admin view, neither when added nor later on Edit (400). Adding uses the same function and rules as
        Add account (`admin.createAccount` with `dummy: true`), so a dummy dreamer gets a profile, its coach and its
        program like anyone else.
      - *Sign-in details.* The server makes the address and the password. The address is
@@ -2044,15 +2045,20 @@ The owner asked: "I would like to be add dummy accounts at will that don't requi
        of every figure: the Director overview and coach rows, the coach's dashboard stats, team totals and month
        series, Explore, Ask the data, Dream Credits (a dummy cannot be turned on, enrolled or appear in requests or
        candidates; programs count only real people), survey recipients (unless **Include dummy accounts** is ticked
-       when sending) and Data exports (unless **Include dummy accounts** is ticked; KPI exports follow the same tick).
+       when sending), the Orgs export's member counts and every other Data export (unless **Include dummy accounts**
+       is ticked; KPI exports follow the same tick), Ask the data's survey figures (org head counts and who joined
+       an org that was not sent a survey), the Admin assistant's counts (dummies are given as a separate
+       `dummy_accounts` figure) and the public sample sign-in page (`/demo` lists and counts real sample people
+       only: a dummy's password is not the shared sample one).
      - *Deleting.* **Delete** on a dummy's row and **Delete all dummy accounts** above the list, each after a confirm,
        remove the account and everything that is theirs (dreamer profile, dreams, sessions, intention items, journal
        entries, ratings, enrollments, credits) in one transaction, found from the schema's foreign keys so a table
        added later is covered. Their name on someone else's record where it is optional (who made or decided it) is
        cleared. A dummy still named where a name is required on a record that is not theirs (a session it ran as
-       coach, a team task it created) is not deleted: 409 with what holds it; Delete all deletes dummy dreamers first
-       and lists any kept. Real accounts are never deleted this way (403), nor the account you are signed in with; a
-       Director cannot delete a dummy with the Director view. #67's "no way to delete an account" still holds for real
+       coach, a team task it created), or still the coach of a real dreamer (who would otherwise be left with no coach
+       unseen), is not deleted: 409 with what holds it; Delete all deletes dummy dreamers first and lists any kept.
+       As a safeguard, deleting never removes the realm's last Admin or last Director. Real accounts are never deleted this way (403), nor the account you are signed in with; a
+       Director cannot delete a dummy with the Director (or Admin) view. #67's "no way to delete an account" still holds for real
        accounts.
      - *Realm.* Dummies belong to the realm of whoever adds them; the sample realm can have dummies of its own, and
        neither realm sees or deletes the other's.
@@ -2064,7 +2070,10 @@ The owner asked: "I would like to be add dummy accounts at will that don't requi
        a reserved address and a password that signs in; 1 to 20 at once, Director limits; every figure, Explore, Ask
        the data's tools, credits, survey recipients and exports leave dummies out while lists tag them; delete removes
        every row that is theirs and refuses real accounts; Sign in as for dummy dreamers only, logged; realms kept
-       apart; Delete all keeps a dummy coach still named on a real session; an old database gains the column);
+       apart; Delete all keeps a dummy coach still named on a real session; /demo, the Orgs export, Ask the data's
+       survey figures and the Admin assistant's counts leave dummies out; a Director is their dummy's default coach;
+       no Admin view on Edit, and no delete of the last Admin or of a real dreamer's coach; an old database gains
+       the column);
        `tests/e2e/dummy-accounts.spec.ts` (one click, the Dummy tag, three at once at 390px, signing in with the shown
        details, Sign in as, Delete all). `tests/api/kpis.test.ts` and `tests/api/credits-migration.test.ts` updated
        for the new export filter and column.

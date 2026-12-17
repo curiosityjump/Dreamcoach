@@ -22,7 +22,7 @@
  * Nothing here writes to the database.
  */
 import { HAS_VIEW } from '../auth.ts';
-import { COUNTED, REAL_DREAMER } from '../dummySql.ts';
+import { COUNTED, REAL, REAL_DREAMER } from '../dummySql.ts';
 import { PROGRAM_EVENT_KINDS, PROGRAM_EVENT_KIND_LABEL, isOneOf } from '../../shared/credits.ts';
 import { staffScope } from '../privacy.ts';
 import * as q from '../queries.ts';
@@ -2104,7 +2104,7 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
     // Orgs that were never in any survey's audience have no response rate at all: said with the reason (set up after
     // the last survey went out, or simply not sent one), so their absence from the list is not a puzzle.
     const lastSentAt = rows.map((x) => x.s.sentAt).filter((x): x is string => !!x).sort().pop() ?? null;
-    const notSent = (ctx.db.prepare('SELECT o.name, o.created_at, (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS people FROM orgs o WHERE o.is_demo = ? AND o.archived_at IS NULL ORDER BY o.name COLLATE NOCASE').all(demo(ctx)) as { name: string; created_at: string; people: number }[])
+    const notSent = (ctx.db.prepare(`SELECT o.name, o.created_at, (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${REAL('u')}) AS people FROM orgs o WHERE o.is_demo = ? AND o.archived_at IS NULL ORDER BY o.name COLLATE NOCASE`).all(demo(ctx)) as { name: string; created_at: string; people: number }[])
       .filter((o) => !orgs.has(o.name))
       .map((o) => {
         const setUp = localDay(ctx, o.created_at);
@@ -2211,7 +2211,7 @@ export function surveyResponseRates(ctx: Ctx, args: { surveyId?: number | null }
     const sentAt = one.s.sentAt;
     const orgsNow = ctx.db.prepare('SELECT o.id, o.name, o.created_at FROM orgs o WHERE o.is_demo = ? AND o.archived_at IS NULL ORDER BY o.name COLLATE NOCASE').all(demo(ctx)) as { id: number; name: string; created_at: string }[];
     return orgsNow.filter((o) => !inAudience.has(o.id)).map((o) => {
-      const joined = ctx.db.prepare('SELECT u.name, m.created_at AS at FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? ORDER BY m.created_at, u.name COLLATE NOCASE').all(o.id) as { name: string; at: string }[];
+      const joined = ctx.db.prepare(`SELECT u.name, m.created_at AS at FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND ${REAL('u')} ORDER BY m.created_at, u.name COLLATE NOCASE`).all(o.id) as { name: string; at: string }[];
       const setUp = localDay(ctx, o.created_at);
       const reason = sentAt && o.created_at > sentAt ? `it was set up on ${fmtDay(setUp)}, after the survey went out on ${fmtDay(localDay(ctx, sentAt))}`
         : !joined.length ? 'it has no members'

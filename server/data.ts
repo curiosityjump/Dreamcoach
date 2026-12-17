@@ -13,7 +13,7 @@ import { ACHIEVED_AT_SQL, DREAM_ORDER, nowIso } from './db.ts';
 import { HAS_VIEW, hashPassword, parseViews, type Viewer } from './auth.ts';
 import { HttpError, SLOT_REACH } from './commands.ts';
 import { randomId } from './ids.ts';
-import { COUNTED } from './dummySql.ts';
+import { COUNTED, REAL } from './dummySql.ts';
 import { ensureDreamerProfile, enrollInOpenSurveys } from './admin.ts';
 import * as metrics from './metrics.ts';
 import { kpiStatus } from './kpis.ts';
@@ -200,13 +200,17 @@ const DATASETS: Dataset[] = [
     },
   },
   {
-    key: 'orgs', label: 'Orgs', description: 'Orgs with member counts.', filters: [],
+    key: 'orgs', label: 'Orgs', description: 'Orgs with member counts.', filters: ['dummy'],
     columns: [col('name', 'Org'), col('members', 'Members'), col('dreamers', 'Dreamers'), col('coaches', 'Coaches'), col('created_at', 'Created'), col('archived_at', 'Archived')],
-    rows: (db, v) => db.prepare(`SELECT o.name, o.created_at, o.archived_at,
-      (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS members,
-      (SELECT COUNT(*) FROM org_members m JOIN dreamers d ON d.user_id = m.user_id WHERE m.org_id = o.id) AS dreamers,
-      (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${HAS_VIEW('u', 'coach')}) AS coaches
-      FROM orgs o WHERE o.is_demo = ? ORDER BY o.name COLLATE NOCASE`).all(demo(v)) as Row[],
+    rows: (db, v, f) => {
+      // Dummy accounts (#188) are left out of the counts unless asked for.
+      const real = f.includeDummy ? '1 = 1' : REAL('u');
+      return db.prepare(`SELECT o.name, o.created_at, o.archived_at,
+        (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${real}) AS members,
+        (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id JOIN dreamers d ON d.user_id = m.user_id WHERE m.org_id = o.id AND ${real}) AS dreamers,
+        (SELECT COUNT(*) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND ${HAS_VIEW('u', 'coach')} AND ${real}) AS coaches
+        FROM orgs o WHERE o.is_demo = ? ORDER BY o.name COLLATE NOCASE`).all(demo(v)) as Row[];
+    },
   },
   {
     key: 'tasks', label: 'Project tasks', description: 'Tasks from the team’s projects.', filters: ['dates'],

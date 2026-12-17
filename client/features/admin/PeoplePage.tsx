@@ -104,7 +104,7 @@ export function PeoplePage() {
         })} />
       <ConfirmDialog open={deletingAll} onClose={() => setDeletingAll(false)} danger confirmLabel="Delete all dummy accounts" loading={deleteAll.isPending}
         title={`Delete all ${dummies.length} dummy accounts?`}
-        body="Each one goes with everything that is theirs. A dummy still named on a real person’s records, such as a session they ran, is kept and listed. Real accounts are never deleted this way."
+        body="Each one goes with everything that is theirs. A dummy still named on a real person’s records, such as a session they ran or a real dreamer they coach, is kept and listed. Real accounts are never deleted this way."
         onConfirm={() => deleteAll.mutate(undefined, {
           onSuccess: (r) => {
             setDeletingAll(false);
